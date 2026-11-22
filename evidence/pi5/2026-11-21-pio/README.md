@@ -1,7 +1,9 @@
 # Pi 5 RP1 PIO pulse capture pilots and chrony poll timing
 
 Jonathan Yantis. Observations and derived datasets: CC BY 4.0; code: MIT.
-See [LICENSE.md](LICENSE.md).
+See [LICENSE.md](LICENSE.md). **Approved for publication** by the author on
+22 November 2026: this selected, de-identified collection is public. Only the
+raw captures and logs it was reduced from stay private.
 
 This collection holds the development pilots behind the
 [RP1 PIO PPS shadow capture](../../../gateways/pi5/pio/README.md) and the

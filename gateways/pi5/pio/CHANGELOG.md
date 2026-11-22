@@ -9,7 +9,8 @@ Copyright (c) 2026 Jonathan Yantis. MIT.
   with an offline verifier that replays each capture through this analyser.
   Under `poll 2` no burst appeared in 8.2 hours, including a 5.3-hour
   overnight window with nine inferred wraps of the timing cycle.
-- Add the valid pilot results to the README.
+- Add the valid pilot results to the README. The collection and these
+  results are approved for publication; only the raw inputs stay private.
 - Record a network time shift on the development gateway: every NTP server
   sampled reported time off by 5 and then 10 seconds, and chrony followed
   them over the PPS. The cause is not identified.

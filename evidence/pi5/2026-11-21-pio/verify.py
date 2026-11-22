@@ -99,6 +99,7 @@ def main():
     if '--results' in sys.argv:return print(json.dumps(results(data),indent=1))
     m=json.loads((BASE/'manifest.json').read_text())
     require(m['observation_license']=='CC BY 4.0' and m['code_license']=='MIT','licenses')
+    require(m['status'].startswith('APPROVED_FOR_PUBLICATION') and not m['publication']['accuracy_qualified'],'public status without an accuracy claim')
     listed={e['file'] for e in m['files']}
     present={str(p.relative_to(BASE)) for p in BASE.rglob('*') if p.is_file() and '__pycache__' not in p.parts}-{'manifest.json'}
     require(listed==present,'manifest lists exactly the collection files: %s'%sorted(listed^present))
