@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-22 — Pi 5 chrony takes UTC seconds from authenticated servers
+
+- The Pi 5 [chrony template](gateways/pi5/config/chrony.conf) now takes the UTC
+  second from four NTS servers, keeps the public pool for comparison only
+  (`noselect`), reads site servers from `/etc/chrony/sources.d`, and after the
+  first three updates logs and ignores any correction above 0.5 s. The
+  development gateway's router had been answering every NTP query from its own
+  clock, which stepped back by seconds; chrony followed it over the PPS. An
+  ignored correction leaves the clock holding until an operator investigates.
+
 ## 2026-11-22 — Pi 5 PIO pilot evidence
 
 - Add the [November 21 PIO pilot collection](evidence/pi5/2026-11-21-pio/README.md):

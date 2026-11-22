@@ -152,7 +152,10 @@ CPU3, selects the performance governor and keeps services on CPUs0–2; record
 that policy and thermal/power conditions in comparisons.
 
 Chrony is the only system-clock servo. It combines `/dev/pps-ptob` phase with
-NTP coarse UTC. Debian 13 requires `tzdata-legacy` for `right/UTC`; verify a
+NTP coarse UTC from authenticated NTS servers, which need outbound TCP 4460 and
+UDP 123; a router that intercepts NTP makes them unusable instead of supplying
+a wrong second. Put a site server in `/etc/chrony/sources.d/*.sources`. After
+start-up chrony ignores a correction above 0.5 s and holds. Debian 13 requires `tzdata-legacy` for `right/UTC`; verify a
 valid kernel TAI offset after boot. Never hard-code an offset to bypass a
 withdrawn Ethernet guard. See [clock ownership and recovery](clock-chain.md).
 A new gateway may need time to acquire and settle before PPS is selected.
