@@ -4,12 +4,16 @@
 
 - Add the [November 21 PIO pilot collection](evidence/pi5/2026-11-21-pio/README.md):
   five de-identified development captures that replay through the tracked
-  analyser, and 15048 s of chrony tables covering the `poll 0` oscillation,
-  two controls without capture and the `poll 2` observations, with an offline
-  verifier. Every pulse, gap, outage and restart transient is kept. These are
+  analyser, and 14.6 h of chrony tables covering the `poll 0` oscillation,
+  two controls without capture and 8.2 h under `poll 2` without a burst, with
+  an offline verifier. Every pulse, gap, outage and restart transient is
+  kept. The tables also record a network time shift of 5 and then 10 seconds
+  that chrony followed over the PPS; its cause is not identified. These are
   short pilots on one unit with no independent reference; they establish
-  neither accuracy nor a cause for the oscillation, and `poll 2` was observed
-  for less than one full timing cycle.
+  neither accuracy nor a cause for the oscillation.
+- Point the evidence index at the publication revision for the November 2 Pi
+  gateway verifier, which binds its publication's bytes and fails on the
+  current tree.
 
 ## 2026-11-21 — Pi 5 PIO PPS shadow tooling
 

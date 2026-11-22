@@ -29,6 +29,9 @@ SECOND=1_000_000_000
 PRIVATE_CHRONY=['chrony-logs-01.json','onoff-01/pre-01.json']+['onoff-01/snap-%02d.json'%i for i in (1,2,3,4,5,6,7,10,11,12,13,14,15,21,30,31)]
 # Options on the PPS refclock line for each chronyd process in the series.
 # Run 0 was already running; each later run begins at a restart in the journal.
+# chrony logs read back the next morning: raw tracking.log lines and NTP measurement rows around the clock steps
+PRIVATE_LATER=['onoff-01/overnight-tracking-rotated.log','onoff-01/overnight-tracking.log']
+PRIVATE_NTP='onoff-01/overnight-measurements.json'
 RUN_OPTIONS=['poll 0 dpoll 0 prefer','poll 0 dpoll 0 prefer','poll 0 dpoll 0 prefer','poll 2 dpoll 0 prefer']
 
 
@@ -74,6 +77,12 @@ def chrony(private,out,capture_starts,reports):
             w=json.loads(l);watch[w['rt']]=w
         for l in (r.get('journal') or '').splitlines():
             if 'chronyd version' in l and 'starting' in l:restarts.add(datetime.datetime.fromisoformat(l.split()[0]).timestamp())
+    for name in PRIVATE_LATER:
+        for l in (private/name).read_text().splitlines():
+            if l.startswith('20') and len(l.split())>=14:tracking.setdefault(l[:19],l.split())
+    for l in json.loads((private/PRIVATE_NTP).read_text())['refclocks']:
+        f=l.split()
+        if len(f)>=8:samples[(f[0],f[1],f[3]=='-')]=f
     keys=sorted(tracking);base=int(stamp(keys[0],'%Y-%m-%d %H:%M:%S'));restarts=sorted(restarts)
     run=lambda t:sum(t>=x for x in restarts)
     assert len(restarts)+1==len(RUN_OPTIONS)
@@ -99,6 +108,11 @@ def chrony(private,out,capture_starts,reports):
     with (out/'chrony/kernel-pps.csv').open('w',newline='') as f:
         w=csv.writer(f);w.writerow(['elapsed_s','sequence'])
         for s,n,q in pulses:w.writerow(['%d.%s'%(s-base,n),q-pulses[0][2]+1])
+    servers={};ntp=json.loads((private/PRIVATE_NTP).read_text())['measurements']
+    with (out/'chrony/ntp-samples.csv').open('w',newline='') as f:
+        w=csv.writer(f);w.writerow(['elapsed_s','server','offset_s','peer_delay_s'])
+        for l in ntp:
+            x=l.split();w.writerow([int(stamp(x[0]+' '+x[1],'%Y-%m-%d %H:%M:%S'))-base,servers.setdefault(x[2],'server%02d'%(len(servers)+1)),x[11],x[12]])
     events=[(0.0,'series_start','chronyd run 0 already running; PPS refclock options: '+RUN_OPTIONS[0])]
     for i,t in enumerate(restarts,1):events.append((t-base,'chronyd_restart','run %d; PPS refclock options: %s'%(i,RUN_OPTIONS[i])))
     for name,start in capture_starts.items():
@@ -107,7 +121,7 @@ def chrony(private,out,capture_starts,reports):
     with (out/'chrony/events.csv').open('w',newline='') as f:
         w=csv.writer(f);w.writerow(['elapsed_s','event','detail'])
         for t,e,d in sorted(events):w.writerow(['%.3f'%t,e,d])
-    return dict(tracking_rows=len(keys),refclock_rows=len(samples),processing_rows=len(seen),kernel_pps_rows=len(pulses),
+    return dict(tracking_rows=len(keys),refclock_rows=len(samples),processing_rows=len(seen),kernel_pps_rows=len(pulses),ntp_sample_rows=len(ntp),observer_last_s=int(rows[-1]['rt']//SECOND-base),
                 series_seconds=int(stamp(keys[-1],'%Y-%m-%d %H:%M:%S'))-base,chronyd_restarts=len(restarts))
 
 
@@ -136,7 +150,7 @@ def main():
         reports[name]=report
         (out/'reports'/(name+'.json')).write_text(json.dumps(report,indent=1,allow_nan=False)+'\n')
         with (out/'pulses'/(name+'.csv')).open('w',newline='') as f:write_csv(rows,f)
-    for name in PRIVATE_CHRONY:inputs[name]=digest(private/name)
+    for name in PRIVATE_CHRONY+PRIVATE_LATER+[PRIVATE_NTP]:inputs[name]=digest(private/name)
     counts=chrony(private,out,starts,reports)
     print(json.dumps(dict(private_inputs=inputs,chrony=counts,redaction_max_relative_difference=worst),indent=1))
 

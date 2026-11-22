@@ -54,8 +54,9 @@ Read the table with these points in mind:
 
 ### chrony poll timing
 
-The `chrony/` tables cover 15048 s of the gateway's chrony logs, with a passive
-observer running for the later part. chronyd was restarted three times by the
+The `chrony/` tables cover 52405 s (14.6 h) of the gateway's chrony tracking
+log. A passive observer ran for part of the first 15048 s; the rest was read
+back from the log the next morning. chronyd was restarted three times by the
 operator. Runs 0–2 used `poll 0 dpoll 0` on the PPS refclock and run 3 used
 `poll 2 dpoll 0`.
 
@@ -74,6 +75,8 @@ in the second and chrony held some minutes of sample history:
 | `poll2-late-phase` 9300–9639 | `poll 2` | 0.82–0.87 s | 1.3 µs | 0.08 ppm |
 | `poll2-passive-1` 10561–12171 | `poll 2` | 0.09–0.92 s | 1.7 µs | 0.09 ppm |
 | `poll2-passive-2` 13260–15049 | `poll 2` | 0.18–0.97 s | 1.4 µs | 0.08 ppm |
+| `poll2-overnight` 15049–34221 | `poll 2` | not observed | 1.6 µs | 0.29 ppm |
+| `poll2-after-shift` 45501–52406 | `poll 2` | not observed | 1.9 µs | 0.22 ppm |
 
 What this does and does not show:
 
@@ -86,10 +89,14 @@ What this does and does not show:
   minutes observed.
 - **The mechanism is not established.** The tables show the correlation with
   processing moment; they do not explain it.
-- **`poll 2` is a mitigation that was observed, not qualified.** It showed no
-  burst across 0.09–0.97 s of the cycle in two passive windows. The last 3% of
-  the cycle, the wrap itself and repeat cycles were not observed under
-  `poll 2`.
+- **`poll 2` showed no burst in 8.2 h, but its wraps are inferred.** It showed
+  no burst across 0.09–0.97 s of the cycle in two observed windows, and none
+  in the 5.3 h overnight window, where no update exceeded 1.6 µs. The
+  observer was not running overnight. Nine updates there arrived 5 s after
+  the last instead of 4 s, about 39 minutes apart, which matches the drift
+  rate and is taken as nine wraps. No such update occurs in the observed
+  windows, which contain no wrap. This is one unit and one night, not a
+  qualification.
 - **One burst has no timing data.** `poll0-direct-300s-overlap` (900–1373 s)
   reached 46.9 µs while `direct-300s` ran. The observer was not yet running,
   so the processing moment is unknown and that burst cannot be assigned a
@@ -100,6 +107,34 @@ What this does and does not show:
   2 ms while it first followed a network source. [chrony/blocks.csv](chrony/blocks.csv)
   lists every 120 s block with data, including those.
 
+### Network time shift
+
+Twice during the night every NTP server chrony sampled reported time shifted
+from the gateway by seconds, with ordinary round-trip delay:
+
+| Elapsed s | NTP offset reported | Then |
+| --- | --- | --- |
+| 34234 | −4.85 s | chrony slewed the clock to follow; PPS rejected as a falseticker |
+| 35576 | +4.85 s | chrony followed back; PPS selected again |
+| 38972 | −10.12 s | chrony followed; PPS rejected for 1.8 h |
+| 45277 | +10.13 s | chrony followed back; PPS selected again |
+
+- **The gateway clock did not move first.** PPS samples stayed within a
+  microsecond of the second for about half a minute after the NTP offsets
+  shifted. A clock step of 4.85 s or 10.12 s would have displaced them by
+  more than 100 ms.
+- **chrony followed the network.** A PPS refclock supplies phase only and
+  takes the second from NTP, so it was outvoted. The gateway served time that
+  was wrong by 5 s for 22 minutes and by 10 s for 1.8 hours.
+- **The cause is not identified.** Seventy-three samples from seven servers
+  agreed on each shift, which points upstream of the gateway and before the
+  servers, but nothing here shows where.
+- **It is unrelated to the poll setting and to capture.** No capture ran, and
+  the poll timing above concerns sub-microsecond phase.
+
+The `ntp-shift` window (34221–45501 s) holds these rows. Elapsed times inside
+it are on the shifted clock.
+
 ## Files
 
 | Path | Content |
@@ -109,6 +144,7 @@ What this does and does not show:
 | `pulses/*.csv` | Per-pulse table for plotting; blank cells are unknown, not zero |
 | `chrony/tracking.csv` | chrony `tracking.log` rows: frequency, offset and error estimates |
 | `chrony/refclock.csv` | chrony `refclocks.log` rows for the PPS refclock; coverage is partial |
+| `chrony/ntp-samples.csv` | chrony NTP measurements for four intervals around the network time shift; servers are aliases |
 | `chrony/processing.csv` | When chronyd wrote each refclock row, from the log's modification time (4 ms steps) |
 | `chrony/kernel-pps.csv` | Kernel PPS assertions seen by the observer, with a rebased sequence |
 | `chrony/events.csv` | Capture intervals and chronyd restarts on the chrony time axis |
@@ -119,7 +155,8 @@ What this does and does not show:
 `elapsed_s` in the chrony tables counts from the first tracking row. The two
 firmware captures predate that row and appear in `events.csv` with negative
 times. Tracking rows are missing from 1373 s to 3556 s, when no log was
-retrieved, and during pulse-source outages.
+retrieved, and during pulse-source outages. Refclock rows after 15048 s
+cover only the intervals around the network time shift.
 
 ## De-identification and selection
 

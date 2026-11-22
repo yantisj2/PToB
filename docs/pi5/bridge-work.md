@@ -51,9 +51,11 @@ recurring system-clock oscillation with and without capture and a correlation
 with late chrony PPS processing. These short windows do not establish a general
 cause or long-run stability.
 
-1. The gateway template uses `poll 2`, which showed no burst across 0.09–0.97 s
-   of the timing cycle in two passive windows. The wrap and repeat cycles were
-   not observed. Confirm it over
+1. The gateway template uses `poll 2`, which showed no burst in 8.2 hours on
+   the development gateway, including twelve wraps inferred from update
+   spacing. That night every NTP server also reported time shifted by 5 and
+   then 10 seconds and chrony followed them over the PPS; decide how the
+   gateway should bound network time before serving it. Confirm `poll 2` over
    at least two full cycles with a passive observer before long runs, since a
    burst would dominate any system-clock series.
    Then run one fixed 24-hour window with the stock configuration. Keep every pulse, gap and tail. Follow with separately named
