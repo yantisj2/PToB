@@ -1,0 +1,25 @@
+[Unit]
+Description=PToB read-only chrony time-source fault record
+After=chrony.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/ptob/pi5/time_watch.py
+Restart=always
+RestartSec=10
+User=_chrony
+SupplementaryGroups=systemd-journal
+Nice=10
+CPUAffinity=0 1 2
+StateDirectory=ptob-time-watch
+StateDirectoryMode=0755
+ReadWritePaths=/run/chrony
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

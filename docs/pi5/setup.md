@@ -155,7 +155,10 @@ Chrony is the only system-clock servo. It combines `/dev/pps-ptob` phase with
 NTP coarse UTC from authenticated NTS servers, which need outbound TCP 4460 and
 UDP 123; a router that intercepts NTP makes them unusable instead of supplying
 a wrong second. Put a site server in `/etc/chrony/sources.d/*.sources`. After
-start-up chrony ignores a correction above 0.5 s and holds. Debian 13 requires `tzdata-legacy` for `right/UTC`; verify a
+start-up chrony ignores a correction above 0.5 s and holds. To keep a record of source
+faults, copy `gateways/pi5/tools/time_watch.py` to `/opt/ptob/pi5/` and enable
+`gateways/pi5/config/ptob-time-watch.service`; read it with
+`python3 /opt/ptob/pi5/time_watch.py --report`. Debian 13 requires `tzdata-legacy` for `right/UTC`; verify a
 valid kernel TAI offset after boot. Never hard-code an offset to bypass a
 withdrawn Ethernet guard. See [clock ownership and recovery](clock-chain.md).
 A new gateway may need time to acquire and settle before PPS is selected.

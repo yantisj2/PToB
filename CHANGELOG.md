@@ -9,6 +9,10 @@
   development gateway's router had been answering every NTP query from its own
   clock, which stepped back by seconds; chrony followed it over the PPS. An
   ignored correction leaves the clock holding until an operator investigates.
+- Add [`time_watch.py`](gateways/pi5/tools/time_watch.py) and its service: a
+  read-only record on the gateway of the moments chrony's sources go wrong,
+  with the full chronyc text at each change. It flags conditions to
+  investigate and measures no accuracy.
 
 ## 2026-11-22 — Pi 5 PIO pilot evidence
 

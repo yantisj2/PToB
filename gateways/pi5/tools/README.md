@@ -20,6 +20,7 @@ Keys, connection profiles, enrollment, retained builds and reports remain privat
 | `remote.py jitter-install` / `pps_tune.py` | Bound GPIO16 IRQ and CPU governor policy | Changes host IRQ/CPU policy, persists across boot |
 | `remote.py tailscale-install` / `tailscale_setup.py` | Optional operator-owned private access | Installs/authenticates VPN and private Serve |
 | `remote.py tailscale-status` | Optional private access status | Read-only; report can contain private addresses |
+| `time_watch.py` with `config/ptob-time-watch.service` | Continuous record of chrony time-source faults: PPS not selected, servers sharing one upstream identity, a source beyond 0.1 s, too few authenticated sources, chrony clock-correction messages | Read-only on the gateway; writes `/var/lib/ptob-time-watch/events.jsonl`; `--report` prints events |
 | `mhat_usb.cjs` | Exact B504e USB identification | Bounded read-only inventory, no reset or flash |
 | `ntp_probe.py` | Four NTP exchanges to configured Pi | Sends network requests; RTT is not accuracy |
 | `ptp_observe.py` | Bounded Wi-Fi domain-24 receiver check | Binds UDP319/320 and sends client requests; never adjusts clocks |
