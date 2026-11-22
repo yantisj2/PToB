@@ -1,0 +1,15 @@
+elapsed_s,event,detail
+-4847.430,capture_start,firmware-120s
+-4727.424,capture_end,firmware-120s
+-4089.165,capture_start,firmware-900s
+-3189.149,capture_end,firmware-900s
+0.000,series_start,chronyd run 0 already running; PPS refclock options: poll 0 dpoll 0 prefer
+992.485,capture_start,direct-300s
+1292.495,capture_end,direct-300s
+5953.053,capture_start,direct-90s-a
+6043.072,capture_end,direct-90s-a
+6569.009,capture_start,direct-90s-b
+6659.028,capture_end,direct-90s-b
+7547.000,chronyd_restart,run 1; PPS refclock options: poll 0 dpoll 0 prefer
+7753.000,chronyd_restart,run 2; PPS refclock options: poll 0 dpoll 0 prefer
+8459.000,chronyd_restart,run 3; PPS refclock options: poll 2 dpoll 0 prefer
