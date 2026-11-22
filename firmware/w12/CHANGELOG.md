@@ -1,5 +1,15 @@
 # W12 changelog
 
+## 0.2.58 — Bound the full GNSS/LoRa application again
+
+The complete GNSS/LoRa/RC9 application component uses compact Xtensa branch
+placement after 0.2.57 exceeded the unchanged 1 MiB slot by 1,552 bytes. Record
+and inspect every application compile command while retaining support for the
+older host-only policy. SDK/controller settings, assertions, diagnostics,
+protocol guards and the partition layout remain unchanged. Application capture
+helpers share this placement policy; hardware latency and precision remain
+unqualified. Other W12 configurations retain their existing placement.
+
 ## 0.2.57 — Forward a replacement grant before its first correction
 
 An established relay can advertise a newly observed authenticated grant while

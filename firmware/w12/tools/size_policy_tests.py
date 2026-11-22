@@ -97,6 +97,46 @@ class SizePolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'inlining selection'):
             self.check_policy()
 
+    def compact_profile(self, policy='GNSS_LORA_MAIN_COMPACT_V2'):
+        self.receipt.update(application_optimization='W12_DUAL_GNSS_CLOCK_OZ_V1',
+                            host_task_allocation_policy='GNSS_STATIC_CHECKED_CONFIGURED_STACK_V1',
+                            lora_rx=True, host_instruction_placement=policy)
+        self.rows[0]['command'] = self.rows[0]['command'].replace('-Os', '-Oz')
+        self.rows += [{'file': '/app/'+name, 'command': 'cc -Os -o esp-idf/main/CMakeFiles/__idf_main.dir/'+name+'.obj'}
+                      for name in ('native_g1.cpp', 'w12_fine_clock.cpp')]
+        for row in self.rows:
+            if '__idf_main.dir/' in row['command'] and (policy.endswith('V2') or row['file'].endswith('/native_g1.cpp')):
+                row['command'] += ' -mno-target-align'
+
+    def test_current_full_profile_requires_every_application_source(self):
+        self.compact_profile()
+        self.receipt['version'] = '0.2.58'
+        self.check_policy()
+        self.rows[-1]['command'] = self.rows[-1]['command'].replace(' -mno-target-align', '')
+        with self.assertRaisesRegex(ValueError, 'instruction placement'):
+            self.check_policy()
+
+    def test_compact_placement_cannot_leak_to_sdk_component(self):
+        self.compact_profile()
+        self.rows[1]['command'] += ' -mno-target-align'
+        with self.assertRaisesRegex(ValueError, 'instruction placement'):
+            self.check_policy()
+
+    def test_historical_host_only_profile_remains_inspectable(self):
+        self.compact_profile('GNSS_LORA_COMPACT_V1')
+        self.receipt['version'] = '0.2.57'
+        self.check_policy()
+        self.receipt['version'] = '0.2.58'
+        with self.assertRaisesRegex(ValueError, 'Current W12 instruction placement'):
+            self.check_policy()
+
+    def test_current_other_profiles_require_default_placement(self):
+        self.receipt.update(version='0.2.58', host_instruction_placement='DEFAULT')
+        self.check_policy()
+        self.receipt['host_instruction_placement'] = 'GNSS_LORA_MAIN_COMPACT_V2'
+        with self.assertRaisesRegex(ValueError, 'Current W12 instruction placement'):
+            self.check_policy()
+
 
 if __name__ == '__main__':
     unittest.main()

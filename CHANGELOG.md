@@ -18,7 +18,7 @@
 ## 2026-11-21 — RC2 handoff and receiver recovery
 
 - Update [T096 0.15.364](firmware/t096/CHANGELOG.md),
-  [W12 0.2.57](firmware/w12/CHANGELOG.md) and
+  [W12 0.2.58](firmware/w12/CHANGELOG.md) and
   [N30 0.2.76](firmware/n30/CHANGELOG.md) with earlier grant handoff, bounded
   reception recovery and the N30 four-projection transmit estimate. Preserve
   original physical observations, source expiry and unknown RF/output bounds.

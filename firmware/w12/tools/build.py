@@ -7,7 +7,7 @@ from pathlib import Path
 APP=Path(__file__).resolve().parents[1];REPO=APP.parents[1]
 sys.path.insert(0,str(REPO/'registry'))
 from registry import load as load_registry,header as registry_header
-VERSION='0.2.57'
+VERSION='0.2.58'
 def check_receiver_state_gate(path):
  # Loading the gate must not put N30 tools ahead of this builder's modules:
  # the later inspect_build import belongs to W12 and has a different API.
@@ -94,16 +94,19 @@ def validate_size_compilation(receipt,compiled,config):
    flags=[v for v in tokens if v in ('-finline-functions-called-once','-fno-inline-functions-called-once')]
    if flags!=(['-fno-inline-functions-called-once'] if selected else []):raise ValueError('W12 GNSS main inlining selection differs from receipt')
  placement=receipt.get('host_instruction_placement')
- if placement not in (None,'DEFAULT','GNSS_LORA_COMPACT_V1'):raise ValueError('Unknown W12 host instruction placement')
- compact=placement=='GNSS_LORA_COMPACT_V1'
+ if receipt.get('version')=='0.2.58':
+  expected='GNSS_LORA_MAIN_COMPACT_V2' if size_profile=='W12_DUAL_GNSS_CLOCK_OZ_V1' and receipt.get('lora_rx') else 'DEFAULT'
+  if placement!=expected:raise ValueError('Current W12 instruction placement policy missing')
+ if placement not in (None,'DEFAULT','GNSS_LORA_COMPACT_V1','GNSS_LORA_MAIN_COMPACT_V2'):raise ValueError('Unknown W12 host instruction placement')
+ compact=placement in ('GNSS_LORA_COMPACT_V1','GNSS_LORA_MAIN_COMPACT_V2')
  if compact and (size_profile!='W12_DUAL_GNSS_CLOCK_OZ_V1' or receipt.get('host_task_allocation_policy')!='GNSS_STATIC_CHECKED_CONFIGURED_STACK_V1' or not receipt.get('lora_rx')):raise ValueError('Compact host placement requires the GNSS/LoRa profile')
  selected=0
  for row in compiled:
-  owner=compact and '__idf_main.dir/' in row['command'] and row['file'].endswith('/native_g1.cpp')
+  owner=compact and '__idf_main.dir/' in row['command'] and (placement=='GNSS_LORA_MAIN_COMPACT_V2' or row['file'].endswith('/native_g1.cpp'))
   selected+=owner
   flags=[v for v in shlex.split(row['command']) if v in ('-mtarget-align','-mno-target-align')]
   if flags!=(['-mno-target-align'] if owner else []):raise ValueError('W12 host instruction placement differs from receipt')
- if compact and selected!=1:raise ValueError('One compact W12 host owner required')
+ if compact and selected!=(len(rows) if placement=='GNSS_LORA_MAIN_COMPACT_V2' else 1):raise ValueError('Exact compact W12 application compilation required')
  for flag in ('CONFIG_COMPILER_OPTIMIZATION_DEBUG=y','CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE=y','CONFIG_COMPILER_OPTIMIZATION_ASSERTION_LEVEL=2'):
   if flag not in config.splitlines():raise ValueError('SDK optimization/assertion policy changed: '+flag)
 
@@ -206,7 +209,7 @@ def validate_dual_compilation(r,compiled):
   if flag not in tokens:raise ValueError('Missing compiled runtime feature: '+flag)
  if r.get('rc9'):
   if '-DPTOB_RC9=1' not in tokens or not r['lora_rx'] or not r['estimated_relay']:raise ValueError('RC9 compile/profile mismatch')
- extended=r['version'] in ('0.2.39','0.2.40','0.2.41','0.2.42','0.2.43','0.2.44','0.2.45','0.2.46','0.2.49','0.2.50','0.2.51','0.2.52','0.2.53','0.2.54','0.2.55','0.2.56','0.2.57')
+ extended=r['version'] in ('0.2.39','0.2.40','0.2.41','0.2.42','0.2.43','0.2.44','0.2.45','0.2.46','0.2.49','0.2.50','0.2.51','0.2.52','0.2.53','0.2.54','0.2.55','0.2.56','0.2.57','0.2.58')
  if r.get('no_time_sync_watchdog_us')!=(720000000 if extended else 300000000):raise ValueError('Watchdog metadata differs')
  if extended and '-DV12_NO_TIME_SYNC_US=720000000' not in tokens:raise ValueError('Compiled W12 no-time watchdog differs')
  if r['lora_rx'] and not r['fine_clock']:raise ValueError('LoRa requires fine counter')
@@ -269,7 +272,7 @@ def main():
  r['observer_queue_slots']=8
  r['cap_hci_diagnostics']='CAP2037_BEGIN_RETURN_ACK_NO_PAYLOAD_V1'
  r['main_inlining']='GNSS_MAIN_SHARED_CALLEES_V1' if 'gnss_profile' in d else 'DEFAULT'
- r['host_instruction_placement']='GNSS_LORA_COMPACT_V1' if a.radiolib and 'gnss_profile' in d else 'DEFAULT'
+ r['host_instruction_placement']='GNSS_LORA_MAIN_COMPACT_V2' if a.radiolib and 'gnss_profile' in d else 'DEFAULT'
  if a.radiolib and 'gnss_profile' in d:r['application_optimization']='W12_DUAL_GNSS_CLOCK_OZ_V1'
  r['lora_selection_policy']='AUTH_META_FIELD_EMITTER_FOUR_NON_EVICTING_REPLAY_FLOORS_V1'
  r['source_renewal_policy']='AUTH_GR3_MATCHED_ORIGINAL_MIN_BOTH_GRANTS_V1'
