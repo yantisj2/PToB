@@ -107,6 +107,8 @@ class SizePolicyTests(unittest.TestCase):
         for row in self.rows:
             if '__idf_main.dir/' in row['command'] and (policy.endswith('V2') or row['file'].endswith('/native_g1.cpp')):
                 row['command'] += ' -mno-target-align'
+            if policy.endswith('V2') and row['file'].endswith('/native_g1.cpp'):
+                row['command'] += ' -fno-inline-small-functions'
 
     def test_current_full_profile_requires_every_application_source(self):
         self.compact_profile()
@@ -120,6 +122,16 @@ class SizePolicyTests(unittest.TestCase):
         self.compact_profile()
         self.rows[1]['command'] += ' -mno-target-align'
         with self.assertRaisesRegex(ValueError, 'instruction placement'):
+            self.check_policy()
+
+    def test_host_small_inlining_is_required_and_cannot_leak(self):
+        self.compact_profile()
+        self.rows[0]['command'] += ' -fno-inline-small-functions'
+        with self.assertRaisesRegex(ValueError, 'small-function inlining'):
+            self.check_policy()
+        self.rows[0]['command'] = self.rows[0]['command'].replace(' -fno-inline-small-functions', '')
+        self.rows[-2]['command'] = self.rows[-2]['command'].replace(' -fno-inline-small-functions', '')
+        with self.assertRaisesRegex(ValueError, 'small-function inlining'):
             self.check_policy()
 
     def test_historical_host_only_profile_remains_inspectable(self):

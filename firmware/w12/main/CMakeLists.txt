@@ -122,6 +122,7 @@ if(PTOB_W12_GNSS_INDICATORS)
     # helpers, without changing SDK/controller options or the fixed slot.
     # Hardware latency and precision require separate qualification.
     target_compile_options(${COMPONENT_LIB} PRIVATE -mno-target-align)
+    set_property(SOURCE "native_g1.cpp" APPEND PROPERTY COMPILE_OPTIONS "-fno-inline-small-functions")
   endif()
 endif()
 
