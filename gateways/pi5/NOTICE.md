@@ -18,6 +18,12 @@ Chrony, linuxptp, PTPd and Tailscale are separately installed packages under
 their own licenses. Use their installed copyright/source notices for binary
 redistribution. Original dashboard and provisioning source remains MIT.
 
+The PIO shadow reader compiles on the target against its separately installed
+Raspberry Pi kernel header `misc/rp1_pio_if.h` (GPL-2.0 WITH Linux-syscall-note).
+No kernel header or driver source is copied here; the offline model in
+`pio/tests/` is original MIT test scaffolding. `pio/source-provenance.json`
+records the original private experiment sources the tools were rewritten from.
+
 `source-provenance.json` records the selected original PToB probe restored from
 its exact image-embedded source. The original code remains MIT. Its existence
 and checksum do not qualify hardware accuracy or precision streaming.

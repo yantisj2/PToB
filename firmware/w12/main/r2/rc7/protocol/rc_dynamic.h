@@ -89,6 +89,10 @@ bool rc7_bind(struct rc7_receiver *, const struct rc7_path *, uint64_t self,
               bool transmitter, uint8_t own_slot, const struct rc5_admission *);
 bool rc7_receive(struct rc7_receiver *, const struct rc7_packet *, uint64_t rx,
                  uint16_t event, uint8_t channel, uint64_t now);
+/* An authenticated report from the current PA owner can complete a saved
+ * physical original but has no RF capture of its own. */
+bool rc7_receive_corrections(struct rc7_receiver *, const struct rc7_packet *,
+                             uint64_t now);
 
 int rc7_capability_encode_tz(uint8_t[148],const struct rc7_control *,const struct r2_group_config *);
 int rc7_capability_decode_tz(struct rc7_control *,const uint8_t *,size_t,const struct r2_group_config *);

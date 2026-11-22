@@ -1,5 +1,22 @@
 # W12 changelog
 
+## 0.2.57 — Forward a replacement grant before its first correction
+
+An established relay can advertise a newly observed authenticated grant while
+its current corrected model can still timestamp a transmit event. The next
+grant does not extend the relay model's authority or change local clock
+permission. A downstream receiver still needs its own physical original and
+matching correction.
+
+## 0.2.56 — Keep the direct GM receive train through short gaps
+
+Use an authenticated GR3 follow-up from the current receive epoch to correct
+its already captured physical original when the follow-up has no timestamp.
+Both signed permissions still limit delivery. In BLE100, keep the current
+direct GM acquisition through up to three seconds of radio silence, within
+the existing corrected-progress and replay bounds. Advancing authenticated
+reports can maintain acquisition during timestamp association gaps.
+
 ## 0.2.55 — Retain relay reception during bounded timing gaps
 
 An RC7 receiver can keep its current periodic acquisition while fresh

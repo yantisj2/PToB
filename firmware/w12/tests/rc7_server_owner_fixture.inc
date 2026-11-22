@@ -26,7 +26,8 @@ bool start_estimated(const uint8_t* p,unsigned n){assert(n==190&&!tx_installed);
 bool prepare_estimated_payload(const uint8_t* p,unsigned n){assert(n==190&&tx_installed);if(queue_busy)return false;prepared.assign(p,p+n);return true;}
 bool pop_estimated(EstimateRecord& r){if(!estimate_queued)return false;estimate_queued=false;
  r={};r.estimated=true;r.tick20=fake_now*20-800;r.channel=estimate_channel;r.observed.selected.event=++estimate_event;
- if(tx_observation_fixture){r.stage=5;r.provenance=tx_estimate::Provenance::ProgrammedHalfSlotAndCsa2;
+ if(tx_observation_fixture){r.stage=5;r.provenance=tx_estimate::Provenance::ProgrammedHalfSlotMean4AndCsa2;
+   for(unsigned i=0;i<4;i++)r.projections20[i]=r.tick20-3+2*i;
    r.observed.before20=fake_now*20;r.anchor.before=fake_now*20-20;r.anchor.after=fake_now*20;
    r.observed.kind=0x12345;r.anchor.half_slots=0x12345;r.anchor.half_us=12;}
  std::memcpy(r.observed.selected.data,pa_wire.data(),190);return true;}
@@ -444,7 +445,7 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
      v12::fixture_log_status.capture_active=true;v12::fixture_log_status.capture_id=11;
      for(unsigned i=0;i<15;i++){fake_now+=100;estimate_queued=true;v12::relay_poll(fake_now,false);}
      assert(estimate_event==16&&count()==1);const auto q=last();const auto correction=v12::relay_map.sent[0];
-     assert(q.length==184&&q.bytes[0]==1&&q.bytes[1]==1&&q.bytes[2]==12&&q.bytes[3]==5);
+     assert(q.length==184&&q.bytes[0]==1&&q.bytes[1]==2&&q.bytes[2]==12&&q.bytes[3]==5);
      assert(le(q.bytes+4,2)==16&&le(q.bytes+8,4)==correction.publication&&le(q.bytes+12,4)==correction.generation);
      assert(le(q.bytes+44,8)==v12::provision.identity&&le(q.bytes+52,8)==44&&le(q.bytes+60,8)==11&&le(q.bytes+68,8)==22);
      assert(le(q.bytes+76,8)==fake_now*20-800&&le(q.bytes+84,8)==fake_now*20&&le(q.bytes+92,8)==fake_now*20-20&&le(q.bytes+100,8)==fake_now*20);
@@ -460,7 +461,8 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
      assert(count()==61&&v12::relay_tx_capture_left==59);
      unsigned companions=0;
      for(const auto& row:v12::diagnostic_records)if(row.kind==24){
-       ++companions;assert(row.length==128&&row.bytes[0]==3);
+       ++companions;assert(row.length==160&&row.bytes[0]==4);
+       for(unsigned i=0;i<4;i++)assert(le(row.bytes+128+8*i,8)==le(row.bytes+56,8)-3+2*i);
        assert(le(row.bytes+124,4)==uint32_t(map.receiver_phase_ns));
        const unsigned offset=which=="provisional-output"?47000:0;
        const unsigned applied=offset?offset:40000;

@@ -41,6 +41,7 @@ struct FakeDevice {
  struct {WriteClear val;}int_clr;
  struct {bool capn_en=false;}cap_chn_cfg[3];
 };
+using mcpwm_dev_t=FakeDevice;
 inline FakeDevice fake_device;
 inline void fake_clear(uint32_t x){assert(x==(1u<<29)||x==(3u<<27));if((x==(1u<<29)&&fake_clear_ok)||(x==(3u<<27)&&fake_radio_clear_ok))fake_device.int_raw.val&=~x;}
 struct FakeHal {FakeDevice* dev=&fake_device;};struct FakeGroup {int group_id=1;FakeHal hal;};

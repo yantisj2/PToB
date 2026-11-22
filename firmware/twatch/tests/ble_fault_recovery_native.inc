@@ -33,6 +33,27 @@ int main(int argc,char** argv){
  v12::sync_identity=v12::joined_peer=501;v12::joined_boot=601;
  v12::sync_address=v12::sync_owner_address=v12::canonical(501);
  v12::synced=true;v12::sync_handle=9;
+ if(which=="terminate-already-lost"||which=="terminate-no-loss-event"){
+  v12::sync_capture_epoch=77;
+  sync_terminate_error=BLE_HS_HCI_ERR(0x0c);
+  v12::cancel_sync(fake_now);const auto deadline=v12::sync_drain_until;
+  pump_cleanup();
+  assert(!v12::fault&&v12::synced&&v12::sync_terminating&&v12::sync_handle==9);
+  assert(v12::sync_drain_until==deadline&&deadline==fake_now+2000000);
+  ble_gap_event lost{};lost.type=BLE_GAP_EVENT_PERIODIC_SYNC_LOST;
+  lost.periodic_sync_lost.sync_handle=9;
+  v12::gap(&lost,reinterpret_cast<void*>(uintptr_t(76)));
+  assert(v12::synced&&v12::sync_terminating);
+  if(which=="terminate-already-lost"){
+   fake_now+=25000;
+   v12::gap(&lost,reinterpret_cast<void*>(uintptr_t(77)));
+   assert(!v12::fault&&!v12::synced&&!v12::sync_terminating&&v12::sync_handle==v12::None);
+  }else{
+   fake_now=deadline;v12::active_poll(fake_now);
+   assert(v12::fault&&v12::sync_handle==9&&v12::first_fault_site==5);
+  }
+  return 0;
+ }
  uint8_t expected_reason=v12::WatchFaultApi;
  if(which=="epoch"||which=="epoch-failed"||which=="sid"||which=="interval"||which=="address"||which=="adopt"){
   v12::anchor={true,501,601,UINT64_C(1700000000000000)+fake_now,fake_now,fake_now+1500000,2,3,160000};

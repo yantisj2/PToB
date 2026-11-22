@@ -37,8 +37,11 @@ struct Model {
  // Receiver evidence has its own authority/freshness, independent of clock mode.
  uint64_t rms_sampled_us=0,rms_until_us=0,hold_sampled_us=0,hold_until_us=0;
  Source rms_source=Source::None;
+ Source ble_rx=Source::None;
+ uint64_t ble_rx_sampled_us=0,ble_rx_until_us=0;
+ const char* ble_rx_name=nullptr; // Immutable display registry entry.
  calendar::Snapshot calendar{};
- int16_t source_rssi=-127;
+ int16_t source_rssi=-127,ble_rx_rssi=-127;
  double signal_position=0,tide_position=0;
  SolarPosition solar_clock{};
  int16_t tz_minutes=0,battery=-1;uint16_t tz_id=0;
@@ -56,6 +59,9 @@ inline bool shadow_comparison_allowed(const Model& m,uint64_t now){
 inline bool metric_fresh(uint64_t sampled,uint64_t until,uint64_t now){
  return now>=sampled&&now-sampled<250000&&now<until;
 }
+inline bool ble_source(Source source){
+ return source==Source::BLE||source==Source::RC1||source==Source::RC2;
+}
 inline bool receiver_rms_current(const Model& m,uint64_t now){
  if(m.rms_ns==UINT32_MAX)return false;
  if(m.rms_until_us)return metric_fresh(m.rms_sampled_us,m.rms_until_us,now);
@@ -63,7 +69,7 @@ inline bool receiver_rms_current(const Model& m,uint64_t now){
 }
 inline Source rms_receiver(const Model& m){
  if(m.rms_source!=Source::None)return m.rms_source;
- return m.source==Source::BLE||m.source==Source::RC1||m.source==Source::RC2?Source::BLE:m.source==Source::LOR?Source::LOR:Source::None;
+ return ble_source(m.source)||m.source==Source::LOR?m.source:Source::None;
 }
 void rms_text(char* out,unsigned size,uint32_t ns);
 inline bool sampled_hold(const Model& m,uint64_t now){
@@ -72,10 +78,15 @@ inline bool sampled_hold(const Model& m,uint64_t now){
   (!m.until_us||metric_fresh(m.sampled_us,m.until_us,now))&&
   (m.source==Source::BLE||m.source==Source::RC1||m.source==Source::RC2);
 }
-inline Source receiver_source(const Model& m,bool current){
- if(!current||m.holding)return Source::None;
- switch(m.source){case Source::BLE:case Source::RC1:case Source::RC2:return Source::BLE;
- case Source::LOR:return Source::LOR;case Source::RC9:return Source::RC9;default:return Source::None;}
+inline bool ble_rx_current(const Model& m,uint64_t now){
+ return ble_source(m.ble_rx)&&metric_fresh(m.ble_rx_sampled_us,m.ble_rx_until_us,now);
+}
+inline Source receiver_source(const Model& m,uint64_t now,bool clock_current){
+ if(ble_rx_current(m,now))return m.ble_rx;
+ return clock_current&&!m.local_time&&!m.holding?m.source:Source::None;
+}
+inline int16_t receiver_rssi(const Model& m,uint64_t now){
+ return ble_rx_current(m,now)?m.ble_rx_rssi:m.source_rssi;
 }
 // Presentation-only wall-clock continuity. Never feeds a timing source, PLL,
 // admission, watchdog or precision metric. Offline time is explicitly HOLD.

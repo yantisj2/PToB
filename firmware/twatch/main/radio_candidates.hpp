@@ -18,7 +18,7 @@ inline void fill_ble_candidate(Candidate& c,const v12::R2Status& s,const Display
  if(s.rc7_bound&&w.source==Source::None)w.time_valid=false;
  w.locked=following&&n30::ble_locked(s,now)&&d.r2_relative_lock;
  w.rms_ns=following&&s.g1_clock_model.tick&&now<s.g1_corrected_until_us?d.rms_ns:UINT32_MAX;
- w.rms_sampled_us=w.sampled_us;w.rms_until_us=std::min(w.until_us,s.g1_corrected_until_us);w.rms_source=Source::BLE;
+ w.rms_sampled_us=w.sampled_us;w.rms_until_us=std::min(w.until_us,s.g1_corrected_until_us);w.rms_source=w.source;
  w.hold_sampled_us=w.sampled_us;w.hold_until_us=w.until_us;
  w.hold_valid=following&&hold.ready&&hold.trials>=EmpiricalHoldover::Minimum&&hold.duration_ms;
  w.hold_ms=hold.duration_ms;w.hold_trials=hold.trials;w.hold_lower=hold.lower_bound;
@@ -49,6 +49,10 @@ inline void fill_lora_candidate(Candidate& c,const n30_lora_view& l,uint64_t now
 // Presentation only: prefer a current BLE fit even while LoRa supplies time.
 // Lock qualification is deliberately separate from displaying a finite fit.
 inline void receiver_metrics(Model& out,const Candidate& ble,const Candidate& lora,uint64_t now){
+ const auto& rx=ble.clock;
+ out.ble_rx=ble.fresh&&metric_fresh(rx.sampled_us,rx.until_us,now)?rx.source:Source::None;
+ out.ble_rx_sampled_us=rx.sampled_us;out.ble_rx_until_us=rx.until_us;
+ out.ble_rx_rssi=rx.source_rssi;
  const Model* metric=ble.fresh&&receiver_rms_current(ble.clock,now)?&ble.clock:
   lora.fresh&&receiver_rms_current(lora.clock,now)?&lora.clock:nullptr;
  out.rms_ns=metric?metric->rms_ns:UINT32_MAX;out.rms_source=metric?rms_receiver(*metric):Source::None;

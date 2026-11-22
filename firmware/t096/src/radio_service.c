@@ -503,22 +503,31 @@ static int generic_decode(struct r2_precision_packet *out,const uint8_t *ad,size
  return 0;
 }
 static int generic_encode(uint8_t ad[190],const struct r2_precision_packet *p){
- /* Same V14 policy as the relay owner: immutable source deadline plus the
-  * operator's150ms serving margin; no187.5ms envelope/correction churn. */
- if(p->expires_ns>INT64_MAX-150000000)return -EOVERFLOW;
- uint64_t permit=p->expires_ns+150000000;
- bool restriction=generic_origin.boot==p->boot&&generic_origin.source_epoch==p->source_epoch&&
-  generic_origin.frame_ns==generic_frame&&p->created_ns>=generic_origin.created_ns&&
-  p->created_ns<generic_origin.expires_ns&&permit<generic_origin.expires_ns;
+ /* RC2 needed up to 623ms from grant issue to a matched correction during
+  * ordinary reception. Reserve another two 62.5ms advertising events when a
+  * fresh physical source can roll the grant. The signed grace neither keeps
+  * the GM source live nor changes the receiver's physical age limits. */
+ const uint64_t renew_below_ns=750000000,serving_margin_ns=250000000;
+ const uint64_t max_lifetime_ns=1650000000;
+ if(p->expires_ns<=p->created_ns)return -ESTALE;
+ if(p->expires_ns>INT64_MAX-serving_margin_ns||p->created_ns>INT64_MAX-max_lifetime_ns)
+  return -EOVERFLOW;
+ uint64_t permit=p->expires_ns+serving_margin_ns;
+ bool same_origin=generic_origin.boot==p->boot&&generic_origin.source_epoch==p->source_epoch&&
+  generic_origin.frame_ns==generic_frame&&generic_origin.utc_offset_ns==p->utc_offset_ns&&
+  p->created_ns>=generic_origin.created_ns&&p->created_ns<generic_origin.expires_ns;
+ bool restriction=same_origin&&permit<generic_origin.expires_ns;
  if(restriction){
   /* A tighter source/control deadline narrows the existing signed scope;
    * do not discard physical corrections for sub-microsecond projection drift. */
   generic_origin.expires_ns=permit;
   int rc=r2_group_origin_sign3(generic_proof,&generic_origin,&enrollment.group,enrollment.identity);if(rc)return rc;
- }else if(!generic_origin.boot||generic_origin.boot!=p->boot||generic_origin.source_epoch!=p->source_epoch||
-    generic_origin.frame_ns!=generic_frame||p->created_ns<generic_origin.created_ns||
-    p->created_ns>=generic_origin.expires_ns||permit<generic_origin.expires_ns||
-    (generic_origin.expires_ns-p->created_ns<=500000000&&permit>generic_origin.expires_ns)){
+ }else if(!same_origin||(generic_origin.expires_ns-p->created_ns<=renew_below_ns&&
+                        p->expires_ns>generic_origin.expires_ns)){
+  /* Require the underlying source deadline to advance past the old signed
+   * grant. Repeated publications and projection rounding cannot renew it. */
+  const uint64_t ceiling=p->created_ns+max_lifetime_ns;
+  if(permit>ceiling)permit=ceiling;
   generic_origin=(struct r2_relay_origin){p->root,(p->root+1)%4,p->boot,p->source_epoch,
    p->created_ns,permit,generic_frame,p->utc_offset_ns,0,0};
   int rc=r2_group_origin_sign3(generic_proof,&generic_origin,&enrollment.group,enrollment.identity);if(rc)return rc;
@@ -529,7 +538,8 @@ static int generic_encode(uint8_t ad[190],const struct r2_precision_packet *p){
  for(unsigned i=0;i<p->count;i++){
   const struct r2_precise_correction *c=&p->correction[i];
   if(!generic_frame||c->ticks>UINT64_MAX/125||c->ticks*125/2<generic_origin.created_ns||
-     c->ticks*125/2>=generic_origin.expires_ns||c->expires_ns>INT64_MAX-150000000||c->expires_ns+150000000<generic_origin.expires_ns)continue;
+     c->ticks*125/2>=generic_origin.expires_ns||c->expires_ns>INT64_MAX-serving_margin_ns||
+     c->expires_ns+serving_margin_ns<generic_origin.expires_ns)continue;
   /* Source-clock revisions qualify each captured sample upstream. GR route
    * generation fences this transport train, including count-zero envelopes. */
   q.correction[q.count++]=(struct r2_relay_correction){c->publication,c->event,c->channel,c->ticks,p->train};

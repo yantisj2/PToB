@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "scope": "DERIVED_RC7_CORRECTION_RECEIVE_EXTENSION_NO_WIRE_CHANGE",
+  "base_time_zone_contract_sha256": "0b59149f20822152c2f9348f932cf3e9645df5e3cf6dff2cce23820635197532",
+  "base_source_files": {
+    "main/r2/rc7/protocol/rc_dynamic.c": "3ba864290164f6b358a9cc2283b55a31dcdb92cccc45451d33d5a4325593a9cc",
+    "main/r2/rc7/protocol/rc_dynamic.h": "e5548c7b5908b7907b2e3d72c49a9e1f19d3d5da245085fef166b7488c12d471"
+  },
+  "source_files": {
+    "main/r2/rc7/protocol/rc_dynamic.c": "a0d99c120083e68e3919b77b7861b36778007df27d52e9464e3cb60e49995b01",
+    "main/r2/rc7/protocol/rc_dynamic.h": "7c8201288c75330ad847f2e3430a5ada423c6c097ab73cf12dee12b77057316a"
+  }
+}

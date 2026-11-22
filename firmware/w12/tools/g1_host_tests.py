@@ -27,6 +27,13 @@ def verify_sources():
         for n,h in e['base_source_files'].items():assert expected[n]==h,n
         assert e['legacy_uncertainty_limit_us']==100000 and e['maximum_receiver_local_uncertainty_us']==200000 and e['exchange_TTL_us']==250000
         expected.update(e['source_files'])
+    carrier=json.loads((APP/'contracts/rc7_correction_carrier_v1.json').read_text())
+    assert carrier['schema']==1 and carrier['scope']=='DERIVED_RC7_CORRECTION_RECEIVE_EXTENSION_NO_WIRE_CHANGE'
+    assert carrier['base_time_zone_contract_sha256']==sha(APP/'contracts/time_zone_v1.json')
+    assert set(carrier['source_files'])==set(carrier['base_source_files'])=={
+        'main/r2/rc7/protocol/rc_dynamic.c','main/r2/rc7/protocol/rc_dynamic.h'}
+    for n,h in carrier['base_source_files'].items():assert expected[n]==h,n
+    expected.update(carrier['source_files'])
     for n,h in expected.items():assert sha(APP/n)==h,n
     assert sha(APP/'contracts/g1_upstream_field_profile.md')==m['upstream_field_profile_sha256']
     assert m['capabilities']==m['control']==0

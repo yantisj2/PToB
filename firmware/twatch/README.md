@@ -53,10 +53,11 @@ and screen-use tracking, not a current measurement or battery-life estimate.
 
 BLE is preferred, with LoRa receiving in parallel when enabled. **HOLD** means
 the watch is keeping time from its last valid clock; it can continue until reboot,
-but its accuracy is unknown. **BLE RMS** shows a fresh BLE receiver fit whenever
-available, including during acquisition; **LOR RMS** is the fallback. The label
-identifies the receiver independently of the clock SOURCE and PLL status. Values
-use ns, us, ms or s without hiding large fits. Expired or missing evidence stays
+but its accuracy is unknown. **RX SRC** shows the fresh BLE source when received,
+with its device alias when available. **BLE RMS**, **RC1 RMS** and **RC2 RMS**
+identify a fresh receiver fit on that path, including during acquisition.
+**LOR RMS** is the fallback. The Digital face shows clock status separately in
+the **PLL** field. RMS uses ns, us, ms or s. Expired or missing evidence stays
 `--`. **BLE P99** is a sampled sub-1 µs hold-duration statistic for the BLE
 receiver, not a prediction of the common clock’s holdover accuracy. Neither
 metric certifies UTC accuracy. Shadow shows receiver RMS in its header and keeps

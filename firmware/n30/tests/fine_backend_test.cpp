@@ -27,6 +27,15 @@ int main(){
  assert(!window_owned&&active&&production_owned&&!empty_window.lease&&!empty_window.id&&!empty_window.count&&!empty_window.sealed);
  assert(empty_window.active&&empty_window.current_incarnation==incarnation&&empty_window.hz==80000000);
  const auto origin=uint64_t(first_raw32);uint64_t current20=0;assert(n30_fine_backend_current(&current20)&&current20>=1000000);
+ uint64_t before20=0,after20=0;uint32_t slots=0,half_us=0;
+ assert(n30_fine_backend_tx_bracket(&before20,&after20,&slots,&half_us,[](uint32_t* s,uint32_t* h){
+  advance(2);*s=0x12345;*h=13;
+ }));
+ assert(before20-current20==20&&after20-before20==60&&slots==0x12345&&half_us==13);
+ assert(!n30_fine_backend_tx_bracket(&before20,&after20,&slots,&half_us,[](uint32_t* s,uint32_t* h){
+  *s=0;*h=625;
+ }));
+ assert(!before20&&!after20&&active&&!error);
  v12::periodic_rx::Stamp missing{};assert(n30_fine_backend_receive(missing)==0&&active&&!error);
  const auto center=origin+800000;advance(12000);edge(0,center-10000,0);edge(0,center+125440,1);
  v12::periodic_rx::Stamp stamp{};stamp.tick20=1199920;stamp.radio_extra_us=4;stamp.available20=current20;stamp.epoch=1;stamp.sequence=1;stamp.actual=stamp.association_observed=stamp.radio_reference_applied=stamp.radio_reference_valid=true;stamp.map_enclosure_ns=0;stamp.phy=0;stamp.pdu_length=191;

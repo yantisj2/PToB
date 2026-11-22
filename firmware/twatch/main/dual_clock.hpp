@@ -77,17 +77,19 @@ inline bool strict_lora(const n30_lora_view& v,uint64_t now){
   v.request_generation&&v.capture_epoch&&v.model_epoch==v.capture_epoch&&v.sampled_us&&
   now>=v.sampled_us&&now-v.sampled_us<250000&&now<v.until_us&&v.emitter&&v.emitter_boot&&v.root&&v.root_boot;
 }
-enum class Mode:uint8_t {Unsynced,Ble,LoRa,Hold};
-inline const char* mode_name(Mode m){switch(m){case Mode::Ble:return "BLE_FINE";case Mode::LoRa:return "LORA_COARSE";case Mode::Hold:return "HOLD";default:return "UNSYNCED";}}
+enum class Mode:uint8_t {Unsynced,Ble,LoRa,Hold,BleCoarse};
+inline bool ble_mode(Mode m){return m==Mode::Ble||m==Mode::BleCoarse;}
+inline const char* mode_name(Mode m){switch(m){case Mode::Ble:return "BLE_FINE";case Mode::BleCoarse:return "BLE_COARSE";case Mode::LoRa:return "LORA_COARSE";case Mode::Hold:return "HOLD";default:return "UNSYNCED";}}
 struct Observation {
- uint64_t tick=0,utc_ns=0,until=0,scope=0,id=0,domain=0;
+ uint64_t tick=0,utc_ns=0,until=0,scope=0,id=0,domain=0,rc2_binding=0;
  uint32_t enclosure_ns=UINT32_MAX;double rate_ppb=0;
- bool eligible=false,calibrated=false;
+ bool eligible=false,calibrated=false,coarse=false,rc2=false;
  bool live(uint64_t now)const{return eligible&&scope&&id&&domain&&tick&&tick<=now&&now<until&&utc_ns&&
   utc_ns<=uint64_t(INT64_MAX)&&enclosure_ns!=UINT32_MAX&&std::isfinite(rate_ppb)&&std::abs(rate_ppb)<=50000;}
 };
 struct ClockView {
  uint64_t tick=0,utc_ns=0,instance=0,domain=0,holdover_age_us=0,updates=0,rejected=0,sampled_us=0;
+ uint64_t holdover_entries=0,holdover_total_us=0;
  double rate_ppb=0;uint32_t uncertainty_floor_ns=UINT32_MAX;
  Mode mode=Mode::Unsynced;bool valid=false,authoritative=false,fine=false,enabled=false,calibrated=false;
 };
@@ -98,8 +100,12 @@ class Clock {
  uint64_t instance_=0,domain_=0,tick_=0,ns_=0,last_live_=0,updates_=0,rejected_=0,permission_=0;
  uint64_t ids_[2]{},scopes_[2]{},domains_[2]{},ble_since_=0,ble_last_=0,qual_scope_=0,qual_domain_=0,qual_id_=0;
  uint64_t coarse_last_=0;uint8_t selected_=2;
+ uint64_t holdover_entries_=0,holdover_ticks_=0;
+ uint64_t fine_rc2_binding_=0;
+ static constexpr uint64_t Rc2CoastTicks=UINT64_C(250000)*20;
  double rate_=0,phase_=0,fraction_=0;Mode mode_=Mode::Unsynced;bool enabled_=false,fault_=false,calibrated_=false;
- static double slew(Mode m){return m==Mode::LoRa?5000:50000;}
+ static double slew(Mode m){return m==Mode::LoRa||m==Mode::BleCoarse?5000:50000;}
+ void enter_hold(){if(mode_!=Mode::Hold)++holdover_entries_;mode_=Mode::Hold;phase_=0;}
  bool segment(uint64_t tick){
   if(!tick_||tick<tick_||tick-tick_>UINT64_C(86400)*20000000)return false;
   const double dt=double(tick-tick_)/20000000;
@@ -111,12 +117,13 @@ class Clock {
   if(adjust<0&&nominal<uint64_t(-adjust))return false;
   const auto elapsed=adjust<0?nominal-uint64_t(-adjust):nominal+uint64_t(adjust);
   if(ns_>uint64_t(INT64_MAX)-elapsed)return false;
+  if(mode_==Mode::Hold)holdover_ticks_+=tick-tick_;
   ns_+=elapsed;phase_-=applied;tick_=tick;return true;
  }
  bool advance(uint64_t tick){
-  if((mode_==Mode::Ble||mode_==Mode::LoRa)&&permission_&&tick>=permission_){
+  if((ble_mode(mode_)||mode_==Mode::LoRa)&&permission_&&tick>=permission_){
    if(tick_ < permission_&&!segment(permission_))return false;
-   mode_=Mode::Hold;phase_=0;last_live_=permission_;
+   enter_hold();last_live_=permission_;
   }
   return segment(tick);
  }
@@ -125,10 +132,11 @@ class Clock {
  ClockView view(uint64_t tick)const {
   auto copy=*this;ClockView v;v.instance=instance_;v.domain=domain_;v.tick=tick;v.enabled=enabled_;
   v.updates=updates_;v.rejected=rejected_;v.mode=mode_;v.rate_ppb=rate_;
-  if(!fault_&&tick_&&copy.advance(tick)){v.valid=true;v.utc_ns=copy.ns_;v.mode=copy.mode_;v.authoritative=copy.mode_==Mode::Ble||copy.mode_==Mode::LoRa;
+  if(!fault_&&tick_&&copy.advance(tick)){v.valid=true;v.utc_ns=copy.ns_;v.mode=copy.mode_;v.authoritative=ble_mode(copy.mode_)||copy.mode_==Mode::LoRa;
    v.fine=copy.mode_==Mode::Ble;v.calibrated=v.authoritative&&copy.calibrated_;
    v.uncertainty_floor_ns=!v.calibrated?UINT32_MAX:v.fine?50:copy.mode_==Mode::LoRa?10000:UINT32_MAX;
    if(copy.mode_==Mode::Hold&&tick>=copy.last_live_)v.holdover_age_us=(tick-copy.last_live_)/20;}
+  v.holdover_entries=copy.holdover_entries_;v.holdover_total_us=copy.holdover_ticks_/20;
   return v;
  }
  ClockView update(uint64_t tick,uint64_t domain,const Observation& ble,const Observation& lora){
@@ -144,22 +152,30 @@ class Clock {
   if(ble_last_&&tick-ble_last_>10000000){ble_since_=0;ble_last_=0;}
   if(b){if(qual_scope_!=ble.scope||qual_domain_!=ble.domain){ble_since_=tick;ble_last_=0;qual_id_=0;qual_scope_=ble.scope;qual_domain_=ble.domain;}
    if(ble.id>qual_id_){if(!ble_since_)ble_since_=tick;ble_last_=tick;qual_id_=ble.id;}}
-  const bool return_ready=!tick_||mode_==Mode::Ble||(b&&ble_since_&&tick>=ble_since_&&tick-ble_since_>=2000000&&ble_last_&&tick-ble_last_<10000000);
-  // The receiver has already authenticated and qualified its model. On return,
-  // require100ms of advancing physical observations, not an additional30s wait.
+  // Resume a recent, unchanged RC2 source as soon as it provides a new,
+  // eligible physical original. A handover or prolonged outage still dwells.
+  const bool resume_rc2=b&&ble.rc2&&mode_==Mode::Hold&&selected_==0&&
+    ble.scope==scopes_[0]&&ble.domain==domains_[0]&&ble.id>ids_[0]&&last_live_&&tick-last_live_<30000000;
+  const bool return_ready=!tick_||ble_mode(mode_)||resume_rc2||
+    (b&&ble_since_&&tick>=ble_since_&&tick-ble_since_>=2000000&&ble_last_&&tick-ble_last_<10000000);
   // Calibration describes applicability of a measured offset, never admission.
-  const Observation* chosen=b&&return_ready?&ble:l?&lora:nullptr;
-  if(!chosen){if(tick_){mode_=Mode::Hold;phase_=0;}return view(tick);}
-  calibrated_=chosen->calibrated;
-  const unsigned channel=chosen==&ble?0:1;const auto next=channel?Mode::LoRa:Mode::Ble;
+  // A brief correction gap on the same admitted train must not steer the
+  // trained BLE clock toward a coarse LoRa phase. Coast without authority.
+  const bool coast_rc2=!b&&selected_==0&&fine_rc2_binding_&&ble.rc2_binding==fine_rc2_binding_&&
+    last_live_&&tick-last_live_<Rc2CoastTicks;
+  const Observation* chosen=b&&return_ready?&ble:l&&!coast_rc2?&lora:nullptr;
+  if(!chosen){if(tick_)enter_hold();return view(tick);}
+  calibrated_=chosen->calibrated&&!chosen->coarse;
+  const unsigned channel=chosen==&ble?0:1;const auto next=channel?Mode::LoRa:chosen->coarse?Mode::BleCoarse:Mode::Ble;
   // A changed context starts a new observation sequence, with fresh receiver
   // admission and explicit calibration applicability, never old permissions.
   const bool new_scope=scopes_[channel]!=chosen->scope||domains_[channel]!=chosen->domain;
   const bool handover=selected_!=channel;
-  if(!new_scope&&chosen->id<ids_[channel]){++rejected_;mode_=Mode::Hold;phase_=0;return view(tick);}
+  if(!new_scope&&chosen->id<ids_[channel]){fine_rc2_binding_=0;++rejected_;enter_hold();return view(tick);}
   const double age=double(tick-chosen->tick)/20000000;
   const double target=tick_?double(int64_t(chosen->utc_ns)-int64_t(ns_))+double(tick-chosen->tick)*50+chosen->rate_ppb*age:0;
-  if(tick_&&(!std::isfinite(target)||std::abs(target)>1e9)){++rejected_;mode_=Mode::Hold;phase_=0;return view(tick);}
+  if(tick_&&(!std::isfinite(target)||std::abs(target)>1e9)){fine_rc2_binding_=0;++rejected_;enter_hold();return view(tick);}
+  fine_rc2_binding_=next==Mode::Ble?chosen->rc2_binding:0;
   if(!new_scope&&chosen->id==ids_[channel]){
    // A withheld map cancels steering while authority is absent. On a fresh
    // valid projection, resume toward that same model without scoring another

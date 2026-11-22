@@ -68,6 +68,35 @@ void pair(Rc7Client& c,const Sample& p,uint32_t pub,const r2_group_config& g,uin
  auto follow=stamp(p.available20-20,p.available20,pub+1,uint16_t(p.event+1),uint8_t((p.channel+1)%37),epoch);
  assert(c.receive(decoded,follow,p.available20));assert(c.completed.stamp.tick20==p.original20);
 }
+void correction_without_carrier_capture(){
+ const auto g=group();auto c=bound(g);const auto& p=Samples[0];
+ auto q=original_packet(p,11,g);uint8_t wire[190];rc7_packet decoded{};
+ const auto original=stamp(p.original20,p.original20+20,11,p.event,p.channel);
+ assert(!rc7_encode(wire,&q,&c.receiver.path,&g));assert(!rc7_decode(&decoded,wire,190,&c.receiver.path,&g));
+ assert(!c.receive(decoded,original,original.available20));
+ q.publication=12;q.count=1;q.correction[0]={11,p.event,p.channel,7,p.age_us,p.parent_ns,UINT32_MAX};
+ assert(!rc7_encode(wire,&q,&c.receiver.path,&g));wire[174]^=1;
+ assert(rc7_decode(&decoded,wire,190,&c.receiver.path,&g));wire[174]^=1;
+ assert(!rc7_decode(&decoded,wire,190,&c.receiver.path,&g));
+ const auto current=c.local_epoch;
+ auto empty=bound(g);empty.local_epoch=current;
+ assert(!empty.receive(decoded,{},p.available20,current));
+ assert(!c.receive(decoded,{},p.available20));
+ assert(!c.receive(decoded,{},p.available20,current+1));
+ assert(!c.receive(decoded,{},p.original20+5000100,current));
+ auto expired=c;
+ expired.receiver.clock.admission.root_hi_ns=decoded.origin.expires;
+ assert(!expired.receive(decoded,{},p.available20,current));
+ auto mismatch=decoded;++mismatch.correction[0].event;
+ assert(!c.receive(mismatch,{},p.available20,current));
+ const auto* completed=c.receive(decoded,{},p.available20,current);
+ assert(completed&&completed->stamp.tick20==original.tick20&&completed->publication==11);
+ assert(!c.receiver.clock.reference.followup_rx);
+ assert(!c.receive(decoded,{},p.available20,current));
+ for(const auto& pending:c.receiver.clock.pending)assert(!pending.used);
+ Clock clock;
+ assert(clock.receive_admitted_rc7(c,p.available20,p.now_us,anchor(),g).kind==Clock::Rc7Kind::Mapped);
+}
 struct Seed {r2_group_config g=group();G1Anchor a=anchor();Rc7Client c=bound(g);Clock clock{};
  Seed(){pair(c,Samples[0],11,g);const auto u=clock.receive_admitted_rc7(c,Samples[0].available20,Samples[0].now_us,a,g);
   assert(u.kind==Clock::Rc7Kind::Mapped);uint64_t utc=0;assert(clock.finalize(Samples[0].available20)&&clock.deliver(Samples[0].available20,Samples[0].now_us,utc));c.utc_known=true;}
@@ -86,6 +115,7 @@ Clock direct_clock_seed(){Clock clock;const auto& f=Samples[0];r2_relay_packet p
 }
 int run_model(){
  static_assert(sizeof(Clock)==1864,"permission correction must stay in the fixed clock RAM cap");
+ correction_without_carrier_capture();
  Seed base;const auto original_hold=Rc7PermissionInspect::mapped_hold(base.clock),old_until=base.clock.until();
  const auto immutable_original=base.clock.original20();assert(Samples[1].now_us>old_until);
  pair(base.c,Samples[1],13,base.g);auto before=base.clock;
@@ -103,7 +133,7 @@ int run_model(){
  const auto good_clock=base.clock;auto duplicate=base.clock;
  assert(duplicate.receive_admitted_rc7(base.c,Samples[1].available20,Samples[1].now_us,base.a,base.g).kind==Clock::Rc7Kind::Refused);
  assert(duplicate.until()==good_clock.until());
- std::vector<std::string> cases={"mapped","permission-only-exact-model-unchanged","duplicate-reference","nonzero-map-generation-independent-of-train"};
+ std::vector<std::string> cases={"mapped","permission-only-exact-model-unchanged","duplicate-reference","nonzero-map-generation-independent-of-train","unstamped-carrier-only-completes-live-saved-original"};
  auto negative=[&](const char* name,auto change){auto test=Seed{};pair(test.c,Samples[1],13,test.g);uint64_t available=Samples[1].available20,now=Samples[1].now_us;
   change(test,available,now);const auto old=test.clock.prediction();const auto deadline=test.clock.until();
   assert(test.clock.receive_admitted_rc7(test.c,available,now,test.a,test.g).kind==Clock::Rc7Kind::Refused);

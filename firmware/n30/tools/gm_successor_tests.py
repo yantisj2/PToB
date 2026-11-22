@@ -44,8 +44,15 @@ def main():
  for case in ('withdraw','yield','switchover','loss','fallback','pin','relay-only','bad-mac','bad-address','scan'):run([out/'native',case],'native-'+case)
  if a.tz:
   for case in ('tz','tz-updates'):run([out/'native',case],'native-'+case)
- if not a.w12:
-  for case in ('dual-coupled','handoff-join','handoff-clock-step','ble-off','permission-gap-parent','startup-unusable','startup-slow','startup-slow-expired','startup-slow-short','startup-slow-mac','direct-followup-no-stamp','direct-followup-two-grants','direct-followup-expired','direct-followup-retired-owner','direct-followup-bad-mac','direct-followup-no-original'):run([out/'native',case],'native-'+case)
+ followups=('direct-followup-no-stamp','direct-followup-two-grants','direct-followup-expired',
+            'direct-followup-retired-owner','direct-followup-bad-mac','direct-followup-no-original')
+ if a.w12:
+  run([cxx,'-std=c++20',*flags,*native_flags,'-DPTOB_W12_BLE_RECOVERY=1',out/'successor.cpp',*objects,'-o',out/'w12-receiver'],'w12-receiver-build')
+  for case in (*followups, 'direct-followup-owner-gap', 'direct-followup-owner-duplicate',
+               'direct-followup-owner-wrong-epoch'):
+   run([out/'w12-receiver',case],'w12-'+case)
+ else:
+  for case in ('dual-coupled','handoff-join','handoff-clock-step','ble-off','permission-gap-parent','startup-unusable','startup-slow','startup-slow-expired','startup-slow-short','startup-slow-mac',*followups):run([out/'native',case],'native-'+case)
   for case in ('startup','stall','progress','busy','off','fault','absence','pin','relay-only','drain-failure'):
    run([out/'native','ble-acquisition-'+case],'native-ble-acquisition-'+case)
  (out/'receipt.json').write_text(json.dumps({'status':'PASS','checks':records,'native_source_sha256':sha(W12/'main/native_g1.cpp'),'policy_sha256':sha(W12/'main/g1_gm_successor.hpp'),'wire_revision':3,'target':'W12' if a.w12 else 'N30','hardware_access':False,'precision':'UNQUALIFIED'},indent=2)+'\n')

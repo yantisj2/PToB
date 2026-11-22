@@ -63,7 +63,26 @@ void relay_permission_gap_case(const std::string& which,uint64_t until){
   v12::parent_selection.tick(fake_now,true,false);
   const auto progress=relay.progress_at,lease=relay.lease_until;
   fake_now=until+v12::G1Anchor::RebootstrapGapUs;
-  if(!which.ends_with("-rx-silence"))v12::parent_selection.delivered(5,10,fake_now-1);
+  if(which.find("-unmapped-")!=std::string::npos){
+#ifdef PTOB_N30
+   const auto& path=relay.receiver.path;
+   rc7_packet packet{};
+   packet.origin={501,601,2,fake_now*1000-1000000000,fake_now*1000+650000000,INT64_C(1700000000000000000),62500000,0,0};
+   packet.sender=777;packet.boot=877;packet.train=packet.epoch=5;packet.publication=10;
+   packet.depth=path.depth;packet.slot=path.node[path.depth].slot;
+   assert(!rc7_origin_sign(packet.proof,&packet.origin,&v12::provision.group));
+   v12::Periodic row{};row.identity=777;row.length=190;
+   v12::sync_capture_epoch=9;row.signal_epoch=which.ends_with("-epoch")?8:9;
+   assert(!rc7_encode(row.bytes,&packet,&path,&v12::provision.group));
+   const auto receive=[&](){row.at=fake_now;assert(v12::periodic.push(row));v12::periodic_poll(fake_now);};
+   if(which.ends_with("-duplicate")){
+    fake_now-=v12::Rc7Client::PeriodicSilenceUs;receive();fake_now+=v12::Rc7Client::PeriodicSilenceUs;
+   }
+   if(which.ends_with("-standby")){fake_now-=1200000;receive();fake_now+=1200000;}
+   else receive();
+   assert(!v12::parent_selection.quality().last_rx&&relay.progress_at==progress);
+#endif
+  }else if(!which.ends_with("-rx-silence"))v12::parent_selection.delivered(5,10,fake_now-1);
   if(which.ends_with("-replay-expiry"))v12::anchor.context_until=fake_now;
   if(which.ends_with("-lease-expiry"))relay.lease_until=fake_now;
   v12::active_poll(fake_now);
@@ -150,7 +169,7 @@ int main(int argc,char** argv){
   assert(!v12::parent_selection.needs_alternative()); // New trial; JOIN is still not precision lock.
   assert(!v12::corrected_clock.covers(fake_now,fake_now));
 #ifdef PTOB_N30
- }else if(which=="n30-rc7-standby"||which=="n30-rc7-replay-expiry"||which=="n30-rc7-rx-silence"){
+ }else if(which.starts_with("n30-rc7-")){
   relay_permission_gap_case(which,until);
 #endif
  }else if(which=="n30-relay-retry-budget"){

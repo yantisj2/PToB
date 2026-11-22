@@ -32,12 +32,17 @@ bool rc9_lora_time(const Rc9LoRaView& l,uint64_t now,uint64_t& utc){
 w12::Rc9SourceDecision rc9_server_source(uint64_t now){
  Rc9LoRaView l;const bool radio_permit=rc9_lora_snapshot(l);now=micros();uint64_t utc=0;
  portENTER_CRITICAL(&mux);const bool client_pin=rc9_target!=0;portEXIT_CRITICAL(&mux);
-#ifdef PTOB_W12_LORA_RX
+#if defined(PTOB_W12_LORA_RX) || defined(PTOB_N30)
  // A profile swap would discard an in-progress survey or an existing RC7
  // train. Give both their original bounded recovery window.
+ const bool holding_rc7=relay_hold.can_retain(now)
+#ifndef PTOB_N30
+   &&relay_demand_live(now)
+#endif
+   ;
  const bool normal_relay=relay_profile==7&&relay_acquisition_current(now)&&
    ((relay_slots.scanning&&now<relay_slots.scan_limit)||
-    (relay_hold.can_retain(now)&&relay_demand_live(now)));
+    holding_rc7);
 #else
  constexpr bool normal_relay=false;
 #endif

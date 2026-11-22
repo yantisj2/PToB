@@ -25,12 +25,12 @@ int main(){
  glance.tick(128000000);assert(!glance.asleep);
  assert(!glance.lower_arm(128000001));glance.asleep=true;assert(glance.wrist_raise(130000000));assert(glance.lower_arm(131000000)&&glance.asleep);
  // A drag over MODE changes face only on release; it must not open the launcher.
- watch::Model radio;radio.source=watch::Source::RC9;assert(watch::receiver_source(radio,true)==watch::Source::RC9);
- radio.source=watch::Source::RC1;assert(watch::receiver_source(radio,true)==watch::Source::BLE);
- radio.source=watch::Source::RC2;assert(watch::receiver_source(radio,true)==watch::Source::BLE);
- radio.source=watch::Source::LOR;assert(watch::receiver_source(radio,true)==watch::Source::LOR);
- radio.holding=true;assert(watch::receiver_source(radio,true)==watch::Source::None);
- radio.holding=false;assert(watch::receiver_source(radio,false)==watch::Source::None);
+ watch::Model radio;radio.source=watch::Source::RC9;assert(watch::receiver_source(radio,1,true)==watch::Source::RC9);
+ radio.source=watch::Source::RC1;assert(watch::receiver_source(radio,1,true)==watch::Source::RC1);
+ radio.source=watch::Source::RC2;assert(watch::receiver_source(radio,1,true)==watch::Source::RC2);
+ radio.source=watch::Source::LOR;assert(watch::receiver_source(radio,1,true)==watch::Source::LOR);
+ radio.holding=true;assert(watch::receiver_source(radio,1,true)==watch::Source::None);
+ radio.holding=false;assert(watch::receiver_source(radio,1,false)==watch::Source::None);
  watch::Gesture g;v={};assert(!g.update(v,true,300,455,1));assert(v.screen==watch::Screen::Face);
  g.update(v,true,100,455,50000);assert(g.update(v,false,0,0,60000));assert(v.settings.face==1&&v.dirty&&v.screen==watch::Screen::Face);
  v.dirty=false;assert(!g.update(v,false,0,0,70000));assert(!v.dirty);

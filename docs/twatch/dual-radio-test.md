@@ -33,7 +33,7 @@ confidence remain separate from the clock's continuously advancing time.
 
 ```mermaid
 flowchart LR
-    B[Independent BLE receiver] -->|fine, fresh permission| C[One delivered clock: BLE_FINE / LORA_COARSE / HOLD]
+    B[Independent BLE receiver] -->|fresh permission| C[One delivered clock: BLE_FINE / BLE_COARSE / LORA_COARSE / HOLD]
     L[Independent LoRa receiver] -->|coarse when BLE unavailable| C
     B --> W[Parallel PPS measurements]
     L --> W
@@ -307,7 +307,8 @@ contains:
   allowing BLE/LoRa integer-second alignment to be checked without modulo
   wrapping. Missing or unprojectable time is zero and supplies no evidence.
 - Optional `clock`: the shared instance/domain/counter, UTC, measured PPS phase,
-  rate in `rate_ppb`, BLE_FINE/LORA_COARSE/HOLD/UNSYNCED mode, fine/authority flags
+  rate in `rate_ppb`, the `BLE_FINE`, `BLE_COARSE`, `LORA_COARSE`, `HOLD` or
+  `UNSYNCED` mode, fine/authority flags
   and `holdover_age_us`.
   Its phase can be absent when the GNSS reference is unavailable.
 

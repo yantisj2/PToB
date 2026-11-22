@@ -132,7 +132,21 @@ void init(uint64_t boot,bool (*reader)(uint64_t*)){
  Observation bo,lo;uint64_t ns=0;
  const auto bu=std::min({ble.g1_anchor_deadline_us,ble.g1_corrected_until_us,ble.service_until_us});
  s.ble_refusal=ptob_ble::ble_lock_refusal(ble,now);
- bo.eligible=ble.client.running&&!ble.client.stopping&&ble.client.generation&&!s.ble_refusal&&v12::r2_clock_witness(ble)&&ble.following&&ble.requested&&!ble.fault&&ble.rx_capture.epoch&&bu>now;
+ // A current, physically mapped RC2 clock can provide functional time when
+ // only its relative quality or forecast is too weak for fine delivery.
+ constexpr uint32_t quality_only=ptob_ble::BleQuality|ptob_ble::BleForecast;
+ constexpr uint32_t rc2_gap=quality_only|ptob_ble::BleNotFollowing|ptob_ble::BleContext|
+    ptob_ble::BleCoarseExpiry|ptob_ble::BleCorrectedExpiry|ptob_ble::BleRetained;
+ bo.rc2=ble.synced&&ble.rc7_bound&&ble.rc7_depth==2;
+ if(bo.rc2&&ble.client.running&&!ble.client.stopping&&!ble.client.deadline_exceeded&&
+    ble.joined_peer&&ble.joined_boot&&ble.client.generation&&ble.rx_capture.epoch&&
+    now<ble.rc7_lease_until_us&&!(s.ble_refusal&~rc2_gap)&&ble.rc7_path_hex[0]){
+  auto binding=fingerprint(ble.group_id,ble.key_epoch,ble.client.generation,ble.rx_capture.epoch);
+  for(const auto ch:ble.rc7_path_hex)binding=(binding^uint8_t(ch))*UINT64_C(1099511628211);
+  bo.rc2_binding=binding?binding:1;
+ }
+ bo.coarse=bo.rc2&&s.ble_refusal&&!(s.ble_refusal&~quality_only);
+ bo.eligible=ble.client.running&&!ble.client.stopping&&ble.client.generation&&(!s.ble_refusal||bo.coarse)&&v12::r2_clock_witness(ble)&&ble.following&&ble.requested&&!ble.fault&&ble.rx_capture.epoch&&bu>now;
  bo.calibrated=ble_calibrated(ble);bo.tick=after;bo.until=deadline(before,now,bu);bo.scope=bs;
  bo.id=ble.g1_corrected_original20;bo.domain=ble.rx_capture.epoch;bo.enclosure_ns=50;bo.rate_ppb=ble.g1_clock_model.rate;
  const auto projected=ble.g1_clock_model.at(after);if(projected>0)corrected(uint64_t(projected),ble_extra(bo.calibrated),bo.utc_ns);
@@ -151,7 +165,7 @@ void init(uint64_t boot,bool (*reader)(uint64_t*)){
  auto& br=snap.ble;br.scope=bo.scope;br.domain=br.epoch=bo.domain;br.generation=ble.client.generation;
  br.available=s.ble_meta[(s.bhead+7)%8].active;br.until=bo.until;br.edge=tick;br.id=bo.id;br.enclosure=50;
  br.requested=ble.requested;br.owner=ble.client.running&&!ble.client.stopping;
- br.auth=v12::r2_clock_witness(ble)&&ble.following;br.strict=s.ble_ready;br.map=ble.g1_clock_model.tick&&after<=tick;
+ br.auth=v12::r2_clock_witness(ble)&&ble.following;br.strict=s.ble_ready&&!bo.coarse;br.map=ble.g1_clock_model.tick&&after<=tick;
  br.correction=profile.ble_existing_ns+ble_extra(bo.calibrated);br.calibration_match=bo.calibrated;br.reason=!br.requested?10:!br.owner?11:!br.auth?12:bu<=now?13:uint8_t(s.ble_refusal);
  const auto bt=ble.g1_clock_model.at(tick);if(br.map&&bt>0)corrected(uint64_t(bt),ble_extra(bo.calibrated),br.utc_ns);
  br.eligible=s.ble_ready&&br.utc_ns;br.rate_valid=std::isfinite(bo.rate_ppb)&&std::abs(bo.rate_ppb)<100000;
@@ -242,7 +256,8 @@ void innovation_json(v12::ConsoleFrame& f,const char* name,const Innovation& p){
  lineage_json(f,"ble",s.ble_path);f.format(",");lineage_json(f,"lora",s.lora_path);
  innovation_json(f,"ble",s.ble_event);innovation_json(f,"lora",s.lora_event);
  f.format(",\"ble_new_physical\":%s,\"lora_new_physical\":%s,\"ble_innovation_valid\":%s,\"lora_innovation_valid\":%s,\"ble_innovation_ns\":%" PRId64 ",\"lora_innovation_ns\":%" PRId64,s.ble_new?"true":"false",s.lora_new?"true":"false",s.ble_innovation_valid?"true":"false",s.lora_innovation_valid?"true":"false",s.ble_innovation_ns,s.lora_innovation_ns);
- f.format(",\"clock\":{\"valid\":%s,\"enabled\":%s,\"instance\":\"%016" PRIx64 "\",\"counter_domain\":\"common20_%016" PRIx64 "\",\"counter_tick\":%" PRIu64 ",\"utc_ns\":%" PRIu64 ",\"mode\":\"%s\",\"rate_ppb\":%.6f,\"authoritative\":%s,\"fine\":%s,\"calibrated\":%s,\"holdover_age_us\":%" PRIu64 ",\"updates\":%" PRIu64 ",\"rejected\":%" PRIu64 "}}\n",c.valid?"true":"false",c.enabled?"true":"false",c.instance,c.domain,c.tick,c.utc_ns,mode_name(c.mode),c.rate_ppb,c.authoritative?"true":"false",c.fine?"true":"false",c.calibrated?"true":"false",c.holdover_age_us,c.updates,c.rejected);
+ f.format(",\"clock\":{\"valid\":%s,\"enabled\":%s,\"instance\":\"%016" PRIx64 "\",\"counter_domain\":\"common20_%016" PRIx64 "\",\"counter_tick\":%" PRIu64 ",\"utc_ns\":%" PRIu64 ",\"mode\":\"%s\",\"rate_ppb\":%.6f,\"authoritative\":%s,\"fine\":%s,\"calibrated\":%s,\"holdover_age_us\":%" PRIu64 ",\"updates\":%" PRIu64 ",\"rejected\":%" PRIu64,c.valid?"true":"false",c.enabled?"true":"false",c.instance,c.domain,c.tick,c.utc_ns,mode_name(c.mode),c.rate_ppb,c.authoritative?"true":"false",c.fine?"true":"false",c.calibrated?"true":"false",c.holdover_age_us,c.updates,c.rejected);
+ f.format(",\"holdover_entries\":%" PRIu64 ",\"holdover_total_us\":%" PRIu64 "}}\n",c.holdover_entries,c.holdover_total_us);
 }
 void frame(v12::ConsoleFrame& f,uint32_t after){
  const Row* row=nullptr;if(state)for(unsigned i=0;i<state->count;++i){const auto& r=state->rows[(state->rhead+32-state->count+i)%32];if(r.serial>after){row=&r;break;}}

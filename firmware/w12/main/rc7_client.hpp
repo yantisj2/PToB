@@ -16,6 +16,17 @@ struct Rc7Client {
   uint64_t lease_until=0,renew_at=0,progress_at=0,retry_at=0,request_at=0;
   uint32_t sequence=0,capabilities=0,requests=0,responses=0,pending=0,rejected=0;
   uint32_t local_epoch=0;bool utc_known=false;
+#ifdef PTOB_N30
+  static constexpr uint64_t PeriodicSilenceUs=3000000;
+  struct AuthenticatedReport {
+    uint64_t at=0;
+    uint32_t epoch=0,publication=0;
+    void observe(uint64_t received,uint32_t capture_epoch,uint32_t received_publication){
+      if(epoch!=capture_epoch||received_publication>publication)*this={received,capture_epoch,received_publication};
+    }
+    uint64_t last(uint32_t current_epoch)const{return epoch==current_epoch?at:0;}
+  } report;
+#endif
   bool admission_due(uint64_t now,bool poor,bool locked)const {
     // Five-minute renewal is distinct from recovery. Delivery hysteresis
     // alone must not reconnect a still-locked clock every cooldown interval.
@@ -28,7 +39,11 @@ struct Rc7Client {
     for(unsigned i=0;i<=p.depth;i++)if(p.node[i].id==self)return false;
     return true;
   }
-  void fence(){receiver={};for(auto& c:captures)c={};local_epoch=0;utc_known=false;lease_until=renew_at=progress_at=0;}
+  void fence(){receiver={};for(auto& c:captures)c={};local_epoch=0;utc_known=false;lease_until=renew_at=progress_at=0;
+#ifdef PTOB_N30
+    report={};
+#endif
+  }
   bool make_request(const rc7_control& cap,uint64_t self,uint64_t boot,uint64_t nonce,uint64_t now,bool rescan){
     if(cap.type!=RC7_CAPABILITY||!path_usable(cap.path,self)||sequence==UINT32_MAX||!nonce)return false;
     unsigned at=8;for(unsigned i=0;i<8;i++)if(challenges[i].id==cap.sender){at=i;break;}
@@ -58,7 +73,11 @@ struct Rc7Client {
     a.root_expires_ns=c.source_expires_ns;
     const bool same=receiver.clock.bound&&rc7_path_same(&receiver.path,&c.path);
     if(!rc7_bind(&receiver,&c.path,request.sender,false,255,&a))return false;
-    if(!same){for(auto& row:captures)row={};local_epoch=0;utc_known=false;}
+    if(!same){for(auto& row:captures)row={};local_epoch=0;utc_known=false;
+#ifdef PTOB_N30
+      report={};
+#endif
+    }
     lease_until=now+c.lease_us;renew_at=now+RC_DYNAMIC_RENEW_US;
     // A renewal is admission work, never a corrected timing update. Preserve
     // the last actual stream progress so repeated renewals cannot hide a gap.
@@ -70,14 +89,24 @@ struct Rc7Client {
       s.map_enclosure_ns!=UINT32_MAX&&s.available20>=s.tick20&&available20>=s.available20&&
       available20-s.tick20<=uint64_t(periodic_rx::MaxAgeUs)*20;
   }
-  const Capture* receive(const rc7_packet& p,const periodic_rx::Stamp& s,uint64_t available20){
-    if(!captured(s,available20))return nullptr;
+  const Capture* matched_original(uint64_t available20){
+    const auto& r=receiver.clock.reference;
+    for(const auto& q:captures)
+      if(q.publication==r.publication&&q.stamp.epoch==local_epoch&&q.stamp.event==r.event&&
+         q.stamp.channel==r.channel&&rc7_tick16(q.stamp.tick20)==r.rx&&captured(q.stamp,available20)){
+        completed=q;return &completed;
+      }
+    return nullptr;
+  }
+  const Capture* receive(const rc7_packet& p,const periodic_rx::Stamp& s,uint64_t available20,uint32_t report_epoch=0){
+    if(!captured(s,available20)){
+      if(!report_epoch||report_epoch!=local_epoch||!available20||
+         !rc7_receive_corrections(&receiver,&p,rc7_tick16(available20)))return nullptr;
+      return matched_original(available20);
+    }
     if(local_epoch!=s.epoch){for(auto& q:receiver.clock.pending)q={};for(auto& q:captures)q={};local_epoch=s.epoch;}
     const bool complete=rc7_receive(&receiver,&p,rc7_tick16(s.tick20),s.event,s.channel,rc7_tick16(available20));
-    const Capture* matched=nullptr;
-    if(complete){const auto& r=receiver.clock.reference;for(const auto& q:captures)
-      if(q.publication==r.publication&&q.stamp.event==r.event&&q.stamp.channel==r.channel&&
-         rc7_tick16(q.stamp.tick20)==r.rx){completed=q;matched=&completed;break;}}
+    const Capture* matched=complete?matched_original(available20):nullptr;
     // Save only originals actually admitted by the portable history. No
     // duplicate/consumed original can overwrite the original physical capture.
     for(unsigned i=0;i<RC5_HISTORY;i++){const auto& q=receiver.clock.pending[i];

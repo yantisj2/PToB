@@ -95,6 +95,11 @@ int main(int argc,char** argv){if(argc!=3)return 2;watch::Model m;m.ble_state=wa
   m.hold_sampled_us=now;m.hold_until_us=now+250000;
   if(std::strstr(argv[1],"-lora")){m.source=watch::Source::LOR;m.locked=false;m.rms_source=watch::Source::LOR;m.rms_ns=3599390;m.hold_valid=false;}
   if(std::strstr(argv[1],"-hold")){m.source=watch::Source::None;m.holding=m.local_time=true;m.locked=false;}
+  if(std::strstr(argv[1],"-rc2")){
+   m.ble_rx=m.rms_source=watch::Source::RC2;m.ble_rx_name="N3-2";m.ble_rx_rssi=-48;
+   m.ble_rx_sampled_us=now;m.ble_rx_until_us=now+250000;
+   if(!m.holding){m.source=watch::Source::LOR;m.locked=false;}
+  }
   if(std::strstr(argv[1],"-expired")){m.rms_until_us=now;m.hold_until_us=now;}
   if(std::strstr(argv[1],"-maximum"))m.rms_ns=UINT32_MAX-1;
   if(std::strstr(argv[1],"-zero"))m.rms_ns=0;

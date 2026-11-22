@@ -1,5 +1,60 @@
 # N30 changelog
 
+## 0.2.76 — Tighten the RC2 transmit clock bracket
+
+Latch the fine counter immediately around the Bluetooth clock read under a
+single owner lock. Extend and validate the latched values after the bracket.
+The RC2 estimator retains the four-projection consistency check.
+
+## 0.2.75 — Use the W12 RC2 transmit estimator
+
+Average four fresh controller clock projections for each RC2 transmit
+estimate. Require all four projections to agree within 2 µs and record them
+in sampled TX path diagnostics. Keep the existing N30 endpoint correction
+and the unknown RF timing bound.
+
+## 0.2.74 — Start the RC2 grant handoff earlier
+
+Forward a newly observed authenticated RC1 grant on RC2 while the current
+corrected map still has permission. Preserve both the map's original expiry
+and the downstream physical original/correction requirement.
+
+## 0.2.73 — Recover RC2 correction delivery
+
+Accept authenticated RC1 corrections for saved physical originals when a
+correction carrier lacks its own timestamp. If fresh RC1 timing continues
+but RC2 produces no valid transmit corrections for three seconds, restart
+the downstream train with its existing placement policy and a new train ID.
+Rate-limit downstream restarts and preserve original timing limits.
+
+## 0.2.72 — Tolerate short quiet intervals on the RC1 train
+
+Use a three-second receive timeout for an authenticated RC7 train in BLE100.
+Keep receiving during a short RF gap within the original corrected-progress,
+replay and lease limits. Timing delivery expires at its original deadline.
+
+## 0.2.71 — Keep RC1 reception through timestamp association gaps
+
+Keep the current RC1 receive train while authenticated publications advance
+on the same controller epoch and the existing corrected-progress budget
+remains open. Clock delivery and downstream timing still require corrected
+physical observations and current permission.
+
+## 0.2.70 — Wait for a fresh correction during RC2 admission
+
+An incoming request on an active RC2 train can wait for a usable correction
+within the existing two-second ACL deadline. Preserve immediate startup demand
+and reserve time to return PENDING if no eligible correction arrives. Keep the
+original source permission and lease checks.
+
+## 0.2.69 — Keep RC7 relay ownership through brief RC1 gaps
+
+Retain an established RC7 train and existing child leases during a bounded
+gap on the same authenticated upstream acquisition. Timing corrections and
+new admissions still require current qualified BLE. Continue polling an
+RC7/RC9 profile drain after an asynchronous disconnect so the next profile
+can start when all controller owners retire.
+
 ## 0.2.68 — Retain a live RC7 acquisition through a timing gap
 
 Keep receiving the same authenticated RC7 train if fresh physical packets

@@ -1,5 +1,32 @@
 # Changelog
 
+## 2026-11-21 — Pi 5 PIO PPS shadow tooling
+
+- Add [RP1 PIO PPS shadow capture](gateways/pi5/pio/README.md) tools: a
+  wrap-safe input-only reader, direct FIFO markers that map PIO edges to the
+  system clock with explicit register-round-trip association brackets, a
+  firmware-marker fallback,
+  stability replay and an opt-in `noselect` chrony feed, with offline tests.
+  Short pilots have run on the development gateway; no results are published
+  here. The M-HAT/GPIO path supplies chrony. The link's directional split,
+  independent accuracy and long-run behaviour remain open. A recurring
+  system-clock oscillation was observed in private pilots with and without
+  capture. The gateway's PPS refclock template moves from `poll 0` to `poll 2`
+  as a provisional mitigation; causal attribution and longer confirmation
+  remain open.
+
+## 2026-11-21 — RC2 handoff and receiver recovery
+
+- Update [T096 0.15.364](firmware/t096/CHANGELOG.md),
+  [W12 0.2.57](firmware/w12/CHANGELOG.md) and
+  [N30 0.2.76](firmware/n30/CHANGELOG.md) with earlier grant handoff, bounded
+  reception recovery and the N30 four-projection transmit estimate. Preserve
+  original physical observations, source expiry and unknown RF/output bounds.
+- Update [T-Watch 0.1.29](firmware/twatch/CHANGELOG.md) with bounded RC2
+  recovery, coarse BLE delivery and receiver labels independent of PLL state.
+  Refresh the synthetic renderer previews. Independent accuracy and continuous
+  hardware reliability remain unqualified.
+
 ## 2026-11-19 — Bounded RC7 recovery and GM admission
 
 - Update [W12 0.2.55](firmware/w12/CHANGELOG.md) and

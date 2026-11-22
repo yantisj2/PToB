@@ -83,13 +83,16 @@ uint64_t coarse(){const auto t=esp_timer_get_time();return t>0?uint64_t(t):0;}
 void inc(uint32_t& x){if(x!=UINT32_MAX)++x;}
 // Pinned private ABI/register adapter; not a stable public IDF API.
 // Caller holds our sole cross-core lock; CH2 has no ISR/callback. Clear only2.
-bool latch(uint32_t& raw,LatchStats* attempt=nullptr){
+mcpwm_dev_t* current_device(){
+ if(!timer_enabled||!timer_started||!channel_enabled[2]||timer->fsm!=MCPWM_CAP_TIMER_FSM_ENABLE||
+    channels[2]->fsm!=MCPWM_CAP_CHAN_FSM_ENABLE){error=-12;return nullptr;}
+ auto* dev=timer->group->hal.dev;
+ if((!PTOB_N30_FINE_PINS&&(dev->cap_chn_cfg[0].capn_en||dev->cap_chn_cfg[1].capn_en||(dev->int_ena.val&(UINT32_C(3)<<27))))||!dev->cap_timer_cfg.cap_timer_en||(dev->int_ena.val&CurrentMask)){error=-13;return nullptr;}
+ return dev;
+}
+bool latch_raw(mcpwm_dev_t* dev,uint32_t& raw,LatchStats* attempt){
  auto& reads=attempt?attempt->reads:current_reads;auto& timeout_count=attempt?attempt->timeouts:timeouts;
  auto& poll_peak=attempt?attempt->poll_max:poll_max;auto& cycle_peak=attempt?attempt->cycles_max:cycles_max;
- if(!timer_enabled||!timer_started||!channel_enabled[2]||timer->fsm!=MCPWM_CAP_TIMER_FSM_ENABLE||
-    channels[2]->fsm!=MCPWM_CAP_CHAN_FSM_ENABLE){error=-12;return false;}
- auto* dev=timer->group->hal.dev;
- if((!PTOB_N30_FINE_PINS&&(dev->cap_chn_cfg[0].capn_en||dev->cap_chn_cfg[1].capn_en||(dev->int_ena.val&(UINT32_C(3)<<27))))||!dev->cap_timer_cfg.cap_timer_en||(dev->int_ena.val&CurrentMask)){error=-13;return false;}
  const auto begin=esp_cpu_get_cycle_count();
  dev->int_clr.val=CurrentMask;
  unsigned clear=0;for(;clear<128;++clear)if(!(dev->int_raw.val&CurrentMask))break;
@@ -103,8 +106,11 @@ bool latch(uint32_t& raw,LatchStats* attempt=nullptr){
  if(n+clear+2>poll_peak)poll_peak=n+clear+2;
  inc(reads);return true;
 }
-bool current(uint64_t now,n30::fine::Time& out){
- uint32_t raw=0;if(!latch(raw))return false;
+bool latch(uint32_t& raw,LatchStats* attempt=nullptr){
+ auto* dev=current_device();
+ return dev&&latch_raw(dev,raw,attempt);
+}
+bool advance_current(uint32_t raw,uint64_t now,n30::fine::Time& out){
  if(now<last_service){error=-2;return false;}
  const auto gap=now-last_service;
  if(gap>service_max_us)service_max_us=uint32_t(gap>UINT32_MAX?UINT32_MAX:gap);
@@ -113,6 +119,24 @@ bool current(uint64_t now,n30::fine::Time& out){
  if(raw<latest_raw32)inc(wraps);
  latest_raw32=raw;
  last_raw80=out.raw80;return true;
+}
+bool current(uint64_t now,n30::fine::Time& out){
+ uint32_t raw=0;return latch(raw)&&advance_current(raw,now,out);
+}
+struct PendingEdges {uint32_t mask=0,raw[2]{};};
+PendingEdges pending_edges(mcpwm_dev_t* dev){
+ // Read pending radio registers before latching CURRENT, so a new edge
+ // cannot appear to be ahead of the counter used to validate it.
+ PendingEdges edges;edges.mask=(dev->int_raw.val>>27)&3;
+ for(unsigned i=0;i<2;++i)if(edges.mask&(1u<<i))edges.raw[i]=mcpwm_ll_capture_get_value(dev,i);
+ return edges;
+}
+bool pending_edges_valid(const PendingEdges& edges){
+ for(unsigned i=0;i<2;++i)if(edges.mask&(1u<<i)){
+  n30::fine::Time edge{};
+  if(!counter.event(incarnation,edges.raw[i],edge)||!receiver.pending(edge.raw80))return false;
+ }
+ return true;
 }
 #if PTOB_N30_FINE_PINS
 void pad_off(int pin){
@@ -353,21 +377,41 @@ bool n30_fine_backend_current(uint64_t* tick20){
  *tick20=0;
  portENTER_CRITICAL(&mux);n30::fine::Time t{};
  bool ok=production_owned&&active&&!error&&!contained&&history.active(coarse());
- uint32_t pending=0,captured[2]{};
  if(ok){
-  // Snapshot pending radio values BEFORE CURRENT. The peripheral continues
-  // capturing while the CPU lock is held: reading CAP after CURRENT can see
-  // a legitimate newer edge, whose unsigned age would look invalid. A fresh
-  // CH2 latch after these reads anchors every saved value without accepting
-  // future values or weakening Counter::event's stale/epoch checks.
-  auto* d=timer->group->hal.dev;pending=(d->int_raw.val>>27)&3;
-  for(unsigned i=0;i<2;++i)if(pending&(1u<<i))captured[i]=mcpwm_ll_capture_get_value(d,i);
-  ok=current(coarse(),t)&&receiver.coordinate(t.raw80,0,*tick20);
-  for(unsigned i=0;i<2&&ok;++i)if(pending&(1u<<i)){n30::fine::Time edge{};
-   ok=counter.event(incarnation,captured[i],edge)&&receiver.pending(edge.raw80);
-  }
+  const auto edges=pending_edges(timer->group->hal.dev);
+  ok=current(coarse(),t)&&receiver.coordinate(t.raw80,0,*tick20)&&pending_edges_valid(edges);
  }
  if(!ok&&production_owned&&active){if(!error)error=-26;contain();}
+ portEXIT_CRITICAL(&mux);return ok;
+}
+bool n30_fine_backend_tx_bracket(uint64_t* before20,uint64_t* after20,
+                               uint32_t* slots,uint32_t* half_us,N30FineBleRead read){
+ if(!before20||!after20||before20==after20||!slots||!half_us||slots==half_us||!read)return false;
+ *before20=*after20=0;*slots=*half_us=0;
+ portENTER_CRITICAL(&mux);
+ uint32_t observed_slots=0,observed_half_us=0;
+ bool ok=production_owned&&active&&!error&&!contained&&history.active(coarse());
+ auto* dev=ok?current_device():nullptr;
+ ok=dev!=nullptr;
+ if(ok){
+  const auto edges=pending_edges(dev);
+  uint32_t lo=0,hi=0;
+  // Both latches and the ROM read share one lock. Clock expansion and
+  // pending-edge validation run after the aperture, outside its midpoint.
+  ok=latch_raw(dev,lo,nullptr);
+  if(ok){
+   read(&observed_slots,&observed_half_us);
+   ok=latch_raw(dev,hi,nullptr);
+  }
+  n30::fine::Time before{},after{};
+  ok=ok&&advance_current(hi,coarse(),after)&&counter.event(incarnation,lo,before)&&
+    pending_edges_valid(edges)&&receiver.coordinate(before.raw80,0,*before20)&&
+    receiver.coordinate(after.raw80,0,*after20)&&*after20>=*before20;
+ }
+ if(!ok&&production_owned&&active){if(!error)error=-26;contain();}
+ if(ok&&observed_slots<=0x0fffffff&&observed_half_us<=624){
+  *slots=observed_slots;*half_us=observed_half_us;
+ }else{ok=false;*before20=*after20=0;}
  portEXIT_CRITICAL(&mux);return ok;
 }
 int n30_fine_backend_receive(v12::periodic_rx::Stamp& stamp){

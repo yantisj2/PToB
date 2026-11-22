@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Jonathan Yantis. MIT.
+# Proposal only. All lines are comments; do not install as an active source.
+# Adding a refclock restarts chronyd, the sole system-clock writer, and needs
+# its own authorized maintenance window.
+#
+# A monitoring-only source beside the existing PTOB GPIO PPS refclock:
+# refclock SOCK /run/chrony.ptob-pio.sock refid PIOS poll 0 noselect
+#
+# `noselect` keeps chrony from ever selecting it. `log refclocks statistics`
+# then records PIOS and PTOB samples for the same pulses.
+# The feed sends full samples whose whole second comes from the system clock,
+# so this line carries no `pps` or `lock` option.
+# No `offset` or `precision` is given: the marker path's bias is unmeasured and
+# an unknown uncertainty cannot be replaced by an invented value.

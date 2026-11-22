@@ -401,14 +401,17 @@ class G1CorrectedClock {
   bool receive(const r2_relay_packet& p,const periodic_rx::Stamp& capture,
                uint64_t available20,uint64_t now,const G1Anchor& anchor,rc5_origin* matched_origin=nullptr
 #ifdef PTOB_N30
-               ,const G1RetainedEstimate* handoff=nullptr,uint32_t report_epoch=0
+               ,const G1RetainedEstimate* handoff=nullptr
+#endif
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
+               ,uint32_t report_epoch=0
 #endif
                ){
     scope(anchor);
     const bool physical=capture.actual&&capture.tick20&&capture.association_observed&&
       capture.channel<=36&&capture.epoch&&capture.sequence&&capture.map_enclosure_ns!=UINT32_MAX&&
       capture.available20>=capture.tick20&&available20>=capture.available20&&!stale(available20,capture.tick20);
-#ifdef PTOB_N30
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
     // A current authenticated follow-up can carry an earlier physical
     // original even when the follow-up's own RF timestamp is unavailable.
     const bool followup_only=!capture.actual&&!capture.association_observed&&available20&&
@@ -463,12 +466,12 @@ class G1CorrectedClock {
 #endif
 #endif
     }
-#ifdef PTOB_N30
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
     bool matched_followup=false;
 #endif
     for(unsigned k=0;k<p.count;k++){
       const auto& value=p.correction[k];if(value.generation!=p.route.map_generation||value.channel>36)return refuse();
-#ifdef PTOB_N30
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
       if(followup_only){
         // Without a physical stamp on this report, accept only an exact,
         // still pending original in this capture epoch. A replay, unmatched
@@ -495,7 +498,7 @@ class G1CorrectedClock {
       if(slot==Pending){pending_clear();return refuse();}
       corrections_[slot]={value,available20,p.origin.expires_ns};
     }
-#ifdef PTOB_N30
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
     if(followup_only&&!matched_followup)return false;
 #endif
     Original* best=nullptr;

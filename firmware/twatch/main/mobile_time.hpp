@@ -143,9 +143,10 @@ struct InstrumentMotion {
   if(!grace)hold=approach(hold,h?(std::max(1.0,std::min(60.0,m.hold_ms/1000.0))-1)/59:0,dt/4);
   reserve=approach(reserve,m.battery>=0?std::min(100,int(m.battery))/100.0:0,dt/5);
   if(!grace)phase=approach(phase,evidence&&m.locked?1:m.time_valid&&(m.holding||m.local_time)?.5:0,dt/2);
-  const bool signal_known=m.source_rssi>-127&&m.source_rssi<=20;
+  const auto dbm=receiver_rssi(m,now);
+  const bool signal_known=dbm>-127&&dbm<=20;
   if(signal_known)signal_loss_since=0;else if(!signal_loss_since)signal_loss_since=now;
-  if(signal_known||now-signal_loss_since>=500000)signal=approach(signal,signal_known?std::clamp((m.source_rssi+110)/70.0,0.0,1.0):0,dt/3);
+  if(signal_known||now-signal_loss_since>=500000)signal=approach(signal,signal_known?std::clamp((dbm+110)/70.0,0.0,1.0):0,dt/3);
   if(m.calendar.tide_position_valid)tide=approach(tide,std::clamp(m.calendar.tide_position,0.0,1.0),dt/8);
   const auto& sky=m.calendar;
   const uint64_t utc=m.utc_us/1000000;

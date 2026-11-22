@@ -53,6 +53,10 @@ correction and reports unknown calibration. Root roaming within the enrolled
 trusted group keeps the same clock; another group/key requires trusted
 enrollment. See the dual-radio guide for the distinction between live status
 and frozen PPS observations.
+An authenticated RC2 stream with a current physical correction can drive the
+shared clock in `BLE_COARSE` while relative quality or its forecast is below
+the fine-mode threshold. The watch shows RC2 with unknown precision and still
+withdraws authority at the original permission deadline.
 Check the new owner paths against retained compiler stack receipts with:
 
 ```sh
@@ -126,7 +130,7 @@ compiler stack audits remain separate. For UI checks and previews alone:
 python3 firmware/twatch/tools/test.py --out artifacts/watch-host-01
 ```
 
-This produces 99 actual-renderer PPM previews and a host-check receipt.
+This produces 107 actual-renderer PPM previews and a host-check receipt.
 The tests cover navigation, settings bounds, first-touch wake consumption,
 expired timing, framebuffer guards and all screen destinations. Solar checks
 cover fixed Central time independent of the mesh display zone, all eight visible

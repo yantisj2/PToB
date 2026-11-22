@@ -219,7 +219,8 @@ void worker(void*){
    m.battery=battery;m.uptime_s=now/1000000;m.charging=usb;m.battery_history=history;motion.apply(m,now);
    phase(9);const auto render_begin=now_us();watch::render(frame,m,view,now,&render_cache);const auto render_elapsed=now_us()-render_begin;phase(10);const auto flush_begin=now_us();bool ok=watch::commit_frame(waking,[&](){return watchboard::flush(frame,&render_cache);},[&](){return watchboard::sleep(false);});if(ok&&waking)sleeping=false;const auto flush_elapsed=now_us()-flush_begin;const auto gap=last_frame?now-last_frame:0;last_frame=now;
    if(history)history->observe(now_us(),!sleeping);
-   portENTER_CRITICAL(&mux);render_us=uint32_t(render_elapsed);flush_us=uint32_t(flush_elapsed);if(gap<1000000&&gap>frame_gap_max_us)frame_gap_max_us=uint32_t(gap);ready=ok;if(ok){++frames;shown_rms_ns=view.screen==watch::Screen::Face&&watch::receiver_rms_current(m,now)?m.rms_ns:UINT32_MAX;shown_rms_source=shown_rms_ns!=UINT32_MAX?uint8_t(watch::rms_receiver(m)):0;shown_metrics_at=now;}else ++errors;
+   const auto rms_source=watch::rms_receiver(m);
+   portENTER_CRITICAL(&mux);render_us=uint32_t(render_elapsed);flush_us=uint32_t(flush_elapsed);if(gap<1000000&&gap>frame_gap_max_us)frame_gap_max_us=uint32_t(gap);ready=ok;if(ok){++frames;shown_rms_ns=view.screen==watch::Screen::Face&&watch::receiver_rms_current(m,now)?m.rms_ns:UINT32_MAX;shown_rms_source=shown_rms_ns!=UINT32_MAX?uint8_t(watch::ble_source(rms_source)?watch::Source::BLE:rms_source):0;shown_metrics_at=now;}else ++errors;
    if(ok&&waking){wake_latency_us=uint32_t(std::min<uint64_t>(UINT32_MAX,now_us()-(wake_event_at?wake_event_at:render_begin)));wake_render_us=uint32_t(render_elapsed);wake_flush_us=uint32_t(flush_elapsed);wake_source=wake_kind;wake_event_at=0;wake_kind=0;}
    portEXIT_CRITICAL(&mux);
    if(!ok){watchshadow::visible(false);const bool idle=watchboard::idle();portENTER_CRITICAL(&mux);stopped=idle;ui_task=nullptr;portEXIT_CRITICAL(&mux);vTaskDelete(nullptr);return;}
@@ -277,11 +278,14 @@ void n30_display_publish(const v12::R2Status& s,const DisplayState& d,uint64_t n
  if(common.enabled){
   w.time_valid=common.valid;w.utc_us=common.utc_ns/1000;w.sampled_us=common.sampled_us;w.until_us=now+250000;
   w.holding=common.mode==watch::dual::Mode::Hold;w.local_time=w.holding;w.locked=common.fine;
-  w.source=common.mode==watch::dual::Mode::Ble?ble.clock.source:common.mode==watch::dual::Mode::LoRa?watch::Source::LOR:watch::Source::None;
-  w.source_rssi=common.mode==watch::dual::Mode::Ble?ble.clock.source_rssi:common.mode==watch::dual::Mode::LoRa?lor.clock.source_rssi:-127;
+  const bool common_ble=watch::dual::ble_mode(common.mode);
+  w.source=common_ble?ble.clock.source:common.mode==watch::dual::Mode::LoRa?watch::Source::LOR:watch::Source::None;
+  w.source_rssi=common_ble?ble.clock.source_rssi:common.mode==watch::dual::Mode::LoRa?lor.clock.source_rssi:-127;
   w.common_clock=true;
  }
  watch::receiver_metrics(w,ble,lor,now);
+ if(watch::ble_rx_current(w,now))
+  w.ble_rx_name=ptob_registry_name(w.ble_rx==watch::Source::BLE?s.root_identity:s.joined_peer);
  portENTER_CRITICAL(&mux);published=w;portEXIT_CRITICAL(&mux);
 }
 

@@ -39,6 +39,38 @@ The [USB/SOF research ledger](usb-sof-research.md) records the stock Linux APIs
 and the remaining host association and bias terms. Linux USB/SOF remains a
 shadow input while the M-HAT PPS path supplies chrony.
 
+## RP1 PIO PPS capture
+
+The [PIO shadow capture](../../gateways/pi5/pio/README.md) timestamps the
+existing GPIO16 PPS in the RP1 clock domain and maps it to the system clock
+through host markers. Direct FIFO markers report a half-register-round-trip
+association floor under a locally affine clock model, not a complete bound on
+mapped-edge error. The directional PCIe split and mapping stability remain
+open. Private pilot notes report recurring system-clock oscillation with and
+without capture and a correlation with late chrony PPS processing. These short
+windows do not establish a general cause or long-run stability.
+
+1. The gateway template uses `poll 2`, which removed the bursts in
+   one short test that did not cover the whole timing cycle. Confirm it over
+   at least two full cycles with a passive observer before long runs, since a
+   burst would dominate any system-clock series.
+   Then run one fixed 24-hour window with the stock configuration. Keep every pulse, gap and tail. Follow with separately named
+   idle, CPU-load, I/O-load, thermal-step and RP1 L1 populations.
+2. Add the `noselect` chrony `SOCK` source in its own authorized window and
+   compare its samples with `PTOB` for the same pulses. Chrony remains the sole
+   system-clock writer and GPIO remains selected.
+3. Measure the link split. A marker pin driven by the BCM2712 itself, such as
+   the debug UART's transmit line re-muxed as a GPIO and jumpered to a header
+   pin, never crosses PCIe and could calibrate the direct marker. It needs a
+   wire, the serial console and care with a register the kernel also writes.
+4. Check on the device whether the Ethernet timestamp clock and the PIO clock
+   share one RP1 oscillator. If they do, PIO capture could act as the PPS input
+   the native PHC lacks. This is unverified.
+5. Capture a second PPS, such as a GNSS receiver's, on another state machine.
+   Their difference is measured in the PIO domain with no host-clock mapping.
+6. Use an independent physical reference before any accuracy claim. Scatter
+   against the disciplined system clock is not accuracy.
+
 ## Ethernet output and reverse direction
 
 First connect a suitable independent Ethernet peer to the existing forward

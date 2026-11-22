@@ -28,12 +28,26 @@ struct Canvas {
  void chevron(int x,int y){for(int i=0;i<8;++i){rect(x+i,y+i,2,2,Muted);rect(x+i,y+14-i,2,2,Muted);}}
 };
 const char* source(Source s){switch(s){case Source::BLE:return "BLE";case Source::LOR:return "LOR";case Source::RC1:return "RC1";case Source::RC2:return "RC2";case Source::RC9:return "RC9";default:return "---";}}
-const char* rms_caption(const Model& m){const auto s=rms_receiver(m);return s==Source::BLE?"BLE RMS":s==Source::LOR?"LOR RMS":"RX RMS";}
+const char* rms_caption(const Model& m,uint64_t now){
+ if(!receiver_rms_current(m,now))return "RX RMS";
+ switch(rms_receiver(m)){case Source::BLE:return "BLE RMS";case Source::RC1:return "RC1 RMS";
+ case Source::RC2:return "RC2 RMS";case Source::LOR:return "LOR RMS";default:return "RX RMS";}
+}
 constexpr double Pi=3.14159265358979323846;
 struct Point {int x,y;};
 Point polar(int x,int y,double r,double angle){const double a=angle*Pi/180;return {x+int(std::lround(std::sin(a)*r)),y-int(std::lround(std::cos(a)*r))};}
 void circle(Canvas& c,int x,int y,int radius,uint16_t color,bool fill=false){for(int yy=-radius;yy<=radius;++yy){int xx=int(std::sqrt(double(radius*radius-yy*yy)));if(fill)c.rect(x-xx,y+yy,2*xx+1,1,color);else{c.pixel(x-xx,y+yy,color);c.pixel(x+xx,y+yy,color);}}if(!fill)for(int xx=-radius;xx<=radius;++xx){int yy=int(std::sqrt(double(radius*radius-xx*xx)));c.pixel(x+xx,y-yy,color);c.pixel(x+xx,y+yy,color);}}
-void centered(Canvas& c,int x,int y,const char* text,int size,uint16_t color){const auto* glyph=size==36?watchfont::glyphs36:size==26?watchfont::glyphs26:size==14?watchfont::glyphs14:watchfont::glyphs20;int w=0;for(auto p=text;*p;++p)w+=glyph[unsigned(*p)-32].advance;c.text(x-w/2,y,text,size,color);}
+int text_width(const char* text,int size){
+ const auto* glyph=size==36?watchfont::glyphs36:size==26?watchfont::glyphs26:size==14?watchfont::glyphs14:watchfont::glyphs20;
+ int width=0;
+ for(auto p=text;*p;++p){const auto k=unsigned(uint8_t(*p));width+=glyph[(k<32||k>126?'?':k)-32].advance;}
+ return width;
+}
+void centered(Canvas& c,int x,int y,const char* text,int size,uint16_t color){c.text(x-text_width(text,size)/2,y,text,size,color);}
+const char* receive_label(const Model& m,uint64_t now,bool live,int size,int width){
+ if(ble_rx_current(m,now)&&m.ble_rx_name&&text_width(m.ble_rx_name,size)<=width)return m.ble_rx_name;
+ return source(receiver_source(m,now,live));
+}
 void triangle(Canvas& c,Point a,Point b,Point d,uint16_t color){
  auto edge=[](Point p,Point q,int x,int y){return (x-p.x)*(q.y-p.y)-(y-p.y)*(q.x-p.x);};
  for(int y=std::min({a.y,b.y,d.y});y<=std::max({a.y,b.y,d.y});++y)
@@ -130,9 +144,7 @@ void instrument(Canvas& c,const Model& m,uint64_t now,RenderCache* cache){
  // A rotating source drum sits beside a moon-phase PLL indication. This is
  // a mechanical calendar aperture, not a numerical digital readout. No source
  // pointer or phase boundary shares the lettering's reserved rectangle.
- const auto selected=receiver_source(m,live);
- const char* radio=selected==Source::BLE?"BLE":selected==Source::LOR?"LOR":selected==Source::RC9?"RC9":live?"HOLD":"---";
- centered(c,156,145,radio,14,Lume);
+ centered(c,156,145,receive_label(m,now,live,14,41),14,Lume);
  constexpr int phase_x=205,phase_y=154,phase_r=17;
  circle(c,phase_x,phase_y,phase_r,Recess,true);
  const double phase=m.motion?m.phase_position:evidence&&m.locked&&!m.holding?1:live&&m.holding?.5:0;
@@ -142,7 +154,7 @@ void instrument(Canvas& c,const Model& m,uint64_t now,RenderCache* cache){
  circle(c,265,154,4,Recess,true);metal_ring(c,265,154,4,3,true);
  if(m.lora_on)circle(c,265,154,2,Lume,true);
  // Linear 0ns..10us RMS scale: quarter divisions are 2500ns.
- centered(c,116,194,rms_caption(m),14,Etch);centered(c,294,194,"BLE P99 HOLD",14,Etch);
+ centered(c,116,194,rms_caption(m,now),14,Etch);centered(c,294,194,"BLE P99 HOLD",14,Etch);
  const bool rms=receiver_rms_current(m,now);double a=-135+270*(m.motion?m.rms_position:rms?std::min(uint32_t(10000),m.rms_ns)/10000.0:1);
  needle(c,116,249,a,37,1,Lume);circle(c,116,249,3,Bevel,true);
  char metric[24];if(rms)rms_text(metric,sizeof metric,m.rms_ns);else std::snprintf(metric,sizeof metric,"--");
@@ -361,14 +373,16 @@ void solar_face(Canvas& c,const Model& m,uint64_t now,RenderCache* cache){
   for(int row=0;row<RenderCache::Rows;++row)for(int col=0;col<RenderCache::Cols;++col){if(!cache->used[row*RenderCache::Cols+col])continue;const int x=col*32,y=row*32,w=std::min(32,Width-x),h=std::min(32,Height-y);for(int j=0;j<h;++j)std::memcpy(c.p+(y+j)*Width+x,backdrop+(y+j)*Width+x,w*sizeof(uint16_t));}
  }else{if(backdrop)std::memcpy(c.p,backdrop,Width*Height*sizeof(uint16_t));else solar_base(c,a,known);if(cache)std::memset(cache->changed,1,sizeof cache->changed);}
  if(cache){std::memset(cache->used,0,sizeof cache->used);cache->valid=backdrop!=nullptr;cache->face=2;cache->generation=generation;cache->buffer=c.p;c.damage=cache;}
- const bool evidence=live&&!m.local_time&&!m.holding,rms=receiver_rms_current(m,now),hold=sampled_hold(m,now),signal=evidence&&m.source_rssi>-127&&m.source_rssi<=0;
+ const auto dbm=receiver_rssi(m,now);
+ const bool rms=receiver_rms_current(m,now),hold=sampled_hold(m,now),
+  signal=receiver_source(m,now,live)!=Source::None&&dbm>-127&&dbm<=0;
  char b[48];
  if(rms)rms_text(b,sizeof b,m.rms_ns);else std::snprintf(b,sizeof b,"--");
- solar_subdial(c,solar::CornerLeft,solar::CornerTop,m.motion?m.rms_position:rms?std::min(1.0,m.rms_ns/10000.0):1,rms_caption(m),b,SolarBlue,rms);
+ solar_subdial(c,solar::CornerLeft,solar::CornerTop,m.motion?m.rms_position:rms?std::min(1.0,m.rms_ns/10000.0):1,rms_caption(m,now),b,SolarBlue,rms);
  if(hold)hold_text(b,sizeof b,uint64_t(m.hold_ms)*1000);else std::snprintf(b,sizeof b,"--");
  solar_subdial(c,solar::CornerRight,solar::CornerTop,m.motion?m.hold_position:hold?(std::max(1.0,std::min(60.0,m.hold_ms/1000.0))-1)/59:0,"BLE P99",b,SolarBlue,hold);
- const char* radio=live&&(m.local_time||m.holding)?"HOLD":evidence?source(m.source):"--";
- solar_subdial(c,solar::CornerLeft,solar::CornerBottom,m.motion?m.signal_position:signal?std::max(0.0,std::min(1.0,(m.source_rssi+110)/70.0)):0,"SRC",radio,SolarBlue,signal);
+ const char* radio=receive_label(m,now,live,14,46);
+ solar_subdial(c,solar::CornerLeft,solar::CornerBottom,m.motion?m.signal_position:signal?std::max(0.0,std::min(1.0,(dbm+110)/70.0)):0,"RX SRC",radio,SolarBlue,signal);
  const bool tide=known&&a.tides==calendar::Coverage::Available&&a.tide_position_valid;
  solar_subdial(c,solar::CornerRight,solar::CornerBottom,m.motion?m.tide_position:tide?a.tide_position:0,"TIDE ~",tide?(a.tide_rising?"RISE":"FALL"):a.tides==calendar::Coverage::Expired?"EXP":"--",rgb(133,206,205),tide);
  const double elapsed=live?((m.utc_us+now-m.sampled_us)%1000000)/1000000.0:0;
@@ -503,10 +517,11 @@ void render(uint16_t* pixels,const Model& m,const View& v,uint64_t now,RenderCac
  c.digit(327,230,16,34,live?date.tm_sec/10:-1,Amber);c.digit(349,230,16,34,live?date.tm_sec%10:-1,Amber);
  for(int i=0;i<60;++i)c.rect(48+i*5,282,3,i%5==0?9:5,live&&i<=date.tm_sec?Amber:Rule);
  c.frame(32,316,346,67,8,Rule);c.rect(139,324,1,51,Rule);c.rect(264,324,1,51,Rule);
- c.text(46,322,"SOURCE",20,Muted);c.text(151,322,rms_caption(m),20,Muted);c.text(278,322,"PLL",20,Muted);
- c.text(46,346,m.local_time?"HOLD":live?source(m.source):"---",26,Ink);
+ c.text(46,322,"RX SRC",20,Muted);c.text(151,322,rms_caption(m,now),20,Muted);c.text(278,322,"PLL",20,Muted);
+ c.text(46,346,receive_label(m,now,live,26,89),26,Ink);
  if(receiver_rms_current(m,now))rms_text(b,sizeof b,m.rms_ns);else std::snprintf(b,sizeof b,"--");c.text(151,346,b,26,Ink);
- c.text(278,346,!live?"WAIT":m.holding?"HOLD":m.locked?"LOCK":m.common_clock&&m.source==Source::LOR?"COARSE":"ACQ",m.common_clock&&m.source==Source::LOR&&!m.locked?20:26,live&&m.locked?Green:Amber);
+ const bool lora_clock=live&&!m.holding&&m.common_clock&&m.source==Source::LOR;
+ c.text(278,lora_clock?350:346,!live?"WAIT":m.holding?"HOLD":lora_clock?"LOR COARSE":m.locked?"LOCK":"ACQ",lora_clock?14:26,live&&m.locked?Green:Amber);
  c.frame(32,393,346,39,8,Rule);c.text(46,399,"BLE P99 <1us HOLD",20,Muted);
  if(sampled_hold(m,now))hold_text(b,sizeof b,uint64_t(m.hold_ms)*1000);else std::snprintf(b,sizeof b,"--");c.text(250,395,b,26,Ink);
  c.text(66,450,m.lora_on?"LOR":"LOR OFF",20,m.lora_on?Muted:Amber);

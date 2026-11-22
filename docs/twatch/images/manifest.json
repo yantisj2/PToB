@@ -2,16 +2,16 @@
   "schema": 1,
   "scope": "SYNTHETIC_NATIVE_RENDERER_PREVIEWS_NOT_HARDWARE",
   "renderer": "firmware/twatch/main/watch.cpp",
-  "renderer_sha256": "cca86e46af2103aa7ef5ba66c92669697a2330ff77b695f719487c5751af496b",
+  "renderer_sha256": "637b4bfc5b05b03d6080e5f68504571e2db8e263406886e107f9a33e55b1756d",
   "fixture": "firmware/twatch/tools/preview.cpp",
-  "fixture_sha256": "f6e15824f13850150199f3a85959cce26ef3589f88093d3ab09bbecbb139b425",
+  "fixture_sha256": "2dcf87775b5cd1dbf045f11f5f0bc8d5837c022fc354e96744ce2f42b632ec91",
   "images": {
     "battery.png": "14a8d7ab1b85efb7b83e9b5e77e6d23e34e42a7fb219fbb86d4d0613789b719f",
-    "digital.png": "e758c0a9b3affd80aa16098510183c3213a09720e2b4633331e720bcfe952511",
+    "digital.png": "40dff6882e99303dfb11c7776aace8b2c27cc08afe1b08fb09c5845146b091c6",
     "instrument.png": "c473f895d0bc8a257e4596c97989efbdb01c1439afbbd732273c156fce04bba7",
     "launcher.png": "241232ee5da483836a94619efd477034a499de2c5b62f86f86739a8c0124851a",
     "settings.png": "0e3aeeef14d1ea3f6339adb4b0ee1c0b87282b311ced137efd5e4823db1c817d",
-    "solar.png": "3dd711ab05bd153893d195a8205f3118647871ec72cbe691ffe9b4b7c8e2dbbb",
+    "solar.png": "1f2b20989175f2ef466995c065f0c98f03f1db40a28138b77bd7734ce42f09b6",
     "shadow.png": "b09de80fd91581a03d6760902be83cb052f8a1401130f33c3de0ba5defc6f4ff"
   },
   "calendar": "firmware/twatch/main/calendar.cpp",
@@ -23,18 +23,20 @@
   "battery_history": "firmware/twatch/main/battery_history.hpp",
   "battery_history_sha256": "721d9fb6c3ca6c69dd136239c2306c62347c69c83f9be5638ea339543be365d4",
   "shadow_renderer": "firmware/twatch/main/shadow_face.inc",
-  "shadow_renderer_sha256": "29244c40d51af780675b4601405fb8568042ad16e5d656b5b258005b0d6449e9",
+  "shadow_renderer_sha256": "e5cc23d512149c62682ef481886bda48664f5564100080f32c314bd5978c5c41",
   "shadow_model": "firmware/twatch/main/shadow_model.hpp",
   "shadow_model_sha256": "b4039fb33055e3710bc385cdc210d94ba55d0d3c7e1f1c43ffd91cd1da677a42",
   "shadow_fixture": "shadow: synthetic 11/18 satellites, captured-edge pulse annunciator, +87.4 ns MEAN, 246 ns P99 ABS, 112 ns RMS; no hardware observation",
-  "receiver_metrics": "Fresh BLE receiver RMS first, LoRa fallback; explicit receiver captions and scaled values; GNSS error statistics stay separate.",
+  "receiver_metrics": "Fresh BLE/RC1/RC2 receiver RMS first, LoRa fallback; fresh receive source and known alias independent of PLL mode; GNSS error statistics stay separate.",
   "native_fixture_sha256": {
-    "digital.png": "4acda933282615d6892aa29de24a052d24f536faec56b6c67995db0c47c97dbe",
+    "digital.png": "4976624bd14166c6a5edcff10ce83ef95e36d145bed23511855c3ee28bda078a",
     "instrument.png": "af7eae4b8f49ea2ec68ac4ac1b26a7c325a76a580c66214c483f85d1460f2aff",
-    "solar.png": "be841c331ca292f2afdf897fd2362bf0fa8d6a3816f73e1f148f7a865b4dcfe2",
+    "solar.png": "2375dd0a39b96cb40ce38952f4720412b5c0eeb789da9bbec202f4adb1311f2f",
     "shadow.png": "e142cddf81c749bf645edc703f7e9d1c7fe4325735c54253494d61723e12ea16",
     "battery.png": "8956fba9734ae19da45f06ff6a918d153d50c2eab77463f8eade0b31c5fc0db9",
     "launcher.png": "53de3ca125782e36ad996f120b0878a96b924eb6636908f10d39b86bdc95d5c4",
     "settings.png": "956088b9af576e0071833ca2533fd0f6a89088126092d1c3afafe31df829845a"
-  }
+  },
+  "renderer_model": "firmware/twatch/main/watch.hpp",
+  "renderer_model_sha256": "a5c773c0741a680aa57107ca54b8e89b05778d76217f98b8b2bf36458f888658"
 }

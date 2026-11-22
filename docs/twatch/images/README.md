@@ -34,6 +34,7 @@ receiver never fabricates sky positions when GSV coordinates are unavailable.
 Search, fix, PPS, ten-second settling and measurement are native states; preview
 motion and values do not establish installed GNSS reception or timing accuracy.
 
-All faces label the available receiver RMS as BLE or LOR, independently of the
-delivered-clock source. Shadow places this receiver fit in its header and keeps
+All faces label the available receiver RMS as BLE, RC1, RC2 or LOR, independently
+of the delivered-clock source. The fresh receive source and a known device alias
+remain separate from PLL state. Shadow places this receiver fit in its header and keeps
 GNSS MEAN/P99 ABS/RMS below. These synthetic values are not accuracy evidence.

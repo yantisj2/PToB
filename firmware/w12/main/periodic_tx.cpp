@@ -28,7 +28,11 @@ extern void* volatile lld_per_adv_env[];
 void r_lld_per_adv_frm_isr_hack(uint8_t,uint32_t,uint8_t);
 void* r_emi_get_mem_addr_by_offset(uint16_t);
 bool clock_reference_read(uint64_t*);
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+bool clock_reference_tx_bt_bracket(uint64_t*,uint64_t*,adv_rx::BleTime*);
+#else
 bool clock_reference_bt_bracket(uint64_t*,uint64_t*,adv_rx::BleTime*);
+#endif
 }
 namespace v12::periodic_tx {
 extern "C" void w12_periodic_tx_hook(uint8_t,uint32_t,uint8_t);
@@ -194,32 +198,27 @@ bool pop_estimated(EstimateRecord& out){
   // interrupt this worker but cannot reuse this row until tail advances.
   expected_banks.release(row.expected_slot);barrier();tail=tail+1;
   if(!verified){out.stage=1;return true;}
+  constexpr auto bracket=
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+    clock_reference_tx_bt_bracket;
+#else
+    clock_reference_bt_bracket;
+#endif
   tx_estimate::ClockAnchor anchor,best;uint64_t best_width=UINT64_MAX;
   for(unsigned i=0;i<4;++i){
     adv_rx::BleTime time;
-    if(!clock_reference_bt_bracket(&anchor.before,&anchor.after,&time)||anchor.after<anchor.before)continue;
+    if(!bracket(&anchor.before,&anchor.after,&time)||anchor.after<anchor.before)continue;
     anchor.half_slots=time.half_slots;anchor.half_us=time.half_us;
-#ifdef PTOB_W12_SYNC_WATCHDOG
     (void)tx_estimate::programmed_tick(anchor,row.kind,row.before20,out.projections20[i]);
-#endif
     const auto width=anchor.after-anchor.before;
     if(width<best_width){best=anchor;best_width=width;}
   }
   if(best_width==UINT64_MAX){out.stage=2;return true;}
   out.anchor=best;
-#ifdef PTOB_W12_SYNC_WATCHDOG
   if(!tx_estimate::mean_programmed4(out.projections20,out.tick20)){out.stage=3;return true;}
-#else
-  if(!tx_estimate::programmed_tick(best,row.kind,row.before20,out.tick20)){out.stage=3;return true;}
-#endif
   if(!tx_estimate::channel(radio,row.selected.event,out.channel)){out.stage=4;return true;}
   out.stage=5;
-  out.provenance=
-#ifdef PTOB_W12_SYNC_WATCHDOG
-    tx_estimate::Provenance::ProgrammedHalfSlotMean4AndCsa2;
-#else
-    tx_estimate::Provenance::ProgrammedHalfSlotAndCsa2;
-#endif
+  out.provenance=tx_estimate::Provenance::ProgrammedHalfSlotMean4AndCsa2;
   out.estimated=true;
   return true;
 }

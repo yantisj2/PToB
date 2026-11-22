@@ -61,14 +61,18 @@ int main(){
  auto fit=ble_candidate(s,d,at,false);assert(!fit.clock.locked&&fit.clock.rms_ns==51);
  auto lor=candidate(Source::LOR,at);lor.clock.rms_source=Source::LOR;lor.clock.rms_sampled_us=at;lor.clock.rms_until_us=at+250000;lor.clock.rms_ns=24000;
  Model ui;ui.common_clock=true;ui.source=Source::LOR;ui.holding=ui.local_time=true;
- receiver_metrics(ui,fit,lor,at);assert(ui.rms_source==Source::BLE&&ui.rms_ns==51&&receiver_rms_current(ui,at));
+ fit.clock.source_rssi=-48;ui.source_rssi=-86;
+ receiver_metrics(ui,fit,lor,at);assert(ui.rms_source==Source::RC2&&ui.rms_ns==51&&receiver_rms_current(ui,at));
+ assert(receiver_source(ui,at,true)==Source::RC2&&receiver_rssi(ui,at)==-48);
  // The original corrected permission can expire before the published frame.
  fit.clock.rms_until_us=at+100;receiver_metrics(ui,fit,lor,at+100);
- assert(ui.rms_source==Source::LOR&&ui.rms_ns==24000);
+ assert(ui.rms_source==Source::LOR&&ui.rms_ns==24000&&receiver_source(ui,at+100,true)==Source::RC2);
  receiver_metrics(ui,fit,lor,at+250000);assert(ui.rms_ns==UINT32_MAX&&!receiver_rms_current(ui,at+250000));
  fit.clock.rms_until_us=at+250000;fit.clock.rms_ns=0;receiver_metrics(ui,fit,lor,at);
- assert(ui.rms_source==Source::BLE&&ui.rms_ns==0); // A measured zero differs from missing.
- fit.fresh=false;receiver_metrics(ui,fit,lor,at);assert(ui.rms_source==Source::LOR);
+ assert(ui.rms_source==Source::RC2&&ui.rms_ns==0); // A measured zero differs from missing.
+ fit.fresh=false;receiver_metrics(ui,fit,lor,at);assert(ui.rms_source==Source::LOR&&!ble_rx_current(ui,at));
+ ui.holding=ui.local_time=false;
+ assert(receiver_source(ui,at,true)==Source::LOR&&receiver_rssi(ui,at)==-86);
  fit.fresh=true;fit.clock.hold_valid=true;fit.clock.hold_trials=100;fit.clock.hold_ms=58000;
  receiver_metrics(ui,fit,lor,at);assert(sampled_hold(ui,at)&&!sampled_hold(ui,at+250000));
  // No synthetic refresh extends a stale radio snapshot or source permission.

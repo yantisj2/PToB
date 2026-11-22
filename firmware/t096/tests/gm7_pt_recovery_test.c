@@ -137,7 +137,7 @@ int main(int argc,char **argv){
   drive_stream(900);assert(lora_publishes&&pt_output.utc_valid);
   struct rc8_export first=lora_export;
   struct r2_precision_packet p={.root=0,.boot=77,.source_epoch=8,.train=9,.publication=901,.capture_epoch=4,.flags=1,
-   .created_ns=precision.permission_created+1000,.expires_ns=precision.permission_expires-150001000,.utc_offset_ns=precision.permission_offset};
+   .created_ns=precision.permission_created+1000,.expires_ns=precision.permission_expires-250001000,.utc_offset_ns=precision.permission_offset};
   struct r2_enrollment saved=enrollment;enrollment.identity[0]=99;enrollment.identity[1]=17;
   packet=(struct r2_radio_record){.raw=(uint32_t)(capture_tick+160000),.epoch=1,.length=R2_RELAY_AD_BYTES,.event=901,.channel=3};
   assert(!generic_encode(packet.ad,&p));enrollment=saved;
@@ -145,7 +145,7 @@ int main(int argc,char **argv){
   assert(!queued&&lora_export.anchor_tick==first.anchor_tick&&lora_export.expires_ns==first.expires_ns);
   fprintf(stderr,"restriction clip %lld ticks data%llu expiry%llu\n",(long long)(first.until_tick-lora_export.until_tick),(unsigned long long)precision.data_until,(unsigned long long)precision.permission_expires);
   assert(lora_export.until_tick==first.until_tick);
-  assert(precision.permission_expires==p.expires_ns+150000000);
+  assert(precision.permission_expires==p.expires_ns+250000000);
   p.publication++;p.expires_ns-=20000000;
   saved=enrollment;enrollment.identity[0]=99;enrollment.identity[1]=17;
   packet.raw=(uint32_t)(capture_tick+16000);packet.event++;
@@ -153,7 +153,7 @@ int main(int argc,char **argv){
   fake_time=capture_us+=2000;capture_tick+=32000;queued=true;precision_step(fake_time);
   assert(!queued&&lora_export.anchor_tick==first.anchor_tick);
   assert(lora_export.until_tick<first.until_tick&&lora_export.until_tick<=precision.data_until);
-  assert(precision.permission_expires==p.expires_ns+150000000);
+  assert(precision.permission_expires==p.expires_ns+250000000);
   puts("PASS stable conservative LoRa cap across tiny authenticated expiry restriction; larger restriction still clips");return 0;
  }
  if(test==93){

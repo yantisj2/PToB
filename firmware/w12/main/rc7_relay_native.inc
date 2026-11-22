@@ -4,6 +4,9 @@
 static_assert(V12_R2_G1_LISTENING_PERCENT==100,"RC7 server requires BLE100");
 Rc7RelayEstimate relay_map;
 Rc7RelayHold relay_hold;
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+Rc7TxRecovery relay_tx_recovery;
+#endif
 struct RelayChild {uint64_t id=0;rc5_demand demand{};};
 struct RelaySession {
   uint64_t until=0,challenge=0,drain=0;uint32_t generation=0;
@@ -43,38 +46,26 @@ uint64_t relay_tx_capture_id=0;uint8_t relay_tx_capture_left=0;
 __attribute__((noinline)) void relay_tx_path_observation(const periodic_tx::EstimateRecord& c,
     const Rc7RelayEstimate::PreparedPublication& frozen,uint64_t capture_id){
   const auto& sent=relay_map.sent[0];const auto& own=frozen.path.node[frozen.path.depth];
-  Report r{};r.kind=24;r.callback_us=micros();r.actual_length=r.length=96;
-#ifdef PTOB_W12_SYNC_WATCHDOG
-  const bool mean4=c.provenance==tx_estimate::Provenance::ProgrammedHalfSlotMean4AndCsa2;
-#else
-  constexpr bool mean4=false;
-#endif
-  r.bytes[0]=mean4?4:3;r.bytes[1]=c.channel;r.bytes[2]=uint8_t(c.observed.selected.event);r.bytes[3]=uint8_t(c.observed.selected.event>>8);
+  Report r{};r.kind=24;r.callback_us=micros();r.actual_length=r.length=160;
+  r.bytes[0]=4;r.bytes[1]=c.channel;r.bytes[2]=uint8_t(c.observed.selected.event);r.bytes[3]=uint8_t(c.observed.selected.event>>8);
   const uint32_t words[]={sent.publication,sent.generation,own.epoch,frozen.origin.epoch,uint32_t(frozen.provisional_offset_ns)};
   for(unsigned i=0;i<5;i++)for(unsigned j=0;j<4;j++)r.bytes[4+4*i+j]=uint8_t(words[i]>>(8*j));
   const uint64_t fields[]={own.id,own.boot,frozen.origin.root,frozen.origin.boot,c.tick20,
     uint64_t(frozen.map.relative_at(c.tick20)),sent.tx_ns,frozen.provisional_id,capture_id};
   for(unsigned i=0;i<9;i++)for(unsigned j=0;j<8;j++)r.bytes[24+8*i+j]=uint8_t(fields[i]>>(8*j));
-  const auto& reference=relay_map.selected_reference();r.actual_length=r.length=124;
+  const auto& reference=relay_map.selected_reference();
   const uint64_t endpoints[]={reference.address20,uint64_t(reference.address_ns)};
   for(unsigned i=0;i<2;i++)for(unsigned j=0;j<8;j++)r.bytes[96+8*i+j]=uint8_t(endpoints[i]>>(8*j));
   const int32_t adjustments[]={reference.base_ns,reference.residual_ns,reference.total_ns};
   for(unsigned i=0;i<3;i++)for(unsigned j=0;j<4;j++)r.bytes[112+4*i+j]=uint8_t(uint32_t(adjustments[i])>>(8*j));
-  r.actual_length=r.length=128;
   for(unsigned j=0;j<4;j++)r.bytes[124+j]=uint8_t(uint32_t(frozen.map.receiver_phase_ns)>>(8*j));
-#ifdef PTOB_W12_SYNC_WATCHDOG
-  if(mean4){
-    r.actual_length=r.length=160;
-    for(unsigned i=0;i<4;i++)for(unsigned j=0;j<8;j++)r.bytes[128+8*i+j]=uint8_t(c.projections20[i]>>(8*j));
-  }
-#endif
+  for(unsigned i=0;i<4;i++)for(unsigned j=0;j<8;j++)r.bytes[128+8*i+j]=uint8_t(c.projections20[i]>>(8*j));
   transport_record(r);
 }
 __attribute__((noinline)) void relay_tx_observation(const periodic_tx::EstimateRecord& c,uint64_t available20){
   const auto logging=log_status();
   if(!logging.capture_active||!c.estimated||c.stage!=5||
-     (c.provenance!=tx_estimate::Provenance::ProgrammedHalfSlotAndCsa2&&
-      c.provenance!=tx_estimate::Provenance::ProgrammedHalfSlotMean4AndCsa2))return;
+     c.provenance!=tx_estimate::Provenance::ProgrammedHalfSlotMean4AndCsa2)return;
   if(logging.capture_id!=relay_tx_capture_id){relay_tx_capture_id=logging.capture_id;relay_tx_capture_left=60;}
   if((c.observed.selected.event&15)||!relay_tx_capture_left)return;
   const auto* frozen=relay_map.selected_snapshot();
@@ -210,6 +201,9 @@ void relay_pause_cap(){
   const int rc=ble_gap_ext_adv_stop(1);
   if(!rc||rc==BLE_HS_EALREADY)relay_advertising=false;else relay_api(rc,R2Api::AdvStop);}
 void relay_stop_pa(){
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+  relay_tx_recovery.corrected();
+#endif
   if(relay_pa){const int rc=ble_gap_periodic_adv_stop(0);if(!rc||rc==BLE_HS_EALREADY)relay_pa=false;else relay_api(rc,R2Api::AdvStop);}
   if(relay_discovery){const int rc=ble_gap_ext_adv_stop(0);if(!rc||rc==BLE_HS_EALREADY)relay_discovery=false;else relay_api(rc,R2Api::AdvStop);}
   if(!relay_pa&&!relay_discovery&&!periodic_tx::stop())fault=true;
@@ -388,6 +382,22 @@ void relay_input(const rc7_path& parent,const rc5_origin& origin,const uint8_t* 
     }
   }else inc(relay_queue_diagnostic.input_refused);
 }
+void relay_stage_origin(const rc7_path& parent,const rc5_origin& origin,const uint8_t* proof,
+                        const periodic_rx::Stamp& capture,uint64_t available20){
+  if(!relay_pa||!full_listening()||!synced||sync_terminating||sync_cleanup_requested||
+     sync_cleanup_queued||capture.epoch!=sync_capture_epoch||
+     !Rc7Client::captured(capture,available20))return;
+  const auto now=micros();
+  if(!current_parent_time(now))return;
+  const uint64_t remaining=std::min(corrected_clock.until(),anchor.until)-now;
+  // available20 was read before now, so adding the remaining host interval
+  // at the conservative -300 ppm rate gives an earlier local ceiling.
+  if(remaining>1500000)return;
+  const auto ticks=remaining*19994/1000;
+  if(available20<=UINT64_MAX-ticks&&
+     relay_map.stage_origin(parent,origin,proof,available20,available20+ticks,provision.group))
+    relay_data_dirty=true;
+}
 bool relay_cap_configure(){
   ble_gap_ext_adv_params a{};a.own_addr_type=BLE_OWN_ADDR_RANDOM;a.itvl_min=a.itvl_max=160;
   a.primary_phy=a.secondary_phy=Rc7TxReference::Ble1MPhy;a.tx_power=0;int8_t power=127;
@@ -487,6 +497,15 @@ bool relay_configure(){
   return cap;
 }
 void relay_requests(uint64_t now,uint64_t now20){
+#ifdef PTOB_N30
+  // On a running RC2 train, the incoming ACL can land between eligible
+  // corrections. Give the queued request the remainder of this same ACL,
+  // reserving time for a PENDING response if a fresh correction never arrives.
+  // A cold request still establishes demand immediately to start the train.
+  constexpr uint64_t reply_reserve_us=150000;
+  if(relay_pa&&relay_map.path.depth==2&&rc7_path_same(&relay_session.issued_path,&relay_map.path)&&
+     relay_session.until>now&&relay_session.until-now>reply_reserve_us&&!relay_map.ready(now20))return;
+#endif
   RelayWrite row{};for(unsigned n=0;n<2&&relay_writes.pop(row);n++){
     if(row.handle!=relay_session.handle||row.generation!=relay_session.generation||relay_session.replied||
       relay_session.terminating||now<row.at||now>=relay_session.until){inc(relay_refused);continue;}
@@ -513,14 +532,14 @@ void relay_requests(uint64_t now,uint64_t now20){
        (!relay_slots.changed_at||now-relay_slots.changed_at>=RC_SLOT_COOLDOWN_US))relay_rescan_pending=true;
   }
 }
-#ifdef PTOB_W12_LORA_RX
+#if defined(PTOB_W12_LORA_RX) || defined(PTOB_N30)
 bool relay_acquisition_current(uint64_t now){
   return relay_map.valid&&joined_peer&&sync_identity==joined_peer&&synced&&
     !sync_terminating&&!sync_cleanup_queued&&!sync_cleanup_requested&&anchor_valid(now);
 }
 #endif
 void relay_slot_poll(uint64_t now,bool upstream_due){
-#ifdef PTOB_W12_LORA_RX
+#if defined(PTOB_W12_LORA_RX) || defined(PTOB_N30)
   // Passive placement follows the acquired train and its replay context.
   // Timing permission and child demand have separate lifetimes.
   if(relay_slots.scanning&&!relay_acquisition_current(now)){
@@ -567,7 +586,7 @@ bool relay_check_lock(){
   const auto now=micros();
   const bool parent_locked=counter&&!fault&&relay_parent_locked(now);
   const bool timing=parent_locked&&relay_map.live(now20);
-#ifdef PTOB_W12_LORA_RX
+#if defined(PTOB_W12_LORA_RX) || defined(PTOB_N30)
   // Keep the existing train and child deadlines through a short timing gap
   // on the same upstream acquisition. Fresh admissions still need lock.
   const bool retain=counter&&!fault&&relay_hold.update(now,timing,relay_map.path,
@@ -589,7 +608,7 @@ bool relay_check_lock(){
     // A deliberate slot move fences only the downstream map until the next
     // parent original. It must not erase demand while that parent stays locked.
     if(!parent_locked||relay_map.valid)for(auto& child:relay_children)child={};
-#ifndef PTOB_W12_LORA_RX
+#if !defined(PTOB_W12_LORA_RX) && !defined(PTOB_N30)
     if(!parent_locked&&relay_slots.scanning)rc_slots_rollback(&relay_slots,micros());
 #endif
   }
@@ -608,12 +627,15 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
 #endif
 #ifdef PTOB_G1_RC9_SERVER
   if(relay_stopping){
-   if(relay_owned())return;
+   // A controller disconnect can complete after the original stop call.
+   // Keep driving that same drain until the remaining advertisers retire.
+   if(relay_owned())relay_close(now);
+   if(fault||relay_owned())return;
    relay_stopping=false;relay_stop_deadline=0;relay_cap_dirty=true;
   }
   const uint8_t desired=rc9_server_selected(now)?9:7;
   if(relay_profile!=desired){
-   if(relay_owned()){relay_close(now);if(relay_owned())return;}
+   if(relay_owned()){relay_close(now);if(fault||relay_owned())return;}
    relay_stopping=false;relay_stop_deadline=0;relay_profile=desired;
    relay_map.fence();relay_hold.clear();relay_cap_dirty=relay_data_dirty=true;
   }
@@ -649,7 +671,7 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
   if(fault)return;
   if(upstream_due||peer.connecting||peer.handle!=None)relay_pause_cap();
   if(relay_admission_locked
-#ifdef PTOB_W12_LORA_RX
+#if defined(PTOB_W12_LORA_RX) || defined(PTOB_N30)
      ||relay_slots.scanning
 #endif
   )relay_slot_poll(micros(),upstream_due);
@@ -679,6 +701,9 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
     if(capture.estimated&&capture.uncertainty_ns==UINT32_MAX&&relay_map.selected(capture.observed.selected.data,
       capture.observed.selected.event,capture.channel,capture.tick20,now20,provision.group)){
       inc(relay_selected);relay_last_channel=capture.channel;relay_data_dirty=true;
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+      relay_tx_recovery.corrected();
+#endif
       relay_tx_observation(capture,now20);
     }else{inc(relay_estimate_refused);relay_selection_reason=capture.estimated?uint8_t(relay_map.selected_reason()):254;
       relay_estimate_diagnostic={capture.tick20,capture.observed.before20,capture.anchor.before,capture.anchor.after,
@@ -718,6 +743,16 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
   // SDK calls and capture draining above may yield across the final lease.
   // Recheck before every start/data queue; expired demand cannot publish.
   if(!relay_publication_demand())return;
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+  const bool tx_stalled=relay_tx_recovery.stalled(now20,relay_map.original20,
+    relay_pa&&relay_map.path.depth==2&&relay_acquisition_current(micros()));
+  if(tx_stalled&&relay_admission_locked&&relay_map.live(now20)&&
+     relay_session.handle==None&&peer.handle==None&&!peer.connecting&&!relay_slots.scanning){
+    // Retire just the downstream PA owner. Restart at the existing slot,
+    // against a recent parent capture, with a fresh train and publication.
+    relay_tx_recovery.restarted(now20);relay_idle_publication(micros());return;
+  }
+#endif
   if(!relay_pa){
     if(relay_slots.scanning||!relay_map.valid||relay_retained_slot!=relay_map.path.node[relay_map.path.depth].slot)return;
     if(!relay_map.live(now20))return;

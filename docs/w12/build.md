@@ -9,8 +9,9 @@ per device/profile, with installed/recovery pins preserved.
 BLE acquisition, source selection, watchdogs and the required candidate gate.
 The receipt binds those policies and the selected public passive codec/core.
 BLE100 is required for the optional fine-clock/estimated-relay/LoRa combination;
-BLE50 remains client-only. Passive LoRa cannot supply the legacy RC9 server's
-signed source envelope.
+BLE50 remains client-only. The optional RC9 service carries passive-LoRa UTC
+through TIME v2 with unknown transport/output bounds; the legacy TIME v1
+signed-envelope contract remains separate.
 
 GNSS profiles reserve a **10 KiB** host stack statically. Main-component
 sources use `-Os`. GNSS profiles share main-loop callees. Verified GNSS builds

@@ -1,9 +1,94 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 // Actual receiver owner and publication selection with a synthetic counter.
+void watch_relay_case(const std::string& which){
+ constexpr uint64_t Parent=777,Other=888;
+ auto& client=v12::rc_client;
+ client.receiver.path.source_epoch=2;
+ client.receiver.path.depth=2;
+ client.receiver.path.node[0]={501,601,3,2,0,0};
+ client.receiver.path.node[1]={700,800,4,4,1,1};
+ client.receiver.path.node[2]={Parent,877,5,5,2,1};
+ assert(rc7_path_valid(&client.receiver.path));
+ client.receiver.clock.bound=client.utc_known=true;
+ v12::joined_peer=v12::sync_identity=Parent;v12::joined_boot=877;
+ v12::member=v12::synced=true;v12::sync_handle=9;v12::sync_capture_epoch=9;
+ v12::sync_address=v12::sync_owner_address=v12::canonical(Parent);
+ v12::parent_selection.bind(Parent,877,5,fake_now,true);
+ for(unsigned i=0;i<=R2_LINK_BAD_SAMPLES*4;++i)
+  v12::parent_selection.tick(fake_now+i*250000,true,false);
+ fake_now+=R2_LINK_BAD_SAMPLES*1000000;
+ assert(v12::parent_selection.quality().poor);
+ const auto permission=fake_now-(which=="watch-relay-sticky"?200000:v12::G1Anchor::RebootstrapGapUs);
+ const auto lease=fake_now+60000000;
+ v12::anchor={true,501,601,UINT64_C(1700000000000000)+fake_now,fake_now-2000000,permission,2,3,160000};
+ client.lease_until=v12::anchor.context_until=lease;client.renew_at=lease-1000000;
+ client.progress_at=fake_now-2100000;
+ v12::Rc7PermissionInspect::seed(v12::corrected_clock,v12::anchor,fake_now-2000000);
+ const auto other_seen=[&](uint64_t at){
+  v12::parent_selection.seen(Other,true,-92,at,true);
+  v12::locator_ids[0]=Other;v12::locators[0].address=v12::canonical(Other);
+  v12::locators[0].sid=13;v12::locators[0].at=at;
+ };
+ other_seen(fake_now-50000);
+ assert(v12::parent_selection.choose(fake_now)==Other);
+ assert(!v12::following(fake_now)&&v12::watch_relay_reserved(fake_now));
+ if(which=="watch-relay-sticky"){
+  // A packet arriving with no physical timestamp still proves this train is
+  // present. The old delivery/RMS loss must not let the weaker locator win.
+  client.progress_at=fake_now-4000000;
+  client.report.observe(fake_now-30000,v12::sync_capture_epoch,12);
+  assert(v12::relay_acquisition_reserved(fake_now));
+ }
+ if(which=="watch-relay-renew"){
+  client.renew_at=fake_now;
+  v12::parent_selection.delivered(5,12,fake_now-1);
+  v12::active_poll(fake_now);
+  assert(connected==1&&v12::peer.identity==Parent&&v12::peer.relay);
+ }else if(which=="watch-relay-resync"){
+  ble_gap_event lost{};lost.type=BLE_GAP_EVENT_PERIODIC_SYNC_LOST;lost.periodic_sync_lost.sync_handle=9;
+  v12::gap(&lost,reinterpret_cast<void*>(uintptr_t(9)));
+  assert(!v12::synced&&!v12::sync_identity);
+  client.renew_at=fake_now;
+  v12::active_poll(fake_now);
+  assert(!connected&&v12::sync_pending&&v12::sync_identity==Parent);
+  assert(v12::same_address(v12::sync_owner_address,v12::canonical(Parent)));
+ }else{
+  v12::active_poll(fake_now);
+  assert(!connected&&v12::synced&&v12::sync_handle==9);
+ }
+ assert(v12::rc_bound()&&v12::joined_peer==Parent&&client.lease_until==lease);
+ assert(v12::anchor.until==permission&&!v12::following(fake_now)&&!v12::corrected_clock.covers(fake_now,fake_now));
+ if(which=="watch-relay-failover"){
+  fake_now=client.progress_at+v12::Rc7Client::PeriodicSilenceUs;
+  v12::active_poll(fake_now);pump_cleanup();
+  assert(!v12::watch_relay_reserved(fake_now)&&!v12::rc_bound()&&!v12::synced);
+  other_seen(fake_now);
+  fake_now+=50000;
+  v12::active_poll(fake_now);
+  assert(connected==1&&v12::peer.identity==Other&&v12::peer.relay&&!v12::following(fake_now));
+ }
+ if(which=="watch-relay-sticky"){
+  const auto rejected=v12::rejected;
+  for(bool rc9:{false,true}){
+   v12::peer={};v12::peer.identity=rc9?Parent:Other;v12::peer.rc9=rc9;v12::peer.pending=true;
+   v12::receive_rc_control({},fake_now);
+   assert(v12::peer.dead&&v12::peer.selection_reported&&!v12::peer.pending&&v12::rejected==rejected);
+   assert(v12::joined_peer==Parent&&v12::rc_bound());
+  }
+ }
+ std::puts("PASS watch keeps the usable RC2 parent through bounded loss, with independent admission and timing");
+}
 int main(int argc,char** argv){
  assert(argc==2);const std::string which=argv[1];const uint8_t mac[]={2,3,4,5,6,7};
  assert(v12::r2_init(44,mac)&&v12::r2_host_init()&&v12::r2_host_sync());step(8);v12::stop_scan();
  fake_now=100000000;constexpr int64_t Utc=INT64_C(1700000000000000000);
+ if(which.starts_with("watch-relay-")){watch_relay_case(which);return 0;}
+ if(which.starts_with("relay-")){
+  v12::anchor={true,501,601,UINT64_C(1700000000000000)+fake_now,fake_now,fake_now+1500000,2,3,160000};
+  v12::Rc7PermissionInspect::seed(v12::corrected_clock,v12::anchor,fake_now);
+  relay_permission_gap_case(which,v12::anchor.until);
+  return 0;
+ }
  const v12::G1ClockPrediction trained{fake_now*20,int64_t(fake_now*1000),0,4321,Utc};
  assert(v12::retained_estimate.retain(trained,111,55,2,trained.tick,fake_now,true));
  if(which=="off"){

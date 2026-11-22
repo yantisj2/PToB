@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- In 0.1.29, keep a previously usable RC7 parent through bounded packet or
+  correction gaps and try its known periodic train first. A silent train
+  gets the existing three-second receive window. Advancing authenticated
+  reports can keep it eligible within the existing 15-second progress limit.
+  Clock permission, replay and lease expiry keep their original deadlines.
+- Show the received BLE source and the BLE, RC1 or RC2 RMS label independently
+  of the clock's PLL state. Show the device alias when it fits and is known.
+
+- In 0.1.28, keep the last trained BLE rate through a brief RC2 permission
+  gap on the same admitted path. Wait up to 250 ms before steering toward
+  LoRa, with immediate fallback on binding changes or radio faults.
+
+- In 0.1.27, let the matching sync-loss event finish an RC2 teardown when
+  the controller has already lost the transmitter. Keep the receive fence
+  and the original two-second deadline while the controller owner drains.
+
+- Recover RC2 timing after packet loss in 0.1.26. An authenticated correction
+  carried by the current train can complete an earlier physically timestamped
+  packet even when the correction carrier lacks an RF timestamp. The shared
+  clock resumes a recently held RC2 path on a fresh physical observation and
+  reports holdover entries and duration over USB.
+
+- Use a three-second receive timeout for an authenticated RC7 train in BLE100 in
+  0.1.25. The watch can keep listening after a short RF gap while the signed
+  permission, replay and lease checks still govern clock delivery.
+
+- Keep listening to the current RC2 train during a timestamp association gap in
+  0.1.24 when its authenticated publications still advance on the same
+  controller receive epoch. Corrected timing, replay, and lease gates still
+  apply, and the original corrected-progress timeout still ends acquisition.
+
+- Retain the authenticated RC2 receive train during bounded timing permission
+  gaps in 0.1.23. Follow resumes when valid time returns on the same train.
+  Physical reception, progress, replay and lease limits still apply.
+
+- Add 0.1.22 functional RC2 delivery on the shared clock when the receiver
+  has a current authenticated and physically corrected RC2 model. Relative
+  quality or forecast refusals select `BLE_COARSE` with unknown precision.
+  Time permission expiry still withdraws authority at the original deadline.
+
 - Fix 0.1.21 receiver metrics under common-clock delivery: show fresh BLE RMS
   first, then LoRa RMS, with independent source labels and expiry. Preserve
   eligible BLE P99 hold-duration evidence, show large RMS values with scaled

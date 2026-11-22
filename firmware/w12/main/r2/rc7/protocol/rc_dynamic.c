@@ -421,15 +421,22 @@ static bool fresh(const struct rc5_state *s, uint64_t tick, uint64_t ns,
   return ns >= (lo > 100000 ? lo - 100000 : 0) && ns <= hi + 100000 &&
          expires > hi;
 }
-bool rc7_receive(struct rc7_receiver *s, const struct rc7_packet *p,
-                 uint64_t rx, uint16_t event, uint8_t channel, uint64_t now) {
+static bool receive(struct rc7_receiver *s, const struct rc7_packet *p,
+                    uint64_t rx, uint16_t event, uint8_t channel, uint64_t now) {
   struct rc5_state *c = s ? &s->clock : NULL;
   if (!c || !c->bound || !packet_valid(p, &s->path) ||
-      now >= c->context_until || rx > now || now - rx >= 8000000 ||
-      channel > 36 || p->publication < c->publication_high) {
+      now >= c->context_until ||
+      (rx && (rx > now || now - rx >= 8000000 || channel > 36)) ||
+      p->publication < c->publication_high) {
     if (c)
       ++c->rejected;
     return false;
+  }
+  if (!rx) {
+    uint64_t lo, hi;
+    if (!p->count || !rc5_coarse_interval(c, now, &lo, &hi) ||
+        hi >= p->origin.expires)
+      return false;
   }
   bool accepted = false;
   for (unsigned i = 0; i < p->count; i++)
@@ -438,6 +445,11 @@ bool rc7_receive(struct rc7_receiver *s, const struct rc7_packet *p,
       const struct rc5_correction *k = &p->correction[i];
       if (!q->used || q->packet.publication != k->publication ||
           q->event != k->event || q->channel != k->channel)
+        continue;
+      // A carrier without a radio timestamp can only complete an original
+      // already available in this receiver, within the physical history age.
+      if (!rx && (now < q->available || now < q->rx ||
+                  now - q->rx > 4000000 || k->tx_ns >= p->origin.expires))
         continue;
       if (now < q->rx || now - q->rx >= 8000000 ||
           !fresh(c, q->rx, k->tx_ns, q->packet.origin.expires)) {
@@ -477,7 +489,7 @@ bool rc7_receive(struct rc7_receiver *s, const struct rc7_packet *p,
     }
   /* A renewal floor governs new originals, never previously admitted captures.
    */
-  if (p->publication <= c->admission.publication_floor)
+  if (!rx || p->publication <= c->admission.publication_floor)
     return accepted;
   for (unsigned j = 0; j < RC5_HISTORY; j++) {
     struct rc5_pending *q = &c->pending[j];
@@ -505,6 +517,16 @@ bool rc7_receive(struct rc7_receiver *s, const struct rc7_packet *p,
       .used = true};
   memcpy(q->packet.proof, p->proof, 16);
   return accepted;
+}
+
+bool rc7_receive(struct rc7_receiver *s, const struct rc7_packet *p,
+                 uint64_t rx, uint16_t event, uint8_t channel, uint64_t now) {
+  return rx && receive(s, p, rx, event, channel, now);
+}
+
+bool rc7_receive_corrections(struct rc7_receiver *s, const struct rc7_packet *p,
+                             uint64_t now) {
+  return receive(s, p, 0, 0, 0, now);
 }
 
 int rc7_capability_encode_tz(uint8_t out[148],const struct rc7_control *c,const struct r2_group_config *g) {

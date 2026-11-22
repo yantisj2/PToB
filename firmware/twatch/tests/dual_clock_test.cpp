@@ -90,6 +90,39 @@ int main(){
  auto expiring=observation(qt+620000000,900,1,0);expiring.until=qt+622000000;
  qualified.update(qt+620000000,32,expiring,{});
  v=qualified.update(qt+624000000,32,expiring,{});assert(v.mode==Mode::Hold&&!v.authoritative);
+ // A live grant survives ordinary packet loss. After actual expiry, the
+ // unchanged RC2 source recovers on its next fresh physical observation.
+ Clock rc2(61,62,true);auto source=observation(20000000,1);source.rc2=true;source.until=26000000;
+ assert(rc2.update(20000000,62,source,{}).authoritative);
+ assert(rc2.update(25000000,62,source,{}).authoritative);
+ v=rc2.update(26000000,62,source,{});assert(v.mode==Mode::Hold&&v.holdover_entries==1);
+ v=rc2.update(32000000,62,source,{});assert(v.mode==Mode::Hold&&v.holdover_total_us==300000);
+ auto fresh=observation(40000000,2);fresh.rc2=true;
+ auto changed_rc2=rc2;auto other=fresh;++other.domain;
+ assert(changed_rc2.update(40000000,62,other,{}).mode==Mode::Hold);
+ auto prolonged=rc2;auto late=observation(60000000,2);late.rc2=true;
+ assert(prolonged.update(60000000,62,late,{}).mode==Mode::Hold);
+ v=rc2.update(40000000,62,fresh,{});
+ assert(v.mode==Mode::Ble&&v.authoritative&&v.holdover_entries==1&&v.holdover_total_us==700000);
+ // A known RC2 train coasts through a short permission gap instead of
+ // slewing toward an available, but phase-offset, LoRa observation.
+ Clock coast(63,64,true);source.rc2_binding=12;source.rate_ppb=100;
+ const auto start_coast=coast.update(20000000,64,source,{}).utc_ns;
+ auto fallback=observation(26000000,1,2,-500);fallback.utc_ns+=9000;
+ v=coast.update(26000000,64,source,fallback);
+ assert(v.mode==Mode::Hold&&v.valid&&!v.authoritative);
+ auto lost_binding=coast;auto different=source;different.rc2_binding=13;
+ assert(lost_binding.update(28000000,64,different,fallback).mode==Mode::LoRa);
+ auto expired_binding=coast;
+ assert(expired_binding.update(28000000,64,{},fallback).mode==Mode::LoRa);
+ v=coast.update(30999999,64,source,fallback);
+ assert(v.mode==Mode::Hold&&v.rate_ppb==100&&v.utc_ns-start_coast==550000005);
+ assert(coast.update(31000000,64,source,fallback).mode==Mode::LoRa);
+ auto recovered=observation(28000000,2);recovered.rc2=true;recovered.rc2_binding=12;
+ auto return_coast=Clock(65,66,true);
+ return_coast.update(20000000,66,source,{});
+ assert(return_coast.update(26000000,66,source,fallback).mode==Mode::Hold);
+ assert(return_coast.update(28000000,66,recovered,fallback).mode==Mode::Ble);
  // A source without an applicable measured correction remains usable; its
  // calibration precision is explicitly unknown, rather than blocking roaming.
  Clock roaming(51,52,true);auto uncal=observation(20000000,1,99,0);uncal.calibrated=false;

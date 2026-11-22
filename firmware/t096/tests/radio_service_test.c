@@ -574,17 +574,41 @@ int main(int argc,char **argv){
   struct r2_precision_packet p={.root=0,.boot=100,.source_epoch=4,.train=3,.publication=9,.capture_epoch=1,.flags=1,.created_ns=1000000000,.expires_ns=2000000000};
   uint8_t ad[190];struct r2_relay_packet decoded;
   assert(!generic_encode(ad,&p));assert(!r2_group_relay_decode3(&decoded,ad,sizeof ad,&enrollment.group,enrollment.identity));
-  assert(decoded.route.map_generation==3&&!decoded.count&&decoded.origin.expires_ns==2150000000);
+  assert(decoded.route.map_generation==3&&!decoded.count&&decoded.origin.expires_ns==2250000000);
   p.count=1;p.correction[0]=(struct r2_precise_correction){8,3,4,16001000,77,2000000000};
   assert(!generic_encode(ad,&p));assert(!r2_group_relay_decode3(&decoded,ad,sizeof ad,&enrollment.group,enrollment.identity));
   assert(decoded.count==1&&decoded.route.map_generation==3&&decoded.correction[0].generation==3);
   p.correction[0].generation=78;p.count=0;
   assert(!generic_encode(ad,&p));assert(!r2_group_relay_decode3(&decoded,ad,sizeof ad,&enrollment.group,enrollment.identity));
-  assert(decoded.route.map_generation==3&&!decoded.count&&decoded.origin.expires_ns==2150000000);
+  assert(decoded.route.map_generation==3&&!decoded.count&&decoded.origin.expires_ns==2250000000);
   p.created_ns+=1000000;p.expires_ns-=1;
   assert(!generic_encode(ad,&p));assert(!r2_group_relay_decode3(&decoded,ad,sizeof ad,&enrollment.group,enrollment.identity));
-  assert(decoded.origin.created_ns==1000000000&&decoded.origin.frame_ns==1000000000&&decoded.origin.expires_ns==2149999999);
-  puts("Generic root route generation and physical reference survive narrowed deadline/count-zero publication PASS");return 0;
+  assert(decoded.origin.created_ns==1000000000&&decoded.origin.frame_ns==1000000000&&decoded.origin.expires_ns==2249999999);
+
+  /* Reproduce a nominal PPS transition with 687.5ms of overlap. A new
+   * publication on the old source cannot roll the grant, even with rounding. */
+  generic_origin=(struct r2_relay_origin){0};
+  p.created_ns=1156000000;
+  p.expires_ns=2500000000;
+  assert(!generic_encode(ad,&p)&&!r2_group_relay_decode3(&decoded,ad,sizeof ad,&enrollment.group,enrollment.identity));
+  assert(decoded.origin.created_ns==p.created_ns&&decoded.origin.expires_ns==2750000000);
+  p.created_ns=2062500000;
+  p.expires_ns++;
+  p.publication++;
+  assert(!generic_encode(ad,&p)&&!r2_group_relay_decode3(&decoded,ad,sizeof ad,&enrollment.group,enrollment.identity));
+  assert(decoded.origin.created_ns==1156000000&&decoded.origin.expires_ns==2750000000);
+  p.expires_ns=3500000000;
+  p.publication++;
+  assert(!generic_encode(ad,&p)&&!r2_group_relay_decode3(&decoded,ad,sizeof ad,&enrollment.group,enrollment.identity));
+  assert(decoded.origin.created_ns==2062500000&&decoded.origin.expires_ns==3712500000);
+  p.created_ns+=62500000;
+  p.expires_ns=3000000000;
+  p.publication++;
+  assert(!generic_encode(ad,&p)&&!r2_group_relay_decode3(&decoded,ad,sizeof ad,&enrollment.group,enrollment.identity));
+  assert(decoded.origin.created_ns==2062500000&&decoded.origin.expires_ns==3250000000);
+  p.expires_ns=p.created_ns;
+  assert(generic_encode(ad,&p)==-ESTALE&&generic_origin.expires_ns==3250000000);
+  puts("GR3 earlier rollover requires a fresh source deadline, caps signed lifetime, and preserves scope on a restriction PASS");return 0;
  }
  if(mode==11){
   public_client=false;enrollment.identity[1]=111;enrollment.local_capabilities=7;

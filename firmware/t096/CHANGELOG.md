@@ -18,6 +18,16 @@
   Keep the production shadow assertions and require both page commands to run.
   These fixture corrections do not establish hardware acceptance.
 
+## 0.15.364 — Earlier GM grant renewal
+
+- Renew the GM's signed GR3 timing grant when 750 ms or less remain and the
+  underlying source deadline has advanced past the old grant. Allow up to
+  250 ms of serving margin within the existing 1.65 s wire limit. The renewal
+  threshold accommodates the reported 623 ms tail to a first usable two-hop
+  correction plus two 62.5 ms advertising intervals; it is not an accuracy
+  bound. PPS freshness, physical pairing and authenticated restriction checks
+  retain their existing limits.
+
 ## 0.15.363 — Client-initiated MTU for GM7 admission
 
 - Let the joining client negotiate ATT MTU on an incoming GM7 connection.

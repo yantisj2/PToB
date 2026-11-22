@@ -6,6 +6,18 @@
 using namespace v12;
 int main(){
   static_assert(RC_DYNAMIC_RENEW_US==300000000&&RC_DYNAMIC_LEASE_US==360000000);
+  Rc7TxRecovery recovery;
+  constexpr uint64_t second20=20000000;
+  for(uint64_t t=second20;t<4*second20;t+=second20/4)
+    assert(!recovery.stalled(t,t-20,true));
+  assert(recovery.stalled(4*second20,4*second20-20,true));
+  recovery.restarted(4*second20);
+  for(uint64_t t=5*second20;t<34*second20;t+=second20/4)
+    assert(!recovery.stalled(t,t-20,true));
+  recovery.corrected();
+  assert(!recovery.stalled(34*second20,34*second20-20,true));
+  assert(!recovery.stalled(38*second20,34*second20-20,true)); // Loss of RC1 is not a TX stall.
+  assert(!recovery.stalled(39*second20,39*second20-20,false));
   Rc7Client traffic;traffic.renew_at=300000000;traffic.progress_at=1000000;
   for(uint64_t second=1;second<300;second++){
     const auto now=second*1000000;traffic.progress_at=now;
@@ -69,6 +81,37 @@ int main(){
   s.tick20=s.available20=21600000;s.map_enclosure_ns=100;s.event=2;s.channel=13;
   assert(!client.receive(p,s,s.available20));
   assert(relay.selected(second,2,13,s.tick20,s.tick20+800,group));
+  {
+    auto publisher=relay;auto receiver=client;
+    auto next=origin;next.issued=1100000000;next.expires=2750000000;
+    uint8_t proof[16];assert(!rc7_origin_sign(proof,&next,&group));
+    constexpr uint64_t report=22400000,next_tx=22800000,deadline=23400000,carrier_tx=23800000;
+    auto foreign=root;++foreign.node[0].train;
+    assert(!publisher.stage_origin(foreign,next,proof,report,deadline,group));
+    proof[0]^=1;assert(!publisher.stage_origin(root,next,proof,report,deadline,group));proof[0]^=1;
+    assert(!publisher.stage_origin(root,next,proof,21000000,deadline,group));
+    assert(!publisher.stage_origin(root,next,proof,report,report,group));
+    assert(publisher.stage_origin(root,next,proof,report,deadline,group));
+    assert(!publisher.stage_origin(root,next,proof,report,2*deadline,group));
+    assert(publisher.origin.issued==origin.issued&&publisher.original20==relay.original20);
+    uint8_t early[190];assert(publisher.packet(early,next_tx,group));
+    rc7_packet staged{};assert(!rc7_decode(&staged,early,190,&publisher.path,&group));
+    assert(staged.origin.issued==next.issued&&staged.origin.expires==next.expires);
+    // A controller repeat at the previous grant's local deadline has no time.
+    assert(!publisher.selected(early,4,14,deadline,deadline+800,group));
+    auto stamp=s;stamp.event=3;stamp.channel=14;stamp.sequence=2;stamp.tick20=stamp.available20=next_tx;
+    assert(receiver.receive(staged,stamp,stamp.available20)); // Older correction in the early original.
+    assert(receiver.receiver.clock.reference.origin.expires==origin.expires);
+    assert(publisher.selected(early,3,14,next_tx,next_tx+800,group));
+    auto mapped=map;mapped.tick=23500000;mapped.epoch=1175000000;
+    assert(publisher.input(root,next,proof,mapped,23400000,1,23500000,0,100,200,group));
+    stamp.event=4;stamp.channel=15;stamp.sequence=3;stamp.tick20=stamp.available20=carrier_tx;
+    uint8_t carrier[190];assert(publisher.packet(carrier,carrier_tx,group));
+    assert(!rc7_decode(&staged,carrier,190,&publisher.path,&group));
+    assert(receiver.receive(staged,stamp,stamp.available20));
+    assert(receiver.receiver.clock.reference.origin.expires==next.expires);
+    assert(receiver.completed.stamp.tick20==next_tx);
+  }
   {
     auto publisher=relay;
     auto receiver=client;

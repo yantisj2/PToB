@@ -1,8 +1,28 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
+#ifdef PTOB_N30
+#include "w12_lora.hpp"
+bool n30_fine_backend_selected(){return false;}
+int n30_fine_backend_receive(v12::periodic_rx::Stamp&){return 0;}
+#endif
 w12_lora_view rc9_radio{};bool snapshot_race=false;
 void w12_lora_snapshot(w12_lora_view& out){
  if(snapshot_race){++fake_now;rc9_radio.sampled_us=fake_now;}out=rc9_radio;
 }
+#ifdef PTOB_N30
+bool n30_rc9_lora_snapshot(v12::rc9::Time& out){
+ w12_lora_view l{};w12_lora_snapshot(l);
+ if(l.mode==2||l.fault)return false;
+ if(l.time_valid){
+  out.utc_us=l.utc_us;out.sampled_us=l.sampled_us;out.edge_us=l.edge_us;out.until_us=l.until_us;
+  out.event_ns=l.event_ns;out.root=l.root;out.root_boot=l.root_boot;out.emitter=l.emitter;
+  out.emitter_boot=l.emitter_boot;out.stream=l.stream;out.source_epoch=l.source_epoch;
+  out.generation=l.generation;out.corrected_sequence=l.corrected_sequence;
+  out.link_rms_ns=l.link_rms_ns;out.link_samples=l.link_samples;out.kind=l.kind;
+  std::memcpy(out.context,l.context,sizeof(out.context));
+ }
+ return true;
+}
+#endif
 void radio_live(){
  auto& l=rc9_radio;l={};l.requested=l.active=true;l.state=2;l.sampled_us=fake_now;
  l.metadata_known=l.time_valid=l.model_valid=true;
@@ -29,29 +49,81 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
  }
  const auto* mac=v12::native_device_binding()->factory;assert(v12::r2_init(44,mac)&&v12::r2_host_init()&&v12::r2_host_sync());
  step(8);assert(v12::client.running);
- if(which=="rc7-placement-while-lora-live"||which=="rc7-hold-while-lora-live"){
+ if(which=="rc7-placement-while-lora-live"||which=="rc7-hold-while-lora-live"||which=="rc7-discovery-while-lora-live"||
+    which=="rc2-ready-wait"||which=="rc2-ready-timeout"||which=="rc2-tx-stall"){
   const bool placement=which=="rc7-placement-while-lora-live";
+  const bool discovery=which=="rc7-discovery-while-lora-live";
   rc7_path root{};root.source_epoch=9;root.node[0]={11,22,1,1,0,0};
+#ifdef PTOB_N30
+  root.depth=1;root.node[1]={71,72,1,1,1,1};
+#endif
   const uint64_t ns=fake_now*1000;
   const rc5_origin origin={11,22,9,ns,ns+1650000000,1700000000000000000,ns/62500000*62500000,0,0};
   const v12::G1ClockPrediction map{fake_now*20,int64_t(ns),0,0,origin.utc_offset};
   assert(v12::relay_map.input(root,origin,nullptr,map,fake_now*20,1,fake_now*20,0,
     v12::provision.identity,44,v12::provision.group));
-  v12::joined_peer=v12::sync_identity=11;v12::joined_boot=22;v12::synced=true;v12::sync_handle=17;
+  const auto& parent=root.node[root.depth];
+  v12::joined_peer=v12::sync_identity=parent.id;v12::joined_boot=parent.boot;v12::synced=true;v12::sync_handle=17;
   v12::anchor={true,11,22,1700000000000000,fake_now,fake_now+100000,9,1,500,fake_now+10000000};
   if(!placement){
-   v12::relay_retained_slot=v12::relay_map.path.node[1].slot;
+   v12::relay_retained_slot=v12::relay_map.path.node[root.depth+1].slot;
    v12::relay_startup_checked=true;
   }
-  v12::Rc7Client child;assert(!child_request(child,300,RC_DYNAMIC_LEASE_US).ready);
-  if(!placement){fake_now+=16000;v12::relay_poll(fake_now,false);}
-  assert(v12::relay_slots.scanning==placement&&pa_active==!placement&&v12::relay_admissions==1);
+  v12::Rc7Client child;
+  if(discovery)v12::relay_poll(fake_now,false);
+  else assert(!child_request(child,300,RC_DYNAMIC_LEASE_US).ready);
+  if(!placement&&!discovery){fake_now+=32000;v12::relay_poll(fake_now,false);}
+  const bool train_active=!placement&&!discovery;
+  assert(v12::relay_slots.scanning==placement&&pa_active==train_active&&v12::relay_admissions==!discovery);
+#ifdef PTOB_N30
+  if(which=="rc2-tx-stall"){
+   const auto first_train=v12::relay_map.path.node[2].train;
+   const auto demand=v12::relay_demand_until();
+   for(unsigned i=1;i<=32;++i){
+    fake_now+=125000;
+    auto fresh=origin;fresh.issued=fake_now*1000;fresh.expires=fresh.issued+1650000000;
+    const v12::G1ClockPrediction current{fake_now*20,int64_t(fresh.issued),0,0,fresh.utc_offset};
+    assert(v12::relay_map.input(root,fresh,nullptr,current,fake_now*20,1,fake_now*20,0,
+      v12::provision.identity,44,v12::provision.group));
+    v12::relay_poll(fake_now,false);
+    assert(v12::synced&&v12::relay_demand_until()==demand&&!v12::fault);
+    assert(v12::relay_map.path.node[2].train==first_train+(i>=25));
+   }
+   assert(pa_active&&v12::relay_selected==0);
+   puts("PASS sustained missing RC2 TX corrections restart only the downstream train");
+   return 0;
+  }
+#endif
+  if(which=="rc2-ready-wait"||which=="rc2-ready-timeout"){
+   assert(v12::relay_map.path.depth==2&&!v12::relay_map.ready(fake_now*20));
+   const auto demand=v12::relay_demand_until();
+   server_connect();const auto cap=server_read();
+   v12::Rc7Client leaf;
+   assert(leaf.make_request(cap,501,502,1,fake_now,false));
+   const auto deadline=v12::relay_session.until;
+   server_request(leaf.request);
+   assert(!v12::relay_session.replied&&v12::relay_demand_until()==demand);
+   assert(server_read().type==RC7_CAPABILITY&&v12::relay_writes.count==1);
+   if(which=="rc2-ready-wait"){
+    estimate_queued=true;v12::relay_poll(fake_now,false);
+    v12::relay_poll(fake_now,false);
+    assert(server_read().ready&&v12::relay_admissions==2);
+   }else{
+    fake_now=deadline-150001;v12::relay_poll(fake_now,false);
+    assert(!v12::relay_session.replied);
+    ++fake_now;v12::relay_poll(fake_now,false);const auto pending=server_read();
+    assert(pending.type==RC7_RESPONSE&&!pending.ready&&v12::relay_admissions==2);
+   }
+   assert(v12::relay_session.until==deadline&&v12::relay_writes.count==0&&!v12::fault);
+   puts("PASS RC2 admission waits for eligible time within its original ACL");
+   return 0;
+  }
   const auto limit=v12::relay_slots.scan_limit;
   fake_now+=200000;fixture_parent_locked=false;radio_live();
   v12::relay_poll(fake_now,false);
   assert(v12::relay_profile==7&&v12::relay_slots.scanning==placement&&v12::relay_slots.scan_limit==limit);
-  assert(!v12::relay_admission_locked&&v12::relay_demand_live(fake_now)&&pa_active==!placement&&!ext_active[1]);
-  if(!placement){
+  assert(!v12::relay_admission_locked&&v12::relay_demand_live(fake_now)==!discovery&&pa_active==train_active&&!ext_active[1]);
+  if(train_active){
    rc7_packet standby{};
    assert(!rc7_decode(&standby,pa_wire.data(),190,&v12::relay_map.path,&v12::provision.group)&&!standby.count);
   }
@@ -76,6 +148,24 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
   assert(v12::r2_rc9_parent(77));step(8);
   assert(v12::parent_diagnostic.state==3&&!v12::rc9_server_selected(fake_now));
   assert(!pa_active&&!ext_active[0]&&!ext_active[1]);
+ }else if(which=="profile-drain"||which=="profile-drain-timeout"){
+  // LoRa can become unavailable while an incoming CAP ACL is still owned.
+  // Profile selection must keep driving the original drain to completion.
+  server_connect();server_slow=true;rc9_radio.mode=2;
+  v12::relay_poll(fake_now,false);
+  assert(v12::relay_profile==9&&v12::relay_stopping&&v12::relay_session.terminating);
+  const auto deadline=v12::relay_stop_deadline;
+  assert(deadline==fake_now+2000000&&!pa_active&&!ext_active[0]&&!ext_active[1]);
+  fake_now+=1000;v12::relay_poll(fake_now,false);
+  assert(v12::relay_stop_deadline==deadline&&!v12::fault);
+  if(which=="profile-drain-timeout"){
+   fake_now=deadline;v12::relay_poll(fake_now,false);
+   assert(v12::fault&&v12::relay_stopping&&v12::relay_owned()&&v12::relay_stop_deadline==deadline);
+   puts("PASS asynchronous profile drain retains its original deadline");return 0;
+  }
+  server_disconnect();server_slow=false;fixture_parent_locked=true;
+  v12::relay_poll(fake_now,false);
+  assert(!v12::fault&&v12::relay_profile==7&&!v12::relay_stopping&&v12::relay_configured);
  }else if(which=="race"){
   snapshot_race=true;fake_now+=300000;v12::relay_poll(fake_now,false);
   assert(v12::rc9::decode_time(p,pa_wire.data(),190,v12::provision.group)&&p.valid&&p.sampled_us>=rc9_radio.sampled_us);

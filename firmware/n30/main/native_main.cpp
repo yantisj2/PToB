@@ -811,6 +811,9 @@ extern "C" bool IRAM_ATTR clock_reference_read(uint64_t* count){
   return n30_lora_reference_read(count);
 }
 extern "C" w12_ble_time_t r_rwip_time_get();
+static void IRAM_ATTR read_tx_ble_clock(uint32_t* slots,uint32_t* half_us){
+  const auto observed=r_rwip_time_get();*slots=observed.half_slots;*half_us=observed.half_us;
+}
 extern "C" bool IRAM_ATTR clock_reference_bt_bracket(uint64_t* before,uint64_t* after,adv_rx::BleTime* time){
   if(n30_fine_backend_selected()){
     if(!before||!after||!time||xPortGetCoreID()!=CONFIG_BT_CTRL_PINNED_TO_CORE)return false;
@@ -823,6 +826,11 @@ extern "C" bool IRAM_ATTR clock_reference_bt_bracket(uint64_t* before,uint64_t* 
   w12_ble_time_t observed{};
   if(!time||w12_s3_ble_time_bracket(clock_timer,before,after,&observed)!=ESP_OK)return false;
   time->half_slots=observed.half_slots;time->half_us=observed.half_us;return true;
+}
+extern "C" bool clock_reference_tx_bt_bracket(uint64_t* before,uint64_t* after,adv_rx::BleTime* time){
+  if(!n30_fine_backend_selected())return clock_reference_bt_bracket(before,after,time);
+  return time&&xPortGetCoreID()==CONFIG_BT_CTRL_PINNED_TO_CORE&&
+    n30_fine_backend_tx_bracket(before,after,&time->half_slots,&time->half_us,read_tx_ble_clock);
 }
 extern "C" void app_main(){
   uint8_t factory[6]{};esp_read_mac(factory,ESP_MAC_EFUSE_FACTORY);

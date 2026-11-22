@@ -67,6 +67,20 @@ int main(){
  assert(watchdual::clock().mode==Mode::Ble);
  v12::test_status.requested=false;radio.requested=false;watchdual::poll(shadow_fake::now);
  c=watchdual::clock();assert(c.mode==Mode::Hold&&!c.authoritative&&c.instance==instance);
+ const auto held=c.utc_ns;
+ // Existing RC2 admission and current physical corrections still deliver
+ // time when relative quality alone has not qualified the fine mode.
+ for(unsigned i=0;i<=4;++i){
+  shadow_fake::now+=62500;ble(99);
+  auto& s=v12::test_status;s.synced=s.rc7_bound=true;s.rc7_depth=2;s.joined_peer=77;s.joined_boot=88;
+  s.g1_relative_quality.max_ns=1100;
+  watchdual::poll(shadow_fake::now);
+ }
+ c=watchdual::clock();
+ assert(c.mode==Mode::BleCoarse&&c.authoritative&&!c.fine&&!c.calibrated&&c.instance==instance&&c.utc_ns>held);
+ assert(c.uncertainty_floor_ns==UINT32_MAX&&watchdual::state->snapshot.ble.auth&&!watchdual::state->snapshot.ble.strict);
+ v12::test_status.service_until_us=shadow_fake::now;watchdual::poll(shadow_fake::now);
+ c=watchdual::clock();assert(c.mode==Mode::Hold&&!c.authoritative&&c.instance==instance);
  watchdual::state->~State();std::free(watchdual::state);watchdual::state=nullptr;
  std::puts("PASS actual authenticated GM failover, prompt BLE return, independent LoRa fallback and both-loss HOLD");
 }

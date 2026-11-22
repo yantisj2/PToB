@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "selected_files": ["reader.c", "program.py", "mapping.py", "live.py"],
+  "origin": "Rewritten by Jonathan Yantis (MIT) from his own private Pi 5 PIO clock-bridge experiment sources. The 22 program words, state-machine configuration and instruction model are carried over unchanged; streaming, wrap handling, the put bracket and the long-run runner are new.",
+  "private_sources_sha256": {
+    "bridge.c": "c8d7183dce5d2ba9725968e63282e1c7c7555d9282d07e6b7d713fa7dd7f58d7",
+    "validate.py": "79074a6d75125bc6cf255c0b6c6aa5415066aabd69c3f950b7c57d0ca8a6a33a",
+    "analyse.py": "acc3bee491f934203ca8b99926d71ae93ad346f524ebf2c5c2a7cc3458d7076c"
+  },
+  "third_party_source_imported": false,
+  "measurements_imported": false,
+  "credentials_imported": false,
+  "note": "Checksums establish identity only. The private experiment's observations are not included and nothing here qualifies hardware accuracy."
+}

@@ -16,7 +16,7 @@ import subprocess
 
 CONTRACT = 'TWATCH_DUAL_RADIO_PPS_V1'
 COMMON_CLOCK = 'TWATCH_COMMON_CLOCK_V1'
-MODES = ('BLE_FINE', 'LORA_COARSE', 'HOLD', 'UNSYNCED')
+MODES = ('BLE_FINE', 'LORA_COARSE', 'HOLD', 'UNSYNCED', 'BLE_COARSE')
 PHASES = (
     ('parallel_train', 1200, 'BOTH', 'Measure both independent receiver models; no live GNSS steering'),
     ('parallel_validate', 1200, 'BOTH', 'After a reviewed correction image and fresh GNSS reacquisition; held-out data'),
@@ -222,7 +222,7 @@ def analyze(records):
                         rate_change_ppb=rate - old[4] if rate is not None and old[4] is not None else None))
             clock_last[run] = (utc, tick, mode, phase, rate)
             clock_checks['hold_authority_claims'] += mode == 'HOLD' and clock.get('authoritative') is not False
-            clock_checks['coarse_fine_claims'] += mode == 'LORA_COARSE' and clock.get('fine') is not False
+            clock_checks['coarse_fine_claims'] += mode in ('LORA_COARSE', 'BLE_COARSE') and clock.get('fine') is not False
             if reference_ready and mode != 'UNSYNCED':
                 clock_groups.setdefault((run, stage, clock['instance'], mode), []).append(phase)
                 if mode == 'HOLD' and type(clock.get('holdover_age_us')) is int:

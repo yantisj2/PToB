@@ -22,7 +22,9 @@ v12::Discovery locator(uint64_t id,int8_t rssi){
 #ifdef PTOB_N30
 #include "ble_acquisition_native.inc"
 #include "dual_timing_native.inc"
+#endif
 
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
 void direct_followup_case(const std::string& which){
   constexpr uint64_t start=100000000;
   constexpr int64_t offset=INT64_C(1700000000000000000);
@@ -60,6 +62,34 @@ void direct_followup_case(const std::string& which){
     v12::periodic_poll(fake_now);
   };
   const auto long_expiry=(start+1250000)*1000;
+#if !defined(PTOB_N30) && defined(PTOB_W12_BLE_RECOVERY)
+  if(which.starts_with("direct-followup-owner-")){
+    send(1,long_expiry,0,0);
+    fake_now+=62500;
+    send(2,long_expiry,1,0);
+    assert(v12::corrected_clock.accepted()==1&&v12::following(fake_now));
+    const auto until=v12::anchor.until;
+    v12::retry_at=UINT64_MAX;
+    v12::parent_selection.bind(501,601,3,fake_now);
+    v12::parent_selection.delivered(3,2,fake_now);
+    fake_now=start+5000000;
+    if(which.ends_with("-duplicate")){
+      fake_now-=v12::W12DirectSilenceUs;
+      send(3,long_expiry,0,0,false);
+      fake_now+=v12::W12DirectSilenceUs;
+    }
+    send(3,long_expiry,0,0,false,which.ends_with("-wrong-epoch")?epoch-1:epoch);
+    v12::active_poll(fake_now);
+    if(which.ends_with("-gap")){
+      assert(v12::anchor.root==501&&v12::sync_handle==9&&v12::synced&&!v12::sync_cleanup_queued);
+      assert(v12::anchor.until==until&&!v12::following(fake_now));
+      fake_now+=v12::W12DirectSilenceUs;
+      v12::active_poll(fake_now);
+    }
+    assert(!v12::anchor.source&&!v12::following(fake_now));
+    return;
+  }
+#endif
   const bool expired=which=="direct-followup-expired"||which=="direct-followup-two-grants";
   const auto old_expiry=expired?(start+155000)*1000:long_expiry;
   send(1,old_expiry,0,0,which!="direct-followup-no-original");
@@ -101,6 +131,8 @@ int main(int argc,char** argv){
   if(which=="startup-unusable"){startup_unusable_case();return 0;}
   if(which.starts_with("ble-acquisition-")){acquisition_case(which);return 0;}
   if(which=="dual-coupled"){dual_coupled_case();return 0;}
+#endif
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
   if(which.starts_with("direct-followup-")){direct_followup_case(which);return 0;}
 #endif
   fake_now=100000000;v12::window_start=v12::G1Window::start(fake_now);
