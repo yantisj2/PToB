@@ -40,6 +40,27 @@ driver's firmware interface and have a bracket several times wider. They are
 the fallback, and in direct mode one marker in ten is a firmware marker so the
 two kinds can be compared on the same capture.
 
+## Pilot results
+
+Five development pilots on one gateway, 90 to 900 seconds each, with no
+independent reference. The
+[evidence collection](../../../evidence/pi5/2026-11-21-pio/README.md) holds
+every capture, the chrony tables and a verifier for each figure below.
+
+| Quantity | Result | Population |
+| --- | --- | --- |
+| PIO period scatter | 48–54 ns | Median of 60 s blocks; 3 captures, 14 blocks |
+| Interrupt period scatter | 520 ns | Median of 60 s blocks; the one long capture taken while chrony was calm |
+| Direct marker bracket | 1.23–1.31 µs, so ±0.58 µs | 3 captures, 960 direct markers |
+| Firmware marker bracket | 9.3–9.4 µs, so ±4.4 µs | 5 captures |
+| Interrupt later than PIO edge | 6.1–6.5 µs | 3 direct-marker captures |
+| Edges lost in the FIFO, markers rejected | 0 | 1277 pulses, 5 captures |
+
+These are scatter and bracket figures, not accuracy. The interrupt series is
+on the system clock, so two captures that overlapped a chrony burst show
+interrupt scatter of 10–15 µs; that is chrony moving the clock. The limits
+below apply to every row.
+
 ## Limits that matter
 
 - **Scatter is not accuracy.** The marker path's asymmetry is unknown. Each
@@ -50,6 +71,10 @@ two kinds can be compared on the same capture.
   register round trip, and the split between the two directions of the link is
   unknown. A small bracket alone cannot establish the mapped clock's accuracy;
   an independent path is needed to measure that split.
+- **A PPS refclock cannot veto wrong network time.** It supplies phase only.
+  When every NTP server the development gateway sampled reported time shifted
+  by 5 and then 10 seconds, chrony followed them and rejected the PPS.
+  Capture then records a clock that is wrong by whole seconds.
 - **Direct markers need root, `/dev/mem` and a kernel that allows mapping
   device memory.** A staged probe confirms through the firmware that a host
   store reaches the FIFO and a host load pops it. If it fails, the capture
@@ -68,8 +93,9 @@ two kinds can be compared on the same capture.
   begin once it processes each pulse most of a second late and end when the
   read wraps past the pulse, which also skips one sample. A capture started in
   the calm part of that cycle left chrony calm. The gateway configuration now
-  uses `poll 2`, which stayed calm across most of a cycle in two passive
-  checks; the wrap and repeat cycles were not observed. Compare chrony's
+  uses `poll 2`, which showed no burst in 8.2 hours on that gateway, with
+  no update beyond 1.9 µs; its wraps there are inferred from update spacing.
+  With `poll 0` the bursts reached 24–26 µs. Compare chrony's
   `tracking.log` with the capture interval before using the system-clock
   series; the `pio` series does not depend on it. The
   [pilot evidence](../../../evidence/pi5/2026-11-21-pio/README.md) holds the
@@ -175,8 +201,9 @@ The whole second comes from the system clock, and a sample more than 100 ms
 from a second is withheld.
 
 Promotion to a selected source needs a measured link split or an independent
-physical reference, an intentional switch from GPIO, and a longer confirmation that chrony's
-`poll 2` setting stays stable as its sample timing drifts. See the
+physical reference, an intentional switch from GPIO, and confirmation on more
+than one unit and night that chrony's `poll 2` setting stays stable as its
+sample timing drifts. See the
 [bridge plan](../../../docs/pi5/bridge-work.md#rp1-pio-pps-capture).
 
 The reader includes the target's installed `misc/rp1_pio_if.h`; no kernel

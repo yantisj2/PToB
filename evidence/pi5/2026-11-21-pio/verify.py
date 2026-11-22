@@ -17,7 +17,7 @@ from gateways.pi5.pio.analyse import analyse,write_csv
 
 BLOCK=120
 BLOCK_COLUMNS=('start_s','chronyd_runs','tracking_rows','other_source_rows','offset_peak_ns','offset_sd_ns','freq_span_ppm',
-               'processing_phase_first_s','processing_phase_last_s','missed_pulses')
+               'processing_phase_first_s','processing_phase_last_s','missed_pulses','five_second_updates')
 
 
 def require(value,message):
@@ -59,7 +59,9 @@ def describe(data,start,end):
         other_source_rows=sum(r[2]!='PTOB' for r in rows),offset_peak_ns=round(max(abs(o) for o in offsets),1),
         offset_sd_ns=round(math.sqrt(math.fsum((o-mean)**2 for o in offsets)/len(offsets)),1),
         freq_span_ppm=round(max(r[3] for r in rows)-min(r[3] for r in rows),3),
-        processing_phase_first_s=phase[0] if phase else None,processing_phase_last_s=phase[-1] if phase else None,missed_pulses=missed)
+        processing_phase_first_s=phase[0] if phase else None,processing_phase_last_s=phase[-1] if phase else None,missed_pulses=missed,
+        # at poll 2 an update normally follows the last by 4 s; 8 s is a missed pulse
+        five_second_updates=sum(b[0]-a[0]==5 for a,b in zip(rows,rows[1:])))
 
 
 def blocks(data):

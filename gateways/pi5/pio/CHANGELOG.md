@@ -7,8 +7,12 @@ Copyright (c) 2026 Jonathan Yantis. MIT.
 - Publish the development pilots and the chrony poll-timing observations as a
   [selected evidence collection](../../../evidence/pi5/2026-11-21-pio/README.md)
   with an offline verifier that replays each capture through this analyser.
-  A second passive window under `poll 2` showed no burst across 0.18–0.97 s of
-  the timing cycle; the wrap and repeat cycles remain unobserved.
+  Under `poll 2` no burst appeared in 8.2 hours, including a 5.3-hour
+  overnight window with nine inferred wraps of the timing cycle.
+- Add the valid pilot results to the README.
+- Record a network time shift on the development gateway: every NTP server
+  sampled reported time off by 5 and then 10 seconds, and chrony followed
+  them over the PPS. The cause is not identified.
 
 ## 2026-11-21
 
