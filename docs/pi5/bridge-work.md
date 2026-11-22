@@ -46,12 +46,14 @@ existing GPIO16 PPS in the RP1 clock domain and maps it to the system clock
 through host markers. Direct FIFO markers report a half-register-round-trip
 association floor under a locally affine clock model, not a complete bound on
 mapped-edge error. The directional PCIe split and mapping stability remain
-open. Private pilot notes report recurring system-clock oscillation with and
-without capture and a correlation with late chrony PPS processing. These short
-windows do not establish a general cause or long-run stability.
+open. The [pilot evidence](../../evidence/pi5/2026-11-21-pio/README.md) records
+recurring system-clock oscillation with and without capture and a correlation
+with late chrony PPS processing. These short windows do not establish a general
+cause or long-run stability.
 
-1. The gateway template uses `poll 2`, which removed the bursts in
-   one short test that did not cover the whole timing cycle. Confirm it over
+1. The gateway template uses `poll 2`, which showed no burst across 0.09–0.97 s
+   of the timing cycle in two passive windows. The wrap and repeat cycles were
+   not observed. Confirm it over
    at least two full cycles with a passive observer before long runs, since a
    burst would dominate any system-clock series.
    Then run one fixed 24-hour window with the stock configuration. Keep every pulse, gap and tail. Follow with separately named

@@ -68,9 +68,12 @@ two kinds can be compared on the same capture.
   begin once it processes each pulse most of a second late and end when the
   read wraps past the pulse, which also skips one sample. A capture started in
   the calm part of that cycle left chrony calm. The gateway configuration now
-  uses `poll 2`, which stayed calm in a short test. Compare chrony's `tracking.log`
-  with the capture interval before using the system-clock series; the `pio`
-  series does not depend on it.
+  uses `poll 2`, which stayed calm across most of a cycle in two passive
+  checks; the wrap and repeat cycles were not observed. Compare chrony's
+  `tracking.log` with the capture interval before using the system-clock
+  series; the `pio` series does not depend on it. The
+  [pilot evidence](../../../evidence/pi5/2026-11-21-pio/README.md) holds the
+  captures and chrony tables.
 - **A slewing system clock blurs the mapped series.** `CLOCK_REALTIME` is read
   from a line through the nearest markers. While chrony is converging and
   changing its rate every second, that line is wrong by microseconds, in the

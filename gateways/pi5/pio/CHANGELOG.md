@@ -2,6 +2,14 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
+## 2026-11-22
+
+- Publish the development pilots and the chrony poll-timing observations as a
+  [selected evidence collection](../../../evidence/pi5/2026-11-21-pio/README.md)
+  with an offline verifier that replays each capture through this analyser.
+  A second passive window under `poll 2` showed no burst across 0.18–0.97 s of
+  the timing cycle; the wrap and repeat cycles remain unobserved.
+
 ## 2026-11-21
 
 - Add a streaming input-only RP1 PIO reader for long captures. It keeps the

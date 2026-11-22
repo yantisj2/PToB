@@ -1,0 +1,467 @@
+{
+ "schema": 1,
+ "status": "SELECTED_PRIVATE_PILOTS_NOT_INDEPENDENT_ACCURACY",
+ "author": "Jonathan Yantis",
+ "observation_license": "CC BY 4.0",
+ "code_license": "MIT",
+ "observed": "2026-11-21 to 2026-11-22 UTC, one development Raspberry Pi 5 gateway with an M-HAT pulse source on GPIO16",
+ "selection": "Every capture completed through the tracked shadow CLI during development, whole, with every pulse and marker: two firmware-marker and three direct-marker pilots. The chrony series is every tracking, refclock and observer row retrieved from the gateway over 15048 s, including pulse-source outages, restarts and their transients. Excluded: one pilot whose reader failed to compile before any capture, one prototype direct-marker experiment made with a reader that predates the tracked one, and register round-trip probes.",
+ "deidentification": "Each capture has its monotonic and realtime clocks shifted by a constant (realtime by whole seconds, so phase within the second is unchanged), its kernel pulse sequence rebased to 1 and its source cohort replaced by a local alias. Chrony rows use seconds elapsed from the first tracking row; NTP pool sources are reduced to \"other\". Host name, addresses, enrollment and source identity, absolute and boot-relative times, process identifiers and local paths are excluded. The reduction asserts that the analyser report of each de-identified capture equals that of the private original.",
+ "analyser_revision_note": "the commit that added this collection (gateways/pi5/pio at that revision)",
+ "analyser_sha256": {
+  "analyse.py": "a3303156bfe60c694aa9bb5c026fd73eb55902c89c55c9310c17f8e6a312bbf1",
+  "capture.py": "bb906557e315339350d146fd57d56409af7b01df708d89ba29928fee911c4e00",
+  "mapping.py": "7782fa55aa8a6fe8a87ed44cdfb50edf595e2edd30455bbe71d05f102e4d5243",
+  "program.py": "107bbb0d1ea3b891f26d774a875c8597c8ebaf6b6fbef98907a0649f42fd5a0a",
+  "stability.py": "0beead1fc3edf33d96b7dd3051f8a964b7aaa707ac0e611498d965410a5852f6",
+  "reader.c": "9be6a077ccb3bcafe412fe761e0af21c3b0b1f5a38f38dd834d52f8aabb0f432"
+ },
+ "capture_source_note": "The captures were recorded by earlier development revisions of the reader and capture tools than the one tracked here; firmware-120s and firmware-900s predate direct markers. All are replayed with the tracked analyser.",
+ "captures": {
+  "firmware-120s": {
+   "markers": "mailbox",
+   "rt_marks": 8,
+   "private_source": "pilot-02.jsonl",
+   "edges": 120,
+   "missing_slots": 0
+  },
+  "firmware-900s": {
+   "markers": "mailbox",
+   "rt_marks": 8,
+   "private_source": "pilot-03.jsonl",
+   "edges": 680,
+   "missing_slots": 220
+  },
+  "direct-300s": {
+   "markers": "direct",
+   "rt_marks": 8,
+   "private_source": "pilot-04.jsonl",
+   "edges": 300,
+   "missing_slots": 0
+  },
+  "direct-90s-a": {
+   "markers": "direct",
+   "rt_marks": 8,
+   "private_source": "onoff-01/a-d1.jsonl",
+   "edges": 89,
+   "missing_slots": 1
+  },
+  "direct-90s-b": {
+   "markers": "direct",
+   "rt_marks": 8,
+   "private_source": "onoff-01/a-d2.jsonl",
+   "edges": 88,
+   "missing_slots": 2
+  }
+ },
+ "chrony_windows": [
+  {
+   "name": "poll0-direct-300s-overlap",
+   "start_s": 900,
+   "end_s": 1373,
+   "description": "Run 0, poll 0. Contains the direct-300s capture (992-1292 s). The observer was not running, so chrony processing phase is unknown."
+  },
+  {
+   "name": "poll0-calm",
+   "start_s": 5880,
+   "end_s": 6540,
+   "description": "Run 0, poll 0, processing phase 0.14-0.82 s. Contains the direct-90s-a capture (5953-6043 s)."
+  },
+  {
+   "name": "poll0-burst",
+   "start_s": 6540,
+   "end_s": 6883,
+   "description": "Run 0, poll 0, processing phase 0.82 s to the wrap. Contains the direct-90s-b capture (6569-6659 s); the pulse source stopped at 6883 s."
+  },
+  {
+   "name": "poll0-restart-late-phase",
+   "start_s": 7620,
+   "end_s": 7740,
+   "description": "Run 1, poll 0, restarted so that processing began near 0.9 s with no sample history; after the start-up step settled."
+  },
+  {
+   "name": "poll0-control-early",
+   "start_s": 7800,
+   "end_s": 8220,
+   "description": "Run 2, poll 0, no capture, processing phase 0.27-0.83 s."
+  },
+  {
+   "name": "poll0-control-late",
+   "start_s": 8220,
+   "end_s": 8459,
+   "description": "Run 2, poll 0, no capture, processing phase 0.83-0.95 s."
+  },
+  {
+   "name": "poll2-late-phase",
+   "start_s": 9300,
+   "end_s": 9639,
+   "description": "Run 3, poll 2, no capture, processing phase 0.82-0.87 s; ends when the pulse source stopped."
+  },
+  {
+   "name": "poll2-passive-1",
+   "start_s": 10561,
+   "end_s": 12171,
+   "description": "Run 3, poll 2, no capture, processing phase 0.09-0.92 s; ends when the pulse source stopped."
+  },
+  {
+   "name": "poll2-passive-2",
+   "start_s": 13260,
+   "end_s": 15049,
+   "description": "Run 3, poll 2, no capture, after the pulse source was restarted and chrony had recovered; processing phase 0.18-0.97 s."
+  }
+ ],
+ "chrony": {
+  "tracking_rows": 6785,
+  "refclock_rows": 16580,
+  "processing_rows": 6612,
+  "kernel_pps_rows": 6622,
+  "series_seconds": 15048,
+  "chronyd_restarts": 3,
+  "version": "chronyd 4.6.1",
+  "block_seconds": 120,
+  "pps_refclock_options_by_run": [
+   "poll 0 dpoll 0 prefer",
+   "poll 0 dpoll 0 prefer",
+   "poll 0 dpoll 0 prefer",
+   "poll 2 dpoll 0 prefer"
+  ],
+  "note": "Runs 1-3 begin at operator restarts; each restart steps the clock by up to about 2 ms while chrony first follows an NTP pool source. Those rows are retained and marked source \"other\" or fall in the same block."
+ },
+ "provenance": {
+  "private_inputs_sha256": {
+   "pilot-02.jsonl": "077bcb8bde055f80025565da7429db53e53facfb662020dfb902daf06a98f75e",
+   "pilot-03.jsonl": "215289056b9b46d840d17d55b7161d360ef3c97886db29045e05b3b80479f08d",
+   "pilot-04.jsonl": "bf16e7941e1bec42bab1a4c905c2970510b3caf5450c7d09d066c59008955a89",
+   "onoff-01/a-d1.jsonl": "5c0d0f6762b08caa5cbbc4d0371373e3739b3dc66096ec7113da428347d7a6f0",
+   "onoff-01/a-d2.jsonl": "e3f3463ae954edd4ba75ce22ad834333dc877ae977d86bf48882322a1ef67feb",
+   "chrony-logs-01.json": "a16859c2fe905bc25e6c9b26a7aa1ee262f4d237acee0c638c1dea8d487a1473",
+   "onoff-01/pre-01.json": "7f3116a488cf2790309e1a52f5dd3b14d2d7eb6586b0d276b1b8a96a97162941",
+   "onoff-01/snap-01.json": "fdeece00c5805d545e6e3c0a02d0d81f59a73824d08b9e542b3d721e605ecfe8",
+   "onoff-01/snap-02.json": "cbb89c4327d2002bb61e4e2ea6b9f3a7b3ed2feece08637926855d76f501bf5e",
+   "onoff-01/snap-03.json": "a5970c97aebbd1653d5b15a9e1836e38e1d5dedd4a6fd54e80af8140175afcac",
+   "onoff-01/snap-04.json": "a93cd4c40e779c07864c24aa8d7d9dae2f21f8e9ce6cb3110f6c89f9da86e977",
+   "onoff-01/snap-05.json": "25ae34960b17003974bb0094dd89b7eb24aba14cdc1d205126682917c73665ff",
+   "onoff-01/snap-06.json": "3799cb996004d0a6e026cdd918ead3ca5e6f06c2842c69b20029b66cc65bfe1b",
+   "onoff-01/snap-07.json": "e0e317ec23461cda42fa32704b2cbdbadb1d3c80851c61fe52a4f3cadf4eaca2",
+   "onoff-01/snap-10.json": "05c82183605b651f5498f4ddee884a1594c54567243698960ed1f2a11333b281",
+   "onoff-01/snap-11.json": "9861491b1b514f12e0a31d26deb129cba68fd256a9cf1a16cdd2a713d94f9848",
+   "onoff-01/snap-12.json": "b826e085b38d380e87e16e5da0d809bdce914a2812f9a864134ad7d117e346f6",
+   "onoff-01/snap-13.json": "4e43933ed23bc97af5d86f45c73ad66b4481b6fed40092bcb92c41d85f8b0deb",
+   "onoff-01/snap-14.json": "89a67ba3208039e57d07e5e07fa655f4892f3463384b26f76c463ed9267d83e8",
+   "onoff-01/snap-15.json": "8e601978f35719aff9ad7dfd283d1aa658bc06bb7e9cc4d8cb6341177c7f568d",
+   "onoff-01/snap-21.json": "323adb8a7847b4dda14c267578ebccb3b409dca3d00f3782547e2bd780f8cad6",
+   "onoff-01/snap-30.json": "94ddb507c9bea8040ec60f573b526a7392daf22576f140d02fc4baf2c24bbe79",
+   "onoff-01/snap-31.json": "db8269294d4b2366278f61b3cc70da863014351d0be08ba348e6afd52a1fbffa"
+  },
+  "reduction": "code/reduce.py",
+  "redaction_changed_analysis": false
+ },
+ "files": [
+  {
+   "file": "LICENSE.md",
+   "sha256": "4566b036914ee9581060b14b7eed272eea1031583cc3b29af434b8454c7b022f"
+  },
+  {
+   "file": "README.md",
+   "sha256": "97dea63eaeea21b5ff63ab08412ad0127614a5e7842dfc602ad2ccda9db8142d"
+  },
+  {
+   "file": "captures/direct-300s.jsonl",
+   "sha256": "b0714ff952fd2ea8555ea84e66bd47fd699367858c6a9d99c9d51f6377497e05"
+  },
+  {
+   "file": "captures/direct-90s-a.jsonl",
+   "sha256": "76cc2140a1e434d7ad8b71b8529d1e04f687a14e23cdea15fa80dfc06ecce8e6"
+  },
+  {
+   "file": "captures/direct-90s-b.jsonl",
+   "sha256": "fae86c58b456a5d81c080248b09d84390b19b3906feda19d6f2f586e9b70ad26"
+  },
+  {
+   "file": "captures/firmware-120s.jsonl",
+   "sha256": "143402b1041cad3ec10e5dedbfbe3c32e96cc2828412eca92740f0d699a1aea2"
+  },
+  {
+   "file": "captures/firmware-900s.jsonl",
+   "sha256": "14159fca390ccc5883475fcb2e1f7d1ccf54842a560eba06b24fe9c00439c19d"
+  },
+  {
+   "file": "chrony/blocks.csv",
+   "sha256": "76aebe4cffa6d04048a444081811a9b85f8557207a7954dd107796376bc5bf94",
+   "rows": 99
+  },
+  {
+   "file": "chrony/events.csv",
+   "sha256": "e0aef0fc8d3b05c0550546375caf6a6a403ae85966502be1a9392f9fa71b5235",
+   "rows": 14
+  },
+  {
+   "file": "chrony/kernel-pps.csv",
+   "sha256": "2f0e36c9f948f8c414004eff0edc728edbdd325e5ef226a80a5ee0dfd4237008",
+   "rows": 6622
+  },
+  {
+   "file": "chrony/processing.csv",
+   "sha256": "b7cac4a6fbec139c88517b5b71e3d2eb3a8c186a3ed827cbec127eff266c73f8",
+   "rows": 6612
+  },
+  {
+   "file": "chrony/refclock.csv",
+   "sha256": "f0e84fbb5118dd5e7e9ce63b29cc9e27980c38f67085f973f5c23ff45573fd2f",
+   "rows": 16580
+  },
+  {
+   "file": "chrony/tracking.csv",
+   "sha256": "3f4299dabace2756234b33d43552bea460bcf4d51f62e2e423a8d60d76cce354",
+   "rows": 6785
+  },
+  {
+   "file": "code/reduce.py",
+   "sha256": "99eef2d1d3e134a908871d8790cb617e8f6520157daae4682b3298dd7654877e"
+  },
+  {
+   "file": "pulses/direct-300s.csv",
+   "sha256": "37c6351f3fce4489b2003b28116b0e5987fa2a15eba68705cb3b4dec618bd6dc",
+   "rows": 300
+  },
+  {
+   "file": "pulses/direct-90s-a.csv",
+   "sha256": "50846d2dd8ce9ec57379be502eccbc37dd9026979ebe12c108e86a8deebafdf4",
+   "rows": 89
+  },
+  {
+   "file": "pulses/direct-90s-b.csv",
+   "sha256": "42274b04cc0f43ff96939002f02c1c9b7cc455267300044ab2b3b08a9dddbbdc",
+   "rows": 88
+  },
+  {
+   "file": "pulses/firmware-120s.csv",
+   "sha256": "c4858dacef82b8a6eb7895666cfbcfc64a4b1461902bfa42d35a53c4f980042c",
+   "rows": 120
+  },
+  {
+   "file": "pulses/firmware-900s.csv",
+   "sha256": "7833971d2e95e9bbc275e0f571ed3ce0ccd0d6fc9464f48212e7b64f6baed348",
+   "rows": 680
+  },
+  {
+   "file": "reports/direct-300s.json",
+   "sha256": "4f6321619319f43a2012e4937fa342ad9ae4834a3b0707425bcf6b1ab96a7248"
+  },
+  {
+   "file": "reports/direct-90s-a.json",
+   "sha256": "95b5947f2d693208dcf03f7b792963ad7f1545adf8ba08e4832f164f5fe503f6"
+  },
+  {
+   "file": "reports/direct-90s-b.json",
+   "sha256": "0fb25bab7c5cd2c1494b16c92f49f8ab10ac7235e11633a5356f1dc4d4c36e04"
+  },
+  {
+   "file": "reports/firmware-120s.json",
+   "sha256": "537b174a0b8e2e4ded8cd6a255711edb608751bca7c71817c0c02f3e91d5ab69"
+  },
+  {
+   "file": "reports/firmware-900s.json",
+   "sha256": "6445c570f8cb7f7ba3feba92246ea6e2eedc653e3437a8489da3cbf406f5bf13"
+  },
+  {
+   "file": "verify.py",
+   "sha256": "7f2380e954eb81302e7b820ed8b8ec42af19b93cdc2d741f5c0afbe3f37ecb9c"
+  }
+ ],
+ "results": {
+  "captures": {
+   "firmware-120s": {
+    "marker_source": "mailbox",
+    "duration_s": 120.006,
+    "edges": 120,
+    "missing_slots": 0,
+    "quality_pass": true,
+    "pio_period_sd_ns": 60.8,
+    "pio_60s_block_sd_median_ns": 54.4,
+    "kernel_60s_block_sd_median_ns": 15069.5,
+    "pio_60s_blocks": 1,
+    "common_phase_n": 116,
+    "kernel_phase_sd_ns": 16602.8,
+    "mapped_phase_sd_ns": 10920.4,
+    "kernel_minus_pio_mean_ns": 4487.1,
+    "direct_bracket_mean_ns": null,
+    "firmware_put_bracket_mean_ns": 9257.6,
+    "mapped_half_bracket_mean_ns": 4416.7
+   },
+   "firmware-900s": {
+    "marker_source": "mailbox",
+    "duration_s": 900.016,
+    "edges": 680,
+    "missing_slots": 220,
+    "quality_pass": true,
+    "pio_period_sd_ns": 84.1,
+    "pio_60s_block_sd_median_ns": 48.3,
+    "kernel_60s_block_sd_median_ns": 520.1,
+    "pio_60s_blocks": 9,
+    "common_phase_n": 676,
+    "kernel_phase_sd_ns": 549.1,
+    "mapped_phase_sd_ns": 362.1,
+    "kernel_minus_pio_mean_ns": 4418.9,
+    "direct_bracket_mean_ns": null,
+    "firmware_put_bracket_mean_ns": 9360.0,
+    "mapped_half_bracket_mean_ns": 4442.6
+   },
+   "direct-300s": {
+    "marker_source": "direct",
+    "duration_s": 300.009,
+    "edges": 300,
+    "missing_slots": 0,
+    "quality_pass": true,
+    "pio_period_sd_ns": 49.4,
+    "pio_60s_block_sd_median_ns": 50.8,
+    "kernel_60s_block_sd_median_ns": 10181.6,
+    "pio_60s_blocks": 4,
+    "common_phase_n": 296,
+    "kernel_phase_sd_ns": 12188.1,
+    "mapped_phase_sd_ns": 8299.8,
+    "kernel_minus_pio_mean_ns": 6392.6,
+    "direct_bracket_mean_ns": 1230.4,
+    "firmware_put_bracket_mean_ns": 9396.0,
+    "mapped_half_bracket_mean_ns": 583.0
+   },
+   "direct-90s-a": {
+    "marker_source": "direct",
+    "duration_s": 90.019,
+    "edges": 89,
+    "missing_slots": 1,
+    "quality_pass": true,
+    "pio_period_sd_ns": 80.6,
+    "pio_60s_block_sd_median_ns": null,
+    "kernel_60s_block_sd_median_ns": null,
+    "pio_60s_blocks": 0,
+    "common_phase_n": 86,
+    "kernel_phase_sd_ns": 429.4,
+    "mapped_phase_sd_ns": 331.5,
+    "kernel_minus_pio_mean_ns": 6083.8,
+    "direct_bracket_mean_ns": 1306.0,
+    "firmware_put_bracket_mean_ns": 9268.6,
+    "mapped_half_bracket_mean_ns": 583.0
+   },
+   "direct-90s-b": {
+    "marker_source": "direct",
+    "duration_s": 90.019,
+    "edges": 88,
+    "missing_slots": 2,
+    "quality_pass": true,
+    "pio_period_sd_ns": 102.6,
+    "pio_60s_block_sd_median_ns": null,
+    "kernel_60s_block_sd_median_ns": null,
+    "pio_60s_blocks": 0,
+    "common_phase_n": 85,
+    "kernel_phase_sd_ns": 1731.5,
+    "mapped_phase_sd_ns": 1304.5,
+    "kernel_minus_pio_mean_ns": 6528.2,
+    "direct_bracket_mean_ns": 1278.0,
+    "firmware_put_bracket_mean_ns": 9366.3,
+    "mapped_half_bracket_mean_ns": 583.1
+   }
+  },
+  "chrony_windows": {
+   "poll0-direct-300s-overlap": {
+    "chronyd_runs": "0",
+    "tracking_rows": 471,
+    "other_source_rows": 0,
+    "offset_peak_ns": 46920.0,
+    "offset_sd_ns": 8047.3,
+    "freq_span_ppm": 21.056,
+    "processing_phase_first_s": null,
+    "processing_phase_last_s": null,
+    "missed_pulses": null
+   },
+   "poll0-calm": {
+    "chronyd_runs": "0",
+    "tracking_rows": 653,
+    "other_source_rows": 0,
+    "offset_peak_ns": 2267.0,
+    "offset_sd_ns": 150.0,
+    "freq_span_ppm": 0.337,
+    "processing_phase_first_s": 0.138,
+    "processing_phase_last_s": 0.823,
+    "missed_pulses": 7
+   },
+   "poll0-burst": {
+    "chronyd_runs": "0",
+    "tracking_rows": 339,
+    "other_source_rows": 0,
+    "offset_peak_ns": 25710.0,
+    "offset_sd_ns": 5043.1,
+    "freq_span_ppm": 15.189,
+    "processing_phase_first_s": 0.823,
+    "processing_phase_last_s": 0.001,
+    "missed_pulses": 3
+   },
+   "poll0-restart-late-phase": {
+    "chronyd_runs": "1",
+    "tracking_rows": 119,
+    "other_source_rows": 0,
+    "offset_peak_ns": 124.9,
+    "offset_sd_ns": 33.6,
+    "freq_span_ppm": 0.026,
+    "processing_phase_first_s": 0.932,
+    "processing_phase_last_s": 0.996,
+    "missed_pulses": 1
+   },
+   "poll0-control-early": {
+    "chronyd_runs": "2",
+    "tracking_rows": 420,
+    "other_source_rows": 0,
+    "offset_peak_ns": 1388.0,
+    "offset_sd_ns": 112.8,
+    "freq_span_ppm": 0.211,
+    "processing_phase_first_s": 0.267,
+    "processing_phase_last_s": 0.834,
+    "missed_pulses": 0
+   },
+   "poll0-control-late": {
+    "chronyd_runs": "2",
+    "tracking_rows": 237,
+    "other_source_rows": 0,
+    "offset_peak_ns": 24170.0,
+    "offset_sd_ns": 3574.9,
+    "freq_span_ppm": 10.77,
+    "processing_phase_first_s": 0.835,
+    "processing_phase_last_s": 0.952,
+    "missed_pulses": 2
+   },
+   "poll2-late-phase": {
+    "chronyd_runs": "3",
+    "tracking_rows": 82,
+    "other_source_rows": 0,
+    "offset_peak_ns": 1307.0,
+    "offset_sd_ns": 214.1,
+    "freq_span_ppm": 0.076,
+    "processing_phase_first_s": 0.821,
+    "processing_phase_last_s": 0.868,
+    "missed_pulses": 4
+   },
+   "poll2-passive-1": {
+    "chronyd_runs": "3",
+    "tracking_rows": 396,
+    "other_source_rows": 0,
+    "offset_peak_ns": 1712.0,
+    "offset_sd_ns": 177.5,
+    "freq_span_ppm": 0.088,
+    "processing_phase_first_s": 0.094,
+    "processing_phase_last_s": 0.918,
+    "missed_pulses": 10
+   },
+   "poll2-passive-2": {
+    "chronyd_runs": "3",
+    "tracking_rows": 444,
+    "other_source_rows": 0,
+    "offset_peak_ns": 1399.0,
+    "offset_sd_ns": 186.3,
+    "freq_span_ppm": 0.084,
+    "processing_phase_first_s": 0.178,
+    "processing_phase_last_s": 0.967,
+    "missed_pulses": 5
+   }
+  }
+ }
+}

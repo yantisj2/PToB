@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-11-22 — Pi 5 PIO pilot evidence
+
+- Add the [November 21 PIO pilot collection](evidence/pi5/2026-11-21-pio/README.md):
+  five de-identified development captures that replay through the tracked
+  analyser, and 15048 s of chrony tables covering the `poll 0` oscillation,
+  two controls without capture and the `poll 2` observations, with an offline
+  verifier. Every pulse, gap, outage and restart transient is kept. These are
+  short pilots on one unit with no independent reference; they establish
+  neither accuracy nor a cause for the oscillation, and `poll 2` was observed
+  for less than one full timing cycle.
+
 ## 2026-11-21 — Pi 5 PIO PPS shadow tooling
 
 - Add [RP1 PIO PPS shadow capture](gateways/pi5/pio/README.md) tools: a
