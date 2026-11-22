@@ -65,8 +65,8 @@ and exact Git source/build identity remain recorded. Current stack evidence is
 selected by the actual GNSS/fine/LoRa configuration, not a firmware-version list.
 
 The full GNSS/LoRa profile selects `GNSS_LORA_MAIN_COMPACT_V2`: all application
-component sources use `-mno-target-align`; the G1 host additionally uses
-`-fno-inline-small-functions`, with exact compiler-command checks.
+component sources use `-mno-target-align`; the serialized G1 host also uses
+`-fno-guess-branch-probability`. Exact compiler-command checks enforce both.
 This includes application capture helpers; SDK/controller components and
 assertions retain their existing settings. The fixed 1 MiB application slot is
 still enforced. Native build and stack checks do not qualify hardware latency,

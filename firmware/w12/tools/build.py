@@ -107,8 +107,8 @@ def validate_size_compilation(receipt,compiled,config):
   flags=[v for v in shlex.split(row['command']) if v in ('-mtarget-align','-mno-target-align')]
   if flags!=(['-mno-target-align'] if owner else []):raise ValueError('W12 host instruction placement differs from receipt')
   host=placement=='GNSS_LORA_MAIN_COMPACT_V2' and '__idf_main.dir/' in row['command'] and row['file'].endswith('/native_g1.cpp')
-  small=[v for v in shlex.split(row['command']) if v in ('-finline-small-functions','-fno-inline-small-functions')]
-  if small!=(['-fno-inline-small-functions'] if host else []):raise ValueError('W12 small-function inlining differs from receipt')
+  guessed=[v for v in shlex.split(row['command']) if v in ('-fguess-branch-probability','-fno-guess-branch-probability')]
+  if guessed!=(['-fno-guess-branch-probability'] if host else []):raise ValueError('W12 host branch-probability policy differs from receipt')
  if compact and selected!=(len(rows) if placement=='GNSS_LORA_MAIN_COMPACT_V2' else 1):raise ValueError('Exact compact W12 application compilation required')
  for flag in ('CONFIG_COMPILER_OPTIMIZATION_DEBUG=y','CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE=y','CONFIG_COMPILER_OPTIMIZATION_ASSERTION_LEVEL=2'):
   if flag not in config.splitlines():raise ValueError('SDK optimization/assertion policy changed: '+flag)
