@@ -11,6 +11,8 @@
   that chrony followed over the PPS; its cause is not identified. These are
   short pilots on one unit with no independent reference; they establish
   neither accuracy nor a cause for the oscillation.
+- The collection is approved for publication; only its raw inputs stay
+  private.
 - Point the evidence index at the publication revision for the November 2 Pi
   gateway verifier, which binds its publication's bytes and fails on the
   current tree.

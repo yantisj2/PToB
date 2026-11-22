@@ -1,6 +1,13 @@
 {
  "schema": 1,
- "status": "SELECTED_PRIVATE_PILOTS_NOT_INDEPENDENT_ACCURACY",
+ "status": "APPROVED_FOR_PUBLICATION_SELECTED_PILOTS_NOT_INDEPENDENT_ACCURACY",
+ "publication": {
+  "approved_by": "Jonathan Yantis",
+  "approved": "2026-11-22",
+  "approval": "Just to make sure we need to make the results public and will be publishing them as they are still marked private",
+  "scope": "This selected, de-identified collection and the results quoted from it in the PIO README. The private raw captures and logs it was reduced from remain unpublished.",
+  "accuracy_qualified": false
+ },
  "author": "Jonathan Yantis",
  "observation_license": "CC BY 4.0",
  "code_license": "MIT",
@@ -186,7 +193,7 @@
   },
   {
    "file": "README.md",
-   "sha256": "bf498827f7bf65a23f964e5ce8086a0ebcab0c09036130680ed8161fb9fef6ae"
+   "sha256": "1ae847fe70a9d3dd6fce1744f29f396d79638d02f588a306c4e1f2738097c94e"
   },
   {
    "file": "captures/direct-300s.jsonl",
@@ -294,7 +301,7 @@
   },
   {
    "file": "verify.py",
-   "sha256": "9c248f1d273363be236c6db44df02572a6df6606f26a771787b6d4803ad8d7df"
+   "sha256": "7f30bf330ce1fd7b8b5e5ef032a993571ed3e8f5912eb3610d14898a05ff8f4a"
   }
  ],
  "results": {
