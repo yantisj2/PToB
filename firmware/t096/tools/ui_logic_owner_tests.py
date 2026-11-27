@@ -17,7 +17,7 @@ main=(A/'src/main.c').read_text();body=function(main,'gm7_ui_logic(');assert 'r2
 (o/'main_logic_under_test.h').write_text(body)
 (o/'time_ui_guard_under_test.h').write_text(function((A/'src/time_service.c').read_text(),'r2_time_ui_guard('))
 optional={}
-allowed={'gm7_peer_valid','gm7_peer_current','gm7_peer_fresh','gm7_peer_eligible_claim','gm7_peer_id','gm7_peer_role','gm7_peer_known','gm7_peer_hot_ms','gm7_peer_active_ms','gm7_peer_pps_ms','root_name','upstream_name','coordinator_name','pps_precision'}
+allowed={'root_name','upstream_name','coordinator_name','pps_precision'}
 for n in ['gm7_service.c','rc_dynamic_service.c']:
  text=function((A/'src'/n).read_text(),'r2_service_ui_details(')
  fields=set(re.findall(r'm->([a-zA-Z_0-9]+)',text));assert fields<=allowed|{'sync_attempt'},(n,fields-allowed)

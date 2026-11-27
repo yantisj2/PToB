@@ -74,7 +74,7 @@ int main(int argc,char **argv){
  m.clock.pps_present=false;save(argv[1],"saver-no-local-pps",&m,&s);m.clock.pps_present=true;
  m.boundary_clock=m.profile_rc=m.relay_selected=false;m.time_relay_hops=0;
  m.temperature_qc=92;
- s.screensaver=false;s.page=4;m.reset_kind=R2_UI_RESET_WD_PROFILE;
+ s.screensaver=false;s.page=R2_UI_SYSTEM_PAGE;m.reset_kind=R2_UI_RESET_WD_PROFILE;
  preview_at=UINT64_C(10713599000);m.sampled_ms=preview_at;save(argv[1],"system-watchdog",&m,&s);
  preview_at=UINT64_C(4294967296);m.sampled_ms=preview_at;m.reset_kind=R2_UI_RESET_WD_RECOVERY;save(argv[1],"system-long-uptime",&m,&s);
  preview_at=1000;m.sampled_ms=preview_at;m.reset_kind=R2_UI_RESET_UNKNOWN;save(argv[1],"system-unknown",&m,&s);

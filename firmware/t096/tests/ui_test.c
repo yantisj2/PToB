@@ -93,19 +93,9 @@ int main(int argc,char **argv){
   assert((memcmp(live_lamps+offset,dark_lamps+offset,2)!=0)==(kind==1||kind==5));
   offset=2*(58*80+8+9*kind);assert(!memcmp(live_lamps+offset,dark_lamps+offset,2));
  }
- /* Fresh continuous RX/TX alternates every frame: exactly four full visible
-  * flashes per second rather than a continuously illuminated packet latch. */
- uint8_t blink[8];unsigned on=0,off=0;
- for(unsigned frame=0;frame<8;frame++){
-  joining.sampled_ms=1000+frame*125;
-  r2_ui_rf_lamps(blink,&joining,joining.sampled_ms);
-  if(frame%2){assert(!blink[1]&&!blink[5]);off++;}
-  else{assert(blink[1]==1&&blink[5]==2);on++;}
- }
- assert(on==4&&off==4);
- joining.sampled_ms=1000;
+ /* A packet observed during the former blink-off half remains visible. */
  r2_test_render_rgb565(live_lamps,&joining,&radio_page,1125);
- for(unsigned kind=0;kind<8;kind++)assert(!memcmp(live_lamps+2*(34*80+8+9*kind),dark_lamps+2*(34*80+8+9*kind),2));
+ assert(memcmp(live_lamps+2*(34*80+17),dark_lamps+2*(34*80+17),2)!=0);
  r2_test_render_rgb565(live_lamps,&joining,&radio_page,1250);
  for(unsigned kind=0;kind<8;kind++)assert(!memcmp(live_lamps+2*(34*80+8+9*kind),dark_lamps+2*(34*80+8+9*kind),2));
  joining.ble_active=false;r2_test_render_rgb565(live_lamps,&joining,&radio_page,1000);
@@ -235,7 +225,7 @@ int main(int argc,char **argv){
  s.page=2;m.precision.rms_ns=1234;save(argv[1],"precision-us",&m,&s);m.precision.rms_ns=123;
  m.gm_capable=m.source_eligible=m.hot_ready=true;m.coordinator=m.standby=1;m.quality.clock_class=248;m.quality.accuracy=254;
  m.clock.gga_count=m.clock.faults=m.clock.pairs=m.queue_drops=UINT_MAX;s.frames=s.max_frame_ms=s.missed=UINT_MAX;
- for(unsigned page=1;page<R2_UI_PAGES;page++){s.page=page;save(argv[1],page==1?"statistics":page==2?"precision":page==3?"quality":page==4?"system":"help",&m,&s);}
+ for(unsigned page=1;page<R2_UI_PAGES;page++){s.page=page;save(argv[1],page==1?"statistics":page==2?"precision":page==R2_UI_SYSTEM_PAGE?"system":"shadow",&m,&s);}
  s.page=UINT8_MAX;r2_test_render_rgb565(framebuffer,&m,&s,UINT64_MAX);
  puts("UI: serving authority, BLE source priority without GPS, stale/withdrawn scopes and all pages at maximum counters PASS");
 }

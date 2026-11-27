@@ -382,11 +382,9 @@ void r2_lora_control(bool rc,bool allowed,enum rc8_selected preferred){
    (((prior&NORMAL)&&preferred==RC8_SELECT_NONE)||((prior&GM_BLE_SELECTED)&&!gm_ble));
 #endif
 #ifdef R2_LORA_FIXED500_EXPERIMENT
- /* Return hysteresis applies only while the watch owns presentation. The
-  * common BLE owner already fences its selected clock on actual loss/expiry;
-  * a separate LoRa-export quality refusal must not withdraw that clock. */
- if(!transmitter&&preferred==RC8_SELECT_BLE&&!(atomic_get(&flags)&NORMAL)&&
-    (rc||!(atomic_get(&flags)&GM_TIME_BLOCKED))){
+ /* The dwell observer is fed by the GM backend. RC directly prefers its
+  * authenticated, usable BLE clock and keeps the LoRa receiver running. */
+ if(!rc&&!transmitter&&preferred==RC8_SELECT_BLE&&!(prior&(NORMAL|GM_TIME_BLOCKED))){
   k_spinlock_key_t key=k_spin_lock(&lock);
   bool have_watch=published.active&&published.requested&&!atomic_get(&faulted)&&role.rx.display_valid;
 #ifdef R2_LORA_PASSIVE_SLOW
@@ -405,11 +403,11 @@ void r2_lora_control(bool rc,bool allowed,enum rc8_selected preferred){
    * but pending map invalidation must complete before readout can resume. */
   if(rc||(allowed&&preferred!=RC8_SELECT_NONE))next&=~GM_BLE_LOST;
 #endif
-  if((old^next)&(PROFILE_RC|ALLOWED
+  if(((old^next)&(PROFILE_RC|ALLOWED))
 #ifndef R2_LORA_FIXED500_EXPERIMENT
-    |NORMAL
+    ||(!rc&&((old^next)&NORMAL))
 #endif
-   ))next|=DISPLAY_CLEAR;
+   )next|=DISPLAY_CLEAR;
  }while(!atomic_cas(&flags,old,next)&&(old=atomic_get(&flags),true));
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  /* Fence after ALLOWED is cleared, under the same lock used by publication.
@@ -417,9 +415,6 @@ void r2_lora_control(bool rc,bool allowed,enum rc8_selected preferred){
  if(!transmitter&&!allowed){
   k_spinlock_key_t key=k_spin_lock(&lock);memset(&ble_return,0,sizeof ble_return);k_spin_unlock(&lock,key);
  }
- /* Switching presentation input must preserve the independently trained
-  * LoRa map. Re-publish it after BLE relinquishes the common shadow mailbox. */
- if(!transmitter&&((old^next)&NORMAL))shadow_tick=0;
 #endif
  if((!allowed||(transmitter&&rc))&&!atomic_get(&closed))stop_now();
 }
@@ -892,7 +887,7 @@ static void __attribute__((noinline)) report(uint64_t now){
   if(v.time_valid)v.until_us=now+(source_until-current.tick)/16;
   v.parent_tag=(uint16_t)role.tx.maps[0].scope.parent;v.root_tag=(uint16_t)role.tx.maps[0].scope.root;v.emitter_tag=(uint16_t)factory;
   uint64_t age=owner.last_pair_us&&now>=owner.last_pair_us?(now-owner.last_pair_us)/1000:UINT64_MAX;
-  v.activity_age_ms=age>UINT32_MAX?UINT32_MAX:(uint32_t)age;v.activity_kind=owner.last_pair_us?1:0;
+  v.activity_age_ms=age>UINT32_MAX?UINT32_MAX:(uint32_t)age;v.activity_kind=owner.last_pair_us?LP_FOLLOW:0;
   v.age_ms=age>UINT32_MAX?UINT32_MAX:(uint32_t)age;
   atomic_val_t permission=atomic_get(&flags);
   v.tx_stats_valid=true;v.tx_pairs=owner.sent[LP_FOLLOW-1];
@@ -1053,7 +1048,8 @@ static void view_advance(struct r2_lora_view *v,uint64_t now){
  #define ADVANCE_AGE(field) v->field=elapsed_ms>UINT32_MAX-v->field?UINT32_MAX:v->field+(uint32_t)elapsed_ms
  ADVANCE_AGE(age_ms);ADVANCE_AGE(rx_age_ms);ADVANCE_AGE(fit_age_ms);ADVANCE_AGE(prediction_age_ms);
  #undef ADVANCE_AGE
- if(atomic_get(&flags)&GM_TIME_BLOCKED){
+ atomic_val_t permission=atomic_get(&flags);
+ if(permission&GM_TIME_BLOCKED){
   v->observer_available=false;v->utc_us=v->until_us=v->display_until_us=0;v->choice=RC8_SELECT_NONE;
   v->time_valid=v->quality_known=v->display_held=v->display_acquiring=false;
   v->state=v->requested?RC8_ACQUIRING:RC8_OFF;
@@ -1064,10 +1060,13 @@ static void view_advance(struct r2_lora_view *v,uint64_t now){
  }
  if(now<v->sampled_us||now>=v->tz_until_us){if(!v->metadata_cached||now<v->sampled_us)v->tz=r2_tz_unknown();v->tz_observed=false;}
  uint64_t until=(v->display_held||v->display_acquiring)?v->display_until_us:v->until_us;
- if(now<v->sampled_us||now>=until||(atomic_get(&flags)&DISPLAY_CLEAR)||
+ if(now<v->sampled_us||now>=until||(permission&DISPLAY_CLEAR)||
     (v->utc_us&&now-v->sampled_us>UINT64_MAX-v->utc_us)){
   v->utc_us=0;v->choice=RC8_SELECT_NONE;v->time_valid=v->display_held=v->display_acquiring=false;
  }else if(v->utc_us)v->utc_us+=now-v->sampled_us;
+ if((permission&(PROFILE_RC|NORMAL))==(PROFILE_RC|NORMAL)){
+  v->choice=RC8_SELECT_NONE;v->display_held=v->display_acquiring=false;
+ }
  v->sampled_us=now;
 }
 /* Called by main, never by the timing worker. Use the existing nonblocking,
@@ -1157,7 +1156,7 @@ void __attribute__((noinline)) r2_lora_shadow_publish(void){
  if(transmitter||!r2_shadow_enabled()||!r2_capture_now_at(&at,&now))goto withdraw;
  k_spinlock_key_t key=k_spin_lock(&lock);
  const struct lp_diagnostics *d=&diagnostics;
- bool valid=!(atomic_get(&flags)&GM_TIME_BLOCKED)&&published.active&&published.requested&&published.choice==RC8_SELECT_LORA&&!published.fault&&d->trained&&d->epoch==at.epoch&&now<d->physical_until&&d->last_ns<=INT64_MAX;
+ bool valid=!(atomic_get(&flags)&(NORMAL|GM_TIME_BLOCKED))&&published.active&&published.requested&&published.choice==RC8_SELECT_LORA&&!published.fault&&d->trained&&d->epoch==at.epoch&&now<d->physical_until&&d->last_ns<=INT64_MAX;
  if(valid){m=(struct rc_shadow_map){.normal=true,.lora=true,.normal_map={.delivery=d->model_tick,.anchor=(int64_t)d->model_ns,.rate=d->rate,.valid=true},
   .map={.effective=d->model_tick,.generation=d->accepted,.phase_ns=d->model_phase},.lo=at.tick,.epoch=at.epoch,.parent=d->emitter,.parent_boot=d->boot,
   .root=d->emitter,.root_boot=d->root_boot,.root_epoch=d->source_epoch,.accepted=d->accepted,.issued=d->last_ns};until=d->physical_until;}
@@ -1675,7 +1674,7 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
   * IRQs and CRC failures never manufacture receive-lamp activity. */
  source_observation.rx_packet.at_ms=(uint32_t)(now/1000);
  source_observation.rx_packet.at_ms_high=(uint32_t)((now/1000)>>32);
- source_observation.rx_packet.kind=decoded?3:1;source_observation.rx_packet.seen=true;
+ source_observation.rx_packet.kind=decoded?R2_LORA_ACTIVITY_UNKNOWN:p.kind;source_observation.rx_packet.seen=true;
  if(decoded){inc(&owner.bad);return 0;}
  k_spinlock_key_t audit_key=k_spin_lock(&lock);
  audits[AUDIT_INDEX(p.kind)]=(struct lp_audit){.tick=h->tick,.epoch=h->capture_epoch,.start_us=event,.end_us=now,.cursor=p.cursor,.phy=owner.phy,.channel=owner.channel,.valid=true};

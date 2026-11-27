@@ -1,5 +1,6 @@
 /* Actual parent reset/rebind functions, with fake public controller boundaries. */
 #include <assert.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -26,13 +27,31 @@ static unsigned sent_count,lt_attempts,holdover_expiries,upstream_recoveries,tra
 static bool lt_acquiring,lt_paused,phase_admitted,start_prepared,awaiting_first_tx,holdover_expired,fit_rms_valid;
 static bool parent_known,parent_synced,creating,running,stop_fails,faulted;
 static bool parent_ineligible;
-static bool parent_relay,parent_locked,parent_failed,startup_admitted,found,slot_selected;
+static bool parent_relay,parent_locked,parent_failed,startup_admitted,slot_selected;
 static uint64_t parent_selected_at,parent_stage_at,upstream_bad_since;
 static bool relay_fallback,outage_due;
 static struct rc_stream_sample stream_sample;
 static struct {struct {uint64_t id;} node[1];} routes;
-static unsigned parent_index,failure_records,deferrals;
-static void *sync;
+static unsigned node,parent_index,failure_records,deferrals;
+static struct bt_le_per_adv_sync {unsigned reserved;} fake_sync,*sync;
+static struct bt_le_per_adv_sync_param {
+  unsigned addr,sid,skip,timeout;
+} observed_sync_param;
+static unsigned parent,create_calls;
+static uint8_t sync_sid;
+static bool scanning;
+static int create_result;
+static int bt_le_per_adv_sync_create(const struct bt_le_per_adv_sync_param *p,
+                                   struct bt_le_per_adv_sync **out){
+ ++create_calls;observed_sync_param=*p;
+ if(!create_result)*out=&fake_sync;
+ return create_result;
+}
+#define R2_TIMING_SYNC_CREATE 1
+static void r2_timing_event(unsigned event,int rc,uint64_t peer,unsigned sid,unsigned timeout,unsigned unused){
+ assert(event==R2_TIMING_SYNC_CREATE&&rc==create_result&&peer==routes.node[0].id&&
+        sid==12&&timeout==250&&!unused);
+}
 static bool parent_loss_due(uint64_t now){(void)now;return outage_due;}
 static void parent_failure_record(uint64_t now,unsigned reason){(void)now;assert(reason==5);++failure_records;}
 static void candidate_defer(uint64_t id,uint64_t now){assert(id==11);(void)now;++deferrals;}
@@ -41,7 +60,7 @@ static uint64_t parent_count0_at;
 static void *lt_conn;
 static bool upstream_usable,admission_live=true,drain_ok=true;
 static unsigned parent_admission=2,cancel_calls;
-static uint64_t last_context_progress,fake_now,sync_started,cancel_until;
+static uint64_t last_context_progress,fake_now,sync_started,sync_retry_at,cancel_until;
 static uint64_t mono_us(void){return fake_now;}
 static bool upstream_admitted(uint64_t tick){(void)tick;return admission_live;}
 static void check(bool ok,const char *reason){(void)reason;if(!ok)faulted=true;}
@@ -112,28 +131,42 @@ int main(void){
  // Total outage waits for actual ACL release, with no selection/state discard
  // while the previous owner still exists. No alternative locator is needed.
  outage_due=true;faulted=false;stop_fails=false;drain_ok=true;
- routes.node[0].id=11;parent_known=parent_locked=parent_relay=running=found=slot_selected=true;
+ routes.node[0].id=11;parent_known=parent_locked=parent_relay=running=slot_selected=true;
  parent_synced=creating=false;sync=NULL;lt_conn=&train;
  parent_selected_at=parent_stage_at=upstream_bad_since=1;
  timing.bound=true;fit.valid=true;current_origin.expires=99;sent_count=2;
  assert(parent_loss_poll(fake_now)&&lt_paused&&parent_known&&timing.bound);
  assert(!failure_records&&!deferrals);
- lt_conn=NULL;sync=&train;creating=true;sync_started=fake_now-1750000;
+ lt_conn=NULL;sync=&fake_sync;creating=true;sync_started=fake_now-1750000;
  assert(parent_loss_poll(fake_now));
  assert(cancel_until==fake_now+250000); // Original PA attempt wins over 500ms.
- assert(!parent_known&&!parent_synced&&!creating&&!found&&!slot_selected);
+ assert(!parent_known&&!parent_synced&&!creating&&!slot_selected);
  assert(!timing.bound&&!fit.valid&&!current_origin.expires&&!sent_count&&!running);
  assert(!parent_locked&&!parent_failed&&!parent_relay&&!parent_admission);
  assert(!parent_selected_at&&!parent_stage_at&&!upstream_bad_since);
  assert(failure_records==1&&deferrals==1&&!lt_paused);
  // Failed controller drain retains the selection and authentication state;
  // the existing fault/watchdog path owns that failure, never unsafe reuse.
- parent_known=true;sync=&train;creating=true;drain_ok=false;timing.bound=true;
+ parent_known=true;sync=&fake_sync;creating=true;drain_ok=false;timing.bound=true;
  assert(parent_loss_poll(fake_now)&&parent_known&&timing.bound&&failure_records==1);
  sync=NULL;creating=false;drain_ok=true;stop_fails=true;running=true;
  assert(parent_loss_poll(fake_now)&&parent_known&&timing.bound&&failure_records==1);
  stop_fails=false;outage_due=false;
  assert(!parent_loss_poll(fake_now)&&parent_known&&failure_records==1);
+ /* A current admission can start PA before any timing-only scan report.
+  * A rejected command with no object neither faults nor owns a sync. */
+ faulted=false;node=1;scanning=true;parent=42;create_result=-EACCES;
+ sync_try_start(false);assert(!create_calls);
+ lt_conn=&train;sync_try_start(true);assert(!create_calls);lt_conn=NULL;
+ sync_try_start(true);assert(create_calls==1&&!faulted&&!creating&&!sync);
+ uint64_t retry=sync_retry_at;assert(retry==fake_now+20000);
+ fake_now=retry-1;sync_try_start(true);assert(create_calls==1);
+ fake_now=retry;sync_try_start(false);assert(create_calls==1);
+ create_result=0;sync_try_start(true);assert(create_calls==2&&creating&&sync==&fake_sync);
+ assert(sync_started==retry&&sync_sid==12&&observed_sync_param.addr==parent);
+ sync_try_start(true);assert(create_calls==2);
+ sync=NULL;creating=false;create_result=-EINVAL;
+ sync_try_start(true);assert(create_calls==3&&faulted&&!creating&&!sync);
  puts("PASS actual RC handoff/rebind and PA retry: live binding keeps renewal deadline, expired binding and stalled established stream rebind, original cancellation deadline fails closed");
  return 0;
 }

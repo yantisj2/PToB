@@ -1,17 +1,18 @@
 {
   "calendar_comparisons": {
-    "daily": 214718,
-    "transition_boundaries": 2596
+    "daily": 260729,
+    "transition_boundaries": 3214
   },
-  "calendars": 20,
+  "calendars": 23,
   "copyright": "2026 Jonathan Yantis",
-  "generator_sha256": "62c4c362618435e28f3e99cbe7e2d24369d02702cfae0f2add8b08f59501c0dc",
+  "generator_sha256": "d0bedd77bd0421fb9cb798041530afc916d456c4d3a09f5a4b7486eda25625df",
   "geographic_populations": [
     {
-      "bytes": 1704,
+      "bytes": 1708,
       "cells": {
-        "0": 6576,
+        "0": 9164,
         "2": 263,
+        "4": 13,
         "5": 47,
         "8": 2,
         "10": 8,
@@ -42,39 +43,87 @@
         "70": 23,
         "71": 84,
         "98": 21,
-        "255": 2490
+        "99": 5,
+        "100": 1,
+        "118": 4,
+        "255": 2479
       },
+      "cells_per_degree": 1,
       "columns": 130,
-      "latitude_start": 5,
+      "latitude_start": -15,
       "longitude_start": -180,
-      "rows": 80
+      "rows": 100
     },
     {
-      "bytes": 734,
+      "bytes": 1974,
       "cells": {
-        "0": 2228,
-        "73": 7,
-        "74": 11,
-        "75": 5,
-        "76": 41,
-        "77": 4,
-        "79": 32,
-        "82": 11,
-        "83": 17,
-        "84": 7,
-        "85": 66,
-        "87": 65,
-        "89": 89,
-        "90": 66,
-        "91": 54,
-        "93": 81,
-        "96": 2,
-        "255": 158
+        "0": 9236,
+        "73": 14,
+        "74": 22,
+        "75": 7,
+        "76": 128,
+        "77": 20,
+        "79": 160,
+        "80": 5,
+        "82": 48,
+        "83": 52,
+        "84": 32,
+        "85": 218,
+        "87": 230,
+        "89": 301,
+        "90": 269,
+        "91": 191,
+        "93": 323,
+        "96": 17,
+        "97": 8,
+        "101": 2,
+        "102": 3,
+        "103": 119,
+        "104": 6,
+        "105": 83,
+        "106": 26,
+        "107": 231,
+        "108": 1,
+        "109": 3,
+        "110": 20,
+        "111": 32,
+        "112": 36,
+        "113": 39,
+        "114": 22,
+        "115": 144,
+        "116": 16,
+        "255": 632
       },
-      "columns": 64,
+      "cells_per_degree": 2,
+      "columns": 138,
       "latitude_start": 26,
       "longitude_start": -32,
-      "rows": 46
+      "rows": 92
+    },
+    {
+      "bytes": 41,
+      "cells": {
+        "0": 40,
+        "4": 10
+      },
+      "cells_per_degree": 1,
+      "columns": 10,
+      "latitude_start": 49,
+      "longitude_start": 170,
+      "rows": 5
+    },
+    {
+      "bytes": 69,
+      "cells": {
+        "0": 27,
+        "117": 1,
+        "119": 8
+      },
+      "cells_per_degree": 1,
+      "columns": 4,
+      "latitude_start": 12,
+      "longitude_start": 143,
+      "rows": 9
     }
   ],
   "geographic_regions": [
@@ -451,23 +500,22 @@
       "natural_earth_id": "MEX-2727"
     }
   ],
-  "header_sha256": "24c26a66e0dabff9649e0ef23a8c248e649519069ebdaf8b18783277d7a0014f",
-  "image_bytes": 5738,
-  "image_sha256": "c1d4bce11924a9a879ca5f00e5f58ddf6abcd6d7ed08376bfa98ccbad8bb3bb8",
+  "header_sha256": "112fd3ea6d57e91c1a1ae0904457ee9d109b985e5c5bc69c38b4cb6d62233a0d",
+  "image_bytes": 5242,
+  "image_sha256": "b2c09cd7859ba259ff440081211830082d53f5813bb46729e0074e9dc590f478",
   "inputs_sha256": {
-    "regions.json": "3252512cf315401d4fa0008d4e842795f1b5f378abb743d31b311d5c7f33591b",
+    "regions.json": "e3e5c4e97ab8fec9efaba6ee391f44fc213dbc1f84cd0810a4c9237349a6e4f2",
     "requirements.txt": "d9b102ce7ec2c33ba25d6192309fa210b51c42a4c5d012354c8b3a49fdb94183",
     "sources.lock.json": "30107d7dba4ed85d9dd6ec1796e4045c9baf20b3cb66aa1949c8da604dcf3dd7",
-    "zones.json": "2c765ff8ec319f11180a9466fcdac2bec8b27697129e0a8b25c1f33302dbbac3"
+    "zones.json": "0380a907b6a246c9c98633fd96ccae69c567f7f9436dc0c7408e4f56b038cc9b"
   },
   "license": "CC-BY-4.0",
   "schema": 1,
   "sections": {
-    "americas": 3300,
-    "calendars": 620,
-    "europe": 5004,
-    "names": 1550,
-    "transitions": 740,
+    "calendars": 389,
+    "grids": 1442,
+    "labels": 1115,
+    "transitions": 527,
     "zones": 32
   },
   "sources": {
@@ -510,12 +558,18 @@
     "valid_from": 1767225600,
     "valid_until": 1956528000
   },
-  "transitions": 135,
+  "transitions": 147,
   "zones": [
     {
       "calendar": 0,
       "id": 1,
       "initial_offset_min": 0,
+      "labels": [
+        [
+          0,
+          "UTC"
+        ]
+      ],
       "name": "Etc/UTC",
       "transitions": []
     },
@@ -523,6 +577,16 @@
       "calendar": 1,
       "id": 2,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "CDT"
+        ]
+      ],
       "name": "America/Chicago",
       "transitions": [
         [
@@ -579,6 +643,16 @@
       "calendar": 2,
       "id": 3,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Africa/Ceuta",
       "transitions": [
         [
@@ -635,6 +709,16 @@
       "calendar": 3,
       "id": 4,
       "initial_offset_min": -600,
+      "labels": [
+        [
+          -600,
+          "HST"
+        ],
+        [
+          -540,
+          "HDT"
+        ]
+      ],
       "name": "America/Adak",
       "transitions": [
         [
@@ -691,6 +775,16 @@
       "calendar": 4,
       "id": 5,
       "initial_offset_min": -540,
+      "labels": [
+        [
+          -540,
+          "AKST"
+        ],
+        [
+          -480,
+          "AKDT"
+        ]
+      ],
       "name": "America/Anchorage",
       "transitions": [
         [
@@ -747,6 +841,12 @@
       "calendar": 5,
       "id": 6,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ]
+      ],
       "name": "America/Atikokan",
       "transitions": []
     },
@@ -754,6 +854,12 @@
       "calendar": 6,
       "id": 7,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Bahia_Banderas",
       "transitions": []
     },
@@ -761,6 +867,12 @@
       "calendar": 6,
       "id": 8,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Belize",
       "transitions": []
     },
@@ -768,6 +880,12 @@
       "calendar": 7,
       "id": 9,
       "initial_offset_min": -240,
+      "labels": [
+        [
+          -240,
+          "AST"
+        ]
+      ],
       "name": "America/Blanc-Sablon",
       "transitions": []
     },
@@ -775,6 +893,16 @@
       "calendar": 8,
       "id": 10,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ],
+        [
+          -360,
+          "MDT"
+        ]
+      ],
       "name": "America/Boise",
       "transitions": [
         [
@@ -831,6 +959,16 @@
       "calendar": 8,
       "id": 11,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ],
+        [
+          -360,
+          "MDT"
+        ]
+      ],
       "name": "America/Cambridge_Bay",
       "transitions": [
         [
@@ -887,6 +1025,12 @@
       "calendar": 5,
       "id": 12,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ]
+      ],
       "name": "America/Cancun",
       "transitions": []
     },
@@ -894,6 +1038,12 @@
       "calendar": 6,
       "id": 13,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Chihuahua",
       "transitions": []
     },
@@ -901,6 +1051,16 @@
       "calendar": 8,
       "id": 14,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ],
+        [
+          -360,
+          "MDT"
+        ]
+      ],
       "name": "America/Ciudad_Juarez",
       "transitions": [
         [
@@ -957,6 +1117,12 @@
       "calendar": 6,
       "id": 15,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Costa_Rica",
       "transitions": []
     },
@@ -964,6 +1130,12 @@
       "calendar": 9,
       "id": 16,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ]
+      ],
       "name": "America/Creston",
       "transitions": []
     },
@@ -971,6 +1143,12 @@
       "calendar": 9,
       "id": 17,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ]
+      ],
       "name": "America/Dawson",
       "transitions": []
     },
@@ -978,6 +1156,12 @@
       "calendar": 9,
       "id": 18,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ]
+      ],
       "name": "America/Dawson_Creek",
       "transitions": []
     },
@@ -985,6 +1169,16 @@
       "calendar": 8,
       "id": 19,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ],
+        [
+          -360,
+          "MDT"
+        ]
+      ],
       "name": "America/Denver",
       "transitions": [
         [
@@ -1041,6 +1235,16 @@
       "calendar": 10,
       "id": 20,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/Detroit",
       "transitions": [
         [
@@ -1097,6 +1301,16 @@
       "calendar": 11,
       "id": 21,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ],
+        [
+          -360,
+          "-06"
+        ]
+      ],
       "name": "America/Edmonton",
       "transitions": [
         [
@@ -1109,6 +1323,12 @@
       "calendar": 6,
       "id": 22,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/El_Salvador",
       "transitions": []
     },
@@ -1116,6 +1336,12 @@
       "calendar": 9,
       "id": 23,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ]
+      ],
       "name": "America/Fort_Nelson",
       "transitions": []
     },
@@ -1123,6 +1349,16 @@
       "calendar": 12,
       "id": 24,
       "initial_offset_min": -240,
+      "labels": [
+        [
+          -240,
+          "AST"
+        ],
+        [
+          -180,
+          "ADT"
+        ]
+      ],
       "name": "America/Glace_Bay",
       "transitions": [
         [
@@ -1179,6 +1415,16 @@
       "calendar": 12,
       "id": 25,
       "initial_offset_min": -240,
+      "labels": [
+        [
+          -240,
+          "AST"
+        ],
+        [
+          -180,
+          "ADT"
+        ]
+      ],
       "name": "America/Goose_Bay",
       "transitions": [
         [
@@ -1235,6 +1481,12 @@
       "calendar": 6,
       "id": 26,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Guatemala",
       "transitions": []
     },
@@ -1242,6 +1494,16 @@
       "calendar": 12,
       "id": 27,
       "initial_offset_min": -240,
+      "labels": [
+        [
+          -240,
+          "AST"
+        ],
+        [
+          -180,
+          "ADT"
+        ]
+      ],
       "name": "America/Halifax",
       "transitions": [
         [
@@ -1298,6 +1560,12 @@
       "calendar": 9,
       "id": 28,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ]
+      ],
       "name": "America/Hermosillo",
       "transitions": []
     },
@@ -1305,6 +1573,16 @@
       "calendar": 10,
       "id": 29,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/Indiana/Indianapolis",
       "transitions": [
         [
@@ -1361,6 +1639,16 @@
       "calendar": 1,
       "id": 30,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "CDT"
+        ]
+      ],
       "name": "America/Indiana/Knox",
       "transitions": [
         [
@@ -1417,6 +1705,16 @@
       "calendar": 10,
       "id": 31,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/Indiana/Marengo",
       "transitions": [
         [
@@ -1473,6 +1771,16 @@
       "calendar": 10,
       "id": 32,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/Indiana/Petersburg",
       "transitions": [
         [
@@ -1529,6 +1837,16 @@
       "calendar": 1,
       "id": 33,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "CDT"
+        ]
+      ],
       "name": "America/Indiana/Tell_City",
       "transitions": [
         [
@@ -1585,6 +1903,16 @@
       "calendar": 10,
       "id": 34,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/Indiana/Vevay",
       "transitions": [
         [
@@ -1641,6 +1969,16 @@
       "calendar": 10,
       "id": 35,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/Indiana/Vincennes",
       "transitions": [
         [
@@ -1697,6 +2035,16 @@
       "calendar": 10,
       "id": 36,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/Indiana/Winamac",
       "transitions": [
         [
@@ -1753,6 +2101,16 @@
       "calendar": 11,
       "id": 37,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ],
+        [
+          -360,
+          "-06"
+        ]
+      ],
       "name": "America/Inuvik",
       "transitions": [
         [
@@ -1765,6 +2123,16 @@
       "calendar": 10,
       "id": 38,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/Iqaluit",
       "transitions": [
         [
@@ -1821,6 +2189,16 @@
       "calendar": 4,
       "id": 39,
       "initial_offset_min": -540,
+      "labels": [
+        [
+          -540,
+          "AKST"
+        ],
+        [
+          -480,
+          "AKDT"
+        ]
+      ],
       "name": "America/Juneau",
       "transitions": [
         [
@@ -1877,6 +2255,16 @@
       "calendar": 10,
       "id": 40,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/Kentucky/Louisville",
       "transitions": [
         [
@@ -1933,6 +2321,16 @@
       "calendar": 10,
       "id": 41,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/Kentucky/Monticello",
       "transitions": [
         [
@@ -1989,6 +2387,16 @@
       "calendar": 13,
       "id": 42,
       "initial_offset_min": -480,
+      "labels": [
+        [
+          -480,
+          "PST"
+        ],
+        [
+          -420,
+          "PDT"
+        ]
+      ],
       "name": "America/Los_Angeles",
       "transitions": [
         [
@@ -2045,6 +2453,12 @@
       "calendar": 6,
       "id": 43,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Managua",
       "transitions": []
     },
@@ -2052,6 +2466,16 @@
       "calendar": 1,
       "id": 44,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "CDT"
+        ]
+      ],
       "name": "America/Matamoros",
       "transitions": [
         [
@@ -2108,6 +2532,12 @@
       "calendar": 9,
       "id": 45,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ]
+      ],
       "name": "America/Mazatlan",
       "transitions": []
     },
@@ -2115,6 +2545,16 @@
       "calendar": 1,
       "id": 46,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "CDT"
+        ]
+      ],
       "name": "America/Menominee",
       "transitions": [
         [
@@ -2171,6 +2611,12 @@
       "calendar": 6,
       "id": 47,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Merida",
       "transitions": []
     },
@@ -2178,6 +2624,16 @@
       "calendar": 4,
       "id": 48,
       "initial_offset_min": -540,
+      "labels": [
+        [
+          -540,
+          "AKST"
+        ],
+        [
+          -480,
+          "AKDT"
+        ]
+      ],
       "name": "America/Metlakatla",
       "transitions": [
         [
@@ -2234,6 +2690,12 @@
       "calendar": 6,
       "id": 49,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Mexico_City",
       "transitions": []
     },
@@ -2241,6 +2703,16 @@
       "calendar": 12,
       "id": 50,
       "initial_offset_min": -240,
+      "labels": [
+        [
+          -240,
+          "AST"
+        ],
+        [
+          -180,
+          "ADT"
+        ]
+      ],
       "name": "America/Moncton",
       "transitions": [
         [
@@ -2297,6 +2769,12 @@
       "calendar": 6,
       "id": 51,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Monterrey",
       "transitions": []
     },
@@ -2304,6 +2782,16 @@
       "calendar": 10,
       "id": 52,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/New_York",
       "transitions": [
         [
@@ -2360,6 +2848,16 @@
       "calendar": 4,
       "id": 53,
       "initial_offset_min": -540,
+      "labels": [
+        [
+          -540,
+          "AKST"
+        ],
+        [
+          -480,
+          "AKDT"
+        ]
+      ],
       "name": "America/Nome",
       "transitions": [
         [
@@ -2416,6 +2914,16 @@
       "calendar": 1,
       "id": 54,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "CDT"
+        ]
+      ],
       "name": "America/North_Dakota/Beulah",
       "transitions": [
         [
@@ -2472,6 +2980,16 @@
       "calendar": 1,
       "id": 55,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "CDT"
+        ]
+      ],
       "name": "America/North_Dakota/Center",
       "transitions": [
         [
@@ -2528,6 +3046,16 @@
       "calendar": 1,
       "id": 56,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "CDT"
+        ]
+      ],
       "name": "America/North_Dakota/New_Salem",
       "transitions": [
         [
@@ -2584,6 +3112,16 @@
       "calendar": 1,
       "id": 57,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "CDT"
+        ]
+      ],
       "name": "America/Ojinaga",
       "transitions": [
         [
@@ -2640,6 +3178,12 @@
       "calendar": 5,
       "id": 58,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ]
+      ],
       "name": "America/Panama",
       "transitions": []
     },
@@ -2647,6 +3191,12 @@
       "calendar": 9,
       "id": 59,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ]
+      ],
       "name": "America/Phoenix",
       "transitions": []
     },
@@ -2654,6 +3204,16 @@
       "calendar": 1,
       "id": 60,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "CDT"
+        ]
+      ],
       "name": "America/Rankin_Inlet",
       "transitions": [
         [
@@ -2710,6 +3270,12 @@
       "calendar": 6,
       "id": 61,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Regina",
       "transitions": []
     },
@@ -2717,6 +3283,16 @@
       "calendar": 1,
       "id": 62,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "CDT"
+        ]
+      ],
       "name": "America/Resolute",
       "transitions": [
         [
@@ -2773,6 +3349,16 @@
       "calendar": 4,
       "id": 63,
       "initial_offset_min": -540,
+      "labels": [
+        [
+          -540,
+          "AKST"
+        ],
+        [
+          -480,
+          "AKDT"
+        ]
+      ],
       "name": "America/Sitka",
       "transitions": [
         [
@@ -2829,6 +3415,16 @@
       "calendar": 14,
       "id": 64,
       "initial_offset_min": -210,
+      "labels": [
+        [
+          -210,
+          "NST"
+        ],
+        [
+          -150,
+          "NDT"
+        ]
+      ],
       "name": "America/St_Johns",
       "transitions": [
         [
@@ -2885,6 +3481,12 @@
       "calendar": 6,
       "id": 65,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Swift_Current",
       "transitions": []
     },
@@ -2892,6 +3494,12 @@
       "calendar": 6,
       "id": 66,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ]
+      ],
       "name": "America/Tegucigalpa",
       "transitions": []
     },
@@ -2899,6 +3507,16 @@
       "calendar": 13,
       "id": 67,
       "initial_offset_min": -480,
+      "labels": [
+        [
+          -480,
+          "PST"
+        ],
+        [
+          -420,
+          "PDT"
+        ]
+      ],
       "name": "America/Tijuana",
       "transitions": [
         [
@@ -2955,6 +3573,16 @@
       "calendar": 10,
       "id": 68,
       "initial_offset_min": -300,
+      "labels": [
+        [
+          -300,
+          "EST"
+        ],
+        [
+          -240,
+          "EDT"
+        ]
+      ],
       "name": "America/Toronto",
       "transitions": [
         [
@@ -3011,6 +3639,16 @@
       "calendar": 15,
       "id": 69,
       "initial_offset_min": -480,
+      "labels": [
+        [
+          -480,
+          "PST"
+        ],
+        [
+          -420,
+          "-07"
+        ]
+      ],
       "name": "America/Vancouver",
       "transitions": [
         [
@@ -3023,6 +3661,12 @@
       "calendar": 9,
       "id": 70,
       "initial_offset_min": -420,
+      "labels": [
+        [
+          -420,
+          "MST"
+        ]
+      ],
       "name": "America/Whitehorse",
       "transitions": []
     },
@@ -3030,6 +3674,16 @@
       "calendar": 16,
       "id": 71,
       "initial_offset_min": -360,
+      "labels": [
+        [
+          -360,
+          "CST"
+        ],
+        [
+          -300,
+          "-05"
+        ]
+      ],
       "name": "America/Winnipeg",
       "transitions": [
         [
@@ -3042,6 +3696,16 @@
       "calendar": 4,
       "id": 72,
       "initial_offset_min": -540,
+      "labels": [
+        [
+          -540,
+          "AKST"
+        ],
+        [
+          -480,
+          "AKDT"
+        ]
+      ],
       "name": "America/Yakutat",
       "transitions": [
         [
@@ -3098,6 +3762,16 @@
       "calendar": 17,
       "id": 73,
       "initial_offset_min": -60,
+      "labels": [
+        [
+          -60,
+          "-01"
+        ],
+        [
+          0,
+          "+00"
+        ]
+      ],
       "name": "Atlantic/Azores",
       "transitions": [
         [
@@ -3154,6 +3828,16 @@
       "calendar": 18,
       "id": 74,
       "initial_offset_min": 0,
+      "labels": [
+        [
+          0,
+          "WET"
+        ],
+        [
+          60,
+          "WEST"
+        ]
+      ],
       "name": "Atlantic/Canary",
       "transitions": [
         [
@@ -3210,6 +3894,16 @@
       "calendar": 18,
       "id": 75,
       "initial_offset_min": 0,
+      "labels": [
+        [
+          0,
+          "WET"
+        ],
+        [
+          60,
+          "WEST"
+        ]
+      ],
       "name": "Atlantic/Madeira",
       "transitions": [
         [
@@ -3266,6 +3960,12 @@
       "calendar": 0,
       "id": 76,
       "initial_offset_min": 0,
+      "labels": [
+        [
+          0,
+          "GMT"
+        ]
+      ],
       "name": "Atlantic/Reykjavik",
       "transitions": []
     },
@@ -3273,6 +3973,16 @@
       "calendar": 2,
       "id": 77,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Amsterdam",
       "transitions": [
         [
@@ -3329,6 +4039,16 @@
       "calendar": 2,
       "id": 78,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Andorra",
       "transitions": [
         [
@@ -3385,6 +4105,16 @@
       "calendar": 2,
       "id": 79,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Berlin",
       "transitions": [
         [
@@ -3441,6 +4171,16 @@
       "calendar": 2,
       "id": 80,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Brussels",
       "transitions": [
         [
@@ -3497,6 +4237,16 @@
       "calendar": 2,
       "id": 81,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Busingen",
       "transitions": [
         [
@@ -3553,6 +4303,16 @@
       "calendar": 2,
       "id": 82,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Copenhagen",
       "transitions": [
         [
@@ -3609,6 +4369,16 @@
       "calendar": 18,
       "id": 83,
       "initial_offset_min": 0,
+      "labels": [
+        [
+          0,
+          "GMT"
+        ],
+        [
+          60,
+          "IST"
+        ]
+      ],
       "name": "Europe/Dublin",
       "transitions": [
         [
@@ -3665,6 +4435,16 @@
       "calendar": 18,
       "id": 84,
       "initial_offset_min": 0,
+      "labels": [
+        [
+          0,
+          "WET"
+        ],
+        [
+          60,
+          "WEST"
+        ]
+      ],
       "name": "Europe/Lisbon",
       "transitions": [
         [
@@ -3721,6 +4501,16 @@
       "calendar": 18,
       "id": 85,
       "initial_offset_min": 0,
+      "labels": [
+        [
+          0,
+          "GMT"
+        ],
+        [
+          60,
+          "BST"
+        ]
+      ],
       "name": "Europe/London",
       "transitions": [
         [
@@ -3777,6 +4567,16 @@
       "calendar": 2,
       "id": 86,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Luxembourg",
       "transitions": [
         [
@@ -3833,6 +4633,16 @@
       "calendar": 2,
       "id": 87,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Madrid",
       "transitions": [
         [
@@ -3889,6 +4699,16 @@
       "calendar": 2,
       "id": 88,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Monaco",
       "transitions": [
         [
@@ -3945,6 +4765,16 @@
       "calendar": 2,
       "id": 89,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Oslo",
       "transitions": [
         [
@@ -4001,6 +4831,16 @@
       "calendar": 2,
       "id": 90,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Paris",
       "transitions": [
         [
@@ -4057,6 +4897,16 @@
       "calendar": 2,
       "id": 91,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Rome",
       "transitions": [
         [
@@ -4113,6 +4963,16 @@
       "calendar": 2,
       "id": 92,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/San_Marino",
       "transitions": [
         [
@@ -4169,6 +5029,16 @@
       "calendar": 2,
       "id": 93,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Stockholm",
       "transitions": [
         [
@@ -4225,6 +5095,16 @@
       "calendar": 2,
       "id": 94,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Vaduz",
       "transitions": [
         [
@@ -4281,6 +5161,16 @@
       "calendar": 2,
       "id": 95,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Vatican",
       "transitions": [
         [
@@ -4337,6 +5227,16 @@
       "calendar": 2,
       "id": 96,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Vienna",
       "transitions": [
         [
@@ -4393,6 +5293,16 @@
       "calendar": 2,
       "id": 97,
       "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
       "name": "Europe/Zurich",
       "transitions": [
         [
@@ -4449,7 +5359,1134 @@
       "calendar": 19,
       "id": 98,
       "initial_offset_min": -600,
+      "labels": [
+        [
+          -600,
+          "HST"
+        ]
+      ],
       "name": "Pacific/Honolulu",
+      "transitions": []
+    },
+    {
+      "calendar": 7,
+      "id": 99,
+      "initial_offset_min": -240,
+      "labels": [
+        [
+          -240,
+          "AST"
+        ]
+      ],
+      "name": "America/Puerto_Rico",
+      "transitions": []
+    },
+    {
+      "calendar": 7,
+      "id": 100,
+      "initial_offset_min": -240,
+      "labels": [
+        [
+          -240,
+          "AST"
+        ]
+      ],
+      "name": "America/St_Thomas",
+      "transitions": []
+    },
+    {
+      "calendar": 20,
+      "id": 101,
+      "initial_offset_min": 120,
+      "labels": [
+        [
+          120,
+          "EET"
+        ],
+        [
+          180,
+          "EEST"
+        ]
+      ],
+      "name": "Asia/Famagusta",
+      "transitions": [
+        [
+          1774746000,
+          180
+        ],
+        [
+          1792890000,
+          120
+        ],
+        [
+          1806195600,
+          180
+        ],
+        [
+          1824944400,
+          120
+        ],
+        [
+          1837645200,
+          180
+        ],
+        [
+          1856394000,
+          120
+        ],
+        [
+          1869094800,
+          180
+        ],
+        [
+          1887843600,
+          120
+        ],
+        [
+          1901149200,
+          180
+        ],
+        [
+          1919293200,
+          120
+        ],
+        [
+          1932598800,
+          180
+        ],
+        [
+          1950742800,
+          120
+        ]
+      ]
+    },
+    {
+      "calendar": 20,
+      "id": 102,
+      "initial_offset_min": 120,
+      "labels": [
+        [
+          120,
+          "EET"
+        ],
+        [
+          180,
+          "EEST"
+        ]
+      ],
+      "name": "Asia/Nicosia",
+      "transitions": [
+        [
+          1774746000,
+          180
+        ],
+        [
+          1792890000,
+          120
+        ],
+        [
+          1806195600,
+          180
+        ],
+        [
+          1824944400,
+          120
+        ],
+        [
+          1837645200,
+          180
+        ],
+        [
+          1856394000,
+          120
+        ],
+        [
+          1869094800,
+          180
+        ],
+        [
+          1887843600,
+          120
+        ],
+        [
+          1901149200,
+          180
+        ],
+        [
+          1919293200,
+          120
+        ],
+        [
+          1932598800,
+          180
+        ],
+        [
+          1950742800,
+          120
+        ]
+      ]
+    },
+    {
+      "calendar": 20,
+      "id": 103,
+      "initial_offset_min": 120,
+      "labels": [
+        [
+          120,
+          "EET"
+        ],
+        [
+          180,
+          "EEST"
+        ]
+      ],
+      "name": "Europe/Athens",
+      "transitions": [
+        [
+          1774746000,
+          180
+        ],
+        [
+          1792890000,
+          120
+        ],
+        [
+          1806195600,
+          180
+        ],
+        [
+          1824944400,
+          120
+        ],
+        [
+          1837645200,
+          180
+        ],
+        [
+          1856394000,
+          120
+        ],
+        [
+          1869094800,
+          180
+        ],
+        [
+          1887843600,
+          120
+        ],
+        [
+          1901149200,
+          180
+        ],
+        [
+          1919293200,
+          120
+        ],
+        [
+          1932598800,
+          180
+        ],
+        [
+          1950742800,
+          120
+        ]
+      ]
+    },
+    {
+      "calendar": 2,
+      "id": 104,
+      "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
+      "name": "Europe/Bratislava",
+      "transitions": [
+        [
+          1774746000,
+          120
+        ],
+        [
+          1792890000,
+          60
+        ],
+        [
+          1806195600,
+          120
+        ],
+        [
+          1824944400,
+          60
+        ],
+        [
+          1837645200,
+          120
+        ],
+        [
+          1856394000,
+          60
+        ],
+        [
+          1869094800,
+          120
+        ],
+        [
+          1887843600,
+          60
+        ],
+        [
+          1901149200,
+          120
+        ],
+        [
+          1919293200,
+          60
+        ],
+        [
+          1932598800,
+          120
+        ],
+        [
+          1950742800,
+          60
+        ]
+      ]
+    },
+    {
+      "calendar": 20,
+      "id": 105,
+      "initial_offset_min": 120,
+      "labels": [
+        [
+          120,
+          "EET"
+        ],
+        [
+          180,
+          "EEST"
+        ]
+      ],
+      "name": "Europe/Bucharest",
+      "transitions": [
+        [
+          1774746000,
+          180
+        ],
+        [
+          1792890000,
+          120
+        ],
+        [
+          1806195600,
+          180
+        ],
+        [
+          1824944400,
+          120
+        ],
+        [
+          1837645200,
+          180
+        ],
+        [
+          1856394000,
+          120
+        ],
+        [
+          1869094800,
+          180
+        ],
+        [
+          1887843600,
+          120
+        ],
+        [
+          1901149200,
+          180
+        ],
+        [
+          1919293200,
+          120
+        ],
+        [
+          1932598800,
+          180
+        ],
+        [
+          1950742800,
+          120
+        ]
+      ]
+    },
+    {
+      "calendar": 2,
+      "id": 106,
+      "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
+      "name": "Europe/Budapest",
+      "transitions": [
+        [
+          1774746000,
+          120
+        ],
+        [
+          1792890000,
+          60
+        ],
+        [
+          1806195600,
+          120
+        ],
+        [
+          1824944400,
+          60
+        ],
+        [
+          1837645200,
+          120
+        ],
+        [
+          1856394000,
+          60
+        ],
+        [
+          1869094800,
+          120
+        ],
+        [
+          1887843600,
+          60
+        ],
+        [
+          1901149200,
+          120
+        ],
+        [
+          1919293200,
+          60
+        ],
+        [
+          1932598800,
+          120
+        ],
+        [
+          1950742800,
+          60
+        ]
+      ]
+    },
+    {
+      "calendar": 20,
+      "id": 107,
+      "initial_offset_min": 120,
+      "labels": [
+        [
+          120,
+          "EET"
+        ],
+        [
+          180,
+          "EEST"
+        ]
+      ],
+      "name": "Europe/Helsinki",
+      "transitions": [
+        [
+          1774746000,
+          180
+        ],
+        [
+          1792890000,
+          120
+        ],
+        [
+          1806195600,
+          180
+        ],
+        [
+          1824944400,
+          120
+        ],
+        [
+          1837645200,
+          180
+        ],
+        [
+          1856394000,
+          120
+        ],
+        [
+          1869094800,
+          180
+        ],
+        [
+          1887843600,
+          120
+        ],
+        [
+          1901149200,
+          180
+        ],
+        [
+          1919293200,
+          120
+        ],
+        [
+          1932598800,
+          180
+        ],
+        [
+          1950742800,
+          120
+        ]
+      ]
+    },
+    {
+      "calendar": 2,
+      "id": 108,
+      "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
+      "name": "Europe/Ljubljana",
+      "transitions": [
+        [
+          1774746000,
+          120
+        ],
+        [
+          1792890000,
+          60
+        ],
+        [
+          1806195600,
+          120
+        ],
+        [
+          1824944400,
+          60
+        ],
+        [
+          1837645200,
+          120
+        ],
+        [
+          1856394000,
+          60
+        ],
+        [
+          1869094800,
+          120
+        ],
+        [
+          1887843600,
+          60
+        ],
+        [
+          1901149200,
+          120
+        ],
+        [
+          1919293200,
+          60
+        ],
+        [
+          1932598800,
+          120
+        ],
+        [
+          1950742800,
+          60
+        ]
+      ]
+    },
+    {
+      "calendar": 2,
+      "id": 109,
+      "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
+      "name": "Europe/Malta",
+      "transitions": [
+        [
+          1774746000,
+          120
+        ],
+        [
+          1792890000,
+          60
+        ],
+        [
+          1806195600,
+          120
+        ],
+        [
+          1824944400,
+          60
+        ],
+        [
+          1837645200,
+          120
+        ],
+        [
+          1856394000,
+          60
+        ],
+        [
+          1869094800,
+          120
+        ],
+        [
+          1887843600,
+          60
+        ],
+        [
+          1901149200,
+          120
+        ],
+        [
+          1919293200,
+          60
+        ],
+        [
+          1932598800,
+          120
+        ],
+        [
+          1950742800,
+          60
+        ]
+      ]
+    },
+    {
+      "calendar": 2,
+      "id": 110,
+      "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
+      "name": "Europe/Prague",
+      "transitions": [
+        [
+          1774746000,
+          120
+        ],
+        [
+          1792890000,
+          60
+        ],
+        [
+          1806195600,
+          120
+        ],
+        [
+          1824944400,
+          60
+        ],
+        [
+          1837645200,
+          120
+        ],
+        [
+          1856394000,
+          60
+        ],
+        [
+          1869094800,
+          120
+        ],
+        [
+          1887843600,
+          60
+        ],
+        [
+          1901149200,
+          120
+        ],
+        [
+          1919293200,
+          60
+        ],
+        [
+          1932598800,
+          120
+        ],
+        [
+          1950742800,
+          60
+        ]
+      ]
+    },
+    {
+      "calendar": 20,
+      "id": 111,
+      "initial_offset_min": 120,
+      "labels": [
+        [
+          120,
+          "EET"
+        ],
+        [
+          180,
+          "EEST"
+        ]
+      ],
+      "name": "Europe/Riga",
+      "transitions": [
+        [
+          1774746000,
+          180
+        ],
+        [
+          1792890000,
+          120
+        ],
+        [
+          1806195600,
+          180
+        ],
+        [
+          1824944400,
+          120
+        ],
+        [
+          1837645200,
+          180
+        ],
+        [
+          1856394000,
+          120
+        ],
+        [
+          1869094800,
+          180
+        ],
+        [
+          1887843600,
+          120
+        ],
+        [
+          1901149200,
+          180
+        ],
+        [
+          1919293200,
+          120
+        ],
+        [
+          1932598800,
+          180
+        ],
+        [
+          1950742800,
+          120
+        ]
+      ]
+    },
+    {
+      "calendar": 20,
+      "id": 112,
+      "initial_offset_min": 120,
+      "labels": [
+        [
+          120,
+          "EET"
+        ],
+        [
+          180,
+          "EEST"
+        ]
+      ],
+      "name": "Europe/Sofia",
+      "transitions": [
+        [
+          1774746000,
+          180
+        ],
+        [
+          1792890000,
+          120
+        ],
+        [
+          1806195600,
+          180
+        ],
+        [
+          1824944400,
+          120
+        ],
+        [
+          1837645200,
+          180
+        ],
+        [
+          1856394000,
+          120
+        ],
+        [
+          1869094800,
+          180
+        ],
+        [
+          1887843600,
+          120
+        ],
+        [
+          1901149200,
+          180
+        ],
+        [
+          1919293200,
+          120
+        ],
+        [
+          1932598800,
+          180
+        ],
+        [
+          1950742800,
+          120
+        ]
+      ]
+    },
+    {
+      "calendar": 20,
+      "id": 113,
+      "initial_offset_min": 120,
+      "labels": [
+        [
+          120,
+          "EET"
+        ],
+        [
+          180,
+          "EEST"
+        ]
+      ],
+      "name": "Europe/Tallinn",
+      "transitions": [
+        [
+          1774746000,
+          180
+        ],
+        [
+          1792890000,
+          120
+        ],
+        [
+          1806195600,
+          180
+        ],
+        [
+          1824944400,
+          120
+        ],
+        [
+          1837645200,
+          180
+        ],
+        [
+          1856394000,
+          120
+        ],
+        [
+          1869094800,
+          180
+        ],
+        [
+          1887843600,
+          120
+        ],
+        [
+          1901149200,
+          180
+        ],
+        [
+          1919293200,
+          120
+        ],
+        [
+          1932598800,
+          180
+        ],
+        [
+          1950742800,
+          120
+        ]
+      ]
+    },
+    {
+      "calendar": 20,
+      "id": 114,
+      "initial_offset_min": 120,
+      "labels": [
+        [
+          120,
+          "EET"
+        ],
+        [
+          180,
+          "EEST"
+        ]
+      ],
+      "name": "Europe/Vilnius",
+      "transitions": [
+        [
+          1774746000,
+          180
+        ],
+        [
+          1792890000,
+          120
+        ],
+        [
+          1806195600,
+          180
+        ],
+        [
+          1824944400,
+          120
+        ],
+        [
+          1837645200,
+          180
+        ],
+        [
+          1856394000,
+          120
+        ],
+        [
+          1869094800,
+          180
+        ],
+        [
+          1887843600,
+          120
+        ],
+        [
+          1901149200,
+          180
+        ],
+        [
+          1919293200,
+          120
+        ],
+        [
+          1932598800,
+          180
+        ],
+        [
+          1950742800,
+          120
+        ]
+      ]
+    },
+    {
+      "calendar": 2,
+      "id": 115,
+      "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
+      "name": "Europe/Warsaw",
+      "transitions": [
+        [
+          1774746000,
+          120
+        ],
+        [
+          1792890000,
+          60
+        ],
+        [
+          1806195600,
+          120
+        ],
+        [
+          1824944400,
+          60
+        ],
+        [
+          1837645200,
+          120
+        ],
+        [
+          1856394000,
+          60
+        ],
+        [
+          1869094800,
+          120
+        ],
+        [
+          1887843600,
+          60
+        ],
+        [
+          1901149200,
+          120
+        ],
+        [
+          1919293200,
+          60
+        ],
+        [
+          1932598800,
+          120
+        ],
+        [
+          1950742800,
+          60
+        ]
+      ]
+    },
+    {
+      "calendar": 2,
+      "id": 116,
+      "initial_offset_min": 60,
+      "labels": [
+        [
+          60,
+          "CET"
+        ],
+        [
+          120,
+          "CEST"
+        ]
+      ],
+      "name": "Europe/Zagreb",
+      "transitions": [
+        [
+          1774746000,
+          120
+        ],
+        [
+          1792890000,
+          60
+        ],
+        [
+          1806195600,
+          120
+        ],
+        [
+          1824944400,
+          60
+        ],
+        [
+          1837645200,
+          120
+        ],
+        [
+          1856394000,
+          60
+        ],
+        [
+          1869094800,
+          120
+        ],
+        [
+          1887843600,
+          60
+        ],
+        [
+          1901149200,
+          120
+        ],
+        [
+          1919293200,
+          60
+        ],
+        [
+          1932598800,
+          120
+        ],
+        [
+          1950742800,
+          60
+        ]
+      ]
+    },
+    {
+      "calendar": 21,
+      "id": 117,
+      "initial_offset_min": 600,
+      "labels": [
+        [
+          600,
+          "CHST"
+        ]
+      ],
+      "name": "Pacific/Guam",
+      "transitions": []
+    },
+    {
+      "calendar": 22,
+      "id": 118,
+      "initial_offset_min": -660,
+      "labels": [
+        [
+          -660,
+          "SST"
+        ]
+      ],
+      "name": "Pacific/Pago_Pago",
+      "transitions": []
+    },
+    {
+      "calendar": 21,
+      "id": 119,
+      "initial_offset_min": 600,
+      "labels": [
+        [
+          600,
+          "CHST"
+        ]
+      ],
+      "name": "Pacific/Saipan",
       "transitions": []
     }
   ]

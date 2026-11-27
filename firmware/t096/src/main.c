@@ -801,8 +801,14 @@ int main(void)
         service.root<4?service.identities[service.root]:0,service.root_boot,service.source_epoch);
 #endif
     }
+    bool ble_preferred=service.follower_clock_valid;
+    if(service.profile_rc){
+      uint64_t now_us=k_ticks_to_us_floor64(k_uptime_ticks());
+      ble_preferred=service.active&&!service.closing&&!service.error&&
+        ((ble_preferred&&now_us<service.service_until)||now_us<service.rc_display_hold_until);
+    }
     r2_lora_control(service.profile_rc,platform_ready&&normal_started&&maintenance.phase==R2_IDLE&&!poweroff_requested&&!r2_ui_poweroff_requested()&&!service.profile_pending,
-      service.follower_clock_valid?RC8_SELECT_BLE:service.serving&&service.source_eligible?RC8_SELECT_LOCAL_GM:RC8_SELECT_NONE);
+      ble_preferred?RC8_SELECT_BLE:service.serving&&service.source_eligible?RC8_SELECT_LOCAL_GM:RC8_SELECT_NONE);
     r2_lora_shadow_publish();
     unsigned lora_action=r2_ui_take_lora_toggle();
     if(lora_action){

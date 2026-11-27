@@ -31,15 +31,26 @@ static uint64_t lt_attempt_started,lt_close_until,gm_sequence,lt_challenge,lt_de
 static unsigned lt_sequence,lt_requests,lt_responses,lt_bindings,lt_rejects,lt_attempts,lt_initiations,lt_disconnects,lt_adv_recoveries,lt_read_size,lt_handle,lt_phase,lt_cap_retries;
 static bool startup_admitted;
 static bool parent_relay,lt_paused,lt_acquiring,lt_advertising,lt_dead,lt_server,lt_server_pending,lt_reply_ready,gm_write_busy;
-static void *lt_adv;static struct bt_conn *lt_conn;enum {LT_IDLE,LT_CONNECT,LT_MTU,LT_CLOSE,LT_CAP,LT_REPLY};
+static void *lt_adv;static struct bt_conn *lt_conn;enum {LT_IDLE,LT_CONNECT,LT_MTU,LT_CLOSE,LT_CAP,LT_REPLY,LT_GM_REQUEST};
 static bool parent_known;static unsigned parent_index;
 static struct {struct {uint64_t id;bool transmitter;} node[2];} routes;
 static unsigned node;
-struct rc7_control {int unused;};
+struct rc7_control {uint64_t target,target_boot,challenge;unsigned type;};
+enum {RC_DYNAMIC_CONTROL_BYTES=216,RC7_REQUEST=1};
+static struct rc7_control lt_incoming;
+static uint64_t self_identity,local_boot;
+static int group;
+static unsigned join_events;
+static int rc7_control_decode(struct rc7_control *out,const uint8_t *wire,
+                             unsigned len,const int *g){
+ (void)out;(void)wire;(void)len;(void)g;assert(false);return -EINVAL;
+}
+static void lt_apply_read(const struct rc7_control *c){(void)c;assert(false);}
+static void gm_apply(const uint8_t *wire){(void)wire;++join_events;}
 static struct rc7_control capability(void){return (struct rc7_control){0};}
 static void lt_publish_reply(const struct rc7_control *c){(void)c;assert(false);}
-enum {LT_CONNECTED,LT_DISCONNECTED,LT_MTU_DONE,LT_READ};
-struct lt_event {unsigned type;struct bt_conn *conn;unsigned error;};
+enum {LT_CONNECTED,LT_DISCONNECTED,LT_MTU_DONE,LT_READ,LT_DISCOVERED,LT_GM_WRITE,LT_GM_SENT,LT_WRITTEN,LT_SERVER_WRITE};
+struct lt_event {unsigned type;struct bt_conn *conn;unsigned error,handle;uint8_t wire[RC_DYNAMIC_CONTROL_BYTES];};
 static struct {struct lt_event event[4];unsigned count;} lt_events;
 static struct bt_conn pool[CONFIG_BT_MAX_CONN];static struct bt_conn *arrival;
 static unsigned now,delay_ms,disconnect_calls,records;static bool delete_fails,advertising_live,cancel_race,late_success,fault;
@@ -52,7 +63,7 @@ static uint64_t lt_random(void){return 0;}
 static bool live_precision;
 static bool precision_synced(uint64_t tick){(void)tick;return live_precision;}
 static struct {bool bound;uint64_t context_until;} timing;
-static void put(unsigned type,struct bt_conn *c,unsigned error){assert(lt_events.count<4);lt_events.event[lt_events.count++]=(struct lt_event){type,c,error};}
+static void put(unsigned type,struct bt_conn *c,unsigned error){assert(lt_events.count<4);lt_events.event[lt_events.count++]=(struct lt_event){.type=type,.conn=c,.error=error};}
 static int k_msgq_get(void *q,struct lt_event *e,int wait){(void)q;(void)wait;if(!lt_events.count)return -EAGAIN;*e=lt_events.event[0];memmove(lt_events.event,lt_events.event+1,--lt_events.count*sizeof *e);return 0;}
 static unsigned k_msgq_num_used_get(void *q){(void)q;return lt_events.count;}
 static uint64_t k_uptime_get(void){return now;}
@@ -69,7 +80,7 @@ static void seed(void){
  memset(pool,0,sizeof pool);memset(lt_retired,0,sizeof lt_retired);memset(&lt_events,0,sizeof lt_events);
  lt_conn=NULL;lt_adv=(void*)1;lt_dead=false;lt_advertising=advertising_live=true;lt_retirement_error=false;
  arrival=NULL;now=0;delay_ms=2;disconnect_calls=records=0;delete_fails=false;
- lt_close_until=0;lt_phase=LT_IDLE;cancel_race=late_success=fault=false;drain_events=0;drain_result=0;
+ lt_close_until=lt_deadline=0;lt_phase=LT_IDLE;cancel_race=late_success=fault=false;drain_events=join_events=0;drain_result=0;
  lt_attempts=lt_cap_retries=0;parent_relay=lt_server=false;routes.node[0].transmitter=true;
  startup_admitted=false;live_precision=false;timing.bound=false;timing.context_until=0;
 }
@@ -82,6 +93,17 @@ int main(void){
  lt_phase=LT_CONNECT;lt_handle=42;lt_cap_retries=3;lt_deadline=32000000;
  lt_apply_connected(&pool[0],0);
  assert(lt_phase==LT_MTU&&!lt_handle&&!lt_cap_retries&&lt_deadline==32000000);
+ /* ATT events cannot revive the close or admit a JOIN after expiry. */
+ now=1999;put(LT_GM_WRITE,lt_conn,0);lt_drain();assert(join_events==1);
+ now=2000;put(LT_GM_WRITE,lt_conn,0);lt_drain();assert(join_events==1);
+ seed();lt_adv=NULL;advertising_live=false;
+ pool[0]=(struct bt_conn){.refs=1,.active=true};lt_conn=&pool[0];
+ now=1000;lt_phase=LT_CONNECT;lt_deadline=32000000;
+ lt_disconnect(3);uint64_t close=lt_close_until;
+ put(LT_MTU_DONE,lt_conn,0);put(LT_GM_WRITE,lt_conn,0);lt_drain();
+ assert(lt_phase==LT_CLOSE&&lt_close_until==close&&!join_events&&disconnect_calls==1);
+ put(LT_DISCONNECTED,lt_conn,0);put(LT_GM_WRITE,lt_conn,0);lt_drain();
+ assert(lt_dead&&!join_events&&!lt_closed_poll(lt_now())&&!lt_conn&&!pool[0].refs);
  /* A queued child connection racing a leaf transition is drained without
   * publishing a capability or accepting another downstream hop. */
  seed();lt_adv=NULL;advertising_live=false;

@@ -20,7 +20,7 @@ endif()
 set(R2_USB_SOURCE_STREAM ON)
 set(R2_USB_SOF_PROBE ON)
 set(R2_USB_REFERENCE_PROBE ON)
-project(ptob_t096 VERSION 0.15.364)
+project(ptob_t096 VERSION 0.15.370)
 option(R2_USB_AWAKE_CONTROL "Diagnostic USB PHY awake control; bus suspend still reported" OFF)
 if(R2_USB_AWAKE_CONTROL AND (R2_DC_PROFILE OR R2_PC_PROFILE OR R2_LEGACY_GM_REGRESSION))
  message(FATAL_ERROR "USB awake control requires a normal GM/RC image")
@@ -294,6 +294,9 @@ set_source_files_properties(src/radio_precision.c src/radio_service.c PROPERTIES
  COMPILE_OPTIONS "-fno-inline-functions-called-once;-fno-inline-small-functions")
 # Avoid code duplication in the radio service expiry/publication branches.
 set_property(SOURCE src/radio_service.c APPEND PROPERTY COMPILE_OPTIONS
+ -fno-tree-dominator-opts -fno-schedule-insns2 -fno-thread-jumps)
+# Limit branch duplication in the dynamic RC owner within the same partition.
+set_property(SOURCE src/rc_dynamic_service.c APPEND PROPERTY COMPILE_OPTIONS
  -fno-tree-dominator-opts -fno-schedule-insns2 -fno-thread-jumps)
 
 # Keep the manual LoRa role controls within the unchanged app partition.

@@ -1,8 +1,8 @@
 {
   "copyright": "2026 Jonathan Yantis",
   "counts": {
-    "ambiguous": 59,
-    "correct": 38
+    "ambiguous": 62,
+    "correct": 56
   },
   "license": "CC-BY-4.0",
   "locations": [
@@ -23,12 +23,12 @@
       "outcome": "ambiguous"
     },
     {
-      "actual_id": 65535,
+      "actual_id": 4,
       "expected_id": 4,
       "latitude_e7": 518800000,
       "longitude_e7": -1766580555,
       "name": "America/Adak",
-      "outcome": "ambiguous"
+      "outcome": "correct"
     },
     {
       "actual_id": 5,
@@ -631,12 +631,12 @@
       "outcome": "correct"
     },
     {
-      "actual_id": 65535,
+      "actual_id": 80,
       "expected_id": 80,
       "latitude_e7": 508333333,
       "longitude_e7": 43333333,
       "name": "Europe/Brussels",
-      "outcome": "ambiguous"
+      "outcome": "correct"
     },
     {
       "actual_id": 65535,
@@ -759,20 +759,20 @@
       "outcome": "ambiguous"
     },
     {
-      "actual_id": 65535,
+      "actual_id": 96,
       "expected_id": 96,
       "latitude_e7": 482166666,
       "longitude_e7": 163333333,
       "name": "Europe/Vienna",
-      "outcome": "ambiguous"
+      "outcome": "correct"
     },
     {
-      "actual_id": 65535,
+      "actual_id": 97,
       "expected_id": 97,
       "latitude_e7": 473833333,
       "longitude_e7": 85333333,
       "name": "Europe/Zurich",
-      "outcome": "ambiguous"
+      "outcome": "correct"
     },
     {
       "actual_id": 98,
@@ -781,8 +781,176 @@
       "longitude_e7": -1578583333,
       "name": "Pacific/Honolulu",
       "outcome": "correct"
+    },
+    {
+      "actual_id": 99,
+      "expected_id": 99,
+      "latitude_e7": 184683333,
+      "longitude_e7": -661061111,
+      "name": "America/Puerto_Rico",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 65535,
+      "expected_id": 100,
+      "latitude_e7": 183500000,
+      "longitude_e7": -649333333,
+      "name": "America/St_Thomas",
+      "outcome": "ambiguous"
+    },
+    {
+      "actual_id": 65535,
+      "expected_id": 101,
+      "latitude_e7": 351166666,
+      "longitude_e7": 339500000,
+      "name": "Asia/Famagusta",
+      "outcome": "ambiguous"
+    },
+    {
+      "actual_id": 65535,
+      "expected_id": 102,
+      "latitude_e7": 351666666,
+      "longitude_e7": 333666666,
+      "name": "Asia/Nicosia",
+      "outcome": "ambiguous"
+    },
+    {
+      "actual_id": 103,
+      "expected_id": 103,
+      "latitude_e7": 379666666,
+      "longitude_e7": 237166666,
+      "name": "Europe/Athens",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 65535,
+      "expected_id": 104,
+      "latitude_e7": 481500000,
+      "longitude_e7": 171166666,
+      "name": "Europe/Bratislava",
+      "outcome": "ambiguous"
+    },
+    {
+      "actual_id": 65535,
+      "expected_id": 105,
+      "latitude_e7": 444333333,
+      "longitude_e7": 261000000,
+      "name": "Europe/Bucharest",
+      "outcome": "ambiguous"
+    },
+    {
+      "actual_id": 106,
+      "expected_id": 106,
+      "latitude_e7": 475000000,
+      "longitude_e7": 190833333,
+      "name": "Europe/Budapest",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 107,
+      "expected_id": 107,
+      "latitude_e7": 601666666,
+      "longitude_e7": 249666666,
+      "name": "Europe/Helsinki",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 65535,
+      "expected_id": 108,
+      "latitude_e7": 460500000,
+      "longitude_e7": 145166666,
+      "name": "Europe/Ljubljana",
+      "outcome": "ambiguous"
+    },
+    {
+      "actual_id": 109,
+      "expected_id": 109,
+      "latitude_e7": 359000000,
+      "longitude_e7": 145166666,
+      "name": "Europe/Malta",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 110,
+      "expected_id": 110,
+      "latitude_e7": 500833333,
+      "longitude_e7": 144333333,
+      "name": "Europe/Prague",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 111,
+      "expected_id": 111,
+      "latitude_e7": 569500000,
+      "longitude_e7": 241000000,
+      "name": "Europe/Riga",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 112,
+      "expected_id": 112,
+      "latitude_e7": 426833333,
+      "longitude_e7": 233166666,
+      "name": "Europe/Sofia",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 113,
+      "expected_id": 113,
+      "latitude_e7": 594166666,
+      "longitude_e7": 247500000,
+      "name": "Europe/Tallinn",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 114,
+      "expected_id": 114,
+      "latitude_e7": 546833333,
+      "longitude_e7": 253166666,
+      "name": "Europe/Vilnius",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 115,
+      "expected_id": 115,
+      "latitude_e7": 522500000,
+      "longitude_e7": 210000000,
+      "name": "Europe/Warsaw",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 65535,
+      "expected_id": 116,
+      "latitude_e7": 458000000,
+      "longitude_e7": 159666666,
+      "name": "Europe/Zagreb",
+      "outcome": "ambiguous"
+    },
+    {
+      "actual_id": 117,
+      "expected_id": 117,
+      "latitude_e7": 134666666,
+      "longitude_e7": 1447500000,
+      "name": "Pacific/Guam",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 118,
+      "expected_id": 118,
+      "latitude_e7": -142666666,
+      "longitude_e7": -1707000000,
+      "name": "Pacific/Pago_Pago",
+      "outcome": "correct"
+    },
+    {
+      "actual_id": 119,
+      "expected_id": 119,
+      "latitude_e7": 152000000,
+      "longitude_e7": 1457500000,
+      "name": "Pacific/Saipan",
+      "outcome": "correct"
     }
   ],
-  "population": "All 97 selected IANA zone.tab principal locations; not a representative accuracy sample",
+  "population": "All 118 selected IANA zone.tab principal locations; not a representative accuracy sample",
   "schema": 1
 }

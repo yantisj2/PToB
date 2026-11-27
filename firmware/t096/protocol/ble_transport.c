@@ -19,6 +19,7 @@
 #define r2_ble_admission_peer join_slot_admission_peer
 #endif
 #include "ble_transport.h"
+#include "rf_activity.h"
 #include "gm_standby.h"
 #include "timing_events.h"
 #include "initiator_diag.h"
@@ -421,6 +422,10 @@ static uint64_t now_us(void){return k_ticks_to_us_floor64(k_uptime_ticks());}
 static uint64_t lamp_times[8][2];
 static unsigned lamp_kind(const uint8_t *w)
 {
+#ifdef R2_GM7_NATIVE
+ /* The native GATT owner carries JOIN. An unrecognized record has no lamp. */
+ return w[0]==14&&w[1]>=1&&w[1]<=5?r2_ble_join_lamp(w[1]):8;
+#else
  if(w[0]!=12&&w[0]!=13&&w[0]!=15&&w[0]!=17&&w[0]!=19)return 7;
  switch(w[1]){
  case R2_AUTH_HELLO:return w[44]==255&&w[101]==0?0:1;
@@ -431,14 +436,20 @@ static unsigned lamp_kind(const uint8_t *w)
  case R2_AUTH_READY:return 6;
  default:return 7;
  }
+#endif
+}
+void r2_ble_note_lamp(enum r2_ble_lamp kind,bool transmit,uint64_t now){
+ k_spinlock_key_t key=k_spin_lock(&lock);
+ lamp_times[kind][transmit]=now;
+ k_spin_unlock(&lock,key);
 }
 void r2_ble_timing_lamps(bool transmit,bool corrections,uint64_t now)
 {
  /* Owners call only after observing a real packet, never on PA submission.
   * One fixed spinlock copy; no controller calls, allocations or formatting. */
  k_spinlock_key_t key=k_spin_lock(&lock);
- lamp_times[1][transmit?1:0]=now;
- if(corrections)lamp_times[5][transmit?1:0]=now;
+ lamp_times[R2_LAMP_TIM][transmit?1:0]=now;
+ if(corrections)lamp_times[R2_LAMP_COR][transmit?1:0]=now;
  k_spin_unlock(&lock,key);
 }
 void r2_ble_lamps(uint8_t out[8],uint64_t now)
@@ -448,7 +459,11 @@ void r2_ble_lamps(uint8_t out[8],uint64_t now)
   uint64_t r=lamp_times[i][0],t=lamp_times[i][1];
   /* Cover the 125ms frame and asynchronous owner/model sampling. */
   bool rx=r&&now>=r&&now-r<R2_BLE_LAMP_PULSE_US,tx=t&&now>=t&&now-t<R2_BLE_LAMP_PULSE_US;
-  out[i]=tx&&(!rx||t>=r)?2:rx?1:0;
+  bool latest_tx=tx&&(!rx||t>=r);
+  out[i]=latest_tx?2:rx?1:0;
+#ifdef R2_GM7_NATIVE
+  if(out[i]&&now-(latest_tx?t:r)<R2_RF_NEW_PACKET_US)out[i]|=R2_RF_NEW_PACKET;
+#endif
  }
  k_spin_unlock(&lock,key);
 }
@@ -472,7 +487,7 @@ static ssize_t write_record(struct bt_conn *conn,const struct bt_gatt_attr *attr
   k_spinlock_key_t key=k_spin_lock(&lock);int i=index_conn(conn);
   struct r2_ble_event event={.at=now_us()};
   if(i<0||stopping){k_spin_unlock(&lock,key);return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);}
-  lamp_times[lamp_kind(buf)][0]=event.at;
+  unsigned lamp=lamp_kind(buf);if(lamp<8)lamp_times[lamp][0]=event.at;
   event.peer=i;event.length=len;event.incarnation=peers[i].incarnation;memcpy(event.data,buf,len);
   k_spin_unlock(&lock,key);
   if(k_msgq_put(&incoming,&event,K_NO_WAIT)){atomic_inc(&drop_count);return BT_GATT_ERR(BT_ATT_ERR_INSUFFICIENT_RESOURCES);}
@@ -613,7 +628,7 @@ static void tx_done(struct bt_conn *conn,void *user_data){struct tx_context *c=u
  if(c->peer!=&peers[0]||c->slot>=2||c->peer->conn!=conn||
     !(atomic_get(&c->peer->tx_busy)&(1u<<c->slot))){k_spin_unlock(&lock,key);return;}
 #endif
- lamp_times[lamp_kind(c->peer->tx[c->slot])][1]=now_us();
+ unsigned lamp=lamp_kind(c->peer->tx[c->slot]);if(lamp<8)lamp_times[lamp][1]=now_us();
  atomic_clear_bit(&c->peer->tx_busy,c->slot);
  if(c->peer->disconnect_requested)r2_timing_event(R2_TIMING_GM_CONTROL,0,c->peer->identity,21,c->peer->incarnation,(uint32_t)atomic_get(&c->peer->tx_busy));
  k_spin_unlock(&lock,key);}

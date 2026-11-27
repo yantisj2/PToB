@@ -88,6 +88,7 @@ void r2_ble_lamps(uint8_t o[8], uint64_t now) {
   (void)now;
   memset(o, 0, 8);
 }
+void r2_ble_note_lamp(enum r2_ble_lamp kind,bool tx,uint64_t at){(void)kind;(void)tx;(void)at;}
 void r2_ble_timing_lamps(bool tx, bool corr, uint64_t now) {
   (void)tx;
   (void)corr;
@@ -1451,43 +1452,6 @@ static void terminal_faults(void) {
        "lost HF domain fences and drains without "
        "fabricated copies, transport/PT faults preserve terminal stop guards");
 }
-static void previews(const char *folder) {
-  static const uint16_t palette[] = {
-      0x0000, 0x0820, 0x1042, 0xffff, 0xa534, 0x37ff, 0x4d1f, 0x4fea, 0xfd20,
-      0xf9c7, 0x3987, 0x0821, 0xbdf7, 0x8c71, 0x2104, 0x3186, 0x6b4d};
-  uint8_t fb[R2_UI_FRAME_BYTES];
-  struct r2_ui_model m = {.gm7_owner = true,
-                          .gm7_peer_valid = true,
-                          .gm7_peer_id = 0x1234,
-                          .gm7_peer_known = 7,
-                          .gm7_peer_role = GM7_W_HOT,
-                          .gm7_peer_hot_ms = UINT32_MAX - 1,
-                          .gm7_peer_active_ms = UINT32_MAX - 1,
-                          .gm7_peer_pps_ms = UINT32_MAX - 1};
-  struct r2_ui_status s = {.page = 5};
-  for (unsigned i = 0; i < 4; i++) {
-    m.gm7_peer_current = i == 0;
-    if (i == 2)
-      m.gm7_peer_known = 0;
-    if (i == 3)
-      m.gm7_peer_valid = false;
-    r2_ui_render(fb, &m, &s, 0);
-    char path[512];
-    snprintf(path, sizeof path, "%s/peer-%u.ppm", folder, i);
-    FILE *f = fopen(path, "wb");
-    assert(f);
-    fprintf(f, "P6\n80 160\n255\n");
-    for (unsigned p = 0; p < R2_UI_PIXELS; p++) {
-      assert(fb[p] < sizeof palette / sizeof palette[0]);
-      uint16_t c = palette[fb[p]];
-      uint8_t rgb[3] = {(uint8_t)((c >> 11) * 255 / 31),
-                        (uint8_t)(((c >> 5) & 63) * 255 / 63),
-                        (uint8_t)((c & 31) * 255 / 31)};
-      assert(fwrite(rgb, 1, 3, f) == 3);
-    }
-    assert(!fclose(f));
-  }
-}
 static void heard_only_peer(void) {
   setup(false);healthy_input();
   management_rx=management_mac=management_accepted=0;fake_rx_count=0;
@@ -1502,10 +1466,6 @@ static void heard_only_peer(void) {
   assert(!gm7_ad_encode(rx->ad,sizeof rx->ad,&locator,&group));
   cycle(&service_work);
   assert(management_mac==1 && management_accepted==1 && owner.peer[0].heard);
-  struct r2_ui_model m={0};r2_service_ui(&m);
-  assert(m.gm7_peer_valid && m.gm7_peer_id==401 && m.gm7_peer_role==255 &&
-      !m.gm7_peer_current && m.gm7_peer_fresh && !m.gm7_peer_eligible_claim &&
-      !m.gm7_peer_known && m.gm7_peer_hot_ms==UINT32_MAX);
   char json[2048];
   assert(r2_gm7_diagnostic_format(json,sizeof json,1,"source",boot,true)>0);
   assert(strstr(json,"GM7v3+S2+C1") && strstr(json,"\"heard\":true") &&
@@ -1514,8 +1474,7 @@ static void heard_only_peer(void) {
       strstr(json,"\"authority\":false"));
   uint64_t expiry=peer_display[0].report.until;
   tick_to(fake_hf+4500000);cycle(&service_work);
-  r2_service_ui(&m);
-  assert(!m.gm7_peer_valid && fake_kernel>=expiry && !owner.armed && !owner.serving);
+  assert(fake_kernel>=expiry && !owner.armed && !owner.serving);
   puts("PASS authenticated acquiring STATUS remains visible as heard-only "
        "unqualified/freshness-unproven with unknown timers, original4.5s "
        "heard expiry and no timing/HOT/election authority");
@@ -1677,7 +1636,5 @@ int main(int argc, char **argv) {
   diagnostics_and_remap();
   heard_only_peer();
   durable_control_cases();
-  if (argc > 1)
-    previews(argv[1]);
   return 0;
 }

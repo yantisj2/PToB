@@ -518,6 +518,7 @@ static void gm_apply(const uint8_t *wire) {
     lt_deadline = 0;
     return;
   }
+  r2_ble_note_lamp(r2_ble_join_lamp(r.kind),false,mono_us());
   if (r.kind == R2_JOIN_CHALLENGE) {
     lt_phase = LT_GM_PROOF;
     lt_next = 0;
@@ -898,6 +899,10 @@ static void lt_drain(void) {
       lt_dead = true;
       continue;
     }
+    /* ATT completions can arrive after teardown starts. They must not change
+     * LT_CLOSE or accept source data past the original transaction deadline. */
+    if (lt_dead || lt_phase == LT_CLOSE || !lt_deadline || lt_now() >= lt_deadline)
+      continue;
     if (e.error) {
       lt_record(3, e.error, lt_phase | (e.type << 16));
       if (!lt_retry_cap_error(&e))
@@ -918,9 +923,11 @@ static void lt_drain(void) {
       gm_apply(e.wire);
       break;
     case LT_GM_SENT:
+      r2_ble_note_lamp(r2_ble_join_lamp(gm_wire[1]),true,mono_us());
       gm_write_busy = false;
       break;
     case LT_WRITTEN:
+      r2_ble_note_lamp(R2_LAMP_RC7,true,mono_us());
       lt_phase = LT_REPLY;
       lt_next = lt_now() + 160000;
       break;
@@ -933,6 +940,7 @@ static void lt_drain(void) {
       }
       if (e.handle)
         lt_handle = e.handle;
+      r2_ble_note_lamp(R2_LAMP_RC7,false,mono_us());
       lt_apply_read(&c);
       break;
     }
@@ -946,6 +954,7 @@ static void lt_drain(void) {
         ++lt_rejects;
         break;
       }
+      r2_ble_note_lamp(R2_LAMP_RC7,false,mono_us());
       lt_server_pending = true;
       break;
     default:

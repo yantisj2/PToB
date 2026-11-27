@@ -144,8 +144,43 @@ static void run(unsigned delay,bool loss,bool move,unsigned handoff,unsigned eve
   ui_partial_state.metrics.pps[0][2],ui_partial_state.metrics.pps[0][3],
   ui_partial_state.metrics.pps[0][4],ui_partial_state.metrics.pps[0][5]);
 }
+static void regional_clock_labels(void){
+ const int64_t fall=INT64_C(1793512800000000); /* New York 2026-11-01 06:00 UTC */
+ const struct {struct r2_tz tz;int64_t utc;int offset;const char *label;} cases[]={
+  {{52,-240},fall-1000,-240,"EDT"},
+  {{52,-240},fall,-300,"EST"}, /* Published offset is still from before the transition. */
+  {{107,120},INT64_C(1792340000000000),180,"EEST"},
+ };
+ struct r2_ui_model m=sync_model(1200);
+ struct r2_ui_zone_cache zone={0};
+ for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
+  m.tz=cases[i].tz;m.tz_until_us=(m.sampled_ms+50)*1000;m.clock.utc_us=cases[i].utc;
+  int64_t local;
+  assert(!strcmp(r2_ui_clock_zone(&m,m.sampled_ms,m.clock.utc_us,&local),cases[i].label));
+  assert(local==m.clock.utc_us+cases[i].offset*INT64_C(60000000));
+  struct r2_ui_status face={0};struct r2_ui_tile_view view;
+  r2_ui_render(panel,&m,&face,m.sampled_ms);
+  if(i==1){
+   assert(zone.until_us==(uint64_t)fall);
+   assert(r2_ui_tile_render(retained,&m,&face,m.sampled_ms,R2_UI_TILE_TIME,&zone,&view,NULL,NULL));
+   assert(memcmp(panel+20*80+8,retained+20*80+8,24));
+  }
+  r2_ui_zone_cache_update(&zone,&m,m.sampled_ms);
+  assert(r2_ui_tile_render(retained,&m,&face,m.sampled_ms,R2_UI_TILE_TIME,&zone,&view,NULL,NULL));
+  for(unsigned y=20;y<27;y++)assert(!memcmp(panel+y*80+8,retained+y*80+8,24));
+  assert(r2_ui_saver_allowed(&m,m.sampled_ms));
+  face.screensaver=true;
+  r2_ui_render(panel,&m,&face,m.sampled_ms);
+  m.tz=r2_tz_unknown();
+  r2_ui_render(retained,&m,&face,m.sampled_ms);
+  unsigned label_top=r2_ui_saver_top(0)+3;
+  assert(memcmp(panel+80*label_top+8,retained+80*label_top+8,80*7));
+ }
+ puts("PASS regional labels on clock, critical tile and analog saver across a DST boundary");
+}
 int main(void){
  state_main();
+ regional_clock_labels();
  run(0,false,false,0,0);run(30,false,false,0,0);run(0,true,false,0,0);run(30,true,false,0,0);run(30,false,true,0,0);
  run(200,false,false,1,0);run(200,false,false,2,0);run(200,false,false,3,0);
  run(30,true,true,0,1);run(30,false,true,0,2);

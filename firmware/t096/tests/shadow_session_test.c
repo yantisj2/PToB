@@ -4,14 +4,50 @@ static unsigned rms_calls;
 #include "shadow_session.h"
 #include <assert.h>
 #include <stdio.h>
+static void test_histogram_carries(void){
+ struct r2_shadow_histogram h={0};
+ /* Cross all three low-byte boundaries in different bins, including the
+  * approximate tail. Insert earlier carries after later ones. */
+ const unsigned bins[]={R2_SHADOW_BINS-1,32,31,0,800};
+ for(unsigned i=0;i<sizeof bins/sizeof bins[0];i++){
+  memset(h.low[bins[i]],255,sizeof h.low[0]);
+  r2_shadow_histogram_add(&h,bins[i]);
+ }
+ memset(h.low[31],255,sizeof h.low[0]);r2_shadow_histogram_add(&h,31);
+ r2_shadow_histogram_add(&h,31);
+ unsigned high=0;
+ for(unsigned i=0;i<R2_SHADOW_BINS;i++){
+  uint32_t expected=i==31?UINT32_C(0x02000001):0;
+  for(unsigned j=0;j<sizeof bins/sizeof bins[0];j++)if(i==bins[j]&&i!=31)expected=UINT32_C(0x01000000);
+  assert(r2_shadow_histogram_read(&h,i,&high)==expected);
+ }
+ assert(high==5&&h.high_used==5);
+ /* Maximal legal number of carried bins, inserted in reverse order. */
+ memset(&h,0,sizeof h);
+ for(unsigned i=UINT8_MAX;i>0;i--){
+  memset(h.low[i],255,sizeof h.low[0]);r2_shadow_histogram_add(&h,i);
+ }
+ high=0;
+ for(unsigned i=0;i<R2_SHADOW_BINS;i++)assert(r2_shadow_histogram_read(&h,i,&high)==
+   (i&&i<=UINT8_MAX?UINT32_C(0x01000000):0));
+ assert(high==UINT8_MAX&&h.high_used==UINT8_MAX);
+ /* One bin can hold every representable sample. */
+ memset(&h,0,sizeof h);
+ for(unsigned i=0;i<UINT8_MAX;i++){
+  memset(h.low[0],255,sizeof h.low[0]);r2_shadow_histogram_add(&h,0);
+ }
+ memset(h.low[0],255,sizeof h.low[0]);high=0;
+ assert(r2_shadow_histogram_read(&h,0,&high)==UINT32_MAX&&h.high_used==1);
+}
 int main(void){
  struct r2_shadow_session s={0};struct r2_shadow_session_view v;
+ test_histogram_carries();
  assert(!r2_shadow_session_step(&s,true,false,true,100));
  assert(!r2_shadow_session_step(&s,true,false,true,1099));
  assert(!r2_shadow_session_step(&s,true,false,false,1100)&&s.state==R2_SHADOW_WAIT_PPS);
  assert(r2_shadow_session_step(&s,true,false,true,1200));
  /* Nonzero startup work shares this storage. No phantom bins may survive. */
- memset(s.histogram,0xa5,sizeof s.histogram);
+ memset(&s.histogram,0xa5,sizeof s.histogram);
  assert(!r2_shadow_session_begin(&s,1200,0,1,50));
  assert(r2_shadow_session_begin(&s,1200,100,1,50));
  r2_shadow_session_sample(&s,51,99,1,true,-100);assert(!s.samples&&s.skipped==1);

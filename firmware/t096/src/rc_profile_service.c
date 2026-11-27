@@ -172,8 +172,6 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
     m->precision_beat_hz=0;
 #ifdef R2_GM7_NATIVE
     m->gm7_known=0;
-    m->gm7_peer_valid=m->gm7_peer_current=m->gm7_peer_fresh=
-        m->gm7_peer_eligible_claim=false;
 #endif
   }
 }

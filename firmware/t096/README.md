@@ -42,7 +42,7 @@ its independent LoRa fallback and HOLD display.
    from local mesh discovery; a context change requires fresh authentication.
    Enrolled images stay local. Use matching coarse-wire profiles across the group.
 2. **Start the source.** Select GM and give GNSS a clear view of the sky. Check
-   fix, PPS and source readiness on the quality/precision screens. For several
+   fix, PPS and source readiness on the precision screen. For several
    GMs, follow the [GM coordination guide](../../docs/t096/gm7-implementation.md)
    and allow the nominated standby to finish local shadow preparation.
 3. **Add receivers.** Select RC in range of the source. Check the actual selected
@@ -59,14 +59,14 @@ its independent LoRa fallback and HOLD display.
 | Area | Current configuration |
 | --- | --- |
 | Hardware | Heltec T096 / HT-n5262G; Nordic **nRF52840**, **UC6580 GNSS** with PPS, **SX1262 LoRa** radio. |
-| Display | **80 × 160** portrait color TFT; digital/analog clock, RF activity, precision, GNSS quality, system and shadow-PPS pages; LoRa page when enabled. |
+| Display | **80 × 160** portrait color TFT; digital/analog clock, RF activity, precision, system and shadow-PPS pages; LoRa page when enabled. |
 | Display behavior | Front digital seconds, actual local PPS and clock-loss indications receive priority; other regions update opportunistically. Whole-page frame rate varies with timing work. Eligible screensaver starts after **5 minutes** idle at **50% brightness**; the USB diagnostic System page stays visible while selected. |
 | BLE timing | Authenticated **G1/RC7** precision reception and relay. Current coarse TZ wire uses **GM7 revision 4, JOIN revision 5, RC control/capability revision 8**. |
 | GM coordination | Broadcast ANN/STATUS/ROLE, persistent G1 following without GM admission, local HOT readiness and independent GNSS qualification. Client GATT admission remains required. |
 | LoRa timing | **Passive wire3** fallback with a designated boot-default transmitter or manually enabled GM transmitter, exporting qualified local GM time or authenticated locked BLE time. |
 | USB | Hardware-captured USB frame boundaries; RC exports BLE time, DC exports local GNSS time to the macOS client. |
 | Local holdover | BLE-only guarded rate consensus, paired frozen shadow clocks and a120s local watch estimate; [policy and verification](../../docs/t096/holdover.md). |
-| Time zone | GM uses its GNSS location and pinned IANA offset calendars; manual-zone/fixed-offset overrides. Live mesh metadata remains leased. The display retains its learned zone for the current boot, with pinned DST calendars. |
+| Time zone | Offline US and EU zone selection on the GM using GNSS and pinned IANA calendars, with manual-zone/fixed-offset overrides. The clock face and analog screensaver show seasonal abbreviations. The display retains its learned zone for the current boot. |
 | Development | Zephyr-based native builds with pinned public dependencies; private device binding and GM/RC enrollment. No enrolled binary is distributed. |
 
 W12, N30 and CoreS3-SE consume the current coarse TZ profile; StickS3 retains
@@ -110,6 +110,9 @@ reset-retained observations and their persistence limits. The recovery-path
 repairs have offline regression coverage; a confirmed field root-cause fix
 and sustained hardware acceptance remain open.
 
+The GM/RC page order is Clock, RF, Precision, System, Shadow PPS and optional
+LoRa. The USB page selector uses zero-based indices 0 through 5.
+
 The second (RF) screen shows both BLE and available LoRa time in GM and RC,
 including while BLE is the primary source. The active transmitter shows its TX
 state instead of a receiver clock. Its LoRa page shows the timing source,
@@ -117,8 +120,12 @@ completed local pairs, last-pair age, restart wait and charged airtime per rolli
 hour. Sends do not confirm receiver delivery. TX remains requested during source
 or restart waits; reboot restores the configured role. During acquisition the display explains
 whether it is waiting for META, waiting for a pair, building its fit, or missing
-pairs. RX lamps pulse for decoded timing or unknown payloads, rather than raw
-carrier activity.
+pairs. The RF panel targets a 60 ms refresh interval. Blue marks RX and green
+marks TX. A bright center marks a newly sampled BLE packet. The BLE bank shows GM7 management, timing packets, JOIN request,
+challenge and proof, carried corrections, admission replies and RC7 control.
+The passive LoRa bank shows discovery, META, SYNC, FOLLOW and unrecognized
+CRC-valid payloads. Its TX indicator marks a completed FOLLOW. Hold for the RF
+key to see the lamp order.
 
 BLE acquisition takes display priority over unqualified LoRa HOLD/EST. The RF
 page compares the independent clocks at one hardware capture: DELTA ns is BLE
@@ -136,14 +143,14 @@ selection and the [soak guide](../../docs/t096/lora-soak.md) for measured checks
 The matched fixed500 setup selects schedule8: a single922.4MHz/SF11/BW500/CR4/8
 PHY,30s precision pairs and360s META with no DISC. Missed META remains due on
 the next eligible precision slot. Nominal guarded airtime is77.467040s/h under
-a90s/h engineering cap. RX stays continuous. An available
-LoRa/HOLD watch in RC remains selected until BLE has been fresh and qualified on the
-same authenticated scope for30 continuous seconds. Loss, expiry, refusal or a
-context change restarts that dwell while fallback is selected. Once BLE owns
-the watch, its common clock validity governs fallback; a separate LoRa-export
-quality refusal does not withdraw that BLE clock. Neither fallback nor a held watch grants
-BLE relay, USB timing or GM authority. See the build guide for its separate
-configuration, frozen endpoint calibration and watchdog/rearm limits.
+a90s/h engineering cap. LoRa RX is on by default and stays continuous while
+BLE supplies time. In RC, an authenticated usable BLE clock immediately takes
+over from LoRa. The clock can show BLE HOLD through brief correction gaps on
+the same admitted stream. Loss of reception or expiry of this display allowance
+lets LoRa supply the watch again.
+The fixed500 30-second BLE return dwell applies in GM mode only. Fallback and
+held LoRa time grant no BLE relay, USB timing or GM authority. See the build
+guide for the fixed500 configuration, calibration and watchdog limits.
 
 In GM mode, loss of a previously qualified BLE or local-GM clock discards the
 LoRa timing and display maps. Decoded reception, authenticated META/TZ and

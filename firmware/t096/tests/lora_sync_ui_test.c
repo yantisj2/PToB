@@ -39,11 +39,22 @@ int main(int argc,char **argv){assert(argc==2);
  r2_ui_render(fb,&m,&s,1000);text_at(16,85,"12:00:00",C_WHITE);text_at(16,110,"12:00:07",C_WHITE);save(argv[1],"independent-rf");
  m.lora.choice=RC8_SELECT_LORA;r2_ui_render(fb,&m,&s,1000);text_at(16,85,"12:00:00",C_WHITE);text_at(16,110,"12:00:07",C_WHITE);
  m.lora.transmitter=true;m.lora.state=RC8_AVAILABLE;m.lora.age_ms=1000;r2_ui_render(fb,&m,&s,1000);text_at(13,110,"TIMING TX",C_DIM);save(argv[1],"transmitter-rf");m.lora.transmitter=false;
- /* Only decoded timing and unknown packets pulse; zero-init/noise stays off. */
+ /* Each wire3 class lights its own cell, including during the old blink-off half. */
  m.lora.activity_age_ms=0;m.lora.activity_kind=0;r2_ui_render(fb,&m,&s,1000);uint8_t dark[R2_UI_FRAME_BYTES];memcpy(dark,fb,sizeof dark);
- m.lora.activity_kind=1;r2_ui_render(fb,&m,&s,1000);assert(memcmp(dark,fb,sizeof dark));save(argv[1],"timing-rx");
- m.lora.activity_kind=3;r2_ui_render(fb,&m,&s,1000);assert(memcmp(dark,fb,sizeof dark));save(argv[1],"unknown-rx");
- m.lora.activity_kind=2;r2_ui_render(fb,&m,&s,1000);assert(!memcmp(dark,fb,sizeof dark));
+ for(unsigned kind=1;kind<=R2_LORA_ACTIVITY_UNKNOWN;kind++){
+  m.lora.activity_kind=kind;r2_ui_render(fb,&m,&s,1125);
+  for(unsigned cell=0;cell<R2_LORA_ACTIVITY_UNKNOWN;cell++)
+   assert((fb[(ui_rf_lamp_y(UI_RF_LORA,false)+3)*80+ui_rf_lamp_x(cell)+3]==C_BLUE)==(cell==kind-1));
+ }
+ m.lora.activity_kind=3;r2_ui_render(fb,&m,&s,1000);save(argv[1],"timing-rx");
+ m.lora.activity_kind=R2_LORA_ACTIVITY_UNKNOWN;r2_ui_render(fb,&m,&s,1000);assert(memcmp(dark,fb,sizeof dark));save(argv[1],"unknown-rx");
+ m.lora.activity_kind=R2_LORA_ACTIVITY_UNKNOWN+1;r2_ui_render(fb,&m,&s,1000);assert(!memcmp(dark,fb,sizeof dark));
+ m.lamps[1]=UI_RF_RX|R2_RF_NEW_PACKET;m.lamps[5]=UI_RF_TX;
+ m.lora.activity_kind=3;
+ r2_ui_render(fb,&m,&s,1000);
+ unsigned center=(ui_rf_lamp_y(UI_RF_BLE,false)+4)*80+ui_rf_lamp_x(1)+4;
+ assert(fb[center]==C_WHITE);
+ r2_ui_render(fb,&m,&s,1030);assert(fb[center]==C_BLUE);
  s.help=true;r2_ui_render(fb,&m,&s,1000);save(argv[1],"rf-help");
  /* TX page uses owner counters and explicit waits, never RX clock/META. */
  s=(struct r2_ui_status){.page=R2_UI_LORA_PAGE};

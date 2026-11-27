@@ -229,7 +229,7 @@ def main():
         receipt['fixed500_experiment'] = dict(frequency_hz=922400000,sf=11,bandwidth_hz=500000,
             coding_rate='4/8',preamble=12,explicit_header=True,crc=True,source_hold_us=5000000,
             rx='CONTINUOUS_HEADER_VALID_CRC_CONFIRMED',event_delay_ns=args.lora_fixed500_event_delay_ns,default_on=True)
-        receipt['fixed500_runtime'] = dict(ble_return_dwell_us=30000000,deferred_fault_ms=300000,
+        receipt['fixed500_runtime'] = dict(ble_return_dwell_us=30000000,rc_ble_return_dwell_us=0,deferred_fault_ms=300000,
             precharge_lead_us=4000000,meta_launch_late_us=3000000,operator_rearm=True,
             source_gap='EXACT_AUTHENTICATED_SCOPE_FUTURE_PRECISION',normal_export_authority=False)
         receipt['fixed500_runtime'].update(context_change='FRESH_TRAIN_META_AFTER_QUIESCENCE',

@@ -26,7 +26,9 @@ bool r2_tz_db_offset(uint16_t id, uint64_t utc_us, int16_t *offset);
 bool r2_tz_db_offset_span(uint16_t id,uint64_t utc_us,int16_t *offset,
  uint64_t *first_us,uint64_t *until_us);
 uint16_t r2_tz_db_geo(int32_t latitude_e7, int32_t longitude_e7);
-const char *r2_tz_db_name(uint16_t id);
+bool r2_tz_db_known(uint16_t id);
+/* Abbreviation for the effective pair, or NULL if the pair has no label. */
+const char *r2_tz_db_label(struct r2_tz zone);
 size_t r2_tz_db_size(void);
 const char *r2_tz_db_version(void);
 bool r2_tz_db_window(uint64_t utc_us);

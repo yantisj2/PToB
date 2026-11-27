@@ -50,7 +50,8 @@ def main():
  gm=main[gm_start:main.index('\n#endif\n\nint main(void)',gm_start)]
  normal=main[main.index('      struct r2_ui_model m=',main.index('    if(now>=ui_due)')):main.index('\n#endif\n    }',main.index('    if(now>=ui_due)'))]
  normal=normal.replace('ui_due=m.sampled_ms+20;','(void)(m.sampled_ms+20);')
- name=main[main.index('    if(r2_lora_source_needed()){'):main.index('\n    r2_lora_control(',main.index('    if(r2_lora_source_needed()){'))]
+ name_start=main.index('    if(r2_lora_source_needed()){')
+ name=main[name_start:main.index('\n    }',name_start)+len('\n    }')]
  (a.out/'main_lora_ui_under_test.h').write_text(helper+'\n'+gm+'\nstatic void normal_ui_publish(uint64_t now,bool platform_ready){\n'+normal+'\n}\nstatic void publish_lora_name(void){\n'+name+'\n}\n')
  mainui=a.out/'mainui';subprocess.run([*flags,'-DR2_LORA=1','-DR2_NATIVE_BLE=1','-I'+str(a.out.resolve()),str(APP/'tests/lora_main_ui_test.c'),*[str(APP/'src'/s)for s in ('ui_render.c','precision.c','clock.c','nmea.c')],'-o',str(mainui)],check=True);subprocess.run([str(mainui)],check=True)
  front3=a.out/'front3';subprocess.run([*flags,'-DR2_LORA=1',str(APP/'tests/lora_front3_test.c'),str(APP/'src/precision.c'),'-o',str(front3)],check=True);subprocess.run([str(front3),str(a.out)],check=True)

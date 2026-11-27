@@ -35,6 +35,14 @@ uint32_t r2_ble_parameters(unsigned peer);
 
 int r2_ble_stop_error(void);
 
+/* GM7/RC7 panel order. TIM and COR retain the legacy timing-owner slots. */
+enum r2_ble_lamp { R2_LAMP_GM, R2_LAMP_TIM, R2_LAMP_REQ, R2_LAMP_CHL,
+ R2_LAMP_PRF, R2_LAMP_COR, R2_LAMP_ADM, R2_LAMP_RC7 };
+void r2_ble_note_lamp(enum r2_ble_lamp,bool transmit,uint64_t at_us);
+static inline enum r2_ble_lamp r2_ble_join_lamp(uint8_t kind){
+ /* JOIN request, challenge, proof, then the acceptance or busy response. */
+ return kind>=1&&kind<=3?(enum r2_ble_lamp)(R2_LAMP_REQ+kind-1):R2_LAMP_ADM;
+}
 /* Display-only activity from an actual decoded/captured timing PDU. SOURCE
  * marks its original; SERVICE marks carried corrections. Grants no authority. */
 void r2_ble_timing_lamps(bool transmit,bool corrections,uint64_t now);

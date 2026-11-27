@@ -41,10 +41,10 @@ const char *r2_ui_reset_text(unsigned reason);
 void r2_ui_uptime_text(char out[16],uint64_t uptime_ms);
 struct r2_ui_model {
 #ifdef R2_GM7_NATIVE
- uint64_t gm7_at_ms,gm7_peer_id;
- uint32_t gm7_hot_ms,gm7_active_ms,gm7_pps_ms,gm7_peer_hot_ms,gm7_peer_active_ms,gm7_peer_pps_ms;
- uint8_t gm7_known,gm7_peer_role,gm7_peer_known;
- bool gm7_owner,gm7_peer_valid,gm7_peer_current,gm7_peer_fresh,gm7_peer_eligible_claim;
+ uint64_t gm7_at_ms;
+ uint32_t gm7_hot_ms,gm7_active_ms,gm7_pps_ms;
+ uint8_t gm7_known;
+ bool gm7_owner;
 #endif
 #ifdef R2_LORA
  struct r2_lora_view lora;
@@ -92,8 +92,8 @@ struct r2_ui_model {
  bool upstream_is_lora;
 };
 #if defined(CONFIG_ARM) && defined(R2_GM7_NATIVE) && defined(R2_LORA) && defined(R2_TZ_WIRE)
-_Static_assert(sizeof(struct r2_ui_model)==752,"UI label tag must use existing padding");
-_Static_assert(offsetof(struct r2_ui_model,upstream_is_lora)==750,"Native label padding offset");
+_Static_assert(sizeof(struct r2_ui_model)==728,"UI label tag must use existing padding");
+_Static_assert(offsetof(struct r2_ui_model,upstream_is_lora)==726,"Native label padding offset");
 #endif
 #ifdef R2_TZ_WIRE
 /* Low bits identify the learned producer; remaining bits describe this draw. */

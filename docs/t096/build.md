@@ -114,10 +114,11 @@ updates use these same coarse fields. All participating T096 s need .209 or
 newer to receive automatic changes after synchronization. See the
 [current automatic-TZ results and remaining gates](auto-time-zone-plan.md#local-209-results--29-october-2026).
 
-Normal GM/RC builds default to `--tz-mode auto`. Geographic ambiguity, stale
-position or an expired calendar produce unknown/UTC. For a stationary GM,
-`--tz-mode manual-zone --tz-id 2` follows Chicago's DST calendar without needing
-location selection. Use `--tz-mode manual-offset --tz-id 2 --tz-offset-min -300`
+Normal GM/RC builds default to `--tz-mode auto` and embed the same US and EU
+calendars and display labels. Geographic ambiguity, stale position or an expired
+calendar can produce unknown/UTC. For a stationary GM at an unresolved location,
+`--tz-mode manual-zone --tz-id 52` follows New York's EST/EDT calendar with no
+position lookup. Use ID 2 for Chicago. Use `--tz-mode manual-offset --tz-id 2 --tz-offset-min -300`
 only for a deliberately fixed offset. Manual values are explicit and validated;
 DC, PC and historical regression images reject these options. Mode, values and
 database identity are bound into each private receipt/image. See the
@@ -192,8 +193,10 @@ FOLLOW UTC before the receiver fit and delivered map; positive values advance
 TX UTC to RX HeaderValid time. Independent PPS never trains the live clock.
 Calibration is specific to its measured endpoint/path/configuration and does
 not qualify UTC accuracy or range.
-An available LoRa/HOLD watch remains selected through fleeting BLE returns;
-BLE needs30 continuous qualified seconds on the same admitted scope. Explicit
+In RC, BLE takes over as soon as its authenticated timing is usable, with
+LoRa RX still continuous. In GM, a selected LoRa/HOLD watch requires 30
+continuous qualified BLE seconds on the same admitted scope before returning to
+BLE. Explicit
 transmitter OFF/ON can start a fresh initial META/stream/grid, retaining per-boot
 airtime debt and replay floors. It cannot bypass a pending physical transaction,
 fault or cap. An unconfirmed META stays due on the next eligible30s slot.

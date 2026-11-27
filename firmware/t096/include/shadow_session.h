@@ -11,6 +11,35 @@
 #include "precision_servo.h"
 #define R2_SHADOW_EXACT_BINS 1024u
 #define R2_SHADOW_BINS (R2_SHADOW_EXACT_BINS+19u)
+struct r2_shadow_histogram {
+ uint32_t carried[(R2_SHADOW_BINS+31u)/32u];
+ uint8_t high[UINT8_MAX], high_used;
+ uint8_t low[R2_SHADOW_BINS][3];
+};
+/* Each marked bin accounts for at least 2^24 accepted samples. The session
+ * caps the total at UINT32_MAX, so at most 255 bins can have a high byte. */
+static inline void r2_shadow_histogram_add(struct r2_shadow_histogram *h,unsigned bin){
+ uint8_t *low=h->low[bin];
+ if(++low[0]||++low[1]||++low[2])return;
+ unsigned word=bin/32;
+ uint32_t bit=UINT32_C(1)<<(bin%32);
+ unsigned slot=(unsigned)__builtin_popcount(h->carried[word]&(bit-1));
+ for(unsigned i=0;i<word;i++)slot+=(unsigned)__builtin_popcount(h->carried[i]);
+ if(h->carried[word]&bit){++h->high[slot];return;}
+ memmove(h->high+slot+1,h->high+slot,h->high_used-slot);
+ h->high[slot]=1;
+ ++h->high_used;
+ h->carried[word]|=bit;
+}
+/* Rank readers visit all bins in order and consume the packed high bytes in
+ * that same order. The common low-count read needs no population count. */
+static inline uint32_t r2_shadow_histogram_read(const struct r2_shadow_histogram *h,
+ unsigned bin,unsigned *high_cursor){
+ const uint8_t *low=h->low[bin];
+ uint32_t count=low[0]|((uint32_t)low[1]<<8)|((uint32_t)low[2]<<16);
+ if(h->carried[bin/32]&(UINT32_C(1)<<(bin%32)))count|=(uint32_t)h->high[(*high_cursor)++]<<24;
+ return count;
+}
 enum r2_shadow_page_state {R2_SHADOW_OFF,R2_SHADOW_DWELL,R2_SHADOW_WAIT_PPS,R2_SHADOW_WAIT_MAP,R2_SHADOW_GM,R2_SHADOW_RUNNING,R2_SHADOW_FULL,R2_SHADOW_SETTLING};
 struct r2_shadow_session_view {
  uint64_t elapsed_ms;int64_t mean_tenth_ns;
@@ -21,7 +50,7 @@ struct r2_shadow_session_view {
 struct r2_shadow_session {
  /* Startup and measured histogram are disjoint phases. Reuse their storage
   * instead of taking another permanent allocation from the small RAM margin. */
- union {uint32_t histogram[R2_SHADOW_BINS];struct r2_shadow_settle startup;};uint32_t squares_hi;int64_t sum;
+ union {struct r2_shadow_histogram histogram;struct r2_shadow_settle startup;};uint32_t squares_hi;int64_t sum;
  /* Exact 96-bit sum: UINT32_MAX samples at the accepted +/-500ms limit.
   * Three limbs avoid target-specific 128-bit arithmetic and lost tails. */
  uint64_t squares_lo;
@@ -48,7 +77,7 @@ static inline bool r2_shadow_session_step(struct r2_shadow_session *s,bool visib
 }
 static inline bool r2_shadow_session_begin(struct r2_shadow_session *s,uint64_t now,uint64_t tick,uint64_t epoch,uint32_t cursor){
  if(!s->entered||s->active||!tick||!epoch||s->session==UINT32_MAX)return false;
- memset(s->histogram,0,sizeof s->histogram);s->settled=true;
+ memset(&s->histogram,0,sizeof s->histogram);s->settled=true;
  s->started_ms=now;s->start_tick=tick;s->epoch=epoch;s->cursor=cursor;s->active=true;s->state=R2_SHADOW_RUNNING;++s->session;return true;
 }
 static inline unsigned r2_shadow_bin(uint32_t ns){
@@ -67,14 +96,15 @@ static inline void r2_shadow_session_sample(struct r2_shadow_session *s,uint32_t
  uint32_t gap=sequence-s->cursor-1;s->missing=gap>UINT32_MAX-s->missing?UINT32_MAX:s->missing+gap;s->cursor=sequence;
  if(epoch!=s->epoch||tick<=s->start_tick||!usable||phase<-500000000||phase>500000000){if(s->skipped<UINT32_MAX)++s->skipped;return;}
  if(s->samples==UINT32_MAX){s->active=false;s->state=R2_SHADOW_FULL;return;}
- uint32_t ns=(uint32_t)(phase<0?-phase:phase);++s->histogram[r2_shadow_bin(ns)];++s->samples;s->sum+=phase;
+ uint32_t ns=(uint32_t)(phase<0?-phase:phase);
+ r2_shadow_histogram_add(&s->histogram,r2_shadow_bin(ns));++s->samples;s->sum+=phase;
  uint64_t square=(uint64_t)ns*ns,previous=s->squares_lo;s->squares_lo+=square;
  s->squares_hi+=s->squares_lo<previous;
  if(ns>s->max_ns)s->max_ns=ns;
 }
 static inline uint32_t r2_shadow_rank(const struct r2_shadow_session *s,uint32_t rank,bool *approximate){
- uint64_t total=0;
- for(unsigned i=0;i<R2_SHADOW_BINS;i++){total+=s->histogram[i];if(total>rank){*approximate|=i>=R2_SHADOW_EXACT_BINS;return r2_shadow_bin_value(i);}}
+ uint64_t total=0;unsigned high=0;
+ for(unsigned i=0;i<R2_SHADOW_BINS;i++){total+=r2_shadow_histogram_read(&s->histogram,i,&high);if(total>rank){*approximate|=i>=R2_SHADOW_EXACT_BINS;return r2_shadow_bin_value(i);}}
  return 0;
 }
 static inline uint32_t r2_shadow_percentile(const struct r2_shadow_session *s,unsigned p,bool *approximate){
@@ -93,9 +123,9 @@ static inline void r2_shadow_percentiles(const struct r2_shadow_session *s,
   ranks[2*j]=(uint32_t)(scaled/100);fraction[j]=(uint32_t)(scaled%100);
   ranks[2*j+1]=ranks[2*j]+(fraction[j]!=0);
  }
- uint64_t total=0;
+ uint64_t total=0;unsigned high=0;
  for(unsigned i=0;i<R2_SHADOW_BINS;i++){
-  uint64_t before=total;total+=s->histogram[i];
+  uint64_t before=total;total+=r2_shadow_histogram_read(&s->histogram,i,&high);
   if(before!=total){
    for(unsigned j=0;j<4;j++)if(before<=ranks[j]&&ranks[j]<total){
     values[j]=r2_shadow_bin_value(i);*approximate|=i>=R2_SHADOW_EXACT_BINS;

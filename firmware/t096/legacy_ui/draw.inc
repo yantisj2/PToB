@@ -498,22 +498,21 @@ static bool draw_pulse(uint8_t fb[UI_FRAME_BYTES], ui_pulse_t pulse) {
 static bool draw_rf_lamp(uint8_t fb[UI_FRAME_BYTES], unsigned radio,
                        unsigned kind, uint8_t activity, bool help) {
     if (radio >= UI_RF_RADIOS || kind >= UI_RF_KINDS) return true;
-    R2_UI_BOOL_CALL(inset_badge(fb, (int)ui_rf_lamp_x(kind), (int)ui_rf_lamp_y(radio, help),
-                9, 9, activity == UI_RF_RX ? C_BLUE :
-                      activity == UI_RF_TX ? C_GREEN : C_LCD));
+    int x=(int)ui_rf_lamp_x(kind), y=(int)ui_rf_lamp_y(radio,help);
+    unsigned direction=activity&R2_RF_DIRECTION_MASK;
+    R2_UI_BOOL_CALL(inset_badge(fb,x,y,9,9,direction==UI_RF_RX?C_BLUE:
+                                direction==UI_RF_TX?C_GREEN:C_LCD));
+    if(activity&R2_RF_NEW_PACKET)R2_UI_BOOL_CALL(fill(fb,x+3,y+3,3,3,C_WHITE));
 
  return true;
 }
 
 static bool vertical_label(uint8_t *fb, int x, int y, const char *text) {
-    for (; *text; ++text, y += 6) {
-        const uint8_t *g = glyph(*text);
-        for (int col = 0; col < 5; ++col)
-            for (int row = 0; row < 7; ++row)
-                if (g[col] & (1u << row)) R2_UI_BOOL_CALL(pixel(fb, x + 6 - row, y + col, C_DIM));
+    for (; *text; ++text, y+=8) {
+        char letter[2]={*text,0};
+        R2_UI_BOOL_CALL(label(fb,x,y,letter,1,C_DIM));
     }
-
- return true;
+    return true;
 }
 
 static bool rf_time(uint8_t *fb, int y, const ui_rf_source_t *source) {
@@ -548,7 +547,7 @@ static bool role_header(uint8_t *fb,const ui_snapshot_t *s);
 static bool rf_live(uint8_t *fb, const ui_snapshot_t *s) {
     if(s->rf_help){R2_UI_BOOL_CALL(watch_panel(fb,1,13));R2_UI_BOOL_CALL(row_label7(fb,4,"RF KEY",C_WHITE));}
     else R2_UI_BOOL_CALL(role_header(fb,s));
-    R2_UI_BOOL_CALL(inset_badge(fb, 3, 17, 74, s->rf_help ? 99 : 50, C_LCD));
+    R2_UI_BOOL_CALL(inset_badge(fb, 3, 17, 74, s->rf_help ? 102 : 50, C_LCD));
     for (unsigned radio = 0; radio < UI_RF_RADIOS; ++radio) {
         unsigned y = ui_rf_lamp_y(radio, s->rf_help);
         R2_UI_BOOL_CALL(row_label7(fb,(int)y - 10,radio == UI_RF_BLE ?
@@ -561,15 +560,24 @@ static bool rf_live(uint8_t *fb, const ui_snapshot_t *s) {
 #endif
               ),C_DIM));
         static const char *const key[UI_RF_KINDS] =
-            {"HEL", "SRC", "PRE", "ACK", "CMT", "SRV", "RDY", "ERR"};
-        for (unsigned kind = 0; kind < UI_RF_KINDS; ++kind) {
+#ifdef R2_GM7_NATIVE
+            {"GM7", "TIM", "REQ", "CHL", "PRF", "COR", "ADM", "RC7"};
+#else
+            {"HEL", "SRC", "PRE", "ACK", "CMT", "SRV", "RDY", "CTL"};
+#endif
+        unsigned count=UI_RF_KINDS;
+#if defined(R2_LORA_PASSIVE_SLOW)||defined(R2_LORA_PASSIVE_FAST)
+        static const char *const wire3[]={"DSC","MET","SYN","FOL","UNK"};
+        if(radio==UI_RF_LORA)count=sizeof wire3/sizeof wire3[0];
+#endif
+        for (unsigned kind = 0; kind < count; ++kind) {
             R2_UI_BOOL_CALL(draw_rf_lamp(fb, radio, kind, s->rf_lamps[radio][kind], s->rf_help));
             if (s->rf_help) {
                 const char *legend=key[kind];
 #if defined(R2_LORA_PASSIVE_SLOW)||defined(R2_LORA_PASSIVE_FAST)
-                if(radio==UI_RF_LORA)legend=kind==UI_RF_TIME?"TIM":kind==UI_RF_OTHER?"UNK":"---";
+                if(radio==UI_RF_LORA)legend=wire3[kind];
 #endif
-                R2_UI_BOOL_CALL(vertical_label(fb, (int)ui_rf_lamp_x(kind) + 1,(int)y + 13,legend));
+                R2_UI_BOOL_CALL(vertical_label(fb, (int)ui_rf_lamp_x(kind) + 2,(int)y + 11,legend));
             }
         }
     }

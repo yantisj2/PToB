@@ -11,6 +11,7 @@ import importlib.metadata
 import io
 import json
 from pathlib import Path
+import re
 import struct
 import subprocess
 import tarfile
@@ -20,7 +21,9 @@ from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-GRIDS = [(5, -180, 80, 130), (26, -32, 46, 64)]
+# Latitude/longitude origins in degrees, dimensions in cells, cells per degree.
+GRIDS = [(-15, -180, 100, 130, 1), (26, -32, 92, 138, 2),
+         (49, 170, 5, 10, 1), (12, 143, 9, 4, 1)]
 
 
 def sha(data):
@@ -54,6 +57,14 @@ def utc_offset(zone, t):
     if seconds % 60 or not -840 * 60 <= seconds <= 840 * 60:
         raise ValueError('Unsupported modern offset')
     return seconds // 60
+
+
+def zone_label(zone, t):
+    # The TFT glyphs are uppercase and the front face has space for four.
+    name = datetime.fromtimestamp(t, timezone.utc).astimezone(zone).tzname().upper()
+    if not re.fullmatch(r'[A-Z]{2,4}|[+-][0-9]{2}', name):
+        raise ValueError(('Unsupported display abbreviation', zone.key, name))
+    return name
 
 
 def calendars(cache, work, lock, zones):
@@ -101,23 +112,43 @@ def calendars(cache, work, lock, zones):
         key = (initial, tuple(changes))
         index = unique.setdefault(key, len(unique))
         instants = [t for t, _ in changes]
+        labels = {}
+
+        def observe_label(t, offset):
+            labels.setdefault(offset, set()).add(zone_label(zone, t))
 
         def packed_offset(t):
             i = bisect_right(instants, t)
             return initial if i == 0 else changes[i - 1][1]
 
         for t in range(start, end, 86400):
-            if packed_offset(t) != utc_offset(zone, t):
+            offset = packed_offset(t)
+            if offset != utc_offset(zone, t):
                 raise ValueError(('Daily offset mismatch', row['name'], t))
+            observe_label(t, offset)
             daily += 1
         for t, _ in raw:
             if start <= t < end:
                 for sample in (t - 1, t, t + 1):
                     if start <= sample < end:
-                        if packed_offset(sample) != utc_offset(zone, sample):
+                        offset = packed_offset(sample)
+                        if offset != utc_offset(zone, sample):
                             raise ValueError(('Boundary mismatch', row['name'], sample))
+                        observe_label(sample, offset)
                         boundaries += 1
-        result.append(dict(row, calendar=index, initial_offset_min=initial, transitions=changes))
+        # A fixed or forwarded (ID, offset) cannot disambiguate a naming change
+        # at the same offset. Display the exact offset in that case.
+        display = []
+        for offset, names in sorted(labels.items()):
+            if len(names) == 1:
+                label = next(iter(names))
+            else:
+                if offset % 60:
+                    raise ValueError(('Ambiguous fractional-hour label', row['name'], offset))
+                label = f'{offset // 60:+03d}'
+            display.append((offset, label))
+        result.append(dict(row, calendar=index, initial_offset_min=initial, transitions=changes,
+                           labels=display))
     return list(unique), result, dict(daily=daily, transition_boundaries=boundaries)
 
 
@@ -178,6 +209,9 @@ def geographic(cache, mapping, indices):
         raise ValueError('Missing selected subdivision')
     used_states = []
     europe = box(*mapping['country_clip'])
+    unclipped = set(mapping['unclipped_countries'])
+    if not unclipped.issubset(mapping['country_zones']):
+        raise ValueError('Unclipped country is missing its zone')
     for props, geom in countries:
         code = props['ADM0_A3']
         if code in mapping['subdivision_countries']:
@@ -196,7 +230,7 @@ def geographic(cache, mapping, indices):
                     add(boundary, 255, True)
             add(geom.difference(unary_union(pieces)), 255, True)
         elif code in mapping['country_zones']:
-            selected = geom if code in ('BLZ', 'GTM', 'SLV', 'HND', 'NIC', 'CRI', 'PAN') else geom.intersection(europe)
+            selected = geom if code in unclipped else geom.intersection(europe)
             rules = mapping['country_parts'].get(code, [{'zone': mapping['country_zones'][code]}])
             parts(selected, rules)
             add(geom.difference(selected), 0, False)
@@ -204,12 +238,12 @@ def geographic(cache, mapping, indices):
             add(geom, 0, False)
     tree = STRtree(regions)
     grids, populations = [], []
-    for lat, lon, rows, columns in GRIDS:
+    for lat, lon, rows, columns, scale in GRIDS:
         cells = []
-        for y in range(lat, lat + rows):
+        for y in range(lat * scale, lat * scale + rows):
             row = []
-            for x in range(lon, lon + columns):
-                cell = box(x, y, x + 1, y + 1)
+            for x in range(lon * scale, lon * scale + columns):
+                cell = box(x / scale, y / scale, (x + 1) / scale, (y + 1) / scale)
                 matches = [int(i) for i in tree.query(cell)
                            if regions[int(i)].intersection(cell).area > 1e-10]
                 values = {codes[i] for i in matches}
@@ -225,19 +259,21 @@ def geographic(cache, mapping, indices):
                 end = begin + 1
                 while end < columns and row[end] == row[begin]:
                     end += 1
-                runs.extend((end, row[begin]))
+                # The last run ends at the grid width, which is in the header.
+                if end < columns:
+                    runs.append(end)
+                runs.append(row[begin])
                 begin = end
         offsets.append(8 + (rows + 1) * 2 + len(runs))
-        grids.append(struct.pack('<hhBBH', lat, lon, rows, columns, 0) +
+        grids.append(struct.pack('<hhBBBB', lat, lon, rows, columns, scale, 0) +
                      struct.pack('<' + 'H' * len(offsets), *offsets) + runs)
         populations.append(dict(latitude_start=lat, longitude_start=lon, rows=rows,
-                                columns=columns, bytes=len(grids[-1]),
+                                columns=columns, cells_per_degree=scale, bytes=len(grids[-1]),
                                 cells=dict(sorted(Counter(v for r in cells for v in r).items())), grid=cells))
     return grids, populations, used_states
 
 
 def principal_locations(work, populations, records):
-    import re
     rows = {}
     for line in (work / 'tzdb/zone.tab').read_text().splitlines():
         if line and not line.startswith('#'):
@@ -263,8 +299,9 @@ def principal_locations(work, populations, records):
         lon = degrees(match[3], match[4], 3)
         index = 0
         for grid in populations:
-            y = lat // 10000000 - grid['latitude_start']
-            x = lon // 10000000 - grid['longitude_start']
+            scale = grid['cells_per_degree']
+            y = lat * scale // 10000000 - grid['latitude_start'] * scale
+            x = lon * scale // 10000000 - grid['longitude_start'] * scale
             if 0 <= y < grid['rows'] and 0 <= x < grid['columns']:
                 index = grid['grid'][y][x]
                 break
@@ -273,7 +310,7 @@ def principal_locations(work, populations, records):
         results.append(dict(name=row['name'], expected_id=row['id'], actual_id=actual,
                             latitude_e7=lat, longitude_e7=lon, outcome=outcome))
     return dict(schema=1, license='CC-BY-4.0', copyright='2026 Jonathan Yantis',
-                population='All 97 selected IANA zone.tab principal locations; not a representative accuracy sample',
+                population=f'All {len(results)} selected IANA zone.tab principal locations; not a representative accuracy sample',
                 counts=dict(Counter(row['outcome'] for row in results)), locations=results)
 
 
@@ -289,7 +326,8 @@ def main():
             raise ValueError('Use pinned requirements: ' + package)
     lock = json.loads((HERE / 'sources.lock.json').read_text())
     zones = json.loads((HERE / 'zones.json').read_text())['zones']
-    if len(zones) > 254 or len({z['id'] for z in zones}) != len(zones) or len({z['name'] for z in zones}) != len(zones):
+    if (len(zones) > 254 or [z['id'] for z in zones] != list(range(1, len(zones) + 1))
+            or len({z['name'] for z in zones}) != len(zones)):
         raise ValueError('Invalid public zone registry')
     if zones[:2] != [{'id': 1, 'name': 'Etc/UTC'}, {'id': 2, 'name': 'America/Chicago'}]:
         raise ValueError('Existing wire IDs must remain stable')
@@ -308,14 +346,24 @@ def main():
     args.work.mkdir(parents=True, exist_ok=False)
     args.out.mkdir(parents=True, exist_ok=True)
     keys, records, comparisons = calendars(args.cache.resolve(), args.work, lock, zones)
-    names, zone_data, calendar_data, transitions = bytearray(), bytearray(), bytearray(), bytearray()
+    label_data, zone_data, calendar_data, transitions = bytearray(), bytearray(), bytearray(), bytearray()
+    label_offsets = {}
     for row in records:
-        zone_data.extend(struct.pack('<HHH', row['id'], row['calendar'], len(names)))
-        names.extend(row['name'].encode() + b'\0')
+        labels = tuple(row['labels'])
+        if labels not in label_offsets:
+            label_offsets[labels] = len(label_data)
+            label_data.append(len(labels))
+            for offset, label in labels:
+                label_data.extend(struct.pack('<h5s', offset, label.encode()))
+        zone_data.extend(struct.pack('<BH', row['calendar'], label_offsets[labels]))
     for initial, changes in keys:
-        calendar_data.extend(struct.pack('<hHH', initial, len(transitions) // 6, len(changes)))
+        calendar_data.extend(struct.pack('<hHH', initial, len(transitions) // 4, len(changes)))
         for second, value in changes:
-            transitions.extend(struct.pack('<Ih', second, value))
+            minute, seconds = divmod(second - lock['valid_from'], 60)
+            quarters, minutes = divmod(value, 15)
+            if seconds or minutes:
+                raise ValueError(('Transition cannot use compact units', second, value))
+            transitions.extend(minute.to_bytes(3, 'little') + struct.pack('<b', quarters))
     mapping = json.loads((HERE / 'regions.json').read_text())
     grids, populations, regions = geographic(args.cache.resolve(), mapping,
                                             {z['name']: i + 1 for i, z in enumerate(zones)})
@@ -324,17 +372,22 @@ def main():
     if coverage['counts'].get('wrong', 0):
         raise ValueError('Wrong region IDs at IANA principal locations; see work/coverage.json')
     image, offsets = bytearray(32), []
-    for section in (zone_data, calendar_data, transitions, names, *grids):
+    for section in (zone_data, calendar_data, transitions, label_data):
         offsets.append(len(image))
         image.extend(section)
+    directory = len(image)
+    image.extend(bytes(2 * len(grids)))
+    for i, grid in enumerate(grids):
+        struct.pack_into('<H', image, directory + 2 * i, len(image))
+        image.extend(grid)
     if len(image) > 16384:
         raise ValueError('Generated flash data exceeds 16 KiB')
-    struct.pack_into('<4sIIHH8H', image, 0, b'TZ01', lock['valid_from'], lock['valid_until'],
-                     len(records), len(keys), *offsets, len(image), 1)
+    struct.pack_into('<4sIIHH8H', image, 0, b'TZ03', lock['valid_from'], lock['valid_until'],
+                     len(records), len(keys), *offsets, directory, len(grids), len(image), 3)
     text = ('/* Generated dataset: CC-BY-4.0. Copyright (c) 2026 Jonathan Yantis.\n'
             ' * IANA tzdb and Natural Earth inputs are public domain; see README.md.\n'
             ' * Regenerate with tools/time_zones/generate.py. Do not edit. */\n'
-            '#pragma once\n#include <stdint.h>\n#define R2_TZ_DB_VERSION "2026f/NE5.1.1"\n'
+            f'#pragma once\n#include <stdint.h>\n#define R2_TZ_DB_VERSION "{lock["tzdb"]}/NE{lock["natural_earth"]}/3"\n'
             'static const uint8_t r2_tz_data[] = {\n')
     text += ''.join(' ' + ','.join('0x%02x' % v for v in image[i:i + 16]) + ',\n'
                     for i in range(0, len(image), 16)) + '};\n'
@@ -342,9 +395,9 @@ def main():
     manifest = dict(schema=1, license='CC-BY-4.0', copyright='2026 Jonathan Yantis',
                     sources=lock, image_sha256=sha(image), image_bytes=len(image),
                     header_sha256=sha(text.encode()), sections=dict(zip(
-                        ['zones', 'calendars', 'transitions', 'names', 'americas', 'europe'], offsets)),
+                        ['zones', 'calendars', 'transitions', 'labels', 'grids'], [*offsets, directory])),
                     calendar_comparisons=comparisons, zones=records, calendars=len(keys),
-                    transitions=len(transitions) // 6, geographic_regions=regions,
+                    transitions=len(transitions) // 4, geographic_regions=regions,
                     geographic_populations=[{k: v for k, v in pop.items() if k != 'grid'} for pop in populations],
                     generator_sha256=sha(Path(__file__).read_bytes()),
                     inputs_sha256={name: sha((HERE / name).read_bytes()) for name in
@@ -353,7 +406,7 @@ def main():
     (args.out / 'coverage.json').write_bytes(json_bytes(coverage))
     (args.work / 'grid.json').write_bytes(json_bytes(populations))
     print(json.dumps(dict(status='PASS', image_bytes=len(image), zones=len(records),
-                         calendars=len(keys), transitions=len(transitions) // 6,
+                         calendars=len(keys), transitions=len(transitions) // 4,
                          comparisons=comparisons, image_sha256=sha(image)), indent=2))
 
 

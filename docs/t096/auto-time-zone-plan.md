@@ -1,12 +1,14 @@
 # T096 GM automatic time zones
 
-Source 0.15.209, 29 October 2026. Software implemented; hardware acceptance is
-recorded separately below. Copyright (c) 2026 Jonathan Yantis. MIT.
+Copyright (c) 2026 Jonathan Yantis. MIT.
 
-The GM selects its timezone from its own GNSS position and computes the current
+The GM selects its time zone from its own GNSS position and computes the current
 UTC offset from pinned IANA calendars. Receivers inherit the authenticated
-four-byte pair and display local time. UTC calculations, precision payloads,
-mesh/source epochs and USB UTC remain unchanged.
+four-byte pair and display local time. The T096 clock face and analog screensaver
+show the label for the effective zone and offset, such as EST/EDT, CET/CEST
+or EET/EEST. `LOC` indicates a valid local conversion for an unrecognized zone
+or a custom offset with no matching abbreviation. If no local conversion is
+available, the clock uses UTC.
 
 ## Build modes
 
@@ -63,19 +65,25 @@ version and expiry. These are display/configuration diagnostics.
 ## Calendars and rough geography
 
 The [selected image](../../firmware/t096/data/README.md) uses IANA **2026f**,
-Natural Earth admin-0/admin-1 **5.1.1** and lakes **5.0.0**. Its 5,738 bytes cover
+Natural Earth admin-0/admin-1 **5.1.1** and lakes **5.0.0**. Its 5,242 bytes cover
 `2026-01-01 <= UTC < 2032-01-01`. Database expiry disables automatic and manual-zone
-offsets; it never freezes the last seasonal offset indefinitely.
+offsets.
 
-The original [regional proposal](../time-zone-database.md) defines the countries,
-islands and omissions. The first image uses conservative whole-region mappings
-and documented interior cuts. County/enclave and unresolved municipal boundaries
-stay ambiguous. All 97 selected IANA principal-location samples are retained:
-38 resolve correctly, 59 are ambiguous, zero wrong and zero unsupported. This
-is a coverage population, not a representative accuracy estimate. A coarse
-coastal cell can include sea and supplies no land-membership guarantee.
+The image includes the US Eastern, Central, Mountain, Pacific, Alaska,
+Hawaii–Aleutian, Atlantic, Samoa and Chamorro calendars, including Arizona's
+fixed MST. It covers Western, Central and Eastern European time across the EU,
+plus the UK, Ireland and the Atlantic island calendars. EU overseas territories
+outside the European and Atlantic crop are out of scope. The US territorial
+calendars include Puerto Rico, the US Virgin Islands, American Samoa, Guam and
+Saipan. The GM uses half-degree European cells and one-degree cells elsewhere.
 
-Use manual-zone mode where geographic coverage is unresolved; it still follows
+The [geographic mapping](../../tools/time_zones/regions.json) uses whole-region
+rules and documented interior cuts. County, enclave and unresolved split-region
+boundaries can yield an ambiguous result. Of the 118 pinned IANA principal-location
+samples, 56 select the expected ID and 62 are ambiguous. Coastal cells can
+include sea. Use these samples to inspect coverage at the listed coordinates.
+
+Use manual-zone mode where geographic coverage is unresolved. It still follows
 the selected region's DST calendar. [Generator commands, exact input hashes,
 cuts and licensing](../../tools/time_zones/README.md) are public and reproducible.
 The firmware build itself needs no downloads, geography library or private SDK.
@@ -102,8 +110,8 @@ G1 presence alone contains no new pair.
 Offline checks cover the actual NMEA/time-owner boundary, all selector bounds,
 manual overrides, reboot/stop, direct and relay receipt bodies, authentication,
 scope/replay, unknown withdrawal and unchanged UTC. The production C reader
-checks 217,204 calendar cases and all 97 principal-location classifications;
-generation separately compares daily offsets and every transition boundary
+checks 263,812 offset and label cases and all 118 principal-location classifications.
+Generation compares daily offsets and every transition boundary
 against the pinned compiled IANA source. Chicago's 2026 fall transition is
 07:00 UTC on 1 November: `(2,-300)` becomes `(2,-360)` without changing UTC.
 

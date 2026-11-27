@@ -11,7 +11,7 @@ static struct r2_service_status status;
 static struct rc5_clock local_clock;
 static struct rc5_state timing;
 static struct rc5_origin current_origin;
-static bool running=true;
+/* Receive-only fixture: downstream periodic advertising has never started. */
 static uint32_t capture_epoch=7;
 static uint64_t discipline_at=15000000;
 static atomic_t fault,stop_requested;

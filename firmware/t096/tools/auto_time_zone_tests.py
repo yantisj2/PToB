@@ -33,11 +33,12 @@ geography.write_text(''.join(f"{r['latitude_e7']} {r['longitude_e7']} {r['actual
 with oracle.open('w')as f:
  for row in manifest['zones']:
   changes=row['transitions'];instants=[r[0]for r in changes]
+  labels=dict(row['labels'])
   samples=set(range(start,end,86400))|{start,end-1}
   for t,_ in changes:samples.update((t-1,t,t+1))
   for t in sorted(samples):
    i=bisect_right(instants,t);offset=row['initial_offset_min']if not i else changes[i-1][1]
-   f.write(f"{row['id']} {t*1000000} {offset}\n")
+   f.write(f"{row['id']} {t*1000000} {offset} {labels[offset]}\n")
 cc=os.environ.get('CC','/opt/homebrew/opt/llvm/bin/clang')
 command=[cc,'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',
  '-fno-sanitize-recover=all','-DR2_TZ_AUTO=1','-DR2_TZ_WIRE=1','-I'+str(APP/'include'),

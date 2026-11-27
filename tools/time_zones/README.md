@@ -39,15 +39,19 @@ python3 firmware/t096/tools/auto_time_zone_tests.py --out artifacts/tz-host-01
 ```
 
 The host runner requires LLVM Clang with ASan/UBSan (use `CC` to select it).
-Its production C reader checks all 97 principal-location classifications and
-217,204 daily/boundary offset cases. These deterministic checks are separate
+Its production C reader checks all 118 principal-location classifications and
+263,812 daily/boundary offset and label cases. These deterministic checks are separate
 from the source generator's exact-tzdb comparisons and from hardware testing.
 
 `zones.json` is the append-only public ID registry, including aliases retained
-as distinct names. ID 0 is unknown, 1 UTC and 2 Chicago. Never reorder existing
-IDs or derive them from internal compressed indices. The selected 98 records
-include manually usable zones whose automatic geographic scope is unresolved
-or outside the cropped grids. Public IDs and automatic coverage are distinct.
+as distinct names. ID 0 is unknown, 1 UTC and 2 Chicago. Append new records in ID
+order. The selected 119 records include manually usable zones whose automatic
+geographic scope is unresolved or outside the cropped grids.
+
+Display labels use the pinned IANA abbreviation for each zone and effective
+offset, uppercased for the TFT. The generator samples daily and at transition
+boundaries. If a pinned rule uses multiple abbreviations for the same offset,
+the label shows the signed hour offset, such as `-06`.
 
 `regions.json` records every whole-region mapping, interior rectangle and
 deliberate omission. Unresolved parts stay ambiguous. The generator subtracts
@@ -62,11 +66,13 @@ Florida's western Panhandle west of 86W maps to Chicago; the interior east of
 interior cuts reference [49 CFR 71.5(f)](https://www.ecfr.gov/current/title-49/subtitle-A/part-71/section-71.5),
 checked 29 October 2026; they do not encode its river, waterway or county detail.
 Public western, eastern and ambiguous-band samples supplement the IANA population.
+The Aleutian interior cut follows the 169°30′ W division and covers islands on
+both sides of the antimeridian. [49 CFR 71.12](https://www.ecfr.gov/current/title-49/subtitle-A/part-71/section-71.12).
 
-The generated `coverage.json` retains all 97 selected IANA `zone.tab` principal
-locations: 38 resolve to the expected public ID, 59 are ambiguous, zero are wrong
-and zero unsupported. This population includes deliberately unimplemented split
-regions and small countries; it is not a representative accuracy sample.
+The generated `coverage.json` retains all 118 selected IANA `zone.tab` principal
+locations. In this sample, 56 resolve to the expected public ID, 62 are ambiguous,
+zero return a wrong ID and zero are unsupported. The list includes unresolved
+split regions and small countries.
 
 ## Terms and provenance
 

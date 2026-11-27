@@ -396,6 +396,90 @@
     {
       "id": 98,
       "name": "Pacific/Honolulu"
+    },
+    {
+      "id": 99,
+      "name": "America/Puerto_Rico"
+    },
+    {
+      "id": 100,
+      "name": "America/St_Thomas"
+    },
+    {
+      "id": 101,
+      "name": "Asia/Famagusta"
+    },
+    {
+      "id": 102,
+      "name": "Asia/Nicosia"
+    },
+    {
+      "id": 103,
+      "name": "Europe/Athens"
+    },
+    {
+      "id": 104,
+      "name": "Europe/Bratislava"
+    },
+    {
+      "id": 105,
+      "name": "Europe/Bucharest"
+    },
+    {
+      "id": 106,
+      "name": "Europe/Budapest"
+    },
+    {
+      "id": 107,
+      "name": "Europe/Helsinki"
+    },
+    {
+      "id": 108,
+      "name": "Europe/Ljubljana"
+    },
+    {
+      "id": 109,
+      "name": "Europe/Malta"
+    },
+    {
+      "id": 110,
+      "name": "Europe/Prague"
+    },
+    {
+      "id": 111,
+      "name": "Europe/Riga"
+    },
+    {
+      "id": 112,
+      "name": "Europe/Sofia"
+    },
+    {
+      "id": 113,
+      "name": "Europe/Tallinn"
+    },
+    {
+      "id": 114,
+      "name": "Europe/Vilnius"
+    },
+    {
+      "id": 115,
+      "name": "Europe/Warsaw"
+    },
+    {
+      "id": 116,
+      "name": "Europe/Zagreb"
+    },
+    {
+      "id": 117,
+      "name": "Pacific/Guam"
+    },
+    {
+      "id": 118,
+      "name": "Pacific/Pago_Pago"
+    },
+    {
+      "id": 119,
+      "name": "Pacific/Saipan"
     }
   ]
 }

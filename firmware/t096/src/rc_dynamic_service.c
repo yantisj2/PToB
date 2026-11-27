@@ -104,6 +104,9 @@ static uint64_t publish_ticks, discipline_at, discipline_gap_max,
 static uint32_t holdover_expiries, holdover_recoveries;
 static bool holdover_expired;
 static uint64_t last_rx;
+#if defined(R2_LORA) && !defined(R2_PC_PROFILE)
+static uint64_t last_display_rx;
+#endif
 /* Gap-only association evidence. These copy authenticated decoded tuples;
  * they neither queue packets nor affect receiver/publication decisions. */
 static uint64_t delivery_packet_tuple,delivery_correction_tuple[2];
@@ -211,10 +214,10 @@ static int64_t slot_phase_error(void) {
   return error;
 }
 static bool awaiting_first_tx, running, scanning, creating, parent_synced,
-    found, parent_known;
+    parent_known;
 static struct bt_le_per_adv_sync *sync;
 static uint8_t sync_sid = 12;
-static uint64_t sync_started;
+static uint64_t sync_started, sync_retry_at;
 static uint32_t sync_cancels;
 static uint32_t sync_terms, sync_term_ms;
 static uint8_t sync_term_reason;
@@ -499,6 +502,9 @@ static bool parent_receive_packet(const struct rc7_packet *packet,uint64_t rx,
    * or extend its ORIGINAL freshness. Decoded nonzero stops waiting at once. */
   if(!changed&&packet->count)parent_count0_at=0;
   bool accepted=rc7_receive(&receiver,packet,rx,event,channel,now);
+#if defined(R2_LORA) && !defined(R2_PC_PROFILE)
+  if(timing.head!=before)last_display_rx=rx;
+#endif
   /* Count0 cannot complete a correction. A changed pending-ring head proves
    * this original passed the actual admitted path/publication/event gates. */
   if(!changed&&!packet->count&&timing.head!=before)parent_count0_at=rx;
@@ -674,6 +680,10 @@ static void parent_handoff_reset(void) {
 #endif
   parent_count0_at=0;
   parent_ineligible=false;
+#if defined(R2_LORA) && !defined(R2_PC_PROFILE)
+  last_display_rx=0;
+#endif
+  sync_retry_at = 0;
   lt_acquiring = false;
   lt_quiesce(false);
   lt_renew_at = lt_budget_until = lt_attempt_ready = lt_next = 0;
@@ -835,8 +845,7 @@ static struct candidate *candidate_choose(uint64_t now, bool expired) {
 /* Bluetooth callbacks only enqueue bounded data. PSK checks run on owner. */
 struct discovery {
   bt_addr_le_t address;
-  uint16_t interval;
-  uint8_t sid, len;
+  uint8_t len;
 #ifdef R2_TZ_WIRE
   uint64_t received_us;
 #endif
@@ -882,12 +891,10 @@ static void scan(const struct bt_le_scan_recv_info *i,
     return;
 #endif
   struct discovery d = {.address = *i->addr,
-                        .interval = i->interval,
-                        .sid = i->sid,
                         .rssi = i->rssi,
                         .connectable = (i->adv_props & BT_GAP_ADV_PROP_CONNECTABLE) != 0};
   bt_data_parse(ad, scan_data, &d);
-  if (d.len || i->interval)
+  if (d.len)
     (void)k_msgq_put(&discovery_queue, &d, K_NO_WAIT);
 }
 static struct bt_le_scan_cb scan_cb = {.recv = scan};
@@ -932,7 +939,7 @@ static void sync_events(void) {
                         parent_synced,sync_cancels,sync_terms);
         sync = NULL;
         sync_started = 0;
-        creating = parent_synced = found = false;
+        creating = parent_synced = false;
       }
     } else if (creating && sync == e.sync && parent_known &&
                !bt_addr_le_cmp(&e.address, &parent)) {
@@ -986,7 +993,7 @@ static bool sync_close_until(uint64_t until) {
   sync_events(); /* Drain old queued callbacks before a pool object is reused. */
   sync = NULL;
   sync_started = 0;
-  creating = parent_synced = found = false;
+  creating = parent_synced = false;
   if (mono_us() >= until) {
     sync_close_error = -ETIMEDOUT;
     return false;
@@ -1006,6 +1013,40 @@ static bool sync_acquisition_poll(void) {
   }
   ++upstream_recoveries;
   return true;
+}
+static void sync_try_start(bool admitted) {
+  if (!node || !scanning || lt_conn || !admitted || creating || sync)
+    return;
+  uint64_t at = mono_us();
+  if (at < sync_retry_at)
+    return;
+  /* The admitted address and SID are enough for the controller to locate
+   * SyncInfo. Waiting for a second host scan report delays PA acquisition
+   * and floods the management queue with timing-only reports. */
+  struct bt_le_per_adv_sync_param q = {
+      .addr = parent, .sid = 12, .skip = 0, .timeout = 250};
+#if defined(R2_RC_DYNAMIC_FIXTURE)
+  extern uint8_t r2_rc7_fixture_sync_sid(uint64_t, uint8_t);
+  q.sid = r2_rc7_fixture_sync_sid(self_identity, q.sid);
+#endif
+  int rc = bt_le_per_adv_sync_create(&q, &sync);
+  static uint64_t sync_error_due;
+  if (!rc || at >= sync_error_due) {
+    r2_timing_event(R2_TIMING_SYNC_CREATE, rc, routes.node[parent_index].id,
+                    q.sid, q.timeout, 0);
+    sync_error_due = at + 1000000;
+  }
+  if (!rc) {
+    sync_sid = q.sid;
+    creating = true;
+    sync_started = at;
+  } else if (!sync && (rc == -EACCES || rc == -EBUSY || rc == -EAGAIN)) {
+    /* Pinned host maps HCI Command Disallowed to EACCES and retires
+     * the failed create. Retry only while upstream admission remains live. */
+    sync_retry_at = at + 20000;
+  } else {
+    check(false, "sync create");
+  }
 }
 /* A dead selection must retire even without an alternative locator. Keep the
  * old ownership until actual ACL/PA drain, then discard all timing authority.
@@ -1041,7 +1082,7 @@ static bool parent_loss_poll(uint64_t now) {
   parent_failure_record(now, 5);
   candidate_defer(routes.node[parent_index].id, now);
   parent_handoff_reset();
-  parent_known = parent_synced = creating = found = false;
+  parent_known = parent_synced = creating = false;
   parent_failed = parent_locked = parent_relay = false;
   upstream_usable = relay_fallback = false;
   parent_selected_at = parent_stage_at = upstream_bad_since = 0;
@@ -1157,9 +1198,6 @@ static void discover(uint64_t tick) {
         }
       }
     }
-    if (parent_known && d.sid == 12 && d.interval == 50 &&
-        !bt_addr_le_cmp(&d.address, &parent))
-      found = true;
   }
   delivery_tick(mono_us(), tick);
   if (parent_loss_poll(mono_us()))
@@ -1200,7 +1238,7 @@ static void discover(uint64_t tick) {
       parent_handoff_reset();
       parent = c->address;
       parent_known = true;
-      parent_synced = creating = found = false;
+      parent_synced = creating = false;
       upstream_bad_since = mono_us();
       parent_selected_at = parent_stage_at = upstream_bad_since;
       startup_attempted = true;
@@ -1749,7 +1787,8 @@ static void captures(struct r2_capture now) {
 /* Serialized RC worker, with state_lock held by the publication boundary. */
 static void rf_clock_publish(struct r2_capture now,bool valid,const struct rc5_stamp *stamp){
   rf_rc=(struct rf_rc_map){0};
-  if(valid&&running&&!status.error&&!status.closing&&now.epoch==capture_epoch&&
+  /* Receiver time is independent of the downstream advertising train. */
+  if(valid&&!status.error&&!status.closing&&now.epoch==capture_epoch&&
      local_clock.root_boot==current_origin.boot&&local_clock.root_epoch==current_origin.epoch&&
      local_clock.parent_boot==timing.parent_boot&&local_clock.parent_epoch==timing.parent_epoch){
    for(unsigned i=0;i<local_clock.count;i++){
@@ -1766,6 +1805,24 @@ static void rf_clock_publish(struct r2_capture now,bool valid,const struct rc5_s
     break;
    }
   }
+}
+#endif
+#if defined(R2_LORA) && !defined(R2_PC_PROFILE)
+/* A separate bounded display permission while authenticated reception is
+ * still progressing. Neither this estimate nor its time limit enters the
+ * live clock, USB, downstream relay or precision lock. */
+static uint64_t __attribute__((noinline))
+display_hold_until(struct r2_capture now, uint64_t at, bool admitted) {
+  if (!parent_synced || !admitted || !hold_view.valid || !discipline_at || !last_display_rx ||
+      now.epoch != hold_view.epoch || now.tick < discipline_at || now.tick < last_display_rx)
+    return 0;
+  if (rebind_root_boot && (rebind_root_boot != timing.root_boot ||
+      rebind_root_epoch != timing.root_epoch || rebind_parent_boot != timing.parent_boot ||
+      rebind_capture_epoch != timing.parent_epoch))
+    return 0;
+  uint64_t end = MIN(timing.context_until,
+                     MIN(discipline_at + 5 * R2_CAPTURE_HZ, last_display_rx + R2_CAPTURE_HZ * 3 / 2));
+  return end > now.tick ? at + (end - now.tick) / 16 : 0;
 }
 #endif
 static void snapshot_publish(struct r2_capture now) {
@@ -1856,6 +1913,9 @@ static void snapshot_publish(struct r2_capture now) {
   status.service_until = valid && status.at <= UINT64_MAX - remaining / 16
                              ? status.at + remaining / 16
                              : 0;
+#if defined(R2_LORA) && !defined(R2_PC_PROFILE)
+  status.rc_display_hold_until = display_hold_until(now, status.at, acquisition[8]);
+#endif
   status.authority_until = status.service_until;
   status.source_eligible = false;
   status.peer_delivery_confirmed = lt_responses > 0;
@@ -2042,31 +2102,7 @@ static void owner(void *a, void *b, void *c) {
     lt_guard(now.tick, window);
     if(!publication_demand_poll(now.tick)||!advertising_withdraw(now.tick))continue;
     bool admitted = upstream_admitted(now.tick);
-    if (node && scanning && !lt_conn && lt_live(now.tick) && admitted && found &&
-        !creating && !sync) {
-      /* Public timeout units are10ms:2.5s RF supervision, independent of
-       * the unchanged500ms map expiry and bounded cold acquisition. */
-      struct bt_le_per_adv_sync_param q = {
-          .addr = parent, .sid = 12, .skip = 0, .timeout = 250};
-#if defined(R2_RC_DYNAMIC_FIXTURE)
-      extern uint8_t r2_rc7_fixture_sync_sid(uint64_t, uint8_t);
-      q.sid = r2_rc7_fixture_sync_sid(self_identity, q.sid);
-#endif
-      int rc = bt_le_per_adv_sync_create(&q, &sync);
-      /* Busy retries can run at the owner cadence. Retain evidence without
-       * flooding the journal or doing USB work in the radio owner. */
-      static uint64_t sync_error_due;
-      if(!rc||mono_us()>=sync_error_due){
-        r2_timing_event(R2_TIMING_SYNC_CREATE,rc,routes.node[parent_index].id,q.sid,q.timeout,0);
-        sync_error_due=mono_us()+1000000;
-      }
-      if (!rc) {
-        sync_sid = q.sid;
-        creating = true;
-        sync_started = mono_us();
-      } else if (rc != -EAGAIN && rc != -EBUSY)
-        check(false, "sync create");
-    }
+    sync_try_start(admitted && lt_live(now.tick));
 #ifdef R2_PC_PROFILE
     pc_management_scan(window);
 #else
@@ -2413,7 +2449,7 @@ int r2_service_configure(const struct r2_identity *id,
   sent_count = publication = rx = tx = restarts = wire_rejected = stale_tx =
       capture_epoch = 0;
   train = 1;
-  running = scanning = creating = parent_synced = found = parent_known =
+  running = scanning = creating = parent_synced = parent_known =
       phase_admitted = start_prepared = awaiting_first_tx = slot_selected =
           slot_change_requested = slot_scan_failed = slot_move_pending =
               holdover_expired = false;
@@ -2425,6 +2461,9 @@ int r2_service_configure(const struct r2_identity *id,
   delivery_packet_count=delivery_discipline_rx=0;
   delivery_source_seen=delivery_source_lost=false;
   parent_count0_at=0;
+#if defined(R2_LORA) && !defined(R2_PC_PROFILE)
+  last_display_rx=0;
+#endif
   memset(&delivery_capture_baseline,0,sizeof delivery_capture_baseline);
   reservation_max = prepare_max = window_max = holdover_expiries =
       holdover_recoveries = slot_requests = upstream_recoveries =
@@ -2437,7 +2476,7 @@ int r2_service_configure(const struct r2_identity *id,
   pa = NULL;
   sync = NULL;
   sync_sid = 12;
-  sync_started = 0;
+  sync_started = sync_retry_at = 0;
   sync_cancels = 0;
   sync_terms = sync_term_ms = sync_term_reason = 0;
   sync_close_error = 0;

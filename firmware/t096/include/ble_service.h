@@ -59,7 +59,9 @@ struct r2_service_status {
  uint64_t relay_request_until;
  uint64_t at,deadline,close_deadline,closed_at,follower_utc,service_until,root_boot;
  uint64_t source_frame_ns,time_sampled_us;
- uint64_t display_coarse_utc,display_coarse_at;bool display_coarse_valid;
+ uint64_t display_coarse_utc;
+ union {uint64_t display_coarse_at,rc_display_hold_until;};
+ bool display_coarse_valid;
  uint64_t hot_withdrawal_at;uint32_t hot_withdrawals,hot_withdrawal_reason;
  uint64_t role_until,standby_boot,pair_until,management_until,source_evidence;
  uint32_t pair_epoch,hot_refusal,record_age_us,record_age_max_us,rx_latency_max_us,backlog,rx_queue_peak;

@@ -6,10 +6,23 @@
 #include <string.h>
 #include <stdlib.h>
 
-static uint16_t zone(const char *name){
- for(unsigned i=1;i<256;i++)if(!strcmp(name,r2_tz_db_name((uint16_t)i)))return (uint16_t)i;
- assert(!"Missing test zone");return 0;
-}
+/* Append-only public IDs from tools/time_zones/zones.json. */
+enum {
+ TZ_ADAK=4,
+ TZ_ANCHORAGE=5,
+ TZ_LOS_ANGELES=42,
+ TZ_NEW_YORK=52,
+ TZ_PHOENIX=59,
+ TZ_PUERTO_RICO=99,
+ TZ_BERLIN=79,
+ TZ_DUBLIN=83,
+ TZ_HELSINKI=107,
+ TZ_LISBON=84,
+ TZ_LONDON=85,
+ TZ_GUAM=117,
+ TZ_HONOLULU=98,
+ TZ_PAGO_PAGO=118,
+};
 static void sentence(char *out,const char *body){
  unsigned checksum=0;for(const char *p=body;*p;p++)checksum^=(unsigned char)*p;
  int n=snprintf(out,128,"$%s*%02X",body,checksum);assert(n>0&&n<128);
@@ -48,17 +61,28 @@ static void position(void){
 }
 static void geographic(void){
  assert(r2_tz_db_geo(418800000,-876300000)==2);
- assert(r2_tz_db_geo(334500000,-1120700000)==zone("America/Phoenix"));
- assert(r2_tz_db_geo(476000000,-1223300000)==zone("America/Los_Angeles"));
- assert(r2_tz_db_geo(407100000,-740100000)==zone("America/New_York"));
+ assert(r2_tz_db_geo(334500000,-1120700000)==TZ_PHOENIX);
+ assert(r2_tz_db_geo(476000000,-1223300000)==TZ_LOS_ANGELES);
+ assert(r2_tz_db_geo(407100000,-740100000)==TZ_NEW_YORK);
  /* Public interior samples, not the private bench position. Preserve the
   * unresolved band instead of claiming the exact Florida civil boundary. */
  assert(r2_tz_db_geo(305000000,-875000000)==2);
  assert(r2_tz_db_geo(305000000,-865000000)==2);
  assert(r2_tz_db_geo(305000000,-855000000)==UINT16_MAX);
- assert(r2_tz_db_geo(275000000,-815000000)==zone("America/New_York"));
- assert(r2_tz_db_geo(515000000,-1200000)==zone("Europe/London"));
- assert(r2_tz_db_geo(533400000,-62600000)==zone("Europe/Dublin"));
+ assert(r2_tz_db_geo(275000000,-815000000)==TZ_NEW_YORK);
+ assert(r2_tz_db_geo(515000000,-1200000)==TZ_LONDON);
+ assert(r2_tz_db_geo(533400000,-62600000)==TZ_DUBLIN);
+ assert(r2_tz_db_geo(387166666,-91333333)==TZ_LISBON);
+ assert(r2_tz_db_geo(525000000,133666666)==TZ_BERLIN);
+ assert(r2_tz_db_geo(601666666,249666666)==TZ_HELSINKI);
+ assert(r2_tz_db_geo(213069444,-1578583333)==TZ_HONOLULU);
+ assert(r2_tz_db_geo(612180555,-1499002777)==TZ_ANCHORAGE);
+ assert(r2_tz_db_geo(518800000,-1766580555)==TZ_ADAK);
+ assert(r2_tz_db_geo(529000000,1732000000)==TZ_ADAK);
+ assert(r2_tz_db_geo(184683333,-661061111)==TZ_PUERTO_RICO);
+ assert(r2_tz_db_geo(134666666,1447500000)==TZ_GUAM);
+ assert(r2_tz_db_geo(-142666666,-1707000000)==TZ_PAGO_PAGO);
+ assert(r2_tz_db_geo(351666666,333666666)==UINT16_MAX); /* Cyprus split cell */
  assert(r2_tz_db_geo(386800000,-918000000)==2); /* negative longitude floors west */
  assert(!r2_tz_db_geo(-330000000,1510000000));
  assert(!r2_tz_db_geo(900000001,0));
@@ -84,7 +108,7 @@ static void selection(void){
  r2_tz_selector_step(&s,&p,240000000,utc,true);assert(s.hits==1&&s.selected==2);
  p.received_us=300000000;r2_tz_selector_step(&s,&p,300000000,utc,true);
  p.received_us=360000000;r2_tz_selector_step(&s,&p,360000000,utc,true);
- assert(s.selected==zone("America/Phoenix"));
+ assert(s.selected==TZ_PHOENIX);
  assert(!r2_tz_selector_value(&s,2,(struct r2_tz){0},360000000,utc,false).id);
  assert(!r2_tz_selector_value(&s,2,(struct r2_tz){0},360000000,UINT64_C(1956528000000000),true).id);
  t=r2_tz_selector_value(&s,0,(struct r2_tz){2,-300},360000000,0,false);assert(t.id==2&&t.offset_min==-300);
@@ -93,24 +117,30 @@ static void selection(void){
 }
 static void oracle(const char *path){
  FILE *f=fopen(path,"r");assert(f);unsigned id;unsigned long long utc;int offset;unsigned count=0;
- while(fscanf(f,"%u %llu %d",&id,&utc,&offset)==3){
+ char label[5];
+ while(fscanf(f,"%u %llu %d %4s",&id,&utc,&offset,label)==4){
   int16_t result=INT16_MIN;assert(r2_tz_db_offset((uint16_t)id,utc,&result));
   if(result!=offset){fprintf(stderr,"offset mismatch %u %llu %d != %d\n",id,utc,result,offset);abort();}
+  const char *actual=r2_tz_db_label((struct r2_tz){(uint16_t)id,result});
+  assert(actual&&!strcmp(actual,label));
   ++count;
  }
  assert(feof(f)&&count>200000);fclose(f);
  int16_t result;assert(!r2_tz_db_offset(2,UINT64_C(1767225599999999),&result));
  assert(!r2_tz_db_offset(2,UINT64_C(1956528000000000),&result));
  assert(!r2_tz_db_offset(65000,UINT64_C(1793275200000000),&result));
- printf("PASS %u generated-calendar daily/boundary comparisons in production C\n",count);
+ assert(r2_tz_db_known(TZ_NEW_YORK)&&!r2_tz_db_known(0)&&!r2_tz_db_known(65000));
+ assert(!r2_tz_db_label((struct r2_tz){65000,-300}));
+ assert(!r2_tz_db_label((struct r2_tz){52,-360}));
+ printf("PASS %u generated-calendar daily/boundary offset and label comparisons in production C\n",count);
 }
 static void geography_oracle(const char *path){
  FILE *f=fopen(path,"r");assert(f);int lat,lon;unsigned expected,count=0;
  while(fscanf(f,"%d %d %u",&lat,&lon,&expected)==3){
   assert(r2_tz_db_geo(lat,lon)==expected);++count;
  }
- assert(feof(f)&&count==97);fclose(f);
- puts("PASS all 97 pinned IANA principal-location classifications in production C");
+ assert(feof(f)&&count==118);fclose(f);
+ printf("PASS all %u pinned IANA principal-location classifications in production C\n",count);
 }
 int main(int argc,char **argv){
  position();geographic();selection();assert(argc==3);oracle(argv[1]);geography_oracle(argv[2]);

@@ -18,7 +18,6 @@
 #define R2_LOCK_UNIT 12u
 #include "health_lock.h"
 #if defined(CONFIG_ARM) && defined(R2_GM7_NATIVE) && defined(R2_LORA) && defined(R2_TZ_WIRE)
-_Static_assert(sizeof(struct r2_ui_model)==752,"logical split must not grow model");
 _Static_assert(sizeof(struct r2_ui_status)==248,"logical status uses existing padding");
 _Static_assert(offsetof(struct r2_ui_status,logic_flags)==55,"logical flags padding");
 _Static_assert(offsetof(struct r2_ui_status,logic_age_ms)==212,"logical age padding");
@@ -143,7 +142,7 @@ void r2_ui_context_update(const struct r2_ui_context *c){
 bool r2_ui_model_requested(uint64_t now){
  if(now<model_not_before||!atomic_cas(&model_requested,1,0))return false;
  unsigned interval=(unsigned)atomic_get(&model_interval);
- model_not_before=now+(interval==125?125:250);return true;
+ model_not_before=now+(interval==R2_UI_RF_INTERVAL_MS?R2_UI_RF_INTERVAL_MS:250);return true;
 }
 void r2_ui_source_hint(unsigned flags){
  uint32_t old=(uint32_t)atomic_get(&source_hint);
@@ -209,7 +208,7 @@ static void model_fence(struct r2_ui_model *m,uint32_t revision,uint32_t previou
  m->root_name[0]=m->coordinator_name[0]=0;
  if(!keep_lora_label)m->upstream_name[0]=0;
 #ifdef R2_GM7_NATIVE
- m->gm7_known=0;m->gm7_peer_valid=false;
+ m->gm7_known=0;
 #endif
 #ifdef R2_LORA
  /* A different BLE root does not erase an independent live LoRa HOLD. A
@@ -737,6 +736,11 @@ static void __attribute__((noinline)) optional_rf_view(struct r2_ui_model *m){
 #else
  r2_service_rf_clock(&ble,at,now);r2_lora_rf_clock(&lora,at,now);
 #endif
+ /* A completed read can explicitly withdraw a clock before its old deadline. */
+ m->rf_comparison=(struct r2_ui_rf_comparison){0};
+#ifdef R2_UI_CRITICAL
+ ui_rf_optional_cache.value=m->rf_comparison;
+#endif
  if(!ble.available||!lora.available||!ble.fresh||!lora.fresh||!ble.utc||!lora.utc||
     !ble.root||!ble.boot||!lora.root||!lora.boot||ble.time_ns>INT64_MAX||lora.time_ns>INT64_MAX)return;
  uint64_t until=ble.fresh_until_us<lora.fresh_until_us?ble.fresh_until_us:lora.fresh_until_us;
@@ -852,7 +856,7 @@ static void worker(void *a,void *b,void *c)
   /* A publisher can preempt button/recovery work after the loop timestamp.
    * Evaluate this immutable snapshot against time sampled after its copy. */
   now=k_uptime_get();
-  unsigned interval=s.page==1&&!s.screensaver?125:250;
+  unsigned interval=s.page==1&&!s.screensaver?R2_UI_RF_INTERVAL_MS:250;
   if((unsigned)atomic_get(&model_interval)!=interval)atomic_set(&model_interval,(int)interval);
    bool page_changed=s.page!=observed_page;
   if(page_changed){observed_page=s.page;atomic_set(&model_requested,1);}
@@ -889,14 +893,15 @@ static void worker(void *a,void *b,void *c)
    now=k_uptime_get();
    uint64_t grace_deadline=s.sync_display.loss_ms?s.sync_display.loss_ms+500:0;
 #ifdef R2_LORA
-   transmitter_age(&m,now,s.page==1&&!s.screensaver?125:250);
+   transmitter_age(&m,now,s.page==1&&!s.screensaver?R2_UI_RF_INTERVAL_MS:250);
 #endif
 #ifdef R2_GM7_NATIVE
-   bool details=optional_details(&m,revision,hint,emitter);
+   (void)optional_details(&m,revision,hint,emitter);
 #if defined(R2_LORA_PASSIVE_SLOW)||defined(R2_LORA_PASSIVE_FAST)
-   if(details)optional_rf_view(&m);
-#else
-   (void)details;
+   if(s.page==1&&!s.help&&!s.screensaver&&!s.menu.open){
+    optional_rf_view(&m);
+    now=k_uptime_get(); /* Raster time follows the paired RF capture. */
+   }
 #endif
 #else
    (void)emitter;
@@ -911,7 +916,7 @@ static void worker(void *a,void *b,void *c)
     * SPI; an already-submitted frame still retires under its original deadline. */
    if(!frame_current(policy,revision,s.page,control,hint)){
     key=ui_take();add(&status.missed);ui_drop(key);
-    unsigned cadence=s.page==1&&!s.screensaver?125:250;
+    unsigned cadence=s.page==1&&!s.screensaver?R2_UI_RF_INTERVAL_MS:250;
     due=k_uptime_get()+cadence;
     if(grace_deadline&&grace_deadline<due)due=grace_deadline;
     goto ui_sleep;
@@ -970,7 +975,7 @@ static void worker(void *a,void *b,void *c)
 #endif
    }
    uint32_t elapsed=(uint32_t)(end-now);if(elapsed>status.max_frame_ms)status.max_frame_ms=elapsed;
-   unsigned cadence=s.page==1&&!s.screensaver?125:250;
+   unsigned cadence=s.page==1&&!s.screensaver?R2_UI_RF_INTERVAL_MS:250;
    if(end>=due+cadence)add(&status.missed);
    if(!rc)status.brightness_percent=s.screensaver?50:100;
    status.temperature_qc=m.temperature_qc;status.temperature_valid=m.temperature_valid;

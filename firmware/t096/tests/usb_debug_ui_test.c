@@ -22,17 +22,17 @@ int main(int argc,char **argv){assert(argc==2);
   assert(!actual_saver(page,300000,true,false,false,true));
  }
  struct r2_ui_model m={.sampled_ms=1000,.platform_ready=true,.unit="TC-01"};
- struct r2_ui_status s={.page=4};r2_ui_render(fb,&m,&s,1000);assert(samples==0);
+ struct r2_ui_status s={.page=R2_UI_SYSTEM_PAGE};r2_ui_render(fb,&m,&s,1000);assert(samples==0);
  char uptime[16];r2_ui_uptime_text(uptime,1000);text_at(5,35,uptime);
  text_at(5,63,r2_ui_reset_text(m.reset_kind));
  char path[1024];snprintf(path,sizeof path,"%s/system-normal.ppm",argv[1]);FILE *f=fopen(path,"wb");assert(f);fprintf(f,"P6\n80 160\n255\n");
  uint8_t rgb[R2_UI_BYTES];assert(r2_ui_expand_rgb565(rgb,sizeof rgb,fb,sizeof fb));
  for(unsigned i=0;i<sizeof rgb;i+=2){unsigned p=((unsigned)rgb[i]<<8)|rgb[i+1];fputc((p>>11)*255/31,f);fputc(((p>>5)&63)*255/63,f);fputc((p&31)*255/31,f);}assert(!fclose(f));
- /* The normal front, RF, TX, help/menu and clock-quality paths do not add
+ /* The normal front, RF, TX, help/menu and precision paths do not add
   * observation work. Physical System access changes no timing model. */
  struct r2_ui_model before=m;
- for(unsigned page=0;page<R2_UI_PAGES;page++)if(page!=4){s.page=page;r2_ui_render(fb,&m,&s,1000);assert(samples==0);}
- s.page=4;s.menu.open=true;r2_ui_render(fb,&m,&s,1000);assert(samples==0);
+ for(unsigned page=0;page<R2_UI_PAGES;page++)if(page!=R2_UI_SYSTEM_PAGE){s.page=page;r2_ui_render(fb,&m,&s,1000);assert(samples==0);}
+ s.page=R2_UI_SYSTEM_PAGE;s.menu.open=true;r2_ui_render(fb,&m,&s,1000);assert(samples==0);
  s.menu.open=false;s.help=true;r2_ui_render(fb,&m,&s,1000);assert(samples==0);
  assert(!memcmp(&before,&m,sizeof m));
  puts("PASS normal System, ordinary saver on every page, no UI USB MMIO or model mutation");return 0;

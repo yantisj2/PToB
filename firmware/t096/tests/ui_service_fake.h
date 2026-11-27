@@ -176,7 +176,7 @@ static void k_sleep(unsigned ms){
   r2_ui_publish(&m);
   if(mode==39&&fake_now>=14000&&fake_now<14020)(void)r2_ui_page(R2_UI_SHADOW_PAGE);
   if(mode==36&&fake_now>=14000&&fake_now<14020)(void)r2_ui_page(3);
-  if(mode==41&&fake_now>=300700&&fake_now<300720)(void)r2_ui_page(4);
+  if(mode==41&&fake_now>=300700&&fake_now<300720)(void)r2_ui_page(R2_UI_SYSTEM_PAGE);
   if(mode==25&&fake_now>=300700&&fake_now<300720)(void)r2_ui_page(R2_UI_SHADOW_PAGE);
   /* Mode 25 needs three post-warmup PPS records, each delivered 800 ms late
    * and consumed on the next 250 ms observer poll, before the stop fence. */

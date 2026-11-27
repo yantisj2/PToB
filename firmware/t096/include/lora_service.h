@@ -6,6 +6,8 @@
 /* This is deliberately independent of normal source/precision/USB owners. */
 enum r2_lora_tx_wait {R2_LORA_TX_READY,R2_LORA_TX_PROFILE,R2_LORA_TX_BLOCKED,
  R2_LORA_TX_CAP,R2_LORA_TX_FAULT};
+/* Passive RX uses the wire3 lp_kind, or UNKNOWN for a CRC-valid foreign payload. */
+#define R2_LORA_ACTIVITY_UNKNOWN 5u
 struct r2_lora_view {
  /* Presentation metadata; tz_observed means original observed META lifetime,
   * with no independently bounded source-age or timing/export permission. */

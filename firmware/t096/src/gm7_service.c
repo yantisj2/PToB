@@ -631,7 +631,7 @@ static bool results(struct gm7_bridge *current) {
         else
           reservation_note(RESERVE_COMPLETE, 0, false);
       }
-      r2_ble_timing_lamps(true, false, b.kernel_hi);
+      r2_ble_note_lamp(R2_LAMP_GM,true,b.kernel_hi);
     } else {
       gm7_scheduler_abort(&scheduler, result.slot, result.ticket, b.hf);
       if (result.slot == GM7_PRIMARY)
@@ -845,8 +845,10 @@ static __attribute__((noinline)) void receive(struct gm7_bridge b, uint64_t utc,
 #ifdef R2_LORA_PASSIVE_SLOW
     if(was_serving&&!owner.serving)r2_lora_gm_admission(false,0,false,0,0);
 #endif
-    if (!received)
+    if (!received){
       management_count(&management_accepted);
+      r2_ble_note_lamp(R2_LAMP_GM,false,b.kernel_hi);
+    }
 #ifdef R2_TZ_WIRE
     observe_coarse_tz(&packet, received, b.kernel_hi);
 #endif
@@ -2147,8 +2149,7 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   uint64_t now = kernel_now();
   (void)k_mutex_lock(&lock, K_FOREVER);
   m->gm7_owner = true;
-  m->gm7_peer_valid=m->gm7_peer_current=m->gm7_peer_fresh=
-      m->gm7_peer_eligible_claim=false;
+
   m->gm7_known = diagnostic.known;
   if (diagnostic.flags & 2u)
     m->gm7_known |= R2_UI_GM7_OWNER_FAULT;
@@ -2307,30 +2308,7 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->face_rms_ns = face_rms;
 }
 static bool ui_details_copy(struct r2_ui_model *m,const struct r2_service_status *s,bool try_only,r2_ui_read_boundary_fn boundary,void *context){
-  uint64_t now=kernel_now();
-  if(try_only){if(k_mutex_lock(&lock,K_NO_WAIT))return false;}
- else (void)k_mutex_lock(&lock,K_FOREVER);
-  m->gm7_peer_valid=m->gm7_peer_current=m->gm7_peer_fresh=m->gm7_peer_eligible_claim=false;
-  unsigned selected = (unsigned)((now / 4000000) % GM7_PEERS);
-  for (unsigned scan = 0; scan < GM7_PEERS; scan++) {
-    unsigned i = (selected + scan) % GM7_PEERS;
-    if (peer_display[i].valid && now < peer_display[i].report.until) {
-      m->gm7_peer_id = peer_display[i].identity;
-      m->gm7_peer_role = peer_display[i].report.role;
-      m->gm7_peer_known = peer_display[i].report.known;
-      m->gm7_peer_hot_ms = peer_display[i].report.hot_ms;
-      m->gm7_peer_active_ms = peer_display[i].report.active_ms;
-      m->gm7_peer_pps_ms = peer_display[i].report.pps_ms;
-      m->gm7_peer_valid = true;
-      m->gm7_peer_current = peer_display[i].current;
-      m->gm7_peer_fresh = !!(peer_display[i].state&PEER_FRESH);
-      m->gm7_peer_eligible_claim = !!(peer_display[i].state&PEER_ELIGIBLE_CLAIM);
-      break;
-    }
-  }
-  if(boundary)(void)boundary(context,R2_UI_READ_GM,false);
- (void)k_mutex_unlock(&lock);
- if(boundary&&!boundary(context,R2_UI_READ_GM,true))return false;
+  (void)try_only;(void)boundary;(void)context; /* Names use the supplied snapshot. */
   unsigned labels[3] = {s->root, s->root, s->coordinator};
   char *names[3] = {m->root_name, m->upstream_name, m->coordinator_name};
   for (unsigned j = 0; j < 3; j++) {

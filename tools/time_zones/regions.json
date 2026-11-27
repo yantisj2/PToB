@@ -3,7 +3,7 @@
   "country_clip": [
     -32,
     26,
-    32,
+    37,
     72
   ],
   "country_parts": {
@@ -70,33 +70,54 @@
   "country_property": "ADM0_A3",
   "country_zones": {
     "AND": "Europe/Andorra",
+    "ASM": "Pacific/Pago_Pago",
     "AUT": "Europe/Vienna",
     "BEL": "Europe/Brussels",
+    "BGR": "Europe/Sofia",
     "BLZ": "America/Belize",
     "CHE": "Europe/Zurich",
     "CRI": "America/Costa_Rica",
+    "CYN": "Asia/Famagusta",
+    "CYP": "Asia/Nicosia",
+    "CZE": "Europe/Prague",
     "DEU": "Europe/Berlin",
     "DNK": "Europe/Copenhagen",
     "ESP": "Europe/Madrid",
+    "EST": "Europe/Tallinn",
+    "FIN": "Europe/Helsinki",
     "FRA": "Europe/Paris",
     "GBR": "Europe/London",
+    "GRC": "Europe/Athens",
     "GTM": "America/Guatemala",
+    "GUM": "Pacific/Guam",
     "HND": "America/Tegucigalpa",
+    "HRV": "Europe/Zagreb",
+    "HUN": "Europe/Budapest",
     "IRL": "Europe/Dublin",
     "ISL": "Atlantic/Reykjavik",
     "ITA": "Europe/Rome",
     "LIE": "Europe/Vaduz",
+    "LTU": "Europe/Vilnius",
     "LUX": "Europe/Luxembourg",
+    "LVA": "Europe/Riga",
     "MCO": "Europe/Monaco",
+    "MLT": "Europe/Malta",
+    "MNP": "Pacific/Saipan",
     "NIC": "America/Managua",
     "NLD": "Europe/Amsterdam",
     "NOR": "Europe/Oslo",
     "PAN": "America/Panama",
+    "POL": "Europe/Warsaw",
+    "PRI": "America/Puerto_Rico",
     "PRT": "Europe/Lisbon",
+    "ROU": "Europe/Bucharest",
     "SLV": "America/El_Salvador",
     "SMR": "Europe/San_Marino",
+    "SVK": "Europe/Bratislava",
+    "SVN": "Europe/Ljubljana",
     "SWE": "Europe/Stockholm",
-    "VAT": "Europe/Vatican"
+    "VAT": "Europe/Vatican",
+    "VIR": "America/St_Thomas"
   },
   "license": "CC-BY-4.0",
   "notes": [
@@ -106,6 +127,7 @@
     "Canada: split provinces use only documented interior cuts; small Saskatchewan exceptions explicitly excluded.",
     "Mexico: border municipalities and Nayarit split unresolved outside conservative interior cuts.",
     "European overseas territory excluded outside the Europe/Atlantic crop. Ceuta and Melilla excluded by the Spain mainland clip.",
+    "Alaska preserves the Anchorage interior cuts and includes the Aleutians west of 169°30′ W on both sides of the antimeridian, following 49 CFR 71.12. Other Alaska subdivisions remain unresolved.",
     "Only positive-area cell intersections count; zero-area polygon touches do not claim land in the half-open cell.",
     "Indiana resolves only the northwest interior cut west of86.9W and north of41N, allowing the Chicago cell; remainder ambiguous.",
     "Florida resolves the western Panhandle west of86W as Central and the existing interior east of85W as Eastern. The intervening band stays ambiguous. These conservative authored cuts follow the separation described by 49 CFR71.5(f), checked2026-10-29: https://www.ecfr.gov/current/title-49/subtitle-A/part-71/section-71.5 . They do not encode the river, waterway or county boundary."
@@ -364,21 +386,16 @@
       "zone": "America/Mexico_City"
     },
     "US-AK": {
-      "include_boxes": [
-        [
-          -153,
-          59,
-          -147,
-          63
-        ],
-        [
-          -150,
-          63,
-          -144,
-          67
-        ]
-      ],
-      "zone": "America/Anchorage"
+      "parts": [
+        {
+          "include_boxes": [[-153, 59, -147, 63], [-150, 63, -144, 67]],
+          "zone": "America/Anchorage"
+        },
+        {
+          "include_boxes": [[-180, 49, -169.5, 55], [170, 49, 180, 55]],
+          "zone": "America/Adak"
+        }
+      ]
     },
     "US-AL": {
       "zone": "America/Chicago"
@@ -642,6 +659,7 @@
     "CAN",
     "MEX"
   ],
+  "unclipped_countries": ["ASM", "BLZ", "CRI", "GTM", "GUM", "HND", "MNP", "NIC", "PAN", "PRI", "SLV", "VIR"],
   "whole_unresolved": [
     "US-MI",
     "US-KY",

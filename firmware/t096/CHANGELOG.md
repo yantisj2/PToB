@@ -18,6 +18,52 @@
   Keep the production shadow assertions and require both page commands to run.
   These fixture corrections do not establish hardware acceptance.
 
+## 0.15.370 — RF activity and receiver clock comparison
+
+- Remove the GM Peer and Clock Quality screens. Page 2 shows recent BLE and
+  LoRa protocol activity at a nominal 60 ms refresh interval.
+- Compare the independent clocks on receive-only RCs. Evaluate the paired
+  capture at render time and expire both fields at the earlier source deadline.
+
+## 0.15.369 — Retain RC display through empty BLE carriers
+
+- Track the last replay-checked physical BLE packet on the admitted path for
+  short display continuity. A carrier without a correction can confirm that
+  the stream is still present. It cannot advance the five-second display limit
+  from the last usable correction or renew live timing.
+
+## 0.15.368 — RC continuity during brief correction gaps
+
+- Keep the existing BLE HOLD display selected for brief gaps when the same
+  admitted BLE periodic stream is still delivering correction-bearing packets.
+  End the preference on source change, admission or RX expiry, or five seconds
+  without a usable correction. HOLD is display-only; live clock, precision,
+  downstream relay and USB validity retain their original deadlines.
+
+## 0.15.367 — RC BLE takeover and recovery
+
+- Select fresh, authenticated BLE time immediately in RC. The fixed500
+  return dwell applies to GM only. LoRa RX stays on and retains its fit for
+  fallback. A pending LoRa display or PPS witness cannot override live BLE.
+- Start periodic synchronization from the admitted parent address and SID.
+  Drop timing-only reports from the management queue and retry transient
+  controller refusal with a short backoff while admission is live.
+- Fence late ATT results at connection teardown and the original admission
+  deadline so they cannot reopen the exchange or admit stale timing.
+
+## 0.15.366 — US and EU time zone display
+
+- Display the pinned seasonal zone abbreviation on the clock face and analog
+  screensaver, including the critical clock update path. The label follows the
+  effective zone ID and displayed offset.
+- Embed calendars for the major US and EU zones and extend automatic selection
+  to EU member states and selected US territories. European cells use half-degree
+  resolution. Ambiguous locations can use the manual-zone override.
+- Store IANA names in the build-time manifest and pack the firmware's offset
+  transitions and label references for the passive LoRa app partition.
+- Save 656 bytes of writable PPS session state with exact packed histogram
+  counts, retaining every bin, the full sample range and the current RAM gates.
+
 ## 0.15.364 — Earlier GM grant renewal
 
 - Renew the GM's signed GR3 timing grant when 750 ms or less remain and the

@@ -4,6 +4,7 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Original pre-Zephyr watch/RF drawing, with an R2-only state adapter. */
 #include "ui.h"
+#include "rf_activity.h"
 #ifdef R2_TZ_AUTO
 #include "time_zone_config.h"
 #endif
@@ -398,12 +399,14 @@ bool r2_ui_lora_primary(const struct r2_ui_model *m,uint64_t now){
  bool explicit_lora=m->ble_rx_supported&&!m->ble_rx_requested&&v->requested&&!v->transmitter;
  if(!lora_watch_selected(m))return explicit_lora;
  if(explicit_lora)return true;
+ bool ble_current=r2_ui_ble_current(m,now);
  bool ble_present=now>=m->sampled_ms&&now-m->sampled_ms<=2500&&m->platform_ready&&
   !m->profile_switching&&m->ble_active&&(!m->ble_rx_supported||m->ble_rx_requested)&&
-  (r2_ui_ble_current(m,now)||m->sync_attempt);
+  (ble_current||m->sync_attempt);
+ if(ble_present&&ble_current&&m->profile_rc&&m->clock.valid&&!m->ble_local_holdover)return false;
  /* A retained estimate is still useful on the independent RF page, but may
-  * not replace a live BLE acquisition screen. Existing qualified fallback
-  * and its owner's return dwell are unchanged. */
+  * not replace a live BLE acquisition screen. Qualified LoRa can cover
+  * acquisition while the RC has no live BLE clock. */
  bool qualified=v->time_valid&&v->quality_known&&!v->display_held&&
   !v->display_acquiring&&lora_input_current(m,now);
 #if defined(R2_LORA_PASSIVE_SLOW)||defined(R2_LORA_PASSIVE_FAST)
@@ -635,7 +638,7 @@ struct r2_tz r2_ui_display_zone(const struct r2_ui_model *m,uint64_t now,int64_t
  }
  if(!r2_tz_valid(value))return r2_tz_unknown();
 #ifdef R2_TZ_AUTO
- if(!strcmp(r2_tz_db_name(value.id),"Unknown"))*flags|=R2_UI_TZ_FOREIGN;
+ if(!r2_tz_db_known(value.id))*flags|=R2_UI_TZ_FOREIGN;
  else if(R2_TZ_MODE!=R2_TZ_MANUAL_OFFSET){
   *flags|=R2_UI_TZ_CALENDAR;
   /* Keep identity for diagnostics when its calendar cannot safely convert. */
@@ -646,14 +649,22 @@ struct r2_tz r2_ui_display_zone(const struct r2_ui_model *m,uint64_t now,int64_t
  if(r2_tz_local_us(value,utc,&local))*flags|=R2_UI_TZ_LOCAL_VALID;
  return value;
 }
+static const char *clock_zone_label(struct r2_tz tz){
+#ifdef R2_TZ_AUTO
+ const char *label=r2_tz_db_label(tz);
+ if(label)return label;
+#else
+ if(tz.id==1)return "UTC";
+ if(tz.id==2&&tz.offset_min==-300)return "CDT";
+ if(tz.id==2&&tz.offset_min==-360)return "CST";
+#endif
+ return "LOC";
+}
 /* The model, USB and every timing owner retain UTC. */
 const char *r2_ui_clock_zone(const struct r2_ui_model *m,uint64_t now,int64_t utc,int64_t *shown){
  *shown=utc;uint8_t flags;struct r2_tz tz=r2_ui_display_zone(m,now,utc,&flags);
  if(!(flags&R2_UI_TZ_LOCAL_VALID)||!r2_tz_local_us(tz,utc,shown))return "UTC";
- if(tz.id==1)return "UTC";
- if(tz.id==2&&tz.offset_min==-300)return "CDT";
- if(tz.id==2&&tz.offset_min==-360)return "CST";
- return "LOC";
+ return clock_zone_label(tz);
 }
 #endif
 static bool sync_display_context(const struct r2_ui_model *m,uint64_t now){
@@ -707,10 +718,9 @@ static void shadow_value(char out[16],uint32_t ns,bool valid){
 void r2_ui_rf_lamps(uint8_t out[8],const struct r2_ui_model *m,uint64_t now)
 {
  memset(out,0,8);
- /* Alternate125ms ON/OFF frames: continuous traffic must visibly flash4Hz.
-  * The activity latch still comes solely from observed packet events. */
- if(m->ble_active&&now>=m->sampled_ms&&now-m->sampled_ms<250&&!(now/125%2))
-  memcpy(out,m->lamps,8);
+ /* Show the transport latch in every fresh frame, including isolated events. */
+ if(m->ble_active&&now>=m->sampled_ms&&now-m->sampled_ms<250)
+  for(unsigned i=0;i<8;i++)out[i]=m->lamps[i]&R2_RF_DIRECTION_MASK;
 }
 #define snprintf raster_snprintf
 
@@ -873,19 +883,19 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
  if(lora_time)lora_at(m,now,lora_observed?m->lora.display_until_us:(m->lora.display_held||m->lora.display_acquiring)?m->lora.display_until_us:m->lora.until_us,&lora_utc);
  s->rf_sources.lora=(ui_rf_source_t){.available=lora_time,.fresh=lora_fresh,.utc=true,.second=(uint32_t)(lora_utc/1000000)};
  const struct r2_ui_rf_comparison *comparison=&m->rf_comparison;
- bool compare=model_fresh&&ble_rf&&lora_time&&lora_fresh&&now<=UINT64_MAX/1000&&
-  now*1000>=comparison->sampled_us&&now*1000<comparison->until_us;
+ bool compare=model_fresh&&ble_rf&&lora_time&&lora_fresh&&now>=comparison->sampled_us/1000&&
+  now<comparison->until_us/1000;
  s->rf_sources.delta_valid=compare&&(comparison->flags&R2_UI_RF_DELTA);
  s->rf_sources.drift_valid=s->rf_sources.delta_valid&&(comparison->flags&R2_UI_RF_RATE);
  s->rf_sources.delta_ns=comparison->delta_ns;s->rf_sources.drift_ppb=comparison->drift_ppb;
  s->native_rf_comparison_estimated=s->rf_sources.delta_valid&&(comparison->flags&R2_UI_RF_ESTIMATE);
- if(s->lora_active&&s->lora_enabled&&m->lora.activity_age_ms<250&&now>=m->sampled_ms&&now-m->sampled_ms<250-m->lora.activity_age_ms&&!(now/125%2)
+ if(s->lora_active&&s->lora_enabled&&m->lora.activity_age_ms<250&&now>=m->sampled_ms&&now-m->sampled_ms<250-m->lora.activity_age_ms
 #if defined(R2_LORA_PASSIVE_SLOW)||defined(R2_LORA_PASSIVE_FAST)
-    &&(m->lora.activity_kind==1||m->lora.activity_kind==3)
+    &&m->lora.activity_kind>=1&&m->lora.activity_kind<=R2_LORA_ACTIVITY_UNKNOWN
 #endif
    ){
 #if defined(R2_LORA_PASSIVE_SLOW)||defined(R2_LORA_PASSIVE_FAST)
-  unsigned kind=m->lora.activity_kind==1?UI_RF_TIME:UI_RF_OTHER;
+  unsigned kind=m->lora.activity_kind-1;
 #else
   unsigned kind=m->lora.activity_kind==1?UI_RF_TIME:UI_RF_PPS;
 #endif
@@ -895,6 +905,9 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
  /* Transport activity remains visible while time/map qualification is absent.
   * A stalled model cannot keep lamps on; no time authority is inferred. */
  r2_ui_rf_lamps(s->rf_lamps[UI_RF_BLE],m,now);
+ if(now>=m->sampled_ms&&now-m->sampled_ms<R2_RF_NEW_PACKET_US/1000)
+  for(unsigned i=0;i<8;i++)
+   if(s->rf_lamps[UI_RF_BLE][i])s->rf_lamps[UI_RF_BLE][i]|=m->lamps[i]&R2_RF_NEW_PACKET;
 
  return true;
 }
@@ -1079,23 +1092,7 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
   else if(v->samples<100000&&v->skipped<100)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"N%u S%u",v->samples,v->skipped));else R2_UI_BOOL_CALL(snprintf(text,sizeof text,"N %u",v->samples));
   R2_UI_BOOL_CALL(row_label4(fb,150,text,C_DIM));return true;
  }
-#ifdef R2_GM7_NATIVE
- if(m->gm7_owner&&!m->profile_rc&&!status->help&&status->page==5){
-  char value[25],peer[25];R2_UI_BOOL_CALL(round_panel(fb,1,1,78,13,C_PANEL,C_BEZEL));R2_UI_BOOL_CALL(row_label5(fb,4,"GM PEER",C_WHITE));
-  R2_UI_OPTIONAL_CALL(r2_ui_identity_name(peer,m->gm7_peer_valid?m->gm7_peer_id:0,NULL));R2_UI_BOOL_CALL(row_label3(fb,23,peer,C_WHITE));
-  R2_UI_BOOL_CALL(row_label3(fb,40,!m->gm7_peer_valid?"NO REPORT":m->gm7_peer_current?"CURRENT SCOPE":m->gm7_peer_role==255?(m->gm7_peer_fresh?"FRESH CTRL":"HEARD ONLY"):"HISTORY",C_DIM));
-  const char *roles[]={"STANDBY","ACTIVE","PREPARING","HOT","RC"};
-  R2_UI_BOOL_CALL(row_label3(fb,57,m->gm7_peer_valid&&m->gm7_peer_role<5?roles[m->gm7_peer_role]:m->gm7_peer_valid?(m->gm7_peer_eligible_claim?"CLAIM ELIG":"UNQUALIFIED"):"ROLE --",m->gm7_peer_current?C_GREEN:C_AMBER));
-  uint32_t durations[3]={m->gm7_peer_hot_ms,m->gm7_peer_active_ms,m->gm7_peer_pps_ms};const char *names[3]={"HOT","ACTIVE","PPS"};
-  for(unsigned i=0;i<3;i++){
-   bool known=m->gm7_peer_valid&&(m->gm7_peer_known&(1u<<i))&&durations[i]!=UINT32_MAX;
-   if(known){uint32_t seconds=durations[i]/1000;if(seconds/60>9999)R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%s >9999m",names[i]));else R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%s %02u:%02u",names[i],seconds/60,seconds%60));}else R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%s --",names[i]));
-   R2_UI_BOOL_CALL(active_hold_label(fb,78+17*i,value));
-  }
-  R2_UI_BOOL_CALL(row_label3(fb,136,"AT SAMPLE",C_DIM));R2_UI_BOOL_CALL(row_label3(fb,149,"NO AUTHORITY",C_DIM));return true;
- }
-#endif
- if(status->help||status->page==5){
+ if(status->help){
   if(status->page==1){R2_UI_BOOL_CALL(rf_live(fb,&s));return true;}
   R2_UI_BOOL_CALL(watch_panel(fb,1,13));R2_UI_BOOL_CALL(row_label7(fb,4,"CLOCK KEY",C_WHITE));
   R2_UI_BOOL_CALL(row_label5(fb,24,"PRESS: NEXT",C_WHITE));R2_UI_BOOL_CALL(row_label5(fb,40,"HOLD: MENU",C_WHITE));
@@ -1203,29 +1200,6 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
   else R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"%s",why));
   R2_UI_BOOL_CALL(row_label4(fb,141,value,C_DIM));return true;
  }
- if(status->page==3){
-  char value[24];
-  R2_UI_BOOL_CALL(round_panel(fb,1,1,78,13,C_PANEL,C_BEZEL));R2_UI_BOOL_CALL(label(fb,2,4,"CLOCK QUALITY",1,C_WHITE));
-  R2_UI_BOOL_CALL(row_label3(fb,20,!fresh?"STATE STALE":m->clock.fix_active?"GPS FIX":"GPS NO FIX",fresh&&m->clock.fix_active?C_GREEN:C_AMBER));
-  R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"SV USED %u",fresh?m->clock.sats_used:0));R2_UI_BOOL_CALL(row_label3(fb,33,value,C_WHITE));
-  R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"RMC %c MODE %c",fresh&&m->clock.rmc_status?m->clock.rmc_status:'-',fresh&&m->clock.rmc_mode?m->clock.rmc_mode:'-'));R2_UI_BOOL_CALL(row_label3(fb,46,value,C_DIM));
-  if(fresh&&m->clock.gps_age_us>=0&&m->clock.gps_age_us<10000000)R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"GPS %ums",age_ms(m->clock.gps_age_us)));else R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"GPS STALE"));
-  R2_UI_BOOL_CALL(row_label3(fb,63,value,C_WHITE));
-  R2_UI_BOOL_CALL(row_label3(fb,76,gps_pps_live(m,fresh)?"PPS LIVE":"PPS WAIT",gps_pps_live(m,fresh)?C_GREEN:C_AMBER));
-  int64_t pps_age=m->pps_precision.epoch?m->pps_precision.age_us:m->clock.pps_age_us;
-  if(fresh&&pps_age>=0&&pps_age<10000000)R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"PPS %ums",age_ms(pps_age)));else R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"PPS STALE"));
-  R2_UI_BOOL_CALL(row_label3(fb,89,value,C_WHITE));
-  if(!fresh)R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"SOURCE --"));
-  else if(m->profile_rc||!m->gm_capable)R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"SOURCE OFF"));
-  else if(m->source_eligible)R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"SOURCE READY"));
-  else if(m->clock.fix_active&&gps_pps_live(m,fresh))R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"DWELL %us",(m->admission_ms+999)/1000));
-  else R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"SOURCE WAIT"));
-  R2_UI_BOOL_CALL(row_label3(fb,107,value,fresh&&m->source_eligible?C_GREEN:C_AMBER));
-  if(hot_current(m,now))R2_UI_OPTIONAL_CALL(hold_text(value,"HOT",status->holds.hot_since,now));else R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%s",hot_title(m,fresh,false)));
-  R2_UI_BOOL_CALL(row_label3(fb,120,value,hot_current(m,now)?C_GREEN:C_AMBER));
-  R2_UI_BOOL_CALL(row_label3(fb,133,hot_reason(m,fresh,s.native_hot_standby),C_DIM));
-  R2_UI_BOOL_CALL(row_label3(fb,149,"UTC ACC --",C_DIM));return true;
- }
  R2_UI_BOOL_CALL(watch_panel(fb,1,13));R2_UI_BOOL_CALL(row_label7(fb,4,"SYSTEM",C_WHITE));
  char text[16];R2_UI_BOOL_CALL(row_label5(fb,23,"UPTIME",C_DIM));
  R2_UI_OPTIONAL_CALL(r2_ui_uptime_text(text,now));R2_UI_BOOL_CALL(row_label5(fb,35,text,C_WHITE));
@@ -1277,10 +1251,7 @@ static const char *tile_zone(const struct r2_ui_zone_cache *c,const struct r2_ui
     (uint64_t)utc>=c->until_us||
     (!(c->flags&R2_UI_TZ_CALENDAR)&&value.offset_min!=c->zone.offset_min)||
     !r2_tz_local_us(c->zone,utc,shown))return "UTC";
- if(c->zone.id==1)return "UTC";
- if(c->zone.id==2&&c->zone.offset_min==-300)return "CDT";
- if(c->zone.id==2&&c->zone.offset_min==-360)return "CST";
- return "LOC";
+ return clock_zone_label(c->zone);
 #else
  (void)c;(void)m;(void)now;return "UTC";
 #endif

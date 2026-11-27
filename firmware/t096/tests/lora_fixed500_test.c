@@ -189,12 +189,12 @@ int main(int argc,char **argv){
   queued=(struct r2_lora_hw_event){.tick=now_us*16,.capture_epoch=7,.generation=generation+1,.kind=R2_LORA_HW_RX_DONE,.length=1};have_event=true;step();
   r2_lora_view(&v);assert(!v.activity_kind&&v.activity_age_ms==UINT32_MAX);
   queued.generation=generation;queued.tick=now_us*16;have_event=true;step();
-  report(now_us);r2_lora_view(&v);assert(v.activity_kind==3&&v.activity_age_ms<10);
+  report(now_us);r2_lora_view(&v);assert(v.activity_kind==R2_LORA_ACTIVITY_UNKNOWN&&v.activity_age_ms<10);
   uint64_t decoded=now_us;now_us+=500000;report(now_us);r2_lora_view(&v);assert(v.activity_age_ms>=500);
   now_us+=500000;report(now_us);r2_lora_view(&v);assert(v.activity_age_ms>=1000);
   now_us=decoded-10000;r2_lora_view(&v);assert(v.activity_age_ms==UINT32_MAX);
   now_us=((uint64_t)UINT32_MAX+50)*1000;queued.tick=now_us*16;have_event=true;step();
-  report(now_us);now_us+=400000;r2_lora_view(&v);assert(v.activity_kind==3&&v.activity_age_ms>=400&&v.activity_age_ms<410);
+  report(now_us);now_us+=400000;r2_lora_view(&v);assert(v.activity_kind==R2_LORA_ACTIVITY_UNKNOWN&&v.activity_age_ms>=400&&v.activity_age_ms<410);
   puts("PASS idle/invalid generation never pulse; decoded unknown pulses once, ages across reports, rollback and49day boundary");return 0;
  }
  if(mode==20||mode==21||mode==22){
@@ -434,7 +434,7 @@ int main(int argc,char **argv){
  struct lp_packet m={.kind=LP_META,.schedule=LP_SCHEDULE,.serial=1,.time_valid=true,.has_pair=true,.delay_10ms=600,.utc_ns=UINT64_C(1000000000000),.tz={0,INT16_MIN},
   .scope={.emitter=1,.boot=2,.root=1,.root_boot=2,.epoch=1,.stream=1,.seed=17,.kind=1}};
  rx(&m,10000000,10700000);assert(role.rx.cached&&!role.rx.hint);
- report(now_us);assert(published.context_known&&published.activity_kind==1&&published.activity_age_ms<10&&published.rx_age_ms==UINT32_MAX);
+ report(now_us);assert(published.context_known&&published.activity_kind==LP_META&&published.activity_age_ms<10&&published.rx_age_ms==UINT32_MAX);
  assert(role.rx.observed_deadline_us==10000000-787456+LP_LEASE_US);
  if(mode==31){
   for(unsigned i=0;i<3;i++){
@@ -542,36 +542,28 @@ int main(int argc,char **argv){
   printf("PASS %s independent qualified then observer LoRa time while BLE preferred; no primary/witness takeover, actual span and original physical expiry\n",mode==24?"RC":"GM");return 0;
  }
  if(mode==8){
-  assert(role.rx.trained&&role.rx.display_valid);witness_enabled=true;r2_lora_shadow_publish();unsigned initial=witness_published;
+  assert(role.rx.trained&&role.rx.display_valid&&owner.listening);
+  witness_enabled=true;r2_lora_shadow_publish();unsigned initial=witness_published;
+  assert(initial&&witness.lora&&published.choice==RC8_SELECT_LORA);
+  /* Normal RC has no GM observation feed. Even with a cached LoRa report
+   * and witness, the first live BLE clock takes over immediately. */
+  assert(!ble_return.qualified);
+  r2_lora_control(true,true,RC8_SELECT_BLE);
+  struct r2_lora_view view;r2_lora_view(&view);
+  assert(view.choice==RC8_SELECT_NONE&&!view.display_held&&!view.display_acquiring);
+  assert(view.active&&view.requested&&view.observer_available&&view.utc_us);
+  r2_lora_shadow_publish();
+  assert(witness_published==initial&&witness_withdrawn==1);
+  step();
+  assert((atomic_get(&flags)&NORMAL)&&r2_lora_ble_shadow_allowed());
+  assert(role.rx.display_valid&&role.rx.trained&&owner.listening);
+  assert(published.choice==RC8_SELECT_NONE&&published.time_valid&&published.observer_available);
   struct lp_ble_scope ble={.root=3,.root_boot=44,.parent=3,.parent_boot=44,.source_epoch=5,.train=7,.capture_epoch=1,.parent_capture_epoch=6};
-  uint64_t first=now_us;
-  for(unsigned i=0;i<=30;i++){
-   now_us=first+(uint64_t)i*1000000;r2_lora_ble_observe(&ble,now_us+1100000,0,now_us);
-   r2_lora_control(true,true,RC8_SELECT_BLE);step();
-   assert(role.rx.display_valid&&role.rx.trained);
-   assert(((atomic_get(&flags)&NORMAL)!=0)==(i==30));
-   assert(r2_lora_ble_shadow_allowed()==(i==30));
-  }
-  /* A LoRa-export quality refusal is not loss of the already selected BLE
-   * clock. Only the common owner can withdraw that preferred clock. */
-  now_us+=1000000;r2_lora_ble_observe(&ble,now_us+1100000,1,now_us);
-  assert(!lp_ble_stable(&ble_return,now_us));
-  r2_lora_control(true,true,RC8_SELECT_BLE);step();
-  assert((atomic_get(&flags)&NORMAL)&&r2_lora_ble_shadow_allowed());
-  now_us+=1000000;r2_lora_ble_observe(NULL,0,1,now_us);
-  r2_lora_control(true,true,RC8_SELECT_BLE);step();
-  assert((atomic_get(&flags)&NORMAL)&&r2_lora_ble_shadow_allowed());
-  r2_lora_ble_observe(NULL,0,0,now_us);r2_lora_control(true,true,RC8_SELECT_NONE);step();r2_lora_shadow_publish();
-  assert(!(atomic_get(&flags)&NORMAL)&&role.rx.display_valid&&published.choice==RC8_SELECT_LORA&&witness_published>initial&&witness.lora);
-  /* A real withdrawal still falls back immediately and requires a fresh
-   * continuous return dwell before common BLE/shadow ownership resumes. */
-  first=now_us+1000000;
-  for(unsigned i=0;i<=30;i++){
-   now_us=first+(uint64_t)i*1000000;r2_lora_ble_observe(&ble,now_us+1100000,1,now_us);
-   r2_lora_control(true,true,RC8_SELECT_BLE);step();
-   assert(((atomic_get(&flags)&NORMAL)!=0)==(i==30));
-   assert(r2_lora_ble_shadow_allowed()==(i==30));
-  }
+  r2_lora_control(true,true,RC8_SELECT_NONE);step();r2_lora_shadow_publish();
+  assert(!(atomic_get(&flags)&NORMAL)&&owner.listening&&role.rx.display_valid&&
+         published.choice==RC8_SELECT_LORA&&witness_published==initial+1&&witness.lora);
+  r2_lora_control(true,true,RC8_SELECT_BLE);step();r2_lora_shadow_publish();
+  assert((atomic_get(&flags)&NORMAL)&&owner.listening&&published.choice==RC8_SELECT_NONE&&witness_withdrawn==2);
   struct lp_ble_return guard={0};uint64_t at=1000000;
   for(unsigned i=0;i<=30;i++){lp_ble_observe(&guard,&ble,at+1100000,0,at);at+=1000000;}
   assert(lp_ble_stable(&guard,at-1000000));ble.parent_boot++;
@@ -585,7 +577,7 @@ int main(int argc,char **argv){
   r2_lora_ble_observe(&ble,now_us+1100000,1,now_us);assert(!ble_return.qualified);
   r2_lora_request(true);assert(r2_lora_ble_needed());r2_lora_control(true,false,RC8_SELECT_NONE);
   assert(!r2_lora_ble_needed()&&!ble_return.qualified);
-  puts("PASS RC actual BLE selection survives export-only refusal/loss; real withdrawal retains LoRa and restarts30s exact-scope/refusal/expiry dwell");return 0;
+  puts("PASS RC immediately selects live BLE, keeps LoRa listening, and falls back on BLE withdrawal; GM return guard retains its qualification and expiry");return 0;
  }
  uint64_t accepted=role.rx.accepted;lp_rx_expire(&role.rx,role.rx.observed_deadline_us);
  assert(!lp_rx_sync(&role.rx,22,7000000000,7,440000000,440000000)&&role.rx.accepted==accepted);

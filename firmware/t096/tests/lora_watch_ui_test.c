@@ -63,16 +63,27 @@ int main(int argc,char **argv){assert(argc==2);
  assert(!r2_ui_lora_primary(&m,1000));r2_ui_render(fb,&m,&s,1000);text_at(19,62,"SYNCING",C_AMBER);save(argv[1],"ble-sync-over-lora-est");
  m.lora.choice=RC8_SELECT_LORA;m.lora.state=RC8_AVAILABLE;m.lora.until_us=2000000;
  m.lora.time_valid=m.lora.quality_known=m.lora.context_known=true;m.lora.display_acquiring=false;
- assert(r2_ui_lora_primary(&m,1000)); /* Qualified fallback retains its owner's return dwell. */
+ /* A previous LoRa report may still name itself primary on the first live
+  * BLE frame. Holdover or expiry allows the qualified fallback again. */
+ assert(!r2_ui_lora_primary(&m,1000));
+ assert(r2_ui_display_time(&m,1000,&utc,&coarse)&&utc==m.clock.utc_us);
+ m.ble_local_holdover=true;
+ assert(r2_ui_lora_primary(&m,1000));
+ m.ble_local_holdover=false;m.ble_valid_until_us=1000000;
+ assert(r2_ui_lora_primary(&m,1000));
+ assert(r2_ui_display_time(&m,1000,&utc,&coarse)&&utc==(int64_t)m.lora.utc_us);
  m.lora.state=RC8_EXPIRED;m.lora.choice=RC8_SELECT_NONE;m.lora.time_valid=m.lora.quality_known=false;m.lora.display_held=true;
  m.ble_active=false;m.sync_attempt=false;m.ble_time_selected=false;
  assert(r2_ui_lora_primary(&m,1000)); /* BLE absence does not erase field HOLD/cache. */
  /* Restored RF values are one owner-computed same-tick comparison. */
  m=example();m.lora.display_acquiring=false;
+ strcpy(m.unit,"TC-04");strcpy(m.root_name,"TC-02");
+ m.lamps[1]=UI_RF_RX|R2_RF_NEW_PACKET;m.lamps[5]=UI_RF_RX;
+ m.lora.activity_kind=4;m.lora.activity_age_ms=80;
  m.ble_rx_requested=m.ble_active=m.ble_time_selected=true;m.role=R2_UI_FOLLOWER;m.scope_active=m.authenticated_gm=true;
  m.clock.valid=true;m.clock.utc_us=UINT64_C(43200000000);m.ble_valid_until_us=2000000;
  m.lora.state=RC8_AVAILABLE;m.lora.until_us=2000000;m.lora.time_valid=m.lora.quality_known=true;
- m.rf_comparison=(struct r2_ui_rf_comparison){.sampled_us=1000000,.until_us=2000000,.delta_ns=675,.drift_ppb=-42,.flags=R2_UI_RF_DELTA|R2_UI_RF_RATE};
+ m.rf_comparison=(struct r2_ui_rf_comparison){.sampled_us=1000976,.until_us=2000000,.delta_ns=675,.drift_ppb=-42,.flags=R2_UI_RF_DELTA|R2_UI_RF_RATE};
  s.page=1;r2_ui_render(fb,&m,&s,1000);text_at(51,136,"+675",C_CYAN);text_at(57,145,"-42",C_DIM);save(argv[1],"rf-comparison");
  m.rf_comparison.flags|=R2_UI_RF_ESTIMATE;m.lora.quality_known=false;
  r2_ui_render(fb,&m,&s,1000);text_at(51,136,"+675",C_AMBER);text_at(57,145,"-42",C_AMBER);save(argv[1],"rf-estimate");

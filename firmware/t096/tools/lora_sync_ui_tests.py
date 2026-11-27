@@ -12,7 +12,7 @@ before=source_manifest()
 flags=[cc,'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-Wno-unused-function','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(APP/'include'),'-I'+str(APP/'protocol'),'-I'+str(o)]
 def run(name,args):
  r=subprocess.run(args,capture_output=True,text=True);(o/(name+'.log')).write_text(r.stdout+r.stderr);r.check_returncode();print(r.stdout.strip())
-run('sync-build',[*flags,'-DR2_LORA=1','-DR2_LORA_PASSIVE_SLOW=1',str(APP/'tests/lora_sync_ui_test.c'),str(APP/'src/precision.c'),'-o',str(o/'sync')]);run('sync',[str(o/'sync'),str(o)])
+run('sync-build',[*flags,'-DR2_GM7_NATIVE=1','-DR2_LORA=1','-DR2_LORA_PASSIVE_SLOW=1',str(APP/'tests/lora_sync_ui_test.c'),str(APP/'src/precision.c'),'-o',str(o/'sync')]);run('sync',[str(o/'sync'),str(o)])
 run('watch-build',[*flags,'-DR2_LORA=1','-DR2_LORA_PASSIVE_SLOW=1','-DR2_TZ_WIRE=1',str(APP/'tests/lora_watch_ui_test.c'),str(APP/'src/precision.c'),'-o',str(o/'watch')]);run('watch',[str(o/'watch'),str(o)])
 run('menu-build',[*flags,'-DR2_LORA=1',str(APP/'tests/ui_menu_test.c'),str(APP/'src/ui_render.c'),str(APP/'src/precision.c'),str(APP/'src/core.c'),'-o',str(o/'menu')]);run('menu',[str(o/'menu'),str(o)])
 for name in ['kernel.h','sys/atomic.h','random/random.h']:

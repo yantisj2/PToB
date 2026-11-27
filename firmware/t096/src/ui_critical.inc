@@ -552,7 +552,7 @@ static void worker(void *a,void *b,void *c){
    if(ui_partial_state.background.remaining&&!same_tags(ui_partial_state.background.tags,&job))ui_partial_state.background.remaining=0;
    if(!ui_partial_state.background.remaining&&now>=due&&!rc){
    uint64_t idle=job.idle_since;
-   unsigned interval=s.page==1&&!s.screensaver?125:250;
+   unsigned interval=s.page==1&&!s.screensaver?R2_UI_RF_INTERVAL_MS:250;
    if((unsigned)atomic_get(&model_interval)!=interval)atomic_set(&model_interval,(int)interval);
    bool allowed=r2_ui_saver_allowed(&m,now);
    /* Eligibility can expire between publications. Leave the transition to
@@ -576,13 +576,14 @@ static void worker(void *a,void *b,void *c){
     ui_drop(key);continue;
    }
    if(!job_current(&job))continue;
-   transmitter_age(&m,now,s.page==1&&!s.screensaver?125:250);
-   bool details=optional_details(&m,job.context,job.hint,0);
+   transmitter_age(&m,now,s.page==1&&!s.screensaver?R2_UI_RF_INTERVAL_MS:250);
+   (void)optional_details(&m,job.context,job.hint,0);
    if(!optional_enter())continue;
 #if defined(R2_LORA_PASSIVE_SLOW)||defined(R2_LORA_PASSIVE_FAST)
-   if(details)optional_rf_view(&m);
-#else
-   (void)details;
+   if(s.page==1&&!s.help&&!s.screensaver&&!s.menu.open){
+    optional_rf_view(&m);
+    now=k_uptime_get(); /* Raster time follows the paired RF capture. */
+   }
 #endif
    if(!optional_enter())continue;
    /* Human names already cached in the owned model are retained. Provider
@@ -629,7 +630,7 @@ static void worker(void *a,void *b,void *c){
     if(!urgent()&&worker_priority(9)&&!result&&job_current(&job)){
      ui_partial_state.background.remaining&=~(1u<<band);ui_partial_state.background.face&=~(1u<<band);
      background_face(&job,end);
-     if(!ui_partial_state.background.remaining){background_complete(&job,end);due=end+(s.page==1&&!s.screensaver?125:250);}
+     if(!ui_partial_state.background.remaining){background_complete(&job,end);due=s.page==1&&!s.screensaver?job.render_ms+R2_UI_RF_INTERVAL_MS:end+250;}
     }
     continue;
   }

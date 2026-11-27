@@ -43,7 +43,7 @@ int r2_normal_service_close_result(void){return gm.closed?0:-EAGAIN;}
 int r2_dynamic_service_close_result(void){return rc_state.closed&&joined?0:-EAGAIN;}
 void r2_normal_service_snapshot(struct r2_service_status *out){*out=gm;}
 void r2_dynamic_service_snapshot(struct r2_service_status *out){*out=rc_state;}
-void r2_normal_service_ui(struct r2_ui_model *m){m->clock.valid=m->coarse_valid=m->scope_active=m->gm_cold=m->ble_active=m->local_hot_standby=m->gm7_peer_valid=true;m->gm7_known=3;m->precision_beat_hz=32;m->role=R2_UI_GM;}
+void r2_normal_service_ui(struct r2_ui_model *m){m->clock.valid=m->coarse_valid=m->scope_active=m->gm_cold=m->ble_active=m->local_hot_standby=true;m->gm7_known=3;m->precision_beat_hz=32;m->role=R2_UI_GM;}
 void r2_dynamic_service_ui(struct r2_ui_model *m){m->clock.valid=m->ble_active=true;m->role=R2_UI_FOLLOWER;}
 void r2_normal_service_supervise(void){++gm_polls;}
 void r2_dynamic_service_supervise(void){++rc_polls;}
@@ -103,7 +103,7 @@ int main(void)
  for(unsigned n=0;n<16001;n++){fake_us+=125000;r2_service_clock(NULL);r2_service_supervise();assert(!watchdog_enabled);}
  assert(gm_polls+rc_polls==polls&&gm_clocks+rc_clocks==clocks&&gm_resumes==resumes&&rc_configures==configurations);
  r2_service_snapshot(&s);assert(s.normal&&s.closed&&!s.active&&!s.serving&&!s.follower_clock_valid);
- struct r2_ui_model m={0};r2_service_ui(&m);assert(!m.clock.valid&&!m.coarse_valid&&!m.ble_active&&!m.scope_active&&m.role==R2_UI_NO_ROLE&&!m.local_hot_standby&&!m.gm7_known&&!m.gm7_peer_valid&&!m.precision_beat_hz);
+ struct r2_ui_model m={0};r2_service_ui(&m);assert(!m.clock.valid&&!m.coarse_valid&&!m.ble_active&&!m.scope_active&&m.role==R2_UI_NO_ROLE&&!m.local_hot_standby&&!m.gm7_known&&!m.precision_beat_hz);
  assert(r2_service_run(k_uptime_get())==-EACCES&&r2_service_restart(k_uptime_get())==-EACCES);
  assert(r2_service_preflight(1,k_uptime_get())==-EACCES&&r2_service_start(1,k_uptime_get())==-EACCES);
  assert(!r2_service_profile(1,k_uptime_get())&&r2_switch_rc_active()&&!pending&&!watchdog_enabled);

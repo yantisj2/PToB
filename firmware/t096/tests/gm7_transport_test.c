@@ -146,6 +146,18 @@ static void client_bootstrap(void) {
     located(&outgoing, 0, &peers[0].lookup, discovery_marker,
             sizeof discovery_marker);
     assert(r2_ble_ready(4) && r2_ble_peer_identity(4, NULL) == 999);
+    const unsigned joins[]={R2_LAMP_REQ,R2_LAMP_CHL,R2_LAMP_PRF,R2_LAMP_ADM,R2_LAMP_ADM};
+    for(unsigned i=0;i<5;i++){
+      uint8_t header[]={14,i+1};assert(lamp_kind(header)==joins[i]);
+    }
+    assert(lamp_kind((uint8_t[]){14,6})==8);
+    r2_ble_note_lamp(R2_LAMP_GM,false,1000);
+    r2_ble_timing_lamps(true,true,1100);
+    uint8_t lamps[8];r2_ble_lamps(lamps,1100);
+    assert(lamps[R2_LAMP_GM]==(1|R2_RF_NEW_PACKET)&&lamps[R2_LAMP_TIM]==(2|R2_RF_NEW_PACKET)&&lamps[R2_LAMP_COR]==lamps[R2_LAMP_TIM]);
+    r2_ble_lamps(lamps,1100+R2_RF_NEW_PACKET_US);assert(lamps[R2_LAMP_TIM]==2);
+    r2_ble_lamps(lamps,1100+R2_BLE_LAMP_PULSE_US);assert(!lamps[R2_LAMP_TIM]&&!lamps[R2_LAMP_GM]);
+
     uint8_t data[R2_AUTH_BYTES] = {12, R2_AUTH_SERVICE};
     assert(!r2_ble_send(4, data));
     tx_done(&outgoing, &peers[0].completion[0]);

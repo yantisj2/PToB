@@ -75,7 +75,7 @@ def fault_only_retention(gm7,version,symbols):
                 usb_observation_is_reset_cause=False,
                 observation_runtime_flash_writer=False)
 
-def ui_partial_accounting(out,enabled,objects,passive):
+def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False):
     """All new writable UI objects, independently of the old LoRa composite."""
     if not enabled:
         names={'ui_partial_state','ui_raster','ui_region_budget_mode','ui_rf_optional_cache','ui_shadow_observer','ui_query_scratch','ui_worker_phase','ui_critical_dirty','ui_read_owner','ui_control_revision','ui_policy_revision','ui_urgent_revision'}
@@ -107,6 +107,12 @@ def ui_partial_accounting(out,enabled,objects,passive):
                 require(allocation['bytes']==40 and actual==dict(allocation,bytes=56),
                         'Shadow population key must grow by exactly16B')
                 added[unit+':'+name]=dict(actual,bytes=16,actual_bytes=56,baseline_bytes=40)
+            elif unit=='ui_service.c' and name=='shadow_session' and compact_shadow:
+                require(allocation['bytes']==4272 and actual==dict(allocation,bytes=3616),
+                        'Compact shadow session must save exactly656B')
+            elif unit=='ui_service.c' and name=='model' and compact_ui:
+                require(allocation['bytes']==752 and actual==dict(allocation,bytes=728),
+                        'Removing GM peer presentation must save exactly 24 bytes')
             else:require(actual==allocation,'Existing UI allocation changed/missing: '+unit+':'+name)
         for name,allocation in current.items():
             if name in old:continue
@@ -297,7 +303,9 @@ def inspect(out,allow_development=False):
     ui_partial_enabled='R2_UI_PARTIAL_JOBS=1' in commands
     ui_partial_expected=gm7 and r['profile'] in ('GM','RC') and tuple(map(int,r['version'].split('.')))>=(0,15,324)
     require(ui_partial_enabled==ui_partial_expected,'Production partial UI definition mismatch')
-    ui_partial=ui_partial_accounting(out,ui_partial_enabled,ui_partial_objects,passive)
+    compact_shadow=tuple(map(int,r['version'].split('.')))>=(0,15,366)
+    ui_partial=ui_partial_accounting(out,ui_partial_enabled,ui_partial_objects,passive,compact_shadow,
+                                     tuple(map(int,r['version'].split('.')))>=(0,15,370))
     # TZ1 wire/cache allocation is208B versus the inspected .201 GM/RC image.
     # Source205 adds a bounded64B for leased TZ snapshots used by the UI.
     # Charge it to its own bounded feature allocation, not the RC8 allowance.
@@ -704,6 +712,8 @@ def inspect(out,allow_development=False):
                 require({'lp_receiver_watch_meta','lp_receiver_watch_follow','lp_receiver_watch_time',
                     'lp_receiver_watch_fence','lp_rx_watch_sync','lp_rx_watch_follow'}<=linked_names,
                     'Linked physical receiver watch missing')
+            if tuple(map(int,r['version'].split('.')))>=(0,15,367):
+                expected_runtime.update(rc_ble_return_dwell_us=0)
             require(r.get('fixed500_runtime')==expected_runtime,'Fixed500 runtime policy binding')
             require({'lp_tx_rearm','r2_lora_ble_observe','r2_lora_ble_shadow_allowed'}<=linked_names,'Fixed500 runtime integration')
     else:require('R2_LORA_FIXED500_EXPERIMENT=1' not in commands,'Unexpected fixed500 experiment')
