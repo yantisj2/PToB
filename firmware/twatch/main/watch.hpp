@@ -6,11 +6,12 @@
 #include "calendar.hpp"
 #include "solar_geometry.hpp"
 #include "battery_history.hpp"
+#include "timing_history.hpp"
 #include "shadow_model.hpp"
 namespace v12 {struct ConsoleFrame;}
 namespace watch {
 constexpr int Width=410,Height=502;
-enum class Screen:uint8_t {Face,Launcher,Settings,Faces,Battery};
+enum class Screen:uint8_t {Face,Launcher,Settings,Faces,Battery,Timing,Sources};
 enum class RadioState:uint8_t {Off,On,Changing,Fault};
 enum class Source:uint8_t {None,BLE,LOR,RC1,RC2,RC9};
 struct Settings {uint8_t version=3,face=0,brightness=40,timeout_s=30;};
@@ -31,6 +32,8 @@ struct SolarPosition {double x=0,y=35;};
 inline SolarPosition solar_opposition(double angle){const double a=angle*3.14159265358979323846/180;return {-35*std::sin(a),35*std::cos(a)};}
 struct Model {
  ShadowView shadow{};
+ TimingHistory::Startup timing_start{};
+ TimingHistory* timing_history=nullptr; // UI-owner access only.
  const BatteryHistory* battery_history=nullptr; // UI-owned PSRAM; never published across tasks.
  uint64_t utc_us=0,sampled_us=0,until_us=0,uptime_s=0;
  uint32_t rms_ns=UINT32_MAX,hold_ms=0,hold_trials=0;
@@ -120,7 +123,8 @@ struct PresentationClock {
 
 struct View {
  Settings settings{};Screen screen=Screen::Face;bool asleep=false,dirty=false,save_failed=false,manual_sleep=false;
- uint8_t battery_hours=1;
+ TimingHistory::Metric timing_metric=TimingHistory::Metric::Peak;
+ uint8_t battery_hours=1,timing_hours=1,timing_page=0;
  uint8_t radio_request=0; // one-shot UI requests; radio owner executes them
  uint64_t activity_us=0,glance_until_us=0;
  bool shadow_visible()const{return !asleep&&screen==Screen::Face&&settings.face==3;}
@@ -157,5 +161,7 @@ struct RenderCache {
  uint8_t used[Cols*Rows]{},changed[Cols*Rows]{};uint16_t* buffer=nullptr;bool valid=false;uint8_t face=255;uint32_t generation=0;
  void mark(int x,int y){const auto i=(y/Tile)*Cols+x/Tile;used[i]=changed[i]=1;}
 };
-void render(uint16_t* pixels,const Model&,const View&,uint64_t now,RenderCache* cache=nullptr);
+struct FaceReadout;
+void render(uint16_t* pixels,const Model&,const View&,uint64_t now,RenderCache* cache=nullptr,
+ const FaceReadout* feedback=nullptr);
 }

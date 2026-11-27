@@ -46,6 +46,8 @@ ble_npl_event g1_cleanup_event;
 #ifdef PTOB_TWATCH
 watch::BlePower watch_power;
 TaskHandle_t watch_power_task=nullptr,watch_host_task=nullptr;
+static StackType_t watch_power_stack[4096 / sizeof(StackType_t)];
+static StaticTask_t watch_power_storage;
 ble_npl_event watch_power_event;
 bool watch_event_gate=false,watch_npl_live=false,watch_host_exited=false,watch_hs_synced=false;
 bool watch_host_start_allowed=false;
@@ -53,9 +55,8 @@ bool watch_port_initialized=false,watch_port_init_attempted=false,watch_events_i
 bool watch_host_run_entered=false,watch_sync_callback_seen=false;
 bool watch_off_owners_retired=false;
 uint8_t watch_sdk_operation=0; //0none,1init,2stop,3deinit; one owning worker only.
-bool watch_power_creating=false;uint64_t watch_power_retry_us=0;
 uint32_t watch_posters=0,watch_clock_readers=0,watch_admitters=0,watch_host_epoch=0;
-void watch_power_notify(){portENTER_CRITICAL(&mux);if(watch_power_task)xTaskNotifyGive(watch_power_task);portEXIT_CRITICAL(&mux);}
+void watch_power_notify(){portENTER_CRITICAL(&mux);if(watch_power_task&&watch_power.worker_running)xTaskNotifyGive(watch_power_task);portEXIT_CRITICAL(&mux);}
 void watch_host_release(bool run){portENTER_CRITICAL(&mux);watch_host_start_allowed=run;if(watch_host_task)xTaskNotifyGive(watch_host_task);portEXIT_CRITICAL(&mux);}
 bool watch_dispatch(){portENTER_CRITICAL(&mux);const bool ok=watch_event_gate;portEXIT_CRITICAL(&mux);return ok;}
 bool watch_post(ble_npl_event* event){
@@ -311,6 +312,7 @@ void command(ble_npl_event*){
 bool transport_init(){
 #ifdef PTOB_TWATCH
   watch_power.stage=watch::BlePower::Init;watch_power.started_us=micros();watch_power.deadline_us=micros()+watch::BlePower::StartUs;
+  if(!watch_power_init_worker())return false;
   return watch_power_service();
 #else
   if(nimble_port_init()!=ESP_OK)return false;

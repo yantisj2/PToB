@@ -78,10 +78,58 @@ void watch_relay_case(const std::string& which){
  }
  std::puts("PASS watch keeps the usable RC2 parent through bounded loss, with independent admission and timing");
 }
+#include "standby_native.inc"
+void watch_pending_case(){
+ using namespace v12;
+ constexpr uint64_t Root=501,Parent=777,Other=888;
+ auto& client=rc_client;
+ client.receiver.path.source_epoch=2;client.receiver.path.depth=1;
+ client.receiver.path.node[0]={Root,601,3,2,0,0};
+ client.receiver.path.node[1]={Parent,877,5,5,1,1};
+ client.receiver.clock.bound=client.utc_known=true;
+ const auto lease=fake_now+60000000,original_until=fake_now+1500000;
+ anchor={true,Root,601,1700000000000000ULL+fake_now,fake_now,original_until,2,3,160000,lease};
+ client.lease_until=lease;client.renew_at=fake_now;
+ joined_peer=Parent;joined_boot=877;member=true;
+ const auto respond=[&](uint64_t sender,uint64_t boot,uint64_t challenge){
+  rc7_control cap{};cap.type=RC7_CAPABILITY;cap.sender=sender;cap.sender_boot=boot;cap.next_challenge=challenge;
+  assert(client.make_request(cap,provision.identity,boot_id,100+challenge,fake_now,false));
+  const auto& request=client.request;
+  rc7_control response{};response.type=RC7_RESPONSE;response.sender=sender;response.sender_boot=boot;
+  response.target=request.sender;response.target_boot=request.sender_boot;response.challenge=challenge;
+  response.nonce=request.nonce;response.sequence=request.sequence;response.lease_us=request.lease_us;
+  response.next_challenge=challenge+1;
+  Incoming row{};row.length=RC_DYNAMIC_CONTROL_BYTES;
+  assert(!rc7_control_encode(row.bytes,&response,&provision.group));
+  peer={};peer.identity=sender;peer.relay=true;peer.stage=6;
+  receive_rc_control(row,fake_now);
+  assert(peer.selection_reported&&client.lease_until==lease&&anchor.until==original_until);
+ };
+ respond(Other,988,10);
+ assert(client.renew_at==fake_now&&!watch_rc7_retry.allowed(Other,fake_now+999999));
+ assert(watch_rc7_retry.allowed(Parent,fake_now));
+ respond(Parent,877,11);
+ assert(client.renew_at==fake_now+5000000);
+ Discovery d{};d.address=canonical(Parent);d.sid=13;
+ connect(d,Parent,fake_now+3000000,true);
+ assert(!connected&&!peer.connecting);
+ fake_now=client.renew_at;
+ respond(Parent,877,12);
+ assert(client.renew_at==fake_now+10000000&&!watch_rc7_retry.allowed(Parent,fake_now+9999999));
+ fake_now=client.renew_at;
+ respond(Parent,877,13);
+ assert(client.renew_at==fake_now+16000000);
+ watch_rc7_retry.accepted(Parent);
+ assert(watch_rc7_retry.allowed(Parent,fake_now));
+ std::puts("PASS authentic PENDING backs off per relay without moving another lease");
+}
+
 int main(int argc,char** argv){
  assert(argc==2);const std::string which=argv[1];const uint8_t mac[]={2,3,4,5,6,7};
  assert(v12::r2_init(44,mac)&&v12::r2_host_init()&&v12::r2_host_sync());step(8);v12::stop_scan();
  fake_now=100000000;constexpr int64_t Utc=INT64_C(1700000000000000000);
+ if(which=="watch-rc7-pending"){watch_pending_case();return 0;}
+ if(which.starts_with("watch-standby-")){watch_standby_case(which);return 0;}
  if(which.starts_with("watch-relay-")){watch_relay_case(which);return 0;}
  if(which.starts_with("relay-")){
   v12::anchor={true,501,601,UINT64_C(1700000000000000)+fake_now,fake_now,fake_now+1500000,2,3,160000};

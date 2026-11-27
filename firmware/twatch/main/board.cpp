@@ -43,7 +43,6 @@ bool init(){if(initialized)return true;i2c_master_bus_config_t c{};c.i2c_port=I2
  gpio_config_t pins{};pins.pin_bit_mask=(1ULL<<4)|(1ULL<<21)|(1ULL<<36);pins.mode=GPIO_MODE_OUTPUT;
  for(auto pin:{GPIO_NUM_4,GPIO_NUM_21,GPIO_NUM_36})if(gpio_set_level(pin,1)!=ESP_OK)return false;
  if(gpio_config(&pins)!=ESP_OK)return false;
- storage=nvs_flash_init()==ESP_OK; // Never erase or migrate unknown factory storage on an error.
  bool usb=false;if(usb_power(usb))watch::energy::usb(usb);
  initialized=true;return true;
 }
@@ -102,6 +101,7 @@ bool gnss_power(bool on){
  uint8_t enabled=0,voltage=0;
  return read(pmu,0x90,enabled)&&bool(enabled&0x10)==on&&(!on||(read(pmu,0x96,voltage)&&(voltage&0x1f)==28));
 }
+int settings_init(){const auto rc=nvs_flash_init();storage=rc==ESP_OK;return rc;} // Keep existing storage on error.
 bool settings_load(void* data,unsigned size){if(!storage)return false;nvs_handle_t h;if(nvs_open("ptobwatch",NVS_READONLY,&h)!=ESP_OK)return false;size_t n=size;bool ok=nvs_get_blob(h,"settings",data,&n)==ESP_OK&&n==size;nvs_close(h);return ok;}
 bool settings_save(const void* data,unsigned size){if(!storage)return false;nvs_handle_t h;if(nvs_open("ptobwatch",NVS_READWRITE,&h)!=ESP_OK)return false;bool ok=nvs_set_blob(h,"settings",data,size)==ESP_OK&&nvs_commit(h)==ESP_OK;nvs_close(h);return ok;}
 }

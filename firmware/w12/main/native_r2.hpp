@@ -90,6 +90,16 @@ struct R2Status {
   int16_t g1_parent_score=0,g1_parent_best=0;
   uint8_t g1_parent_entries=0,g1_parent_reason=0;
   uint16_t rc7_delivery=0;uint32_t rc7_capabilities=0,rc7_requests=0,rc7_responses=0,rc7_pending=0;
+#ifdef PTOB_TWATCH
+  uint32_t standby_probes=0,standby_gm_ready=0,standby_relay_ready=0,standby_requests=0,standby_handoffs=0;
+  uint32_t standby_gm_syncs=0,standby_relay_syncs=0,standby_gm_reports=0,standby_relay_reports=0;
+  uint32_t standby_gm_auth=0,standby_relay_auth=0;
+  uint32_t standby_scheduled=0,standby_gm_attempts=0,standby_relay_attempts=0,standby_preferred_requests=0;
+#ifdef PTOB_TWATCH
+  uint64_t standby_relay_sampled[3]{};
+#endif
+  bool standby_owned=false;
+#endif
   uint64_t rc7_lease_until_us=0,rc7_renew_at_us=0;
   RcParentDiagnostic rc_parent{};
   uint32_t rc7_server_flags=0,rc7_server_publication=0,rc7_server_admissions=0;
@@ -184,7 +194,7 @@ struct WatchRadioRecoveryStatus {
 };
 enum WatchRadioFaultReason:uint8_t {
   WatchFaultNone=0,WatchFaultApi=1,WatchFaultPeriodicEpoch=2,
-  WatchFaultPeriodicContext=3,WatchFaultCaptureAdopt=4,WatchFaultUnknown=5
+  WatchFaultPeriodicContext=3,WatchFaultCaptureAdopt=4,WatchFaultUnknown=5,WatchFaultHostReset=7
 };
 // First observed cause of this episode. API history remains separate. This
 // fixed capsule is copied only; callbacks never format, allocate or use flash.
@@ -196,6 +206,7 @@ struct WatchRadioFaultStatus {
   bool relay=false,address_match=false;
 };
 bool r2_watch_radio_recover();
+bool r2_watch_release_parent();
 // Explicit UI ON intent after a faulted OFF; it neither clears the fault nor
 // starts RF. The watch timer must still request the guarded worker recovery.
 bool r2_watch_radio_enable();

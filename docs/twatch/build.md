@@ -80,10 +80,10 @@ Use ignored owner-only device, enrollment and shared registry files. Device sche
 This identity is synthetic, for offline compilation only. Actual onboarding
 requires factory-MAC verification and a `twatch` row in the shared registry.
 Do not infer radio type from the USB serial. An SX1280 cannot receive the current
-922.4 MHz fallback. Enrollment uses the existing group/epoch/PSK schema; mesh
-selection currently uses the shared receiver’s enrolled group/epoch filter.
-Cross-group runtime selection is not implemented in this watch build; discovery
-within the admitted trust context and fresh authentication are still required.
+922.4 MHz fallback. Enrollment uses the existing group/epoch/PSK schema. It
+defines which trust group can authenticate. The active root, BLE parent and
+LoRa emitter are discovered locally. A different group ID, key epoch or PSK
+requires matching enrollment. Every source change requires fresh authentication.
 
 ```sh
 python firmware/twatch/tools/build.py --idf "$IDF_PATH" \
@@ -96,10 +96,13 @@ python firmware/twatch/tools/build.py --idf "$IDF_PATH" \
 LoRa RX starts enabled and discovers compatible authenticated transmitters in the
 enrolled trust group. No transmitter factory pin is required. The deprecated
 `--lora-transmitter-factory` option is a compatibility hint only and does not
-restrict reception; a zero value no longer disables the receiver. Four
+restrict reception; a zero value no longer disables the receiver. Sixteen
 non-evicting emitter replay floors survive radio OFF/ON until physical reboot.
+The LoRa worker stores these floors in PSRAM, outside the interrupt and DMA paths.
 An emitter change requires fresh metadata and timing pairs; old fit and quality
-do not transfer. Run only one transmitter on the channel, as required by T096.
+do not transfer. At capacity, previously admitted emitters can still return
+and additional emitters are refused. Run only one transmitter on the channel,
+as required by T096.
 The candidate uses a 16 MiB flash configuration and 1,536,000-byte application
 ceiling. This is a compiler layout, not evidence of the incoming factory layout.
 
@@ -260,8 +263,9 @@ retirement, no fine cleanup fault, and actual GNSS rail/UART/capture retirement
 with no pending power transition or cleanup fault. A displayed OFF snapshot does
 not substitute for these physical owner proofs.
 
-`FAULT_CLEANUP_OFF_V2` additionally supplies current-generation physical BLE and
-LoRa retirement proofs. It permits retained operating-error history only when
+`FAULT_CLEANUP_OFF_V2` and `RESERVED_WORKER_FAULT_CLEANUP_OFF_V3` supply
+current-generation physical BLE and LoRa retirement proofs. Both permit retained
+operating-error history only when
 controller/host/NPL/capture retirement and the original cleanup deadline are
 proven; any cleanup error, missing proof or stale generation still refuses the
 update. A BLE Init/Sync failure receives one bounded cleanup attempt. Once
@@ -273,6 +277,18 @@ allows the higher-priority host callback to preempt its own posting worker
 without mistaking that post for an unsafe external owner. The original deadline
 still applies. The running timing counter and learned rate are retained through
 radio recovery.
+
+The watch reserves the BLE lifecycle worker's internal stack at boot. The worker
+sleeps between transitions, so `ble_power_worker=0` means no transition work is
+pending. Shutdown can start even when the remaining internal heap is fragmented.
+Task-only USB console buffers use PSRAM, leaving internal memory for the radio
+controller and the display's DMA buffers.
+
+Explicit BLE OFF takes over an in-flight parent rebind using the earlier drain
+deadline. A failed rebind can still shut down if retirement is proven within
+that deadline. A standby periodic create that succeeds during cancellation
+becomes a handle to retire. Controller shutdown waits for both periodic owners
+and their callbacks. The dedicated LoRa receiver continues independently.
 The first-fault flash record remains available after successful recovery.
 
 With a new ticket, send `bootrom`. The firmware waits for the complete response
@@ -479,19 +495,68 @@ untrained successor chains. Native owner cases keep the trained oscillator
 through parent rebind and BLE OFF/ON; coarse admission alone remains HOLD.
 These are offline software checks, not field roaming or precision acceptance.
 
+BLE100 AUTO uses a second periodic sync for short surveys while the primary
+continues receiving. A healthy survey is due after 30 seconds on a usable
+relay, then at least 60 seconds between surveys. A survey has six seconds
+to discover and sample candidates. An incumbent's due session renewal takes
+priority over starting a survey. A coarse refresh warning alone does not defer
+sampling on a current relay. A direct GM starts alternate surveys only after
+a timing loss lasting at least 750 ms. The admitted root identifies the
+GM locator for a relay watcher even if the scan misses its advertisement. The watch retains up to
+three alternate relay locators and prioritizes less recently sampled ones in
+healthy surveys. On loss, a recently qualified route takes priority.
+
+A healthy relay can switch to its GM or a shorter route after at least 12
+advancing authenticated reports, six advancing correction carriers and 650 ms
+of observation. Fresh JOIN has its existing five-second bound and fresh relay
+admission has its existing two-second bound. Admission can finish after the
+survey's sampling deadline. Gaps between periodic reports during GATT setup
+or challenge/proof leave the qualified exchange running under its original
+deadline. Same-owner, same-scope and selection checks continue throughout.
+Final admission and warm handle promotion require fresh periodic evidence.
+A timely authenticated response allows the old
+primary to retire within its original drain bound. Only the new primary capture
+epoch can deliver physical timing.
+
+`roam_try` reports healthy surveys, GM create attempts, relay create attempts
+and preference-based admission requests. `roam_rx` reports callbacks and
+authentication. `roam_relays` gives the three currently tracked relay identities
+that passed a survey. Each row starts with its revision number.
+
+The standby owner keeps extended scanning active through the bounded sync
+acquisition. The controller needs SyncInfo advertised during the scan to acquire
+the second stream. [Bluetooth Core, HCI §7.8.67](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-60/out/en/host-controller-interface/host-controller-interface-functional-specification.html)
+
+For a live AUTO handoff test on the watch, `rc-parent release` removes an
+applied diagnostic relay pin once the receiver confirms the bound relay still
+provides usable timing. The host decides on its next poll. Check for an AUTO
+target in a fresh status row and the same relay and capture epoch before
+watching for the normal GM handoff. The relay lease and timing expiry retain
+their original bounds.
+
 ### Radio fault recovery and retained evidence
 
-The watch-specific supervisor never restarts the MCU for radio faults or loss of
-source time. Each enabled radio receives a recovery request after 90 continuous
-seconds of fault, with subsequent requests no more often than every 90 seconds.
-Explicit OFF, power-off and maintenance suppress recovery. The existing radio
-owner must prove its original bounded shutdown completed before a fresh radio
-generation can start. A failed cleanup, exhausted generation or unresponsive
-owner remains contained; a watchdog request is not proof of recovery. A successful
-late callback from a stale BLE capture epoch can expose an untracked periodic
-radio handle. This sets a persistent-in-boot ownership guard (recovery reason 9);
-no radio restart is admitted while retirement of that handle is unproven. Its
-handle, epoch and observation time are retained in the flash fault record.
+Enabled radios receive an owner-local recovery request after 90 continuous
+seconds of fault. A primary periodic-sync termination that positively confirms
+closure after its deadline keeps the fault record and can request immediate
+BLE owner recovery. Repeated attempts are spaced by at least 90 seconds. The owner must prove that its original bounded shutdown
+completed before starting a fresh generation. An unexpected successful
+periodic-sync callback can leave an untracked controller handle. Recovery
+reason 9 blocks same-boot rearm until the controller owner is retired. The
+journal retains its handle, callback epoch and observation time. A stale
+failed create owns no handle and leaves the current BLE generation alone.
+Standby create cancellation allows an 8 ms host-queue window for an in-flight
+establishment callback and keeps the original drain deadline.
+
+If an enabled BLE fault persists for five minutes, the independent supervisor
+restarts the watch. It also restarts after a main task or expected NimBLE host
+heartbeat stays stalled for five minutes. The heartbeat is classified as
+stalled five seconds after its last progress, and the supervisor checks these
+deadlines every 250 ms. Successful same-boot recovery clears the fault timer.
+Explicit BLE OFF, power-off and maintenance suppress the restart. An absent
+timing source or LoRa fault alone leaves the watch running. After restart,
+both radios start as on any normal boot and acquire fresh authenticated timing.
+The display may lose retained time during restart and reacquisition.
 
 BLE remains active while LoRa supplies the face. Retained BLE estimates and
 fresh presentation snapshots cannot renew receive availability. A fresh usable
@@ -525,7 +590,8 @@ radio: episode cause, API/return code and timestamp, callback/capture epochs, PA
 handle/SID/interval/address match, owner drain flags/deadlines and parent/root.
 BLE cause codes are 1=API error, 2=periodic callback epoch mismatch,
 3=periodic context mismatch, 4=capture adoption failure, 5=unknown fault,
-6=watch BLE power lifecycle failure. For cause 6, stage/site and return code
+6=watch BLE power lifecycle failure, 7=NimBLE host reset with the SDK reason
+in the return-code field. For cause 6, stage/site and return code
 identify the latest operating or cleanup failure. The Sync substage/site is
 meaningful only when the failed stage is Sync (8); for Init or cleanup failures,
 use the failed stage and return code. Boot-first fields preserve the
@@ -536,7 +602,8 @@ Boot-first and latest API history are separate context, never silently reused
 as the cause of a later episode. A cause code identifies a firmware refusal,
 not an RF explanation. `*_build` is FNV-1a of the firmware build ID; `*_boot` separates sessions.
 Events are 1=fault observed, 2=recovery queued, 3=request refused, 4=fault cleared,
-5=main/host heartbeat stalled, 6=BLE owner rearmed, 7=BLE worker refused recovery.
+5=main/host heartbeat stalled, 6=BLE owner rearmed, 7=BLE worker refused recovery,
+8=supervisor restart, 9=unexpected ESP-IDF boot reason.
 Rearmed means a fresh owner activation was admitted, not authenticated timing. Clearing a fault does not erase its displayed
 reason. `ble_recovery` separately reports attempts/rearmed/refused/pending/reason.
 Recovery reasons are 1=queued, 2=rearmed, 3=original drain not proven,
@@ -557,18 +624,38 @@ and LoRa fault. These two records survive ring wrap, radio recovery and reboot;
 they are never overwritten by later faults. A record is available only after
 a fault has been committed by an image supporting these dedicated slots.
 
-An asynchronous eight-slot NVS ring stores fault and attempt records, without
-keys or packet contents, plus one immutable first-fault slot per radio. Writes
-occur on events, not on every status poll. Identical watchdog refusal events
-are deduplicated within an episode. The worker sleeps until an
-event or its one-second heartbeat check; USB detail is generated only on request.
-Maintenance stops new writes and includes an in-flight commit in the original
-application drain. NVS
-errors and queue drops remain visible; storage is never erased to fix an error.
-A power loss before the worker commits can lose a pending event. Flash writes
-and radio recovery still require field timing/continuity validation. No reboot
-watchdog can recover a permanently stalled owner without violating this watch's
-time-retention policy.
+The eight-slot NVS ring and immutable first-fault slots accept both record
+versions. Event writes run on a separate task. Identical recovery refusals in
+one episode use one record. Failed writes are retried with the original record
+until they succeed or the bounded RAM queue is stopped. Queue overflows and NVS
+errors stay visible through `rf_dropped` and `rf_storage_rc`. Maintenance stops
+new writes and includes any in-flight commit in its original application
+drain. The firmware preserves the existing NVS partition on initialization
+or write errors.
+
+`dual read 11 0` displays the latest supervisor restart packet from its
+dedicated NVS slot. The supervisor saves the packet in checksummed RTC memory
+before restarting. The next boot commits it to NVS independently of the USB
+console and display. `rf_restart_pending=1` means replay is still awaiting
+storage. RTC evidence can be lost if power is removed before it reaches flash.
+The current ESP-IDF reset reason is available as `rf_boot_reason`. Exception,
+hardware watchdog, brownout, power-glitch and CPU-lockup reasons also produce a
+boot event in the ring when reported by the SDK.
+
+A selected committed version 2 record adds:
+
+- `rf_main_us`, `rf_host_us`, `rf_ble_fault_us` and `rf_sync_until_us` for owner
+  heartbeats, the observed BLE fault start and the sampled timing deadline.
+- `rf_hci` for the pending periodic HCI opcode in hex and its start time.
+  `rf_power` gives the last BLE lifecycle stage, generation, return code,
+  SDK operation and resource mask. `rf_attempts` is recovery requests/refusals.
+- `rf_lora` for last LoRa stage, SPI error count and timing-edge timestamp.
+  `rf_usb` gives USB write errors/frame drops. `rf_flags` bits 0–6 indicate USB
+  power, BLE requested, LoRa requested, LoRa active, LoRa fault, LoRa time valid
+  and BLE host ready. Radio and USB fields reflect the last main-task sample.
+- `rf_record_storage_rc`, `rf_boot_reset`, `rf_next_boot` and `rf_next_reset` for
+  storage status at capture and ESP-IDF boot provenance. The next-boot fields
+  are specific to replayed restart records.
 
 Offline timer, persistence and failure tests:
 
@@ -578,11 +665,13 @@ python3 firmware/twatch/tools/roaming_tests.py --idf "$IDF_PATH" --out artifacts
 python3 firmware/twatch/tools/radio_owner_tests.py --out artifacts/watch-lora-owner-check
 ```
 
-These use the actual journal implementation with a simulated NVS store and test
-independent 90-second timers, OFF suppression, reload, ring bounds, write failures
-and absence of a no-time reboot. Native-owner fault recovery tests additionally
-exercise bounded retirement and fresh admission; no host test establishes field
-roaming reliability or independent timing accuracy.
+These use the actual supervisor and journal with simulated storage. They cover
+the 90-second retry, five-minute restart threshold, owner stalls, maintenance,
+legacy record reload, ring bounds and restart-packet replay after a storage
+failure. Native-owner fixtures cover the standby cancel race, bounded retirement
+and fresh admission. Field qualification requires reproducing the fault on the
+reviewed hardware, observing the timed recovery and authenticated reacquisition,
+and reading the landed flash record after reboot.
 
 ### User-button power-off
 
@@ -645,8 +734,9 @@ rate. This is gauge and panel-use history, not energy or lifetime qualification.
 RAM-only `TWATCH_UI` Battery fields report `app` (4 = Battery), `battery_history`
 (allocation available), `battery_pct`, `battery_samples`, `battery_sample_us`,
 `battery_at_us`, `battery_hours`, `battery_columns`, `battery_awake_us` and
-`battery_observed_us`. History counters are refreshed at 1 Hz, including during
-panel sleep. `ui page 4` opens Battery through the existing authenticated
+`battery_observed_us`. The USB summary refreshes at 1 Hz on external power, including during
+panel sleep. On battery the UI continues recording gauge samples and panel-on
+time. Opening the Battery app computes the selected window directly. `ui page 4` opens Battery through the existing authenticated
 display-only page command; scale changes use the touchscreen. These fields let
 a finite capture distinguish gauge sampling from display-on accumulation.
 
@@ -662,6 +752,10 @@ mark. Allocation failure never borrows internal DMA/radio memory. Native stack
 receipts and host fixtures are preparation; installed stability remains a
 separate check.
 
+`ui_startup_failure` records the failed startup step. Values 1–6 indicate
+workspace, framebuffer, panel initialization, panel sleep, display power lock
+and touch task creation, respectively. Zero means no startup step was recorded.
+
 Check the retained native compiler stack receipts before a Battery hardware run:
 
 ```sh
@@ -673,6 +767,47 @@ The direct-call budget includes the worker, render path and summary, reserving
 1,536 bytes of the unchanged 6,144-byte UI stack for helpers/library work. It
 does not measure actual high-water or prove a particular crash cause; compare
 `ui_stack_min_bytes` during the separately authorized installed run.
+
+### Timing history
+
+Two existing owners share a bounded 64-sample PSRAM mailbox. Each normal clock
+publication supplies independent, current receiver fits and the selected clock
+path. The UI drains it on its existing wake schedule, including in panel sleep.
+There are no history timers, radio probes, GNSS requests or periodic flash
+writes. A compile-time 184 KiB PSRAM ceiling covers history and display
+scratch together. The enrolled ESP32-S3 build uses 177,552 bytes there and
+4,624 bytes for the mailbox. Failed allocation leaves an explicit unavailable screen.
+
+BLE recording opens at the first selected BLE PLL lock with a fresh RMS below
+200 ns. A reading of exactly 200 ns still waits. Later excursions are recorded. LoRa fit recording opens
+independently five minutes after the first authenticated full META. A fit must
+have been scored after warm-up. Opening either gate allows delivery accounting
+for that radio. After BLE locks, confirmed fallback counts even during LoRa
+warm-up. Both gates reset at boot.
+
+A 1,441-minute ring keeps the peak, latest value, sum and count of distinct
+observed fits for each radio. The 30 columns group whole minutes and include
+the minute in progress. Peak and Mean headers summarize the displayed period.
+Current reads each radio's live publication deadline on every render. Tap
+either chart to change both. A tie in BLE path duration uses the most recent
+tied path. The selected dual clock counts LoRa ticks up to its actual permission
+expiry. History differences consecutive fresh counter snapshots and excludes gaps
+between expired publications. Profiles without that counter require adjacent
+fresh LoRa selections. Six ten-second duration counters per minute retain
+fallback coverage. Amber height rounds the elapsed fraction to the nearest fifth
+of a pixel column's time span. The duration includes subpixel events. Up to 16
+distinct BLE parents are retained by identity within the history horizon.
+Unidentified or excess parent time is included in **Other BLE**.
+
+The display computes a summary only while a history screen is visible, on range
+change or after five seconds. USB display commands `ui page 5` and `ui page 6`
+open the overview and source detail. `TWATCH_UI th` reports consumed publications,
+dropped mailbox entries, last displayed BLE and LoRa peak ns, BLE and LoRa time
+in ms, and named parent count, separated by slashes. A missing peak is 4294967295.
+The `th_gate` pair reports BLE started (0/1) and LoRa waiting/warming/ready (0/1/2).
+`th_first_ble_ns` retains the opening fit for this boot.
+The last five `th` fields describe the last displayed range. They can lag when
+another app is open or the panel sleeps.
 
 ### Touch capture during rendering
 

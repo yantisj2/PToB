@@ -61,6 +61,9 @@ bool timer_enabled=false,timer_started=false,map_enabled=false,edge_enabled=fals
 uint32_t capture_drops=0,capture_invalid=0;
 watch::LoRaSleepView sleep_state,sleep_published;
 bool radio_sleeping=false;
+uint64_t last_stack_sample=0;
+uint32_t stack_unused=0;
+watch_lora_history_evidence history_published{UINT64_MAX,0};
 watch::LoRaShadow shadow;watch::LoRaShadow::View shadow_published;
 uint64_t now(){return uint64_t(esp_timer_get_time());}
 void inc(uint32_t& v){if(v<UINT32_MAX)++v;}
@@ -366,7 +369,13 @@ void publish(){
  // Worker-owned protocol state and hardware counters are merged outside the
  // short cross-core publication lock. Unknown uncertainty remains unknown.
  view.requested=false;view.active=owned.enabled;view.fault=failed;view.mode=uint8_t(policy.mode());view.transition_remaining_ms=policy.remaining_ms(now());view.ble_locked=ble_lock_observed;
- view.rx_done=hardware.rx_done;view.crc_bad=hardware.crc_bad;view.malformed=hardware.malformed;view.spi_ok=hardware.spi_ok;view.spi_error=hardware.spi_error;view.invalid_capture=hardware.invalid_capture;view.capture_overflow=0;view.map_accepted=hardware.map_accepted;view.map_rejected=hardware.map_rejected;view.map_soft_refused=hardware.map_soft_refused;view.map_hard_reset=hardware.map_hard_reset;view.capture_bound_ns=hardware.capture_bound_ns;view.rssi_dbm=hardware.rssi_dbm;view.snr_quarter_db=hardware.snr_quarter_db;view.error=hardware.error;view.stage=hardware.stage;view.opcode=hardware.opcode;view.work_max_us=hardware.work_max_us;view.heartbeat_ms=uint32_t(now()/1000);view.stack_unused=uxTaskGetStackHighWaterMark(nullptr);
+ view.rx_done=hardware.rx_done;view.crc_bad=hardware.crc_bad;view.malformed=hardware.malformed;view.spi_ok=hardware.spi_ok;view.spi_error=hardware.spi_error;view.invalid_capture=hardware.invalid_capture;view.capture_overflow=0;view.map_accepted=hardware.map_accepted;view.map_rejected=hardware.map_rejected;view.map_soft_refused=hardware.map_soft_refused;view.map_hard_reset=hardware.map_hard_reset;view.capture_bound_ns=hardware.capture_bound_ns;view.rssi_dbm=hardware.rssi_dbm;view.snr_quarter_db=hardware.snr_quarter_db;view.error=hardware.error;view.stage=hardware.stage;view.opcode=hardware.opcode;view.work_max_us=hardware.work_max_us;view.heartbeat_ms=uint32_t(now()/1000);
+ // FreeRTOS scans the unused stack. Its fill pattern retains the low-water
+ // mark between reads, including across an unplugged interval.
+ if(!last_stack_sample||available-last_stack_sample>=1000000){
+  stack_unused=uxTaskGetStackHighWaterMark(nullptr);last_stack_sample=available;
+ }
+ view.stack_unused=stack_unused;
  view.map_bracket_ns=hardware.map_bracket_ns;
  view.current_rc=current_failure.rc;view.current_reason=current_failure.reason;view.current_raw=current_failure.raw;view.current_prev_raw=current_failure.previous_raw;
  view.current_us=current_failure.sampled;view.current_prev_us=current_failure.previous_us;view.current_available_us=current_failure.available;view.current_epoch=current_failure.epoch;
@@ -379,7 +388,8 @@ void publish(){
   (sleep_state.sleeping?sleep_state.sleep_us:sleep_state.rx_us)+=dt;
  }
  sleep_state.at=available;sleep_state.active=owned.enabled&&!failed;sleep_state.sleeping=radio_sleeping&&sleep_state.active;
- portENTER_CRITICAL(&mux);shadow_published=shadow.v;sleep_published=sleep_state;view.requested=owner.requested;view.invalid_capture+=capture_invalid;view.capture_overflow=capture_drops;view.request_generation=owner.generation;view.off_ack_generation=owner.off_ack;view.off_acknowledged=owner.drained();published=view;dual_bridge=bridge;published_serial=active_serial;worker_published_us=available;published_cleanup_fault=cleanup_failed||owner.stuck;owned.failed=failed;owned.initialized=resources;owned.packets=hardware.rx_done;owned.crc_errors=hardware.crc_bad;owned.malformed=hardware.malformed;owned.status=int16_t(hardware.error);owned.radio_errors=hardware.spi_error;owned.work_max_us=hardware.work_max_us;basic=owned;portEXIT_CRITICAL(&mux);
+ const auto history=watch_lora_history_evidence_read();
+ portENTER_CRITICAL(&mux);history_published=history;shadow_published=shadow.v;sleep_published=sleep_state;view.requested=owner.requested;view.invalid_capture+=capture_invalid;view.capture_overflow=capture_drops;view.request_generation=owner.generation;view.off_ack_generation=owner.off_ack;view.off_acknowledged=owner.drained();published=view;dual_bridge=bridge;published_serial=active_serial;worker_published_us=available;published_cleanup_fault=cleanup_failed||owner.stuck;owned.failed=failed;owned.initialized=resources;owned.packets=hardware.rx_done;owned.crc_errors=hardware.crc_bad;owned.malformed=hardware.malformed;owned.status=int16_t(hardware.error);owned.radio_errors=hardware.spi_error;owned.work_max_us=hardware.work_max_us;basic=owned;portEXIT_CRITICAL(&mux);
 }
 void retire_capture(){
  reset_radio();owned.enabled=false;radio_sleeping=false;shadow.tick(now(),false);
@@ -434,7 +444,20 @@ void worker_step(bool configured){
   if(hold_id){const uint64_t at=now();hold_last_id=hold_id;hold_result=at>=hold_at&&at-hold_at<250000&&owned.enabled&&!failed&&!cancelled()&&n30_rc8_hold60(hold_id,at)?1:2;}
   hardware.work_max_us=std::max(hardware.work_max_us,uint32_t(now()-begin));publish();
  }
-void worker(void*){const bool configured=configured_receiver();for(;;){worker_step(configured);ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(radio_sleeping?50:2));}}
+unsigned worker_wait_ms(){
+ // Header/RxDone IRQs and operator requests notify this task directly.
+ // Service a re-latched header or pending map promptly. The 50 ms bound
+ // covers counter continuity, owner freshness and scheduled radio wake.
+ if(owned.enabled&&(map_pending||irq_pending()))return 2;
+ return 50;
+}
+void worker(void*){
+ const bool configured=configured_receiver();
+ for(;;){
+  worker_step(configured);
+  ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(worker_wait_ms()));
+ }
+}
 }
 namespace v12 {
 bool lora_start_worker(){return xTaskCreatePinnedToCore(worker,"n30_lora",8192,nullptr,1,&task,1)==pdPASS;}
@@ -446,11 +469,13 @@ LoRaStatus lora_status(){portENTER_CRITICAL(&mux);auto result=basic;result.faile
 }
 void n30_lora_control(bool locked,uint64_t sampled,bool permit,bool parked){
  portENTER_CRITICAL(&mux);ble_locked=locked;ble_at=sampled;ble_parked=parked&&permit;
+ const bool permit_changed=allowed!=(permit&&!emergency);
  if(allowed&&!permit)(void)revoke_locked(sampled);
  // Operating faults still accept explicit mode intent and guarded recovery.
  allowed=permit&&!emergency;
  if(!emergency&&published.active&&sampled>=worker_published_us&&sampled-worker_published_us>=30000000){emergency=true;(void)revoke_locked(sampled);}
  portEXIT_CRITICAL(&mux);
+ if(permit_changed&&task)xTaskNotifyGive(task);
 }
 bool n30_lora_mode(n30::LoRaMode mode){
  if(!PTOB_TWATCH_LORA_DYNAMIC_RX||uint8_t(mode)>2)return false;
@@ -494,7 +519,17 @@ bool n30_lora_hold60(uint64_t id){
  if(ok){hold_pending_id=id;hold_pending_us=at;}
  portEXIT_CRITICAL(&mux);if(ok&&task)xTaskNotifyGive(task);return ok;
 }
-void n30_lora_snapshot(n30_lora_view& out){portENTER_CRITICAL(&mux);out=published;out.requested=owner.requested&&allowed;out.request_generation=owner.generation;out.off_ack_generation=owner.off_ack;out.off_acknowledged=owner.drained();if(!out.requested||published_serial!=cancel_serial){out.utc_us=out.until_us=out.watch_utc_us=0;out.watch_valid=false;out.state=0;}if(emergency){out.fault=true;out.active=false;out.until_us=0;out.error=-ETIMEDOUT;out.spi_retired=out.capture_released=out.off_acknowledged=false;}portEXIT_CRITICAL(&mux);}
+watch_lora_history_evidence watch_lora_history_snapshot(n30_lora_view& out){
+ portENTER_CRITICAL(&mux);
+ const auto history=history_published;out=published;
+ out.requested=owner.requested&&allowed;out.request_generation=owner.generation;
+ out.off_ack_generation=owner.off_ack;out.off_acknowledged=owner.drained();
+ if(!out.requested||published_serial!=cancel_serial){out.utc_us=out.until_us=out.watch_utc_us=0;out.watch_valid=false;out.state=0;}
+ if(emergency){out.fault=true;out.active=false;out.until_us=0;out.error=-ETIMEDOUT;out.spi_retired=out.capture_released=out.off_acknowledged=false;}
+ portEXIT_CRITICAL(&mux);
+ return history;
+}
+void n30_lora_snapshot(n30_lora_view& out){(void)watch_lora_history_snapshot(out);}
 
 extern "C" void watch_lora_shadow_event(uint8_t kind,const uint8_t context[16],uint64_t epoch,uint32_t cursor,uint64_t at,uint64_t pair_at,bool valid){
  shadow.observe(kind,context,epoch,cursor,at,pair_at,valid);

@@ -153,39 +153,43 @@ void watch_power_step(){
  }
 }
 void watch_power_worker(void*);
+bool watch_power_init_worker(){
+ // Shutdown must still run after the controller and display fragment DRAM.
+ // The worker remains parked without a timed wake when BLE is settled.
+ const auto created=xTaskCreateStaticPinnedToCore(watch_power_worker,"watch_ble_power",sizeof(watch_power_stack),nullptr,2,
+                                                watch_power_stack,&watch_power_storage,0);
+ portENTER_CRITICAL(&mux);
+ watch_power_task=created;
+ if(!created){++watch_power.worker_alloc_failures;watch_power.fail(-12,micros());}
+ portEXIT_CRITICAL(&mux);
+ return created!=nullptr;
+}
 bool watch_power_service(){
  portENTER_CRITICAL(&mux);const auto now=micros();watch_power.observe(now);
+ if(!watch_power_task){portEXIT_CRITICAL(&mux);return false;}
  const bool cleanup_started=watch_power.stage==watch::BlePower::Fault&&watch_power.operating_fault&&!watch_power.cleanup_attempted&&!watch_sdk_operation&&watch_power.begin_cleanup(now);
  portEXIT_CRITICAL(&mux);
  if(cleanup_started){r2_watch_host_resume(false);r2_stop();transport_watch_ble_stop_aux();}
  portENTER_CRITICAL(&mux);
- if(watch_power_task){xTaskNotifyGive(watch_power_task);portEXIT_CRITICAL(&mux);return true;}
- if(!watch_power.transitioning()||watch_power.stage==watch::BlePower::Sync||watch_power_creating||now<watch_power_retry_us){portEXIT_CRITICAL(&mux);return true;}
- watch_power_creating=true;portEXIT_CRITICAL(&mux);
- // The new task waits for this publication before touching lifecycle state.
- // A retiring task's stack may still await idle cleanup; retry allocation
- // from the bounded main observer without restarting the original deadline.
- TaskHandle_t created=nullptr;
- const auto rc=xTaskCreatePinnedToCore(watch_power_worker,"watch_ble_power",4096,nullptr,2,&created,0);
- portENTER_CRITICAL(&mux);watch_power_creating=false;
- if(rc==pdPASS){watch_power_task=created;watch_power.worker_running=true;xTaskNotifyGive(created);}
- else {if(watch_power.worker_alloc_failures!=UINT32_MAX)++watch_power.worker_alloc_failures;watch_power_retry_us=now<=UINT64_MAX-10000?now+10000:UINT64_MAX;}
- portEXIT_CRITICAL(&mux);return rc==pdPASS;
+ if(watch_power.transitioning()&&watch_power.stage!=watch::BlePower::Sync){
+  watch_power.worker_running=true;xTaskNotifyGive(watch_power_task);
+ }
+ portEXIT_CRITICAL(&mux);return true;
 }
 bool watch_power_iteration(){
+ portENTER_CRITICAL(&mux);const bool active=watch_power.worker_running;portEXIT_CRITICAL(&mux);
+ if(!active)return false;
  watch_power_step();const auto available=uint32_t(uxTaskGetStackHighWaterMark(nullptr));
  portENTER_CRITICAL(&mux);if(available<watch_power.stack_min_bytes)watch_power.stack_min_bytes=available;
  // Sync needs only the existing host callback and main deadline observer.
- // Retire here too, so address setup and first admission regain this stack.
  watch_power.observe(micros());const bool busy=watch_power.transitioning()&&watch_power.stage!=watch::BlePower::Sync;
- if(!busy){watch_power_task=nullptr;watch_power.worker_running=false;}
+ watch_power.worker_running=busy;
  portEXIT_CRITICAL(&mux);return busy;
 }
 void watch_power_worker(void*){
- // Creation can preempt the caller before it publishes the handle.
- ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
- while(watch_power_iteration())ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(10));
- // Every notifier holds mux through notification; none can retain this handle
- // after retirement. No SDK operation or clock domain is reset here.
- vTaskDelete(nullptr);
+ bool busy=false;
+ for(;;){
+  ulTaskNotifyTake(pdTRUE,busy?pdMS_TO_TICKS(10):portMAX_DELAY);
+  busy=watch_power_iteration();
+ }
 }

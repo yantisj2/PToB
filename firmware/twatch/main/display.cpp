@@ -8,6 +8,8 @@
 #include "n30_lora.hpp"
 #include "ptob_registry.h"
 #include "watch.hpp"
+#include "face_feedback.hpp"
+#include "lora_shadow_input.h"
 #include "shadow_gnss.hpp"
 #include "dual_radio.hpp"
 #include "control_frame.hpp"
@@ -42,8 +44,31 @@ uint32_t power_key_presses=0,power_key_errors=0;
 uint32_t ui_stack_min=6144;
 struct BatteryStatus {uint64_t at=0,sample_at=0,awake_us=0,observed_us=0;uint32_t samples=0;int percent=-1;uint8_t page=0,hours=1,columns=0;bool available=false;};
 BatteryStatus battery_status;
+using History=watch::TimingHistory;
+// One publisher, one existing display owner. No timer, task, or notification.
+struct TimingMailbox {
+ // Cover panel/IMU initialization and the first cold dial render.
+ static constexpr unsigned Capacity=64;
+ History::Sample queue[Capacity]{};
+ unsigned head=0,count=0;
+ uint32_t dropped=0;
+};
+TimingMailbox* timing_box=nullptr;
+struct TimingStatus {uint32_t samples=0,ble=History::Missing,lora=History::Missing,ble_ms=0,lora_ms=0,parents=0;};
+TimingStatus timing_status;
+void timing_drain(History& history,TimingStatus& status){
+ for(unsigned i=0;i<16;++i){
+  History::Sample s;
+  portENTER_CRITICAL(&mux);
+  bool have=timing_box->count>0;
+  if(have){s=timing_box->queue[timing_box->head];timing_box->head=(timing_box->head+1)%TimingMailbox::Capacity;--timing_box->count;}
+  portEXIT_CRITICAL(&mux);
+  if(!have)break;
+  history.observe(s);++status.samples;
+ }
+}
 struct UiWorkspace {
- watch::PresentationClock presentation;watch::InstrumentMotion motion;
+ watch::PresentationClock presentation;watch::InstrumentMotion motion;watch::FaceFeedback feedback;
  watch::RenderCache render_cache;watch::calendar::Snapshot agenda;watch::Model model;
 };
 static_assert(sizeof(UiWorkspace)<=4096,"Keep large UI working state within its PSRAM budget");
@@ -58,6 +83,8 @@ bool touch_stopped=true;
 TaskHandle_t ui_task=nullptr;
 // Published before each potentially slow operation. Read-only USB diagnostics
 // can locate a stuck owner even when its last rendered snapshot is unchanged.
+enum class StartupFailure:uint8_t {None,Workspace,Framebuffer,PanelInit,PanelSleep,ClockLock,TouchTask};
+StartupFailure startup_failure=StartupFailure::None;
 uint8_t ui_phase=0;uint64_t ui_phase_at=0;uint32_t ui_loops=0,ui_loop_max_us=0;
 void phase(uint8_t value){const auto at=uint64_t(esp_timer_get_time());portENTER_CRITICAL(&mux);ui_phase=value;ui_phase_at=at;portEXIT_CRITICAL(&mux);}
 
@@ -69,10 +96,10 @@ watch::calendar::Snapshot published_calendar;
 watch::MobileSelection selection;uint32_t ble_refusal_seen=0;
 watchimu::Status imu_status;bool shown_asleep=false;uint32_t wrist_wakes=0;
 // Main-owner publication inputs never live on the UI task or main call stack.
-struct PublicationWorkspace {n30_lora_view lora;watch::Candidate ble,lor,rc;watch::Model output;n30::Model zone;};
+struct PublicationWorkspace {History::Startup timing_start; n30_lora_view lora;watch::Candidate ble,lor,rc;watch::Model output;n30::Model zone;};
 static_assert(sizeof(PublicationWorkspace)<=8192,"Bounded PSRAM-only publication scratch");
 PublicationWorkspace* publication=nullptr;
-watch::Model published;uint32_t frames=0,errors=0,render_us=0,flush_us=0,frame_gap_max_us=0;uint64_t shown_utc=0,shown_at=0;uint8_t shown_source=0,shown_rms_source=0;uint32_t shown_rms_ns=UINT32_MAX;uint64_t shown_metrics_at=0;bool ready=false,stop_requested=false,stopped=false;int page_request=-1;int face_request=-1;bool sleep_request=false;uint8_t shown_face=0,sleep_seconds=30;bool shown_local=false,shown_clock=false,shown_usb=false;
+watch::Model published;uint32_t frames=0,errors=0,render_us=0,flush_us=0,frame_gap_max_us=0;uint64_t shown_utc=0,shown_at=0;uint8_t shown_source=0,shown_rms_source=0,shown_pll=0,shown_receiver=0;uint32_t shown_rms_ns=UINT32_MAX;uint64_t shown_metrics_at=0;bool ready=false,stop_requested=false,stopped=false;int page_request=-1;int face_request=-1;bool sleep_request=false;uint8_t shown_face=0,sleep_seconds=30;bool shown_local=false,shown_clock=false,shown_usb=false;
 bool radio_request(unsigned index){
  if(index>1)return false;
  const uint8_t bit=1u<<index;const auto now=uint64_t(esp_timer_get_time());
@@ -96,7 +123,7 @@ void sample_button(void*){
  if(action!=watch::ButtonAction::None&&ui_task)xTaskNotifyGive(ui_task);
  portEXIT_CRITICAL(&mux);
 }
-void fail(){watchshadow::visible(false);phase(14);const bool idle=watchboard::idle();portENTER_CRITICAL(&mux);++errors;ready=false;stopped=idle;ui_task=nullptr;portEXIT_CRITICAL(&mux);}
+void fail(StartupFailure cause=StartupFailure::None){watchshadow::visible(false);phase(14);const bool idle=watchboard::idle();portENTER_CRITICAL(&mux);++errors;startup_failure=cause;ready=false;stopped=idle;ui_task=nullptr;portEXIT_CRITICAL(&mux);}
 void publish_touch_view(const watch::View& view){
  const uint32_t tag=unsigned(view.screen)|(unsigned(view.settings.face)<<4)|(unsigned(view.asleep)<<8);
  portENTER_CRITICAL(&mux);if(tag!=touch_tag){touch_tag=tag;++touch_context;}portEXIT_CRITICAL(&mux);
@@ -104,13 +131,13 @@ void publish_touch_view(const watch::View& view){
 // Own only the CST9217. ESP-IDF serializes master transactions on the I2C bus;
 // the UI remains the sole PMU/IMU/settings owner. Both owners join power drain.
 void touch_worker(void*){
- watch::TouchCapture capture;uint64_t last=0;
+ watch::TouchCapture capture;uint64_t last=0,last_stack_sample=0;uint32_t stack=0;
  for(;;){
   portENTER_CRITICAL(&mux);const bool stop=stop_requested;const auto context=touch_context;const bool asleep=touch_tag&0x100;portEXIT_CRITICAL(&mux);
   if(stop){portENTER_CRITICAL(&mux);touch_stopped=true;portEXIT_CRITICAL(&mux);vTaskDelete(nullptr);return;}
   int x=0,y=0;bool valid=false;const bool contact=watchboard::touch(x,y,&valid);const auto now=now_us();watch::TouchStroke stroke;
   const bool completed=capture.update(valid,contact,x,y,context,now,stroke);
-  const auto stack=uint32_t(uxTaskGetStackHighWaterMark(nullptr));
+  if(!last_stack_sample||now-last_stack_sample>=1000000){stack=uxTaskGetStackHighWaterMark(nullptr);last_stack_sample=now;}
   portENTER_CRITICAL(&mux);++touch_samples;if(!valid)++touch_errors;touch_stack=stack;
   if(last&&now>=last)touch_gap_us=std::max(touch_gap_us,uint32_t(std::min<uint64_t>(UINT32_MAX,now-last)));
   if(!stop_requested&&valid&&contact&&asleep&&context==touch_context&&!touch_wake_pending){touch_wake_pending=true;touch_wake_at=now;touch_wake_context=context;if(ui_task)xTaskNotifyGive(ui_task);}
@@ -124,7 +151,7 @@ void worker(void*){
  // Keep persistent models, ephemerides and damage bookkeeping off the task stack.
  // Graphics state never falls back to scarce internal radio/DMA memory.
  auto* workspace_memory=heap_caps_malloc(sizeof(UiWorkspace),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
- if(!workspace_memory){fail();vTaskDelete(nullptr);return;}
+ if(!workspace_memory){fail(StartupFailure::Workspace);vTaskDelete(nullptr);return;}
  auto& workspace=*new(workspace_memory) UiWorkspace;
  auto& presentation=workspace.presentation;auto& motion=workspace.motion;auto& render_cache=workspace.render_cache;auto& agenda=workspace.agenda;
  watch::View view;watch::Settings saved;
@@ -135,16 +162,20 @@ void worker(void*){
  view.activity_us=now_us();bool sleeping=true;
  uint64_t last_frame=0,last_battery=0,last_usb=0,last_power_key=0,last_history_status=0,wake_event_at=0;uint8_t wake_kind=0;int battery=-1;bool usb=false;uint32_t battery_samples=0;
  auto* frame=static_cast<uint16_t*>(heap_caps_malloc(watch::Width*watch::Height*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
- if(!frame||!watchboard::display_init()){fail();vTaskDelete(nullptr);return;}
- if(!watchboard::sleep(true)){fail();vTaskDelete(nullptr);return;}
- if(!watch::energy::display(false)){fail();vTaskDelete(nullptr);return;}
+ if(!frame){fail(StartupFailure::Framebuffer);vTaskDelete(nullptr);return;}
+ if(!watchboard::display_init()){fail(StartupFailure::PanelInit);vTaskDelete(nullptr);return;}
+ if(!watchboard::sleep(true)){fail(StartupFailure::PanelSleep);vTaskDelete(nullptr);return;}
+ if(!watch::energy::display(false)){fail(StartupFailure::ClockLock);vTaskDelete(nullptr);return;}
  // No internal-RAM fallback: retain radio/DMA headroom if PSRAM is exhausted.
  auto* history_memory=heap_caps_malloc(sizeof(watch::BatteryHistory),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
  auto* history=history_memory?new(history_memory) watch::BatteryHistory:nullptr;
  if(history)history->observe(now_us(),false);
+ auto* timing_memory=heap_caps_malloc(sizeof(History),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+ auto* timing=timing_memory?new(timing_memory) History:nullptr;
+ TimingStatus timing_local;
  watchimu::init();
  publish_touch_view(view);portENTER_CRITICAL(&mux);touch_stopped=false;portEXIT_CRITICAL(&mux);
- if(xTaskCreatePinnedToCore(touch_worker,"watch_touch",2560,nullptr,2,nullptr,1)!=pdPASS){portENTER_CRITICAL(&mux);touch_stopped=true;portEXIT_CRITICAL(&mux);fail();vTaskDelete(nullptr);return;}
+ if(xTaskCreatePinnedToCore(touch_worker,"watch_touch",2560,nullptr,2,nullptr,1)!=pdPASS){portENTER_CRITICAL(&mux);touch_stopped=true;portEXIT_CRITICAL(&mux);fail(StartupFailure::TouchTask);vTaskDelete(nullptr);return;}
  uint8_t brightness=255;uint64_t calendar_minute=UINT64_MAX;bool calendar_valid=false,calendar_estimated=false;
  for(;;){uint64_t now=now_us();const auto loop_start=now;auto& m=workspace.model;int request,requested_face;bool requested_sleep;
   portENTER_CRITICAL(&mux);const bool stop=stop_requested;portEXIT_CRITICAL(&mux);
@@ -174,7 +205,7 @@ void worker(void*){
   }
   if(view.radio_request){radio_request(view.radio_request-1);view.radio_request=0;force=true;}
   phase(3);
-  const auto movement=watchimu::poll(now,view.asleep,view.glance_until_us!=0);
+  const auto movement=watchimu::poll(now,view.asleep,view.glance_until_us!=0,watch::energy::usb());
   if(movement==watchimu::Motion::Lower&&view.lower_arm(now))force=true;
   if(movement==watchimu::Motion::Raise&&view.wrist_raise(now)){force=true;wake_event_at=now;wake_kind=3;portENTER_CRITICAL(&mux);++wrist_wakes;portEXIT_CRITICAL(&mux);}
   phase(4);
@@ -193,17 +224,21 @@ void worker(void*){
   phase(6);
   now=now_us();portENTER_CRITICAL(&mux);m=published;portEXIT_CRITICAL(&mux);
   if(history)history->observe(now,!sleeping);
+  if(timing&&timing_box)timing_drain(*timing,timing_local);
   // Gauge history continues at 30 seconds regardless of app or panel state.
   if(!last_battery||now-last_battery>=30000000){battery=watchboard::battery();last_battery=now;++battery_samples;if(history)history->sample(now,battery,usb);}
   // Publish small RAM-only diagnostics from the history's sole owner, asleep too.
-  if(force||!last_history_status||now-last_history_status>=1000000){
+  if(usb&&(force||!last_history_status||now-last_history_status>=1000000)){
    BatteryStatus b;b.at=now;b.sample_at=last_battery;b.samples=battery_samples;b.percent=battery;b.page=uint8_t(view.screen);b.hours=view.battery_hours;b.available=history!=nullptr;
    if(history)history_totals(*history,now,b);
-   portENTER_CRITICAL(&mux);battery_status=b;portEXIT_CRITICAL(&mux);last_history_status=now;
+   const auto stack_free=uint32_t(uxTaskGetStackHighWaterMark(nullptr));
+   portENTER_CRITICAL(&mux);battery_status=b;timing_status=timing_local;ui_stack_min=std::min(ui_stack_min,stack_free);portEXIT_CRITICAL(&mux);last_history_status=now;
   }
   if(!m.common_clock)m=presentation.present(m,now);
   else if(m.time_valid&&now>=m.sampled_us){m.utc_us+=now-m.sampled_us;m.sampled_us=now;}
-  m.shadow=watchshadow::snapshot();
+  const bool digital=!view.asleep&&view.screen==watch::Screen::Face&&view.settings.face==0;
+  if(digital)workspace.feedback.observe(m,now);else workspace.feedback={};
+  if(!view.asleep&&view.settings.face==3)m.shadow=watchshadow::snapshot();
   const uint64_t minute=m.utc_us/60000000;
   if(minute!=calendar_minute||m.time_valid!=calendar_valid||m.local_time!=calendar_estimated){
    phase(7);
@@ -216,17 +251,26 @@ void worker(void*){
 
   if(!view.asleep&&(force||now-last_frame>=(view.screen==watch::Screen::Face?(view.settings.face==1?50000:(view.settings.face==2||view.settings.face==3)?100000:1000000):1000000))){
    phase(8);
-   m.battery=battery;m.uptime_s=now/1000000;m.charging=usb;m.battery_history=history;motion.apply(m,now);
-   phase(9);const auto render_begin=now_us();watch::render(frame,m,view,now,&render_cache);const auto render_elapsed=now_us()-render_begin;phase(10);const auto flush_begin=now_us();bool ok=watch::commit_frame(waking,[&](){return watchboard::flush(frame,&render_cache);},[&](){return watchboard::sleep(false);});if(ok&&waking)sleeping=false;const auto flush_elapsed=now_us()-flush_begin;const auto gap=last_frame?now-last_frame:0;last_frame=now;
+   m.battery=battery;m.uptime_s=now/1000000;m.charging=usb;m.battery_history=history;m.timing_history=timing_box?timing:nullptr;motion.apply(m,now);
+   if(m.timing_history&&(view.screen==watch::Screen::Timing||view.screen==watch::Screen::Sources)){
+    const auto& summary=timing->snapshot(now/1000,view.timing_hours);
+    timing_local.ble=summary.ble_peak;timing_local.lora=summary.lora_peak;
+    timing_local.ble_ms=summary.ble_ms;timing_local.lora_ms=summary.lora_ms;timing_local.parents=summary.count;
+   }
+   const auto feedback=workspace.feedback.readout();
+   phase(9);const auto render_begin=now_us();watch::render(frame,m,view,now,&render_cache,digital?&feedback:nullptr);const auto render_elapsed=now_us()-render_begin;phase(10);const auto flush_begin=now_us();bool ok=watch::commit_frame(waking,[&](){return watchboard::flush(frame,&render_cache);},[&](){return watchboard::sleep(false);});if(ok&&waking)sleeping=false;const auto flush_elapsed=now_us()-flush_begin;const auto gap=last_frame?now-last_frame:0;last_frame=now;
    if(history)history->observe(now_us(),!sleeping);
-   const auto rms_source=watch::rms_receiver(m);
-   portENTER_CRITICAL(&mux);render_us=uint32_t(render_elapsed);flush_us=uint32_t(flush_elapsed);if(gap<1000000&&gap>frame_gap_max_us)frame_gap_max_us=uint32_t(gap);ready=ok;if(ok){++frames;shown_rms_ns=view.screen==watch::Screen::Face&&watch::receiver_rms_current(m,now)?m.rms_ns:UINT32_MAX;shown_rms_source=shown_rms_ns!=UINT32_MAX?uint8_t(watch::ble_source(rms_source)?watch::Source::BLE:rms_source):0;shown_metrics_at=now;}else ++errors;
+   const auto rms_source=digital?feedback.rms_source:watch::rms_receiver(m);
+   portENTER_CRITICAL(&mux);render_us=uint32_t(render_elapsed);flush_us=uint32_t(flush_elapsed);if(gap<1000000&&gap>frame_gap_max_us)frame_gap_max_us=uint32_t(gap);ready=ok;if(ok){++frames;
+    shown_rms_ns=digital?feedback.rms_ns:view.screen==watch::Screen::Face&&watch::receiver_rms_current(m,now)?m.rms_ns:UINT32_MAX;
+    shown_rms_source=shown_rms_ns!=UINT32_MAX?uint8_t(watch::ble_source(rms_source)?watch::Source::BLE:rms_source):0;
+    shown_pll=digital?uint8_t(feedback.pll):0;shown_receiver=digital?uint8_t(feedback.receiver.source):0;shown_metrics_at=now;
+   }else ++errors;
    if(ok&&waking){wake_latency_us=uint32_t(std::min<uint64_t>(UINT32_MAX,now_us()-(wake_event_at?wake_event_at:render_begin)));wake_render_us=uint32_t(render_elapsed);wake_flush_us=uint32_t(flush_elapsed);wake_source=wake_kind;wake_event_at=0;wake_kind=0;}
    portEXIT_CRITICAL(&mux);
    if(!ok){watchshadow::visible(false);const bool idle=watchboard::idle();portENTER_CRITICAL(&mux);stopped=idle;ui_task=nullptr;portEXIT_CRITICAL(&mux);vTaskDelete(nullptr);return;}
   }
-  const auto stack_free=uint32_t(uxTaskGetStackHighWaterMark(nullptr));
-  portENTER_CRITICAL(&mux);++ui_loops;ui_stack_min=std::min(ui_stack_min,stack_free);ui_loop_max_us=std::max(ui_loop_max_us,uint32_t(std::min<uint64_t>(UINT32_MAX,now_us()-loop_start)));portEXIT_CRITICAL(&mux);
+  portENTER_CRITICAL(&mux);++ui_loops;ui_loop_max_us=std::max(ui_loop_max_us,uint32_t(std::min<uint64_t>(UINT32_MAX,now_us()-loop_start)));portEXIT_CRITICAL(&mux);
   if(sleeping&&!watch::energy::display(false)){fail();vTaskDelete(nullptr);return;}
   phase(11);ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(sleeping?80:30));
  }
@@ -236,6 +280,8 @@ bool display_init(){
  auto* memory=heap_caps_malloc(sizeof(PublicationWorkspace),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
  if(!memory)return false;
  publication=new(memory) PublicationWorkspace;
+ auto* mailbox=heap_caps_malloc(sizeof(TimingMailbox),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+ if(mailbox)timing_box=new(mailbox) TimingMailbox;
  button_raw=gpio_get_level(GPIO_NUM_0)==0;physical_button.update(button_raw,now_us());
  esp_timer_create_args_t timer{};timer.callback=sample_button;timer.name="watch_key";timer.skip_unhandled_events=true;
  if(esp_timer_create(&timer,&button_timer)!=ESP_OK)return false;
@@ -247,7 +293,7 @@ void watch::button_power_stage(uint8_t stage,int error){portENTER_CRITICAL(&mux)
 void n30_display_observe_source(const v12::R2Status&,uint64_t,uint32_t refusal){ble_refusal_seen=refusal;}
 void n30_display_publish(const v12::R2Status& s,const DisplayState& d,uint64_t now,bool ble_parked){
  if(!publication)return;
- auto& lora=publication->lora;n30_lora_snapshot(lora);
+ auto& lora=publication->lora;const auto marks=watch_lora_history_snapshot(lora);
  const auto hold=watch::holdover_update(s,now,ble_parked);
  auto& ble=publication->ble;auto& lor=publication->lor;auto& rc=publication->rc;
  watch::fill_ble_candidate(ble,s,d,now,ble_parked,hold);watch::fill_lora_candidate(lor,lora,now);new(&rc) watch::Candidate;
@@ -258,7 +304,7 @@ void n30_display_publish(const v12::R2Status& s,const DisplayState& d,uint64_t n
  }
  auto& w=publication->output;new(&w) watch::Model(selection.select(ble,lor,rc,now));w.lora_on=lor.clock.lora_on;w.lora_receiving=lor.clock.lora_receiving;
  const auto ble_power=v12::transport_watch_ble_status();
- w.ble_state=ble_power.off_ack()&&!ble_power.requested?watch::RadioState::Off:ble_power.operating_fault||ble_power.stage==watch::BlePower::Fault||s.fault?watch::RadioState::Fault:ble_power.off_ack()?watch::RadioState::Off:ble_power.stage==watch::BlePower::Active&&s.requested?watch::RadioState::On:watch::RadioState::Changing;
+ w.ble_state=ble_power.off_proven&&!ble_power.requested?watch::RadioState::Off:ble_power.operating_fault||ble_power.stage==watch::BlePower::Fault||s.fault?watch::RadioState::Fault:ble_power.stage==watch::BlePower::Active&&s.requested?watch::RadioState::On:watch::RadioState::Changing;
  w.lora_state=lora.fault?watch::RadioState::Fault:lora.requested&&lora.active?watch::RadioState::On:!lora.requested&&lora.off_acknowledged&&lora.spi_retired&&lora.capture_released&&lora.reset_asserted?watch::RadioState::Off:watch::RadioState::Changing;
  portENTER_CRITICAL(&mux);
  // A rejected UI command is transient feedback, not a permanent radio fault.
@@ -286,7 +332,40 @@ void n30_display_publish(const v12::R2Status& s,const DisplayState& d,uint64_t n
  watch::receiver_metrics(w,ble,lor,now);
  if(watch::ble_rx_current(w,now))
   w.ble_rx_name=ptob_registry_name(w.ble_rx==watch::Source::BLE?s.root_identity:s.joined_peer);
- portENTER_CRITICAL(&mux);published=w;portEXIT_CRITICAL(&mux);
+ History::Sample sample;
+ sample.at=now/1000;sample.until=(now+250000)/1000;
+ if(common.enabled&&common.valid)sample.clock_lora_ms=common.lora_total_us/1000;
+ auto live_ms=[&](const watch::Model& m)->uint16_t{
+  const uint64_t until=std::min(m.rms_until_us,m.rms_sampled_us+250000)/1000;
+  return until>sample.at?std::min<uint64_t>(250,until-sample.at):0;
+ };
+ const bool receiving=watch::ble_rx_current(w,now);
+ if(receiving){
+  sample.role=w.ble_rx==watch::Source::BLE?History::GM:w.ble_rx==watch::Source::RC1?History::RC1:History::RC2;
+  if(watch::receiver_rms_current(ble.clock,now)){
+   sample.ble=ble.clock.rms_ns;sample.ble_live_ms=live_ms(ble.clock);sample.ble_fit_id=s.g1_corrected_original20;
+  }
+ }
+ if(lor.fresh&&watch::receiver_rms_current(lor.clock,now)){
+  sample.lora=lor.clock.rms_ns;sample.lora_live_ms=live_ms(lor.clock);sample.lora_fit_id=marks.fit_us;
+ }
+ if(w.time_valid&&!w.local_time&&!w.holding){
+  if(receiving&&w.source==w.ble_rx){
+   sample.path=History::Ble;sample.parent=w.ble_rx==watch::Source::BLE?s.root_identity:s.joined_peer;
+   sample.alias=w.ble_rx_name;
+   sample.until=std::min({sample.until,ble.clock.until_us/1000,(ble.clock.sampled_us+250000)/1000});
+  }else if(w.source==watch::Source::LOR)sample.path=History::LoRa;
+  else sample.path=History::Other;
+  sample.until=std::min(sample.until,w.until_us/1000);
+ }
+ const bool record=publication->timing_start.admit(sample,w.locked,now,marks.first_meta_us,marks.fit_us);
+ w.timing_start=publication->timing_start;
+ portENTER_CRITICAL(&mux);published=w;
+ if(timing_box&&record){
+  if(timing_box->count<TimingMailbox::Capacity){timing_box->queue[(timing_box->head+timing_box->count)%TimingMailbox::Capacity]=sample;++timing_box->count;}
+  else ++timing_box->dropped;
+ }
+ portEXIT_CRITICAL(&mux);
 }
 
 void watch::display_control(v12::ConsoleFrame& f){
@@ -295,9 +374,14 @@ void watch::display_control(v12::ConsoleFrame& f){
  watch::control_ui(f,u,p,g,n30_fine_released(),n30_fine_cleanup_fault());
 }
 void n30_display_status(v12::ConsoleFrame& f){portENTER_CRITICAL(&mux);auto n=frames,e=errors,duration=render_us,flush=flush_us,gap=frame_gap_max_us;bool r=ready,local=shown_local,clock=shown_clock;auto face=shown_face,sleep=sleep_seconds,source=shown_source;auto utc=shown_utc,at=shown_at;auto imu=imu_status;auto wakes=wrist_wakes;const auto edges=button_edges,singles=button_singles,doubles=button_doubles,gap_button=button_gap_us;const auto power=button_power;const auto power_error=button_power_error;const auto ts=touch_samples,te=touch_errors,td=touch_drops,tg=touch_gap_us,tk=touch_stack,tst=touch_strokes,tact=touch_actions,wl=wake_latency_us,wr=wake_render_us,wf=wake_flush_us;const auto ws=wake_source,ph=ui_phase;const auto ph_at=ui_phase_at;const auto loops=ui_loops,loop_max=ui_loop_max_us;bool asleep=shown_asleep,usb=shown_usb;portEXIT_CRITICAL(&mux);f.format("TWATCH_UI version=1 width=410 height=502 frames=%u errors=%u ready=%u face=%u sleep_s=%u local=%u clock=%u render_us=%u flush_us=%u frame_gap_max_us=%u source=%u utc_us=%llu sampled_us=%llu asleep=%u imu=%u imu_algorithm=1001 imu_stage=%u imu_error=%d imu_events=%u imu_errors=%u wrist_wakes=%u imu_samples=%u arm_lower=%u imu_bus=%u imu_budget=%u glance_s=5 usb=%u key_edges=%u key_single=%u key_double=%u key_gap_us=%u power_stage=%u power_error=%d touch_samples=%u touch_errors=%u touch_drops=%u touch_gap_us=%u touch_stack=%u touch_strokes=%u touch_actions=%u wake_us=%u wake_render_us=%u wake_flush_us=%u wake_source=%u GNSS=FACE_AUTO precision=UNQUALIFIED",unsigned(n),unsigned(e),unsigned(r),unsigned(face),unsigned(sleep),unsigned(local),unsigned(clock),unsigned(duration),unsigned(flush),unsigned(gap),unsigned(source),(unsigned long long)utc,(unsigned long long)at,unsigned(asleep),unsigned(imu.ready),unsigned(imu.stage),int(imu.error),unsigned(imu.wake_events),unsigned(imu.errors),unsigned(wakes),unsigned(imu.samples),unsigned(imu.lowered),unsigned(imu.bus_errors),unsigned(imu.budget_errors),unsigned(usb),unsigned(edges),unsigned(singles),unsigned(doubles),unsigned(gap_button),unsigned(power),power_error,unsigned(ts),unsigned(te),unsigned(td),unsigned(tg),unsigned(tk),unsigned(tst),unsigned(tact),unsigned(wl),unsigned(wr),unsigned(wf),unsigned(ws));
- portENTER_CRITICAL(&mux);const auto rms=shown_rms_ns;const auto rms_source=shown_rms_source;const auto rms_at=shown_metrics_at;portEXIT_CRITICAL(&mux);
- f.format(" shown_rms_ns=%u shown_rms_source=%u shown_metrics_us=%llu",unsigned(rms),unsigned(rms_source),(unsigned long long)rms_at);
- f.format(" ui_phase=%u ui_phase_age_us=%llu ui_loops=%u ui_loop_max_us=%u",unsigned(ph),(unsigned long long)(now_us()>=ph_at?now_us()-ph_at:0),unsigned(loops),unsigned(loop_max));
+ portENTER_CRITICAL(&mux);const auto rms=shown_rms_ns;const auto rms_source=shown_rms_source;const auto rms_at=shown_metrics_at;const auto pll=shown_pll,rx=shown_receiver;portEXIT_CRITICAL(&mux);
+ portENTER_CRITICAL(&mux);const auto gates=published.timing_start;const auto th=timing_status;const auto dropped=timing_box?timing_box->dropped:0;portEXIT_CRITICAL(&mux);
+ f.format(" th=%u/%u/%u/%u/%u/%u/%u",unsigned(th.samples),unsigned(dropped),unsigned(th.ble),unsigned(th.lora),unsigned(th.ble_ms),unsigned(th.lora_ms),unsigned(th.parents));
+ f.format(" th_gate=%u/%u th_first_ble_ns=%u",unsigned(gates.ble_started),unsigned(gates.lora_stage),unsigned(gates.first_ble_ns));
+ f.format(" shown_rms_ns=%u shown_rms_source=%u shown_metrics_us=%llu shown_pll=%u shown_rx=%u",
+  unsigned(rms),unsigned(rms_source),(unsigned long long)rms_at,unsigned(pll),unsigned(rx));
+ portENTER_CRITICAL(&mux);const auto startup=unsigned(startup_failure);portEXIT_CRITICAL(&mux);
+ f.format(" ui_phase=%u ui_phase_age_us=%llu ui_loops=%u ui_loop_max_us=%u ui_startup_failure=%u",unsigned(ph),(unsigned long long)(now_us()>=ph_at?now_us()-ph_at:0),unsigned(loops),unsigned(loop_max),startup);
  portENTER_CRITICAL(&mux);const auto pk=power_key_presses,pke=power_key_errors,ui_stack=ui_stack_min;const auto battery=battery_status;portEXIT_CRITICAL(&mux);
  f.format(" pmu_key=%u pmu_key_errors=%u",unsigned(pk),unsigned(pke));
  f.format(" ui_stack_min_bytes=%u ui_psram_bytes=%u battery_psram_bytes=%u",unsigned(ui_stack),unsigned(sizeof(UiWorkspace)),unsigned(sizeof(watch::BatteryHistory)));
@@ -337,7 +421,7 @@ void n30_display_dual_frame(v12::ConsoleFrame& f,uint32_t fault_slot,uint32_t,ui
 void n30_display_trace_poll(){}
 bool watch::display_sleep_request(){portENTER_CRITICAL(&mux);const bool ok=!stop_requested&&ui_task&&!stopped;if(ok){sleep_request=true;xTaskNotifyGive(ui_task);}portEXIT_CRITICAL(&mux);return ok;}
 bool watch::display_select_face(unsigned face){if(face>=watch::FaceCount)return false;portENTER_CRITICAL(&mux);const bool ok=!stop_requested&&ui_task&&!stopped;if(ok){face_request=int(face);if(ui_task)xTaskNotifyGive(ui_task);}portEXIT_CRITICAL(&mux);return ok;}
-bool n30_display_page(unsigned p){if(p>4)return false;portENTER_CRITICAL(&mux);page_request=int(p);portEXIT_CRITICAL(&mux);return true;}
+bool n30_display_page(unsigned p){if(p>6)return false;portENTER_CRITICAL(&mux);page_request=int(p);portEXIT_CRITICAL(&mux);return true;}
 bool n30_display_radio_toggle(unsigned index){return radio_request(index);}
 bool n30_display_take_upstream_toggle(uint64_t){return false;}bool n30_display_take_lora_toggle(uint64_t){return radio_take(1);}bool n30_display_take_ble_toggle(uint64_t){return radio_take(0);}
 void n30_display_action_result(n30::Action action,bool accepted){

@@ -76,6 +76,9 @@ int main(){
  auto gl=observation(qt+2000000,1,2,0);
  assert(coarse_gap.update(qt+2000000,32,{},gl).mode==Mode::LoRa);
  assert(coarse_gap.update(qt+4000000,32,observation(qt+4000000,400,1,0),gl).mode==Mode::Ble);
+ assert(coarse_gap.view(qt+4000000).lora_total_us==100000);
+ assert(coarse_gap.view(qt+5000000).lora_total_us==100000);
+ assert(qualified.view(qt+5000000).lora_total_us==0);
  auto changed=qualified;changed.update(qt+6000000,32,{},{});
  assert(changed.update(qt+8000000,32,observation(qt+8000000,401,2,0),{}).mode==Mode::Hold);
  auto changed_domain=qualified;changed_domain.update(qt+6000000,32,{},{});

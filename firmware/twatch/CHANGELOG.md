@@ -2,6 +2,92 @@
 
 ## Unreleased
 
+- In 0.1.48, rearm the loss survey after the same direct GM recovers, while
+  retaining the five-minute survey cooldown.
+- In 0.1.47, keep qualified BLE handoffs alive through brief periodic-report
+  gaps during JOIN. Reserve direct-GM reception until timing loss and expedite
+  owner recovery after a confirmed late primary-sync closure.
+
+- In 0.1.46, require a fresh BLE fit strictly below 200 ns at selected PLL
+  lock before recording BLE history. Retain the opening fit in diagnostics.
+
+- In 0.1.45, gate BLE history on first PLL lock and LoRa RMS on five minutes
+  since the first authenticated full META. Tap either chart to cycle through
+  Peak, Current and Mean. Weight the fallback strip by actual LoRa clock time.
+
+- In 0.1.44, retain up to 64 clock publications during display startup and
+  cold rendering. Drain at most 16 per UI pass.
+
+- In 0.1.43, add Timing history with independent BLE/LoRa fit scales,
+  path-colored BLE peaks, a LoRa fallback strip and ranked BLE parent time.
+  Collect history from existing publications during panel sleep.
+
+- In 0.1.42, switch the diagnostic Bosch tilt detector off on battery and
+  verify its rate on cable changes. Keep the wrist-wake accelerometer at
+  12.5 Hz on both power sources.
+
+- In 0.1.41, wake the LoRa worker on packet interrupts and reduce main-task
+  polling after confirmed BLE OFF. Reuse the watchdog’s mesh snapshot for the
+  display authority check. Skip legacy GNSS aid work and idle USB drain checks.
+  Bound stack scans and chart aggregation while preserving battery history.
+
+- In 0.1.40, give a pending standby create time to deliver its callback before
+  cancellation. Ignore failed callbacks from a retired primary generation.
+- Restart after five minutes of persistent BLE fault or main/host stall with
+  BLE enabled. Preserve the restart packet across reboot, including owner
+  progress, periodic HCI, LoRa, USB and storage state. Keep repeated identical
+  recovery refusals from rotating out earlier evidence.
+
+- In 0.1.39, when following a healthy GM, defer standby surveys only for
+  actual direct-session renewal. A coarse refresh warning alone no longer
+  suppresses relay sampling.
+
+- In 0.1.38, give the GM more time to acquire and collect authenticated timing
+  reports over an active relay. Keep the six-second survey bound and the
+  healthy-handoff evidence thresholds.
+
+- In 0.1.37, track up to three alternate relays and give each a turn across
+  bounded background surveys. Prefer a sampled direct GM or a verified
+  shorter path. Preserve the incumbent through admission, even when sampling
+  finishes near the end of a survey, and recheck ownership after scanner calls.
+
+- In 0.1.36, reserve the internal BLE lifecycle stack at boot so BLE OFF
+  can complete when internal heap is fragmented. Keep the worker asleep when
+  settled and store task-only USB console buffers in PSRAM.
+
+- In 0.1.35, keep extended scanning active while the controller acquires a
+  standby sync. `rc-parent release` returns a healthy diagnostics-pinned relay
+  to AUTO with its current timing intact for a live handoff check.
+
+- In 0.1.34, keep the LoRa replay table in PSRAM to relieve internal memory
+  pressure during display startup. USB status identifies the display startup
+  step that failed.
+
+- In 0.1.33, probe alternate BLE streams while the AUTO path is healthy. A
+  well-received authenticated direct GM can replace a working relay after
+  fresh admission. The primary timing owner stays active
+  during sampling and admission. Record probe attempts as well as established
+  syncs and authenticated reports.
+
+- In 0.1.32, let BLE OFF take over a pending parent rebind within its original
+  deadline. Retire both periodic sync owners when a standby create completes
+  during shutdown. BLE ON rediscovers nearby sources and admits them afresh.
+  LoRa retains replay floors for up to 16 authenticated emitters per boot.
+
+- In 0.1.31, settle Digital face status changes for 1.25 seconds so brief
+  reception gaps do not repeatedly replace the source, PLL, or recent metrics.
+  A PENDING admission reply delays the next request to that relay. Successful
+  lease renewals retain their original schedule. USB reports standby syncs,
+  received packets and progressing authenticated packets separately.
+
+- In 0.1.30, briefly observe a second periodic BLE train when the active
+  path degrades. In AUTO, sample the active grandmaster and a nearby
+  publishing relay on the same authenticated root when visible. A candidate
+  must show fresh advancing reports before the watch requests admission after
+  sustained timing loss. Promotion reuses the verified radio sync with a
+  fresh physical capture epoch. Elective rounds are capped at six seconds
+  with five minutes between them.
+
 - In 0.1.29, keep a previously usable RC7 parent through bounded packet or
   correction gaps and try its known periodic train first. A silent train
   gets the existing three-second receive window. Advancing authenticated

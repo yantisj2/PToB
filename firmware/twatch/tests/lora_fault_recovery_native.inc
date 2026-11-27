@@ -20,6 +20,13 @@ int main(){
  assert(!published.model_valid&&!published.until_us); // No previous radio grant survives.
  step(true);
  assert(!n30_lora_fault_recover());
+ // BLE OFF/ON carries independent LoRa policy observations. Keep the radio
+ // request and physical capture epoch through a BLE-only power cycle.
+ const auto warm_generation=owner.generation;const auto warm_epoch=capture_epoch;
+ for(const auto parked:{true,false}){
+  fake::us+=25000;n30_lora_control(!parked,fake::us,true,parked);worker_step(true);
+  assert(owned.enabled&&owner.requested&&!failed&&owner.generation==warm_generation&&capture_epoch==warm_epoch);
+ }
  // CURRENT failures preserve their diagnostic capsule while new captures
  // start an independent counter epoch and require new authenticated packets.
  cold();force_on();fake::current_fail=true;worker_step(true);worker_step(true);

@@ -65,6 +65,9 @@ extern "C" {
 #include "g1_gm_successor.hpp"
 #endif
 #include "rc7_path_snapshot.hpp"
+#ifdef PTOB_TWATCH
+#include "watch_rc7_retry.hpp"
+#endif
 #include "host/ble_gap.h"
 #include "host/ble_gatt.h"
 #include "host/ble_hs.h"
@@ -111,6 +114,7 @@ struct Peer {
   ble_addr_t address{};r2_join_exchange exchange{};uint8_t send_kind=0;bool relay=false,rescan=false;uint64_t read_at=0;
   bool selection_accepted=false,selection_reported=false;
   bool rc9=false;
+  bool standby=false;
   G1ParentReason parent_reason=G1ParentReason::Startup;
 };
 struct Incoming {uint64_t at=0;uint32_t incarnation=0;uint8_t bytes[RC_DYNAMIC_CONTROL_BYTES]{};uint16_t length=R2_GROUP_JOIN_BYTES;};
@@ -268,6 +272,9 @@ void shadow_pair(uint64_t local,uint64_t remote,uint64_t available,const G1Clock
 #endif
 uint32_t retained_accepted=0;bool corrected_was_live=false;
 Rc7Client rc_client;
+#ifdef PTOB_TWATCH
+WatchRc7Retry watch_rc7_retry;
+#endif
 #ifndef V12_G1_FAILED_PARENT_RETRY_US
 #define V12_G1_FAILED_PARENT_RETRY_US 0
 #endif
@@ -304,6 +311,7 @@ bool initialized=false,host_ready=false,command_pending=false,stop_pending=false
 #ifdef PTOB_TWATCH
 WatchRadioRecoveryStatus watch_radio_recovery;
 WatchRadioFaultStatus watch_radio_fault;bool watch_fault_current=false;
+bool watch_parent_release_pending=false;
 uint32_t watch_recovery_generation=0,watch_recovery_errors=0;
 #endif
 bool boot_client_attempted=false,boot_client_cancelled=false,active_used=false;
@@ -572,7 +580,7 @@ void sync_trace(uint8_t event,uint16_t handle,int result,const LinkContext* save
 // Discovery can resume only after the matching closure callback retires it.
 bool control_acl_owned(){return peer.connecting||peer.handle!=None||!relay_acl_available();}
 #endif
-void start_scan(bool gm_observation=false){
+void start_scan(bool gm_observation=false,bool scout=false){
 #if !defined(PTOB_N30) && defined(PTOB_W12_BLE_RECOVERY)
   if(control_acl_owned())return;
 #endif
@@ -582,7 +590,7 @@ void start_scan(bool gm_observation=false){
   if(!timely()||(!gm_observation&&!relay_slot_scanning()&&selection_protected(micros()))||micros()<scan_retry_at||(mode==R2Mode::Client&&!client_window_active(micros(),window_phase)))return;
   const auto now=micros();if(!scan_retry_until)scan_retry_until=now+2000000;
   if(now>=scan_retry_until){error(BLE_HS_ETIMEOUT,R2Api::ScanStart);return;}
-  ble_gap_ext_disc_params p{};p.passive=1;p.itvl=32;p.window=32;
+  ble_gap_ext_disc_params p{};p.passive=1;p.itvl=32;p.window=scout?8:32;
   const int rc=ble_gap_ext_disc(BLE_OWN_ADDR_RANDOM,0,0,0,0,0,&p,nullptr,gap,nullptr);
   if(!rc||(rc==BLE_HS_EALREADY&&ble_gap_disc_active())){scan=true;scan_retry_at=scan_retry_until=0;}
   else if(transient(rc,R2Api::ScanStart))scan_retry_at=now+100000;
@@ -657,6 +665,17 @@ void cancel_sync(uint64_t now){
     if(!sync_cleanup_queued){sync_cleanup_queued=true;sync_trace(22,sync_handle,0);transport_g1_cleanup_schedule();}
   }
 }
+#ifdef PTOB_TWATCH
+bool watch_standby_owned();
+bool watch_standby_pending();
+bool watch_standby_stop(uint64_t now,uint64_t deadline=0);
+bool watch_standby_offer(uint64_t id,uint64_t now,bool in_exchange=false);
+bool watch_standby_exchange(uint64_t now,bool committing=false);
+bool watch_standby_rc7(const rc7_control& c);
+bool watch_standby_gm(const r2_join_record& r);
+void watch_standby_admitted(uint64_t now);
+void watch_standby_samples(uint64_t now);
+#endif
 void cancel_sync_worker(uint64_t now){
   if(sync_pending&&!sync_cancelled){sync_cancelled=true;if(!sync_drain_until)sync_drain_until=now+2000000;
     const auto context=sync_context();const auto handle=sync_handle;
@@ -702,9 +721,14 @@ void cancel_sync_worker(uint64_t now){
     sync_quiet_return(context);}
 }
 void close_poll(uint64_t now){
+#ifdef PTOB_TWATCH
+  const bool standby_closed=watch_standby_stop(now,close_until);
+#else
+  constexpr bool standby_closed=true;
+#endif
   relay_close(now);stop_scan();cleanup_pending_link(now);terminate_peer(now);cancel_sync(now);
   if(peer.connecting&&!connecting_cancelled){const int rc=ble_gap_conn_cancel();if(!rc||rc==BLE_HS_EALREADY)connecting_cancelled=true;else error(rc,R2Api::ConnectCancel);}
-  if(!relay_owned()&&!scan&&peer.handle==None&&!peer.connecting&&!sync_pending&&!synced){if(!periodic_rx::stop()){fault=true;return;}const bool service_mode=mode==R2Mode::Client;mode=R2Mode::Off;closing=false;portENTER_CRITICAL(&mux);if(service_mode)client.stopped(micros());else lease.stopped(micros());portEXIT_CRITICAL(&mux);}
+  if(standby_closed&&!relay_owned()&&!scan&&peer.handle==None&&!peer.connecting&&!sync_pending&&!synced){if(!periodic_rx::stop()){fault=true;return;}const bool service_mode=mode==R2Mode::Client;mode=R2Mode::Off;closing=false;portENTER_CRITICAL(&mux);if(service_mode)client.stopped(micros());else lease.stopped(micros());portEXIT_CRITICAL(&mux);}
   else if(now>=close_until)fault=true;
 }
 void* callback_arg(){return reinterpret_cast<void*>(uintptr_t(peer.incarnation));}
@@ -857,26 +881,30 @@ int gap(ble_gap_event* e,void* arg){
     Discovery row{};row.rssi=d.rssi;row.tx_power=d.tx_power;row.at=now;row.address=d.addr;row.interval=d.periodic_adv_itvl;row.sid=d.sid;row.props=d.props;row.legacy_event_type=d.legacy_event_type;row.primary_phy=d.prim_phy;row.secondary_phy=d.sec_phy;row.length=uint8_t(d.length_data);if(row.length)std::memcpy(row.bytes,d.data,row.length);discoveries.push(row);
   }else if(e->type==BLE_GAP_EVENT_DISC_COMPLETE)scan=false;
   else if(e->type==BLE_GAP_EVENT_PERIODIC_SYNC){
-    if(reinterpret_cast<uintptr_t>(arg)!=sync_capture_epoch){
 #ifdef PTOB_TWATCH
-      if(!e->periodic_sync.status){
-        // A successful callback proves a controller PA owner exists, even
-        // when its stale epoch cannot belong to our current owner ledger.
-        // No public all-PA query proves it absent. Keep a terminal guard;
-        // draining the known handle must never certify this orphan closed.
-        portENTER_CRITICAL(&mux);
-        if(!watch_radio_recovery.unretired_periodic){
-          watch_radio_recovery.unretired_periodic=true;
-          watch_radio_recovery.unretired_at_us=now;
-          watch_radio_recovery.unretired_handle=e->periodic_sync.sync_handle;
-          watch_radio_recovery.unretired_callback_epoch=uint32_t(reinterpret_cast<uintptr_t>(arg));
-        }
-        portEXIT_CRITICAL(&mux);
+    const auto callback_epoch=reinterpret_cast<uintptr_t>(arg);
+    if(callback_epoch!=sync_capture_epoch||!sync_pending){
+      // A late failed create owns no handle and must not fault the live train
+      // or consume a newer generation's pending create.
+      if(e->periodic_sync.status)return 0;
+      if(callback_epoch==sync_capture_epoch&&synced&&e->periodic_sync.sync_handle==sync_handle)return 0;
+      // Unexpected success can own a controller slot outside our ledger.
+      portENTER_CRITICAL(&mux);
+      if(!watch_radio_recovery.unretired_periodic){
+        watch_radio_recovery.unretired_periodic=true;
+        watch_radio_recovery.unretired_at_us=now;
+        watch_radio_recovery.unretired_handle=e->periodic_sync.sync_handle;
+        watch_radio_recovery.unretired_callback_epoch=uint32_t(callback_epoch);
       }
+      portEXIT_CRITICAL(&mux);
       if(!fault)watch_fault_capture(WatchFaultPeriodicEpoch,BLE_HS_EBUSY,R2Api::SyncCreate,0,
-        uint32_t(reinterpret_cast<uintptr_t>(arg)),e->periodic_sync.sync_handle,e->periodic_sync.sid,e->periodic_sync.per_adv_ival);
-#endif
+        uint32_t(callback_epoch),e->periodic_sync.sync_handle,e->periodic_sync.sid,e->periodic_sync.per_adv_ival);
+      error(BLE_HS_EBUSY,R2Api::SyncCreate);return 0;
+    }
+#else
+    if(reinterpret_cast<uintptr_t>(arg)!=sync_capture_epoch){
       error(BLE_HS_EBUSY,R2Api::SyncCreate);return 0;}
+#endif
     bool source_owner=anchor_valid(now)&&parent_scope();
 #ifdef PTOB_RC9
     const auto admitted_rc9=rc9_client.view(now);
@@ -977,9 +1005,19 @@ bool connect_parameter_refusal(int rc,const ble_gap_conn_params& p){
     !p.latency&&(p.supervision_timeout==10||p.supervision_timeout==50)&&
     !p.min_ce_len&&!p.max_ce_len;
 }
-void connect(const Discovery& d,uint64_t id,uint64_t now,bool relay=false,bool is_rc9=false){
+void connect(const Discovery& d,uint64_t id,uint64_t now,bool relay=false,bool is_rc9=false,bool standby=false){
+#ifdef PTOB_TWATCH
+  if(relay&&!is_rc9&&!watch_rc7_retry.allowed(id,now))return;
+#endif
   if((!is_rc9&&!parent_selection.retry_allowed(id,relay,now))||!admission_policy.allowed(now,full_listening()&&!relay))return;
   relay_poll(now,true,true);if(!relay_acl_available())return;stop_scan();if(scan||!timely())return;
+#ifdef PTOB_TWATCH
+  if(standby){
+    now=micros();
+    watch_standby_samples(now);
+    if(!watch_standby_offer(id,now)||peer.connecting||peer.handle!=None)return;
+  }
+#endif
 #if !defined(PTOB_N30) && defined(PTOB_W12_BLE_RECOVERY)
   // Scan cancellation yields: a delayed incoming CONNECT can acquire the
   // slot before we install an outgoing incarnation. Keep its original drain.
@@ -992,10 +1030,10 @@ void connect(const Discovery& d,uint64_t id,uint64_t now,bool relay=false,bool i
   const bool rescan=false; // Poor delivery never establishes slot contention.
   if(!is_rc9)parent_selection.attempted(id,relay,now);
   peer={};peer.identity=id;peer.address=d.address;peer.incarnation=++incarnation;peer.request_at=now;peer.relay=relay;peer.rescan=rescan;
-  peer.rc9=is_rc9;
+  peer.rc9=is_rc9;peer.standby=standby;
   const auto selection=parent_selection.selection_view(now);
   peer.parent_reason=parent_selection.pinned()?G1ParentReason::Manual:exclude_direct_gm?G1ParentReason::RelayOnly:
-    gm_discovery.active(now)&&id==anchor.root&&!relay?G1ParentReason::ReturnGM:
+    (standby||gm_discovery.active(now))&&id==anchor.root&&!relay?G1ParentReason::ReturnGM:
     selection.reason==G1ParentSelection::Decision::RecoverGM?G1ParentReason::RecoverGM:
     selection.reason==G1ParentSelection::Decision::ReturnGM?G1ParentReason::ReturnGM:
     selection.reason==G1ParentSelection::Decision::HoldGM?G1ParentReason::HoldGM:
@@ -1103,7 +1141,7 @@ void scope_trace(const Anchor& old,const Anchor& next,G1Reason reason,uint64_t n
 void receive_rc_control(const Incoming& row,uint64_t now){
   peer.pending=false;
   // An alternate ACL may still be in flight when the incumbent recovers.
-  if((peer.rc9||peer.identity!=joined_peer)&&watch_relay_reserved(now)){
+  if(!peer.standby&&(peer.rc9||peer.identity!=joined_peer)&&watch_relay_reserved(now)){
     peer.selection_reported=true;peer.dead=true;return;
   }
 #ifdef PTOB_RC9
@@ -1112,6 +1150,11 @@ void receive_rc_control(const Incoming& row,uint64_t now){
   rc7_control c{};
   if(row.length!=RC_DYNAMIC_CONTROL_BYTES||rc7_control_decode(&c,row.bytes,row.length,&provision.group)||
      !rc_client.path_usable(c.path,provision.identity)){inc(rejected);peer.dead=true;return;}
+#ifdef PTOB_TWATCH
+  if(peer.standby&&(!watch_standby_exchange(now,c.type==RC7_RESPONSE&&c.ready)||!watch_standby_rc7(c))){
+    peer.selection_reported=true;peer.dead=true;return;
+  }
+#endif
   inc(auth);
   if(peer.stage==2&&c.type==RC7_CAPABILITY&&c.sender==peer.identity){
     ++rc_client.capabilities;
@@ -1136,6 +1179,9 @@ void receive_rc_control(const Incoming& row,uint64_t now){
       // state too. Keep this ACL and request so its response can bind below.
       if(!same)forget_leader(now,true);
       if(!rc_client.bind(c,now,tick)){inc(rejected);peer.dead=true;return;}
+#ifdef PTOB_TWATCH
+      watch_rc7_retry.accepted(c.sender);
+#endif
       direct_session.clear();
       if(!same){
         anchor={true,c.path.node[0].id,c.path.node[0].boot,0,now,0,c.path.source_epoch,c.path.node[0].train,0};
@@ -1162,6 +1208,9 @@ void receive_rc_control(const Incoming& row,uint64_t now){
       parent_selection.bind(c.sender,c.sender_boot,c.path.node[c.path.depth].epoch,now,true);
       parent_selection.authenticated(c.sender,true,c.sender_boot,c.path.node[0].id,c.path.node[0].boot,c.path.source_epoch,now);
       peer.selection_accepted=true;
+#ifdef PTOB_TWATCH
+      if(peer.standby)watch_standby_admitted(now);
+#endif
       parent_record(peer.parent_reason,now);
       inc(join_accepts);peer.close_at=now+2000;
     }else{
@@ -1170,7 +1219,15 @@ void receive_rc_control(const Incoming& row,uint64_t now){
       // failed admission. Keep its locator through bounded timing acquisition
       // instead of penalizing it at the planned transient-ACL disconnect.
       peer.selection_reported=true;parent_selection.pending(peer.identity,now);
-      cooldown(peer.identity,now,1000000);rc_client.renew_at=now+1000000;peer.close_at=now+2000;
+#ifdef PTOB_TWATCH
+      const bool incumbent=rc_bound()&&joined_peer==c.sender&&joined_boot==c.sender_boot;
+      const auto retry=watch_rc7_retry.pending(c.sender,c.sender_boot,now,incumbent);
+      cooldown(peer.identity,now,retry-now);
+      if(incumbent)rc_client.renew_at=std::max(rc_client.renew_at,retry);
+#else
+      cooldown(peer.identity,now,1000000);rc_client.renew_at=now+1000000;
+#endif
+      peer.close_at=now+2000;
     }
   }else if(peer.stage==6&&c.type==RC7_CAPABILITY){peer.read_at=now+20000;}
   else{inc(rejected);peer.dead=true;}
@@ -1187,11 +1244,22 @@ void send_rc_request(uint64_t now){
   admission_trace(5,h,rc);
   if(!rc){inc(tx);++rc_client.requests;}else if(peer.handle==h&&peer.incarnation==generation){peer.pending=false;peer.dead=true;note(rc,R2Api::ControlWrite);}
 }
-void receive_join(uint64_t now){Incoming row{};for(unsigned i=0;i<8&&incoming.pop(row);i++){
+void receive_join(uint64_t now){
+#ifdef PTOB_TWATCH
+  // PA and JOIN callbacks share the host queue. Consume the queued PA first
+  // so an in-budget response cannot be refused by an outdated sample view.
+  watch_standby_samples(now);
+#endif
+  Incoming row{};for(unsigned i=0;i<8&&incoming.pop(row);i++){
   r2_join_record r{};if(row.incarnation!=peer.incarnation||peer.handle==None||peer.dead||peer.terminating||now<row.at||now-row.at>=(full_listening()&&!peer.relay?1000000:50000)||now>=peer.exchange.until){inc(rejected);diagnostic.reason(G1Reason::JoinStale,now);continue;}
   if(peer.relay){receive_rc_control(row,now);continue;}
   if(exclude_direct_gm||row.length!=R2_GROUP_JOIN_BYTES){inc(rejected);peer.dead=true;continue;}
   if(r2_group_join_decode(&r,row.bytes,R2_GROUP_JOIN_BYTES,&provision.group)){inc(rejected);diagnostic.reason(G1Reason::JoinDecode,now);continue;}
+#ifdef PTOB_TWATCH
+  if(peer.standby&&(!watch_standby_exchange(now,r.kind==R2_JOIN_ACCEPT)||!watch_standby_gm(r))){
+    peer.selection_reported=true;peer.dead=true;continue;
+  }
+#endif
   if(r.kind==R2_JOIN_BUSY){if(r.sender==peer.identity&&r.receiver==provision.identity&&r.receiver_boot==boot_id&&r.client_nonce==peer.exchange.nonce){inc(join_busy);peer.dead=true;diagnostic.reason(G1Reason::JoinBusy,now);}else{inc(rejected);diagnostic.reason(G1Reason::JoinExchange,now);}continue;}
   if(r2_group_join_receive(&peer.exchange,&r,row.at)){inc(rejected);diagnostic.reason(G1Reason::JoinExchange,now);continue;}inc(auth);
   if(r.kind==R2_JOIN_CHALLENGE){if((anchor.source&&joined_peer==r.sender&&joined_boot!=r.sender_boot)||
@@ -1305,6 +1373,9 @@ void receive_join(uint64_t now){Incoming row{};for(unsigned i=0;i<8&&incoming.po
       phase_learning.accepted(next,now);
       if(!anchor.same(next)){scope_trace(anchor,next,G1Reason::None,now);last_origin_ns=relay_train=0;window_corrected=false;cancel_sync(now);}
       anchor=next;corrected_clock.scope(anchor);coarse_hold.clear();discipline_scope(now);
+#ifdef PTOB_TWATCH
+      if(peer.standby){sync_address=peer.address;watch_standby_admitted(now);}
+#endif
 #ifdef PTOB_GM_SUCCESSOR
       gm_successor.admitted(anchor);
 #endif
@@ -1391,6 +1462,9 @@ void forget_leader(uint64_t now,bool keep_admission,G1ParentReason cause){
   fine_pending={};fine_waiting=false;
 #endif
 }
+#ifdef PTOB_TWATCH
+#include "watch_standby_native.inc"
+#endif
 void renew_permission(uint64_t created,uint64_t expires,int64_t offset,uint64_t now,bool immutable_origin=false){
   if(created<last_origin_ns||!fresh_envelope(created,expires,offset,now,immutable_origin))return;
   const uint64_t left=uint64_t(int64_t(expires)+offset-coarse_ns(now))/1000-anchor.guard(now);
@@ -1624,7 +1698,12 @@ unsigned periodic_poll(uint64_t now,unsigned budget=8){Periodic row{};unsigned p
 #endif
   }else inc(p1_bad);
 }return processed;}
-bool owners_active(){return relay_owned()||scan||peer.connecting||peer.handle!=None||sync_pending||synced;}
+bool owners_active(){
+#ifdef PTOB_TWATCH
+  if(watch_standby_owned())return true;
+#endif
+  return relay_owned()||scan||peer.connecting||peer.handle!=None||sync_pending||synced;
+}
 void cancel_connect(uint64_t now){
   if(!peer.connecting||connecting_cancelled)return;
   sdk_connect_pending=ble_gap_conn_active();
@@ -1724,6 +1803,12 @@ W12_STACK_FRAME void active_poll(uint64_t now){
   if(gm_successor.due(now)&&gm_successor.bound(anchor))forget_leader(now,false,G1ParentReason::Successor);
 #endif
   const bool corrected_live=corrected_clock.covers(now,now);
+#ifdef PTOB_TWATCH
+  watch_standby_clock(now);
+  const bool standby_round=watch_standby.active(now)&&watch_standby_managed(now);
+#else
+  constexpr bool standby_round=false;
+#endif
   if(corrected_was_live&&!corrected_live&&corrected_clock.until()&&now>=corrected_clock.until())receive_loss.freeze(now);
   corrected_was_live=corrected_live;
   if(parent_failure.identity){parent_selection.failed(parent_failure.identity,parent_failure.relay,parent_failure.at);parent_failure={};}
@@ -1733,7 +1818,7 @@ W12_STACK_FRAME void active_poll(uint64_t now){
   // still-progressing acquisition separate from that permission. When it is
   // no longer eligible, drain and rediscover after the original gap bound.
   if(anchor.source&&anchor.until&&now>=anchor.until&&now-anchor.until>=G1Anchor::RebootstrapGapUs&&
-     !corrected_live&&!direct_acquisition_reserved(now)&&!relay_acquisition_reserved(now)&&!watch_relay_reserved(now))
+     !corrected_live&&!direct_acquisition_reserved(now)&&!relay_acquisition_reserved(now)&&!watch_relay_reserved(now)&&!standby_round)
     forget_leader(now,false,G1ParentReason::PermissionGap);
   else if(anchor.source&&!anchor.valid(now))forget_leader(now,false,G1ParentReason::ReplayContext);
   if(!rc_bound()&&anchor.source&&anchor.rebootstrap(now))member=false;
@@ -1792,6 +1877,10 @@ W12_STACK_FRAME void active_poll(uint64_t now){
     sync_identity=joined_peer;sync_selected=true;
   }
   const bool protected_parent=(preferred_relay||selection_protected(micros()))&&!gm_observation;
+  bool scouting=false;
+#ifdef PTOB_TWATCH
+  scouting=watch_standby.scan_due(now);
+#endif
 
 #ifdef PTOB_GM_SUCCESSOR
   bool control_scan=false;
@@ -1805,9 +1894,9 @@ W12_STACK_FRAME void active_poll(uint64_t now){
     control_tick>=gm_control_capture20?(control_tick-gm_control_capture20)/20:UINT64_MAX,control_utc);
 #endif
 #ifdef PTOB_GM_SUCCESSOR
-  if(protected_parent&&!relay_slot_scanning()&&!control_scan){
+  if(protected_parent&&!relay_slot_scanning()&&!control_scan&&!scouting){
 #else
-  if(protected_parent&&!relay_slot_scanning()){
+  if(protected_parent&&!relay_slot_scanning()&&!scouting){
 #endif
     stop_scan();
     // Retire an abandoned logical BUSY retry only after actual scanner OFF.
@@ -1816,6 +1905,9 @@ W12_STACK_FRAME void active_poll(uint64_t now){
   }
   Discovery d{};for(unsigned i=0;i<16&&discoveries.pop(d);i++){
     if(now<d.at||now-d.at>250000||(mode==R2Mode::Client&&G1Window::start(d.at,window_phase)!=window_start))continue;
+#ifdef PTOB_TWATCH
+    watch_standby_observe(d,now);
+#endif
 #ifdef PTOB_GM_SUCCESSOR
     if(d.sid==14){
       gm7_packet control{};
@@ -1875,17 +1967,25 @@ W12_STACK_FRAME void active_poll(uint64_t now){
       if(direct||relay_match){sync_identity=joined_peer;sync_address=d.address;sync_selected=true;}
     }
   }
+  bool standby_busy=false, gm_admission=true;
+#ifdef PTOB_TWATCH
+  standby_busy=watch_standby_poll(micros());
+  now=micros();scouting=watch_standby.scan_due(now);
+  if(watch_standby_promote(micros())){precision_work();return;}
+  gm_admission=!watch_standby_managed(now)||!watch_standby.ever_timed||
+    (watch_standby_need(now)&&!watch_standby.active(now));
+#endif
   bool gm_available=false;
-  if(gm_observation)for(unsigned j=0;j<8;j++)if(locator_ids[j]==anchor.root&&locators[j].sid!=13&&
+  if(gm_observation&&gm_admission)for(unsigned j=0;j<8;j++)if(locator_ids[j]==anchor.root&&locators[j].sid!=13&&
      now>=locators[j].at&&now-locators[j].at<G1ParentSelection::FreshUs&&!cooled(anchor.root,now))gm_available=true;
   const bool due=admission_due(now,renewal_map)||gm_available;
   const bool slot=full_listening()||G1Window::initiate(now,anchor,renewal_map,window_phase)||
     (rc_bound()&&now>=window_start&&now-window_start<G1Window::Initiate&&due);
   bool independent_rc9=false;
 #ifdef PTOB_RC9
-  independent_rc9=!preferred_relay&&rc9_selection(now);
+  independent_rc9=!standby_busy&&!preferred_relay&&rc9_selection(now);
 #endif
-  if(!independent_rc9&&mode==R2Mode::Client&&due&&slot&&peer.handle==None&&!peer.connecting&&now>=retry_at){
+  if(!standby_busy&&!independent_rc9&&mode==R2Mode::Client&&due&&slot&&peer.handle==None&&!peer.connecting&&now>=retry_at){
     // A maintained lock may renew only its current authenticated publisher.
     // The retained address is a locator for a fresh challenge exchange, never
     // a cached permission. Recent physical PA, same binding and original
@@ -1901,7 +2001,8 @@ W12_STACK_FRAME void active_poll(uint64_t now){
      const auto id=parent_selection.choose(now,rc_bound()&&now>=rc_client.renew_at);
      for(unsigned j=0;j<8;j++)if(id&&locator_ids[j]==id&&!cooled(id,now)){
       bool relay=locators[j].sid==13;
-      if(sync_cleanup_queued||sync_terminating||(preferred_relay&&relay&&id!=joined_peer))break;
+      if(sync_cleanup_queued||sync_terminating||(preferred_relay&&relay&&id!=joined_peer)||
+         (!gm_admission&&id!=joined_peer))break;
       if(rc_bound()&&(parent_selection.pinned()||!parent_selection.quality().poor)&&now>=rc_client.progress_at&&now-rc_client.progress_at>=2000000)rc_client.retry_at=now+10000000;
       connect(locators[j],id,now,relay);break;
      }
@@ -1914,13 +2015,18 @@ W12_STACK_FRAME void active_poll(uint64_t now){
   if(!independent_scan)stop_scan();
 #endif
 #ifdef PTOB_GM_SUCCESSOR
-  if(independent_scan&&(!protected_parent||control_scan)&&!peer.connecting&&!scan&&(!synced||due||gm_observation||control_scan))start_scan(gm_observation);
-  if(!control_scan&&!relay_slot_scanning()&&(protected_parent||(synced&&!due&&!gm_observation)))stop_scan();
+  if(independent_scan&&!standby_busy&&(!protected_parent||control_scan||scouting)&&!peer.connecting&&!scan&&
+     (!synced||due||gm_observation||control_scan||scouting))start_scan(gm_observation||scouting,scouting);
+  if(!scouting&&!control_scan&&!relay_slot_scanning()&&(protected_parent||(synced&&!due&&!gm_observation)))stop_scan();
 #else
-  if(independent_scan&&!protected_parent&&!peer.connecting&&!scan&&(!synced||due||gm_observation))start_scan(gm_observation);
-  if(!relay_slot_scanning()&&(protected_parent||(synced&&!due&&!gm_observation)))stop_scan();
+  if(independent_scan&&!standby_busy&&(!protected_parent||scouting)&&!peer.connecting&&!scan&&
+     (!synced||due||gm_observation||scouting))start_scan(gm_observation||scouting,scouting);
+  if(!scouting&&!relay_slot_scanning()&&(protected_parent||(synced&&!due&&!gm_observation)))stop_scan();
 #endif
   if(sync_selected&&peer.handle==None&&!peer.connecting&&!sync_pending&&!synced&&!sync_cleanup_queued&&timely()&&client_window_active(micros(),window_phase)){
+#ifdef PTOB_TWATCH
+    if(watch_standby_owned()){precision_work();return;}
+#endif
     ble_gap_periodic_sync_params p{};p.skip=0;p.sync_timeout=100;sync_selected=false;sync_pending=true;sync_cancelled=false;sync_acquire_until=micros()+2000000;
     sync_requested_at=micros();sync_owner_window_start=G1Window::start(sync_requested_at,window_phase);sync_drain_until=0;sync_phy=0;sync_clock_accuracy=255;
     // Admission may replace the desired address while this controller create
@@ -1952,6 +2058,9 @@ void parent_diagnostic_poll(uint64_t now){
   if(control.state==1)parent_diagnostic.state=2;
   portEXIT_CRITICAL(&mux);
   if(!control.pending())return;
+#ifdef PTOB_TWATCH
+  watch_standby_stop(now,control.deadline_us);
+#endif
   if(control.state==1){
 #ifdef PTOB_RC9
     rc9_client.fence();
@@ -2257,6 +2366,21 @@ void publish(uint64_t begin){const auto now=micros();uint64_t tick=0;
   snap.rc7_capabilities=rc_client.capabilities;snap.rc7_requests=rc_client.requests;snap.rc7_responses=rc_client.responses;snap.rc7_pending=rc_client.pending;
   snap.rc7_lease_until_us=rc_client.lease_until;snap.rc7_renew_at_us=rc_client.renew_at;
   snap.rc7_delivery=parent_selection.quality().delivery_per_mille;
+#ifdef PTOB_TWATCH
+  snap.standby_probes=watch_standby.probes;snap.standby_gm_ready=watch_standby.gm_ready;
+  snap.standby_relay_ready=watch_standby.relay_ready;snap.standby_requests=watch_standby.requests;
+  snap.standby_handoffs=watch_standby.handoffs;snap.standby_owned=watch_standby.owned();
+  snap.standby_gm_syncs=watch_standby.gm_syncs;snap.standby_relay_syncs=watch_standby.relay_syncs;
+  snap.standby_gm_reports=watch_standby.gm_reports;snap.standby_relay_reports=watch_standby.relay_reports;
+  snap.standby_gm_auth=watch_standby.gm_auth;snap.standby_relay_auth=watch_standby.relay_auth;
+  snap.standby_scheduled=watch_standby.scheduled;snap.standby_gm_attempts=watch_standby.gm_attempts;
+  snap.standby_relay_attempts=watch_standby.relay_attempts;snap.standby_preferred_requests=watch_standby.preferred_requests;
+  for(unsigned i=1;i<WatchStandby::Slots;++i){
+    const auto& c=watch_standby.locators[i];
+    snap.standby_relay_sampled[i-1]=c.qualified_at?c.id:0;
+  }
+  if(snap.standby_owned)snap.off_ack=false;
+#endif
 #ifdef PTOB_N30
   snap.n30_signal=snap.requested&&!fault&&!closing&&synced&&!sync_terminating&&sync_identity==joined_peer?signal_strength.snapshot(sync_identity,sync_capture_epoch,now):n30::Signal{};
 #endif
@@ -2341,12 +2465,25 @@ bool r2_watch_unstarted_quiet(){
   !sync_pending&&!synced&&sync_handle==None&&!c.installed&&!c.armed;
  portEXIT_CRITICAL(&mux);return quiet;
 }
+static void watch_cancel_parent_rebind_locked(){
+ ble_acquisition_rebind=upstream_mode_change=false;relay_only_requested=exclude_direct_gm;
+ parent_diagnostic.target=0;parent_diagnostic.relay=true;parent_diagnostic.state=0;
+ parent_diagnostic.deadline_us=parent_diagnostic.completed_us=0;
+#ifdef PTOB_RC9
+ rc9_target=0;
+#endif
+}
 bool r2_watch_host_rearm(){
  if(!r2_watch_unstarted_quiet())return false;
- portENTER_CRITICAL(&mux);const bool ok=client.off()&&!command_pending&&!stop_pending;
+ portENTER_CRITICAL(&mux);const bool ok=client.off()&&!command_pending&&!stop_pending&&!snap.owner_busy&&
+  !lease.exhausted&&lease.stop_generation==lease.stop_completed&&(!lease.generation||lease.completed_us);
  if(ok){fault=false;watch_fault_current=false;host_ready=false;
   watch_radio_recovery.unretired_periodic=false; // Controller-off proof retires the old controller owner; capsule remains.
   sync_cleanup_queued=sync_cleanup_requested=false;sync_cancelled=sync_terminating=false;sync_drain_until=0;
+  if(parent_diagnostic.state==4)watch_cancel_parent_rebind_locked();
+  // The first new Sync callback can arrive before any receiver poll. Give it
+  // the proven OFF state directly instead of reusing the old fault snapshot.
+  snap.fault=false;snap.off_ack=true;
  }
  portEXIT_CRITICAL(&mux);return ok;
 }
@@ -2355,8 +2492,12 @@ bool r2_watch_host_suspend(){
  const auto tx=diagnostic_tx_status();const auto d=direct_status();
  const bool original=!client.generation||(client.off()&&client.stop_requested_us&&
   client.completed_us>=client.stop_requested_us&&client.completed_us<client.stop_deadline_us&&!client.deadline_exceeded);
+ // A failed rebind can lose timing before cleanup actually finishes. The
+ // radio may still turn OFF if the exact owners closed within both bounds.
+ const bool rebind_closed=!parent_diagnostic.pending()&&(parent_diagnostic.state!=4||
+  (client.completed_us&&client.completed_us<parent_diagnostic.deadline_us));
  const bool quiet=initialized&&original&&mode==R2Mode::Off&&!closing&&!command_pending&&!stop_pending&&
-  !parent_diagnostic.pending()&&parent_diagnostic.state!=4&&!owners_active()&&!sdk_connect_pending&&
+  rebind_closed&&!owners_active()&&!sdk_connect_pending&&
   !sync_cleanup_queued&&!sync_cleanup_requested&&sync_handle==None&&!watch_radio_recovery.unretired_periodic&&
   !ble_gap_disc_active()&&!ble_gap_conn_active()&&!capture.installed&&!capture.armed&&!capture.fault&&
   !rx.radio_requested&&!rx.command_pending&&!rx.client.scan&&!rx.client.pending&&!rx.client.synced&&
@@ -2417,6 +2558,13 @@ void r2_host_cleanup(){
   portENTER_CRITICAL(&mux);snap.owner_busy=true;portEXIT_CRITICAL(&mux);
   sync_cleanup_queued=false;
   const auto now=micros();
+#ifdef PTOB_TWATCH
+  // NimBLE serializes PA control against the one pending create procedure.
+  if(sync_cleanup_requested&&watch_standby_pending())watch_standby_drain(now,sync_drain_until);
+  if(sync_cleanup_requested&&watch_standby_pending()){
+    publish(now);portENTER_CRITICAL(&mux);snap.owner_busy=false;portEXIT_CRITICAL(&mux);return;
+  }
+#endif
   if(sync_cleanup_requested&&(!sync_pending||sync_cancelled||
       now>=sync_drain_until-(2000000-G1Window::SyncCancelGrace))){
     sync_cleanup_requested=false;cancel_sync_worker(now);
@@ -2515,7 +2663,23 @@ void watch_radio_recovery_poll(uint64_t now){
   watch_radio_recovery.pending=false;portEXIT_CRITICAL(&mux);
 }
 #endif
-void r2_host_poll(){if(!initialized)return;const auto begin=micros();bool start=false,stop=false;R2Mode selected=R2Mode::Off;portENTER_CRITICAL(&mux);snap.owner_busy=true;stop=stop_pending;stop_pending=false;if(command_pending){selected=requested_mode;start=!stop&&(selected==R2Mode::Client?client.start(begin):lease.start(begin));command_pending=false;}portEXIT_CRITICAL(&mux);
+void r2_host_poll(){if(!initialized)return;const auto begin=micros();bool start=false,stop=false;R2Mode selected=R2Mode::Off;portENTER_CRITICAL(&mux);snap.owner_busy=true;stop=stop_pending;stop_pending=false;if(command_pending){selected=requested_mode;start=!stop&&(selected==R2Mode::Client?client.start(begin):lease.start(begin));command_pending=false;}
+#ifdef PTOB_TWATCH
+  if(watch_parent_release_pending){
+    watch_parent_release_pending=false;
+    // This removes an advisory diagnostic pin. The existing lease, capture
+    // generation and model remain subject to their original bounds.
+    if(!stop&&!start&&host_ready&&client.running&&!client.stopping&&!client.deadline_exceeded&&
+       !exclude_direct_gm&&parent_diagnostic.state==3&&parent_diagnostic.relay&&
+       parent_diagnostic.target==joined_peer&&rc_bound()&&synced&&!sync_terminating&&
+       !sync_cleanup_requested&&current_parent_time(begin)){
+      parent_selection.target(0);
+      parent_diagnostic.target=0;parent_diagnostic.state=0;
+      parent_diagnostic.deadline_us=parent_diagnostic.completed_us=0;
+    }
+  }
+#endif
+  portEXIT_CRITICAL(&mux);
   if(start){mode=selected;active_used|=mode==R2Mode::Client;
     if(mode==R2Mode::Client){
       if(clear_parent_history){parent_selection.clear_history();parent_failure={};clear_parent_history=false;}
@@ -2532,6 +2696,12 @@ void r2_host_poll(){if(!initialized)return;const auto begin=micros();bool start=
       anchor={};direct_session.clear();rc_client.fence();parent_selection.reset();parent_selection.diagnostic(exclude_direct_gm);parent_selection.target(parent_diagnostic.target,parent_diagnostic.relay);member=false;admission_root=admission_until=0;joined_peer=joined_boot=last_origin_ns=relay_train=0;
       phase_learning={};coarse_hold.clear();corrected_clock.clear();corrected_phase_aligned=false;
       peer={};sync_identity=0;retry_at=scan_retry_at=scan_retry_until=0;
+#ifdef PTOB_TWATCH
+      // A new radio generation must discover its own locators. Keep the
+      // authenticated replay state and the oscillator, not the old RF hints.
+      for(unsigned i=0;i<8;++i){locator_ids[i]=0;locators[i]={};recent[i]={};}
+      watch_rc7_retry={};
+#endif
 #ifdef PTOB_RC9
       rc9_client.fence();
 #endif
@@ -2600,6 +2770,16 @@ bool r2_watch_radio_enable(){
   portENTER_CRITICAL(&mux);
   const bool ok=initialized&&fault&&boot_client_cancelled&&client.generation;
   if(ok)boot_client_cancelled=false;
+  portEXIT_CRITICAL(&mux);return ok;
+}
+bool r2_watch_release_parent(){
+  WatchAdmission admission;if(!admission.admitted)return false;
+  portENTER_CRITICAL(&mux);
+  const bool ok=initialized&&host_ready&&client.running&&!client.stopping&&!client.deadline_exceeded&&
+    !fault&&!closing&&!stop_pending&&!command_pending&&!exclude_direct_gm&&
+    parent_diagnostic.state==3&&parent_diagnostic.relay&&parent_diagnostic.target&&
+    snap.rc7_bound&&snap.joined_peer==parent_diagnostic.target&&!watch_parent_release_pending;
+  if(ok)watch_parent_release_pending=true;
   portEXIT_CRITICAL(&mux);return ok;
 }
 WatchRadioRecoveryStatus r2_watch_radio_recovery_status(){
@@ -2679,13 +2859,22 @@ bool r2_set_relay_only(bool enabled){
 }
 void r2_stop(){if(!initialized)return;portENTER_CRITICAL(&mux);
   boot_client_cancelled=true;if(recovery.eligible)recovery.refuse();snap.requested=false;
+#ifdef PTOB_TWATCH
+  watch_parent_release_pending=false;
+  const bool changing=parent_diagnostic.pending();
+#else
   const bool changing=upstream_mode_change&&parent_diagnostic.pending();
+#endif
   const auto original=changing?parent_diagnostic.deadline_us:0;
   if(changing){
-    // Explicit OFF cancels the requested policy, not the already running
-    // drain. Its earlier deadline still bounds the eventual OFF completion.
+    // OFF supersedes a queued rebind. The client stop ledger takes over its
+    // original deadline so the rebind cannot expire independently after OFF.
+#ifdef PTOB_TWATCH
+    watch_cancel_parent_rebind_locked();
+#else
     upstream_mode_change=false;relay_only_requested=exclude_direct_gm;
     parent_diagnostic.state=0;parent_diagnostic.deadline_us=parent_diagnostic.completed_us=0;
+#endif
   }
   if(client.pending||client.running||client.stopping){
     // Reuse the actual earlier mode-request admission timestamp, already
@@ -2783,7 +2972,7 @@ void r2_host_reset(int reason){
 #ifdef PTOB_TWATCH
   // This callback publishes snap.fault immediately, before the host can poll
   // again. Retire any prior episode's capsule at that same fault boundary.
-  if(!fault)watch_fault_capture(WatchFaultUnknown);
+  if(!fault)watch_fault_capture(WatchFaultHostReset,reason);
 #endif
   portENTER_CRITICAL(&mux);recovery.reset(reason,client.generation,micros(),!boot_client_cancelled);host_ready=false;fault=snap.fault=true;
   // Reset is a fault closure, not an operator OFF/update intent.

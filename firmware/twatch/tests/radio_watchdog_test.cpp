@@ -15,6 +15,10 @@ int main(){
  assert(!ble.observe(1000000000,true,true));assert(!ble.observe(1000000001,false,true));
  assert(!ble.observe(1100000000,true,true));assert(!ble.observe(1189999999,true,true));
  assert(ble.observe(1190000000,true,true));
+ watch::RadioFaultTimer closed;
+ assert(!closed.observe(1,true,false,true)&&closed.observe(2,true,true,true));
+ assert(!closed.observe(3,true,true,true)&&!closed.observe(4,false,true));
+ assert(!closed.observe(5,true,true,true)&&closed.observe(90000002,true,true,true));
  // Monotonic reset cannot underflow into an immediate restart.
  assert(!ble.observe(1,true,true));assert(ble.observe(90000001,true,true));
 }

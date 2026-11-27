@@ -31,6 +31,8 @@ def main():
   obj=out/(file.stem+'.o');run([cc,'-std=c11',*flags,'-c',file,'-o',obj],file.stem+'-compile');objects.append(obj)
  run([cxx,'-std=c++20',*flags,APP/'tests/ble_roaming_test.cpp','-o',out/'policy'],'policy-build');run([out/'policy'],'policy')
  prefix=(out/'native.cpp').read_text().split('#define V12_RC7_PERMISSION_NATIVE 1')[0]
+ prefix=prefix.replace('p->passive==1&&p->window==32&&p->itvl==32',
+                       'p->passive==1&&(p->window==32||p->window==8)&&p->itvl==32')
  # This fixture owns the receiver, while ble_power_transport_tests exercises the
  # real transport admission gate separately against SDK fakes.
  prefix+='\nbool watch_fixture_can_admit=true,watch_fixture_cancel_at_start=false; namespace v12 { bool transport_watch_ble_admit_allowed(bool){return watch_fixture_can_admit;} bool transport_watch_ble_admit_begin(bool){if(watch_fixture_cancel_at_start){watch_fixture_cancel_at_start=false;watch_fixture_can_admit=false;}return watch_fixture_can_admit;} void transport_watch_ble_admit_end(){} }\n'
@@ -45,14 +47,17 @@ def main():
  (out/'recovery.cpp').write_text(prefix+'\nbool n30_fine_backend_selected(){return false;}\nint n30_fine_backend_receive(v12::periodic_rx::Stamp&){return -1;}\n'+support+'\n#include "ble_fault_recovery_native.inc"\n')
  run([cxx,'-std=c++20',*flags,*native_flags,'-DPTOB_TWATCH=1',out/'recovery.cpp',*objects,'-o',out/'recovery'],'recovery-build')
  for case in ('operating','pin','rebind','rebind-late','drain-timeout','off','explicit-on','aux','residual-scan','new-fault','cancelled','epoch','epoch-failed','sid','interval','address','adopt','unknown','host-reset','init-off-on','sync-off-race','host-cycle',
-              'terminate-already-lost','terminate-no-loss-event'):
+              'terminate-already-lost','terminate-no-loss-event','auto-rebind-off','auto-rebind-off-late','failed-rebind-off'):
   run([out/'recovery',case],'recovery-'+case)
  run([cxx,'-std=c++20',*flags,'-DPTOB_N30=1','-DPTOB_TWATCH=1',APP/'tests/roaming_clock_test.cpp',*objects,'-o',out/'clock'],'clock-build');run([out/'clock'],'clock')
  (out/'clock-owner.cpp').write_text(prefix+'\nbool n30_fine_backend_selected(){return false;}\nint n30_fine_backend_receive(v12::periodic_rx::Stamp&){return -1;}\n'+support+'\n#include "roaming_clock_native.inc"\n')
  run([cxx,'-std=c++20',*flags,*native_flags,'-DPTOB_TWATCH=1',out/'clock-owner.cpp',*objects,'-o',out/'clock-owner'],'clock-owner-build')
  for case in ('hold','off','rebind','chain','relay-standby','relay-rx-silence','relay-replay-expiry','relay-lease-expiry',
               'relay-unmapped-standby','relay-unmapped-duplicate','relay-unmapped-epoch',
-              'watch-relay-sticky','watch-relay-resync','watch-relay-renew','watch-relay-failover'):
+              'watch-relay-sticky','watch-relay-resync','watch-relay-renew','watch-relay-failover',
+              'watch-standby-gm','watch-standby-relay','watch-standby-drain','watch-standby-recovery','watch-standby-promote',
+              'watch-standby-off-race','watch-standby-off-timeout','watch-standby-cancel-race','watch-standby-healthy-gm','watch-standby-stale-accept','watch-standby-healthy-direct',
+              'watch-standby-parent-release','watch-standby-multiple-relays','watch-standby-old-drain','watch-rc7-pending'):
   run([out/'clock-owner',case],'clock-owner-'+case)
  # Exercise the real receiver's Sync error forwarding, independently of the
  # transport suite's SDK fakes, including retry of a failed address setup.
@@ -73,7 +78,7 @@ int main(int argc,char** argv){assert(argc==2);const uint8_t mac[]={2,3,4,5,6,7}
  (out/'sync-error.cpp').write_text(sync_prefix+'\nbool n30_fine_backend_selected(){return false;}\nint n30_fine_backend_receive(v12::periodic_rx::Stamp&){return -1;}\n'+support+sync_case)
  run([cxx,'-std=c++20',*flags,*native_flags,'-DPTOB_TWATCH=1',out/'sync-error.cpp',*objects,'-o',out/'sync-error'],'sync-error-build')
  for case in ('address','admission'):run([out/'sync-error',case],'sync-error-'+case)
- sources=[APP/'main/ble_acquisition_recovery.hpp',APP/'main/roaming_clock.hpp',APP/'tests/ble_roaming_test.cpp',APP/'tests/ble_roaming_native.inc',APP/'tests/ble_fault_recovery_native.inc',APP/'tests/roaming_clock_test.cpp',APP/'tests/roaming_clock_native.inc',Path(__file__),W12/'tests/precision_priority_fixture.inc',W12/'main/g1_corrected_clock.hpp',W12/'main/native_g1.cpp',W12/'main/native_r2.hpp',W12/'main/rc7_client.hpp']
+ sources=[APP/'main/ble_acquisition_recovery.hpp',APP/'main/roaming_clock.hpp',APP/'tests/ble_roaming_test.cpp',APP/'tests/ble_roaming_native.inc',APP/'tests/ble_fault_recovery_native.inc',APP/'tests/roaming_clock_test.cpp',APP/'tests/roaming_clock_native.inc',Path(__file__),W12/'tests/precision_priority_fixture.inc',W12/'main/g1_corrected_clock.hpp',W12/'main/native_g1.cpp',W12/'main/watch_standby_native.inc',W12/'main/watch_rc7_retry.hpp',APP/'tests/standby_native.inc',W12/'main/native_r2.hpp',W12/'main/rc7_client.hpp']
  (out/'receipt.json').write_text(json.dumps({'status':'PASS','checks':records,'sources':{str(p):sha(p) for p in sources},'hardware_access':False,'scope':'SYNTHETIC_CONTROLLER_ACTUAL_RECEIVER_OWNER'},indent=2)+'\n')
  print('PASS watch loss watchdog and actual bounded rebind/fresh admission owner; no hardware')
 if __name__=='__main__':main()

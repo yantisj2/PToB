@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 // Real authenticated codec and watch core; synthetic observations only.
 #include "lora_core.h"
+#include "lora_shadow_input.h"
 #include "lora_passive.h"
 #include <assert.h>
 #include <stdio.h>
@@ -28,7 +29,13 @@ static bool follow(struct lp_scope s,uint32_t cursor,uint64_t edge){return packe
 static void pair(struct lp_scope s,uint32_t cursor,uint64_t edge){sync(s,cursor,edge);assert(follow(s,cursor,edge));assert(view.watch_valid);}
 int main(void){
  const struct lp_scope a=scope(1),b=scope(2),c=scope(3),d=scope(4),e=scope(5),self=scope(99);
- reset(0);assert(meta(a,1,0,1000000,true));
+ reset(0);
+ assert(watch_lora_history_evidence_read().first_meta_us==UINT64_MAX);
+ sync(a,0,1000);assert(!packet(a,LP_FOLLOW,0,0,Base,2000,false,false));
+ assert(!packet(a,LP_META,1,0,Base,4000,true,true));
+ assert(watch_lora_history_evidence_read().first_meta_us==UINT64_MAX);
+ assert(meta(a,1,0,1000000,true));
+ assert(watch_lora_history_evidence_read().first_meta_us==1000000);
  for(unsigned i=0;i<8;++i)pair(a,2*i,2000000+UINT64_C(30000000)*i);
  assert(view.model_valid&&view.trained&&view.watch_pairs==8&&view.watch_prediction_n==7);
  // A fresh META on the same context preserves its actual model/history.
@@ -48,6 +55,7 @@ int main(void){
  assert(!meta(b,2,0,232000000,true));assert(meta(b,2,2,233000000,true));pair(b,2,234000000);
  gen=n30_rc8_switch(false);sample(238000000);assert(!view.watch_valid&&!view.metadata_known);
  gen=n30_rc8_switch(true);
+ assert(watch_lora_history_evidence_read().first_meta_us==1000000);
  assert(!meta(a,3,16,239000000,true)); // Exact serial replay survived OFF/ON.
  assert(!meta(a,4,16,240000000,true)); // Consumed pair cursor survived OFF/ON.
  assert(meta(a,4,18,241000000,true));assert(!view.watch_valid);pair(a,18,242000000);
@@ -65,13 +73,16 @@ int main(void){
  reset(0);assert(!meta(self,1,0,1000000,true));
  assert(!packet(e,LP_META,1,0,Base+UINT64_C(2000000000),2000000,true,true));assert(!view.metadata);
  assert(meta(a,1,0,3000000,true));assert(meta(b,1,0,4000000,true));assert(meta(c,1,0,5000000,true));assert(meta(d,1,0,6000000,true));
- assert(!meta(e,1,0,7000000,true)&&view.emitter==4); // Fifth cannot evict any floor.
+ assert(meta(e,1,0,7000000,true)&&view.emitter==5);
+ for(unsigned i=6;i<=16;++i)assert(meta(scope(i),1,0,7000000+i*10000,true));
+ const struct lp_scope overflow=scope(17);
+ assert(!meta(overflow,1,0,7500000,true)&&view.emitter==16);
  gen=n30_rc8_switch(false);gen=n30_rc8_switch(true);
- assert(!meta(e,2,0,8000000,true));assert(!meta(a,1,0,9000000,true));assert(!meta(b,1,0,10000000,true));
+ assert(!meta(overflow,2,0,8000000,true));assert(!meta(a,1,0,9000000,true));assert(!meta(b,1,0,10000000,true));
  assert(meta(a,2,0,11000000,true));assert(meta(b,2,0,12000000,true));assert(meta(c,2,0,13000000,true));assert(meta(d,2,0,14000000,true));
  // Authenticated observer pairs after META expiry also advance the floor.
  reset(0);assert(meta(a,1,0,1000000,true));pair(a,0,2000000);
  sync(a,2,440000000);assert(!follow(a,2,440000000));assert(view.watch_pairs==2&&view.watch_valid&&!view.metadata_known);
  assert(meta(b,1,0,444000000,true));assert(!meta(a,2,2,445000000,true));assert(meta(a,2,4,446000000,true));
- puts("PASS watch dynamic LoRa: authenticated emitters,4 non-evicting floors,matching consumed-cursor/serial/retired-boot replay across source/OFFON,legacy0/self hints,self/MAC/full-table refusal,new physical admission,strict/observer model/pending fences,samecontext continuity; synthetic only");
+ puts("PASS watch dynamic LoRa: authenticated emitters,16 non-evicting floors,matching consumed-cursor/serial/retired-boot replay across source/OFFON,legacy0/self hints,self/MAC/full-table refusal,new physical admission,strict/observer model/pending fences,samecontext continuity; synthetic only");
 }

@@ -11,7 +11,7 @@ def main():
  # Reuse the public peripheral fake, adapting only the documented watch
  # SPI/reset routes. The production watch owner itself is included verbatim.
  source=N30/'tests/lora_owner_test.cpp';fake=source.read_text()
- fake='#include \"lora_shadow_input.h\"\nextern \"C\" void watch_lora_shadow_set_observer(watch_lora_shadow_observer){}\n'+fake
+ fake='#include \"lora_shadow_input.h\"\nextern \"C\" void watch_lora_shadow_set_observer(watch_lora_shadow_observer){}\nextern "C" watch_lora_history_evidence watch_lora_history_evidence_read(){return {UINT64_MAX,0};}\n'+fake
  fake=fake.replace('return f==2&&t==1;', 'return f==2&&t==0;') # Dynamic RX has no TX pin.
  fake=fake.replace('pin==12','pin==47').replace('gpio[12]','gpio[47]')
  fake=fake.replace('c->mosi_io_num==10&&c->miso_io_num==11&&c->sclk_io_num==9','c->mosi_io_num==34&&c->miso_io_num==33&&c->sclk_io_num==35')

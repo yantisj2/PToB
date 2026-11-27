@@ -26,6 +26,7 @@ synthetic timing inputs, not photographs or accuracy measurements.
 | Tap MODE or click the lower-left button | Open the launcher. |
 | Click the upper-left POWER button | Sleep the display immediately, including on USB power. Click again to wake. |
 | Battery | View battery percentage and display-on history; choose **1h / 6h / 12h / 24h**. Default: **1h**. |
+| Timing history | Compare BLE and LoRa receiver-fit RMS over **1h / 6h / 12h / 24h**. Tap **Top BLE sources** for parent durations. |
 | Settings | Adjust brightness, choose **15 / 30 / 60 / 90 seconds** of screen time, or turn either radio on/off. Default: **30 seconds**. |
 | Touch or click after screen sleep | Wake the screen; use a second gesture to operate it. |
 | Double-click the lower-left button | Power down. Hold the upper-left POWER button for about one second to start again. |
@@ -34,22 +35,27 @@ synthetic timing inputs, not photographs or accuracy measurements.
 | :---: | :---: |
 | <img src="../../docs/twatch/images/launcher.png" width="164" alt="Watch faces and Settings launcher"> | <img src="../../docs/twatch/images/settings.png" width="164" alt="Brightness, screen timeout and radio settings"> |
 
-Panel sleep retains touch wake. CPU frequency scaling can reduce idle speed
-with BLE off; the timing counters continue running. USB diagnostics become
-dormant on battery and resume after reconnect.
+USB power keeps the display on until you put it to sleep. Touch or a button
+wakes it. Wrist wake is experimental and can miss a raise. The watch saves
+your face, brightness and timeout. Both radios start enabled after reboot.
 
-USB power keeps the display on until you explicitly sleep it. Face, brightness and timeout are saved; both
-radios start enabled after reboot. Wrist wake is experimental and can miss
-raises or wake unexpectedly; touch and button wake remain available.
+**Battery** shows charge and display-on time over the selected period. It
+samples every 30 seconds, including during screen sleep. Empty intervals
+indicate missing samples. The gauge reports charge as a percentage.
 
-**Battery** pairs green percentage columns with blue display-on bars over the
-same selected period, plus its display-on total and compact system uptime.
-It samples the gauge every 30 seconds, including while the display sleeps, and
-keeps minute-resolution history for the latest 24 hours since boot. History and
-the chart scale reset at reboot. Empty intervals stay empty; this is percentage
-and screen-use tracking, not a current measurement or battery-life estimate.
+**Timing history** opens at one hour. Tap either chart to cycle both through
+**Peak**, **Current** and **Mean**. BLE and LoRa use separate scales. BLE
+history starts at PLL lock with a fresh fit below 200 ns. LoRa history starts
+five minutes after the first authenticated full META packet. Blank columns
+indicate missing readings.
 
-<img src="../../docs/twatch/images/battery.png" width="205" alt="Battery app with one-hour battery percentage and aligned display-on bars, plus system uptime">
+Blue identifies a direct GM, green RC1 and violet RC2. Gray indicates
+reception without clock delivery. The amber strip shows time spent on LoRa
+fallback. Tap **Top BLE sources** to see how long each parent supplied the
+clock. Both history screens retain up to 24 hours in RAM and reset at reboot.
+[Chart scales, colors and averaging](../../docs/twatch/build.md#timing-history)
+
+<img src="../../docs/twatch/images/battery.png" width="205" alt="Battery app showing charge percentage, display-on time and uptime">
 
 BLE is preferred, with LoRa receiving in parallel when enabled. **HOLD** means
 the watch is keeping time from its last valid clock; it can continue until reboot,
@@ -58,10 +64,24 @@ with its device alias when available. **BLE RMS**, **RC1 RMS** and **RC2 RMS**
 identify a fresh receiver fit on that path, including during acquisition.
 **LOR RMS** is the fallback. The Digital face shows clock status separately in
 the **PLL** field. RMS uses ns, us, ms or s. Expired or missing evidence stays
-`--`. **BLE P99** is a sampled sub-1 µs hold-duration statistic for the BLE
+`--` once the Digital face has settled. Its status fields keep recent
+feedback through brief gaps. **BLE P99** is a sampled sub-1 µs hold-duration statistic for the BLE
 receiver, not a prediction of the common clock’s holdover accuracy. Neither
 metric certifies UTC accuracy. Shadow shows receiver RMS in its header and keeps
 GNSS comparison error statistics separate below.
+
+In **BLE100 AUTO**, the watch stays on a healthy direct GM. When following a
+relay, it samples up to three alternate relays and the active GM while the
+current stream supplies time. A healthy relay can hand off to the GM or a
+shorter authenticated path after sustained reception and fresh admission.
+If timing is lost, the watch can start a survey sooner. Holdover bridges the
+gap until the new source supplies fresh timing.
+
+For LoRa-only operation, leave **LoRa** enabled and turn **BLE** off in Settings.
+The watch continues receiving LoRa during BLE shutdown. **BLE OFF** confirms
+controller retirement. Both radios discover local sources within the enrolled
+trust group. A changed source needs fresh authenticated timing before it can
+drive the clock.
 
 ## Shadow PPS
 
@@ -162,8 +182,9 @@ independent timing accuracy and battery endurance still need field qualification
 LoRa sleeps between learned transmit windows, with generous receive margins.
 A missed window restores continuous listening until the schedule is reacquired.
 Battery savings and physical wake reliability remain unmeasured.
-Radio recovery preserves the running clock and first-fault diagnostics, but an
-unsafe shutdown remains contained rather than forcing a whole-watch restart.
+A persistent BLE fault or owner stall triggers a watch restart after five
+minutes. The watch retains the fault and restart record in flash for later USB
+readout. See the [radio recovery guide](../../docs/twatch/build.md#radio-fault-recovery-and-retained-evidence).
 
 [Changes](CHANGELOG.md) · [Build and diagnostics](../../docs/twatch/build.md) ·
 [Power plan](../../docs/twatch/power.md) · [Source provenance](imports.json) ·

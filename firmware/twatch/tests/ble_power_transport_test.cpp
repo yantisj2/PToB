@@ -16,9 +16,9 @@ unsigned init_calls=0,stop_calls=0,deinit_calls=0,service_calls=0,r2_stops=0,aux
 std::vector<int> order;
 std::vector<ble_npl_event*> events;
 std::vector<TaskHandle_t> tasks;TaskHandle_t current_task=nullptr;
-unsigned task_sequence=1,worker_creations=0,allocation_failures=0;
-bool create_race=false,create_toggle=false;
-bool reserving_host=false,host_allocation_fail=false,service_fail=false;
+unsigned task_sequence=1,worker_creations=0,dynamic_creations=0;
+bool dynamic_allocation_blocked=false;
+bool reserving_host=false,prestart_worker=false,host_allocation_fail=false,service_fail=false;
 bool capture_retired=true,rearm_ok=true,queue_blocked=false;
 bool cpu_ble=true,cpu_fail=false;
 bool preempt_prepare=false;
@@ -48,14 +48,17 @@ void fault_watchdog_host_expected(bool value){host_expected=value;}
 void vTaskDelete(void*){++deleted;if(current_task){auto i=std::find(tasks.begin(),tasks.end(),current_task);assert(i!=tasks.end());tasks.erase(i);}}
 void vTaskDelay(unsigned){}
 void xTaskNotifyGive(TaskHandle_t h){assert(h&&std::find(tasks.begin(),tasks.end(),h)!=tasks.end());}
-unsigned ulTaskNotifyTake(int,unsigned){if(reserving_host||(v12::watch_power_creating&&!v12::watch_power_task))throw CreationBlocked{};return 1;}
+unsigned ulTaskNotifyTake(int,unsigned timeout){if(reserving_host||prestart_worker){assert(timeout==portMAX_DELAY);throw CreationBlocked{};}return 1;}
+TaskHandle_t xTaskCreateStaticPinnedToCore(void(*fn)(void*),const char*,unsigned stack,void*,unsigned,StackType_t* bytes,StaticTask_t* storage,unsigned core){
+ assert(fn==v12::watch_power_worker&&stack==4096&&core==0&&bytes==v12::watch_power_stack&&storage==&v12::watch_power_storage);
+ const auto sdk_calls=init_calls;prestart_worker=true;
+ try{fn(nullptr);assert(false);}catch(const CreationBlocked&){}
+ prestart_worker=false;assert(init_calls==sdk_calls);
+ ++worker_creations;tasks.push_back(storage);return storage;
+}
 int xTaskCreatePinnedToCore(void(*fn)(void*),const char*,unsigned stack,void* arg,unsigned,TaskHandle_t* h,unsigned core){
- if(fn==v12::watch_power_worker){assert(stack==4096&&core==0);if(allocation_failures){--allocation_failures;return 0;}++worker_creations;
-  if(create_race){create_race=false;assert(v12::watch_power_creating&&!v12::watch_power_task);v12::transport_watch_ble_poll();
-   const auto sdk_calls=init_calls;try{fn(nullptr);assert(false);}catch(const CreationBlocked&){}assert(init_calls==sdk_calls);
-  }
-  if(create_toggle){create_toggle=false;assert(v12::transport_watch_ble_request(true,fake_now));assert(v12::transport_watch_ble_request(false,fake_now));}
- }
+ ++dynamic_creations;
+ if(dynamic_allocation_blocked)return 0;
  if(fn==v12::host){
   assert(stack==8192&&core==0);if(host_allocation_fail||controller)return 0; // SDK init fragments the large block.
   order.push_back(4);reserving_host=true;const auto runs=host_run_calls;
@@ -63,7 +66,7 @@ int xTaskCreatePinnedToCore(void(*fn)(void*),const char*,unsigned stack,void* ar
  }
  *h=reinterpret_cast<void*>(uintptr_t(++task_sequence));tasks.push_back(*h);return 1;
 }
-void retire_worker(){assert(v12::watch_power_task);current_task=v12::watch_power_task;v12::watch_power_worker(nullptr);current_task=nullptr;assert(!v12::watch_power_task&&!v12::watch_power.worker_running);}
+void park_worker(){assert(v12::watch_power_task&&!v12::watch_power_iteration()&&!v12::watch_power.worker_running);}
 int esp_bt_controller_get_status(){return controller;}
 int nimble_port_init(){++init_calls;order.push_back(1);assert(cpu_ble&&!controller&&v12::watch_host_task&&v12::watch_power.host_running);if(!init_rc)controller=2;
  if(toggle_during_init){toggle_during_init=false;assert(v12::transport_watch_ble_request(false,fake_now));assert(v12::transport_watch_ble_request(true,fake_now+1));}
@@ -93,19 +96,19 @@ int ble_gap_ext_disc(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,const
 void fresh(){
  using namespace v12;fake_now=1000;controller=init_rc=stop_rc=deinit_rc=0;quiet=true;stop_late=false;events.clear();order.clear();
  init_calls=stop_calls=deinit_calls=service_calls=r2_stops=aux_stops=deleted=0;
- tasks.clear();current_task=nullptr;worker_creations=allocation_failures=0;fixture_ensure_rc=r2_sync_rc=0;
+ tasks.clear();current_task=nullptr;worker_creations=dynamic_creations=0;dynamic_allocation_blocked=false;fixture_ensure_rc=r2_sync_rc=0;
  host_allocation_fail=service_fail=reserving_host=false;host_run_calls=0;
  capture_retired=rearm_ok=true;queue_blocked=false;
  cpu_ble=true;cpu_fail=false;
  preempt_prepare=false;
  watch_port_initialized=watch_port_init_attempted=watch_events_initialized=watch_host_run_entered=watch_sync_callback_seen=watch_off_owners_retired=false;watch_sdk_operation=0;watch_host_task=nullptr;
- watch_power_task=nullptr;watch_power_creating=false;watch_power_retry_us=0;
+ watch_power_task=nullptr;
  watch_power={};watch_host_epoch=0;watch_event_gate=watch_npl_live=watch_host_exited=watch_hs_synced=false;
  watch_posters=watch_clock_readers=watch_admitters=0;ready=false;host_depth=0;client={};lease={};snapshot={};
  command_pending=command_stop=false;stop_generation=stop_processed=0;stop_exhausted=false;lease_end=0;
  assert(transport_init());watch_power_step();assert(watch_power.stage==watch::BlePower::Sync&&controller==2&&watch_power.host_running);
  assert(order.size()>=2&&order[0]==4&&order[1]==1); // Full host allocation BEFORE SDK pools.
- retire_worker();transport_watch_ble_poll();assert(!watch_power_task); // Sync owns no4KB worker.
+ park_worker();transport_watch_ble_poll();assert(!watch_power.worker_running);
  sync();assert(watch_power.stage==watch::BlePower::Active&&ready&&host_expected);
  assert(worker_creations==1);
 }
@@ -114,7 +117,7 @@ void off(){
  assert(watch_power.stage==watch::BlePower::HostStop&&!ready&&!host_expected);
  watch_power_step();assert(watch_power.stage==watch::BlePower::HostExit);watch_power_step();
  assert(watch_power.off_ack()&&controller==0&&!watch_power.host_running&&!watch_npl_live);
- retire_worker();
+ park_worker();
 }
 int main(){
  using namespace v12;
@@ -157,28 +160,26 @@ int main(){
  // OFF before first SDK initialization needs no controller task or queue.
  fresh();off();watch_power.stage=watch::BlePower::Init;watch_power.requested=true;watch_npl_live=false;watch_power.host_running=false;
  assert(transport_watch_ble_request(false,fake_now));watch_power_step();assert(watch_power.off_ack());
- // Settled Active and Off retain no4KB worker. A toggle during delayed idle
- // cleanup retries allocation under the original stop deadline, once only.
- fresh();allocation_failures=1;assert(transport_watch_ble_request(false,fake_now));
- const auto allocation_deadline=watch_power.deadline_us;assert(!watch_power_task&&watch_power.worker_alloc_failures==1);
- transport_watch_ble_poll();assert(!watch_power_task&&watch_power.deadline_us==allocation_deadline);
- fake_now+=10000;create_race=create_toggle=true;transport_watch_ble_poll();assert(watch_power_task&&worker_creations==2&&!watch_power.requested&&watch_power.deadline_us==allocation_deadline);
- pump();watch_power_step();pump();watch_power_step();watch_power_step();assert(watch_power.off_ack());retire_worker();
- const auto retired_count=worker_creations;watch_power_notify();transport_watch_ble_poll();assert(worker_creations==retired_count);
- fresh();allocation_failures=100;assert(transport_watch_ble_request(false,fake_now));const auto no_memory_deadline=watch_power.deadline_us;
- fake_now=no_memory_deadline;transport_watch_ble_poll();assert(watch_power.stage==watch::BlePower::Fault&&!watch_power_task&&!watch_power.off_ack());
+ // Reproduce shutdown under exhausted internal heap. The same reserved worker
+ // completes OFF under its original deadline and parks without a timed wake.
+ fresh();dynamic_allocation_blocked=true;const auto allocations_before_off=dynamic_creations;
+ assert(transport_watch_ble_request(false,fake_now));const auto off_deadline=watch_power.deadline_us;
+ assert(watch_power.worker_running&&watch_power_task==&watch_power_storage&&worker_creations==1);
+ pump();watch_power_step();pump();watch_power_step();watch_power_step();assert(watch_power.off_ack());park_worker();
+ watch_power_notify();transport_watch_ble_poll();assert(worker_creations==1&&dynamic_creations==allocations_before_off&&
+   watch_power.deadline_us==off_deadline&&!watch_power.worker_running&&!watch_power.worker_alloc_failures);
  // Exact Sync source and SDK error remain observable rather than aggregate-5.
  fresh();off();assert(transport_watch_ble_request(true,fake_now));watch_power_step();fixture_ensure_rc=77;sync();
- assert(watch_power.stage==watch::BlePower::Fault&&watch_power.error==77&&watch_power.sync_site==1&&watch_power.sync_error==77);retire_worker();
+ assert(watch_power.stage==watch::BlePower::Fault&&watch_power.error==77&&watch_power.sync_site==1&&watch_power.sync_error==77);park_worker();
  fresh();off();assert(transport_watch_ble_request(true,fake_now));watch_power_step();r2_sync_rc=88;sync();
- assert(watch_power.stage==watch::BlePower::Fault&&watch_power.error==88&&watch_power.sync_site==2&&watch_power.sync_error==88);retire_worker();
- fresh();off();assert(transport_watch_ble_request(true,fake_now));watch_power_step();retire_worker();
- assert(watch_power.stage==watch::BlePower::Sync&&!watch_power_task);const auto sync_deadline=watch_power.deadline_us;
- transport_watch_ble_poll();assert(!watch_power_task&&watch_power.deadline_us==sync_deadline);
+ assert(watch_power.stage==watch::BlePower::Fault&&watch_power.error==88&&watch_power.sync_site==2&&watch_power.sync_error==88);park_worker();
+ fresh();off();assert(transport_watch_ble_request(true,fake_now));watch_power_step();park_worker();
+ assert(watch_power.stage==watch::BlePower::Sync&&!watch_power.worker_running);const auto sync_deadline=watch_power.deadline_us;
+ transport_watch_ble_poll();assert(!watch_power.worker_running&&watch_power.deadline_us==sync_deadline);
  assert(transport_watch_ble_request(false,fake_now));const auto sync_stop_deadline=watch_power.deadline_us;
  assert(transport_watch_ble_request(true,fake_now+1)&&watch_power.deadline_us==sync_stop_deadline);
  sync();pump();watch_power_step();pump();watch_power_step();watch_power_step();
- assert(watch_power.stage==watch::BlePower::Init&&controller==0);watch_power_step();retire_worker();sync();assert(watch_power.stage==watch::BlePower::Active);
+ assert(watch_power.stage==watch::BlePower::Init&&controller==0);watch_power_step();park_worker();sync();assert(watch_power.stage==watch::BlePower::Active);
  fresh();off();host_allocation_fail=true;const auto before_sdk=init_calls;
  assert(transport_watch_ble_request(true,fake_now));watch_power_step();assert(init_calls==before_sdk&&watch_power.stage==watch::BlePower::Fault&&watch_power.error==-12&&!watch_power.host_running);
  fresh();off();init_rc=11;assert(transport_watch_ble_request(true,fake_now));watch_power_step();
@@ -191,31 +192,31 @@ int main(){
  // capsule, then accept a later fresh generation after proven OFF.
  fresh();off();host_allocation_fail=true;assert(transport_watch_ble_request(true,fake_now));watch_power_step();
  const auto first_error=watch_power.error;const auto first_generation=watch_power.fault_generation;const auto first_at=watch_power.error_at_us;
- assert(first_error==-12&&watch_power.operating_fault);retire_worker();transport_watch_ble_poll();
+ assert(first_error==-12&&watch_power.operating_fault);park_worker();transport_watch_ble_poll();
  const auto cleanup_deadline=watch_power.cleanup_deadline_us;assert(watch_power.cleanup_active&&cleanup_deadline-fake_now==2000000);
- watch_power_step();assert(transport_watch_ble_off_proven()&&watch_power.error==first_error&&watch_power.operating_fault);retire_worker();
+ watch_power_step();assert(transport_watch_ble_off_proven()&&watch_power.error==first_error&&watch_power.operating_fault);park_worker();
  const auto off_generation=watch_power.generation;assert(transport_watch_ble_request(false,fake_now+1));
  assert(watch_power.generation==off_generation&&watch_power.off_generation==off_generation&&transport_watch_ble_off_proven());
  capture_retired=false;assert(!transport_watch_ble_off_proven()&&!transport_watch_ble_recover());capture_retired=true;
- host_allocation_fail=false;assert(transport_watch_ble_request(true,fake_now+2));watch_power_step();retire_worker();sync();
+ host_allocation_fail=false;assert(transport_watch_ble_request(true,fake_now+2));watch_power_step();park_worker();sync();
  assert(watch_power.stage==watch::BlePower::Active&&!watch_power.operating_fault&&watch_power.error==first_error&&watch_power.fault_generation==first_generation&&watch_power.error_at_us==first_at);
  // A fully initialized port with a never-entered reserved host skips the
  // host-dependent stop API. No app timer was ever armed before cancellation.
  fresh();off();service_fail=true;assert(transport_watch_ble_request(true,fake_now));watch_power_step();assert(!poll_callout.armed&&!watch_host_run_entered);
- host(reinterpret_cast<void*>(uintptr_t(watch_host_epoch)));retire_worker();const auto stops_before_direct=stop_calls;
+ host(reinterpret_cast<void*>(uintptr_t(watch_host_epoch)));park_worker();const auto stops_before_direct=stop_calls;
  transport_watch_ble_poll();watch_power_step();assert(watch_power.stage==watch::BlePower::HostExit);
- watch_power_step();assert(transport_watch_ble_off_proven()&&stop_calls==stops_before_direct&&!watch_power.cleanup_error);retire_worker();
+ watch_power_step();assert(transport_watch_ble_off_proven()&&stop_calls==stops_before_direct&&!watch_power.cleanup_error);park_worker();
  // Unknown partial initialization is not converted into a fake OFF receipt.
- fresh();off();init_rc=11;assert(transport_watch_ble_request(true,fake_now));watch_power_step();host(reinterpret_cast<void*>(uintptr_t(watch_host_epoch)));retire_worker();
+ fresh();off();init_rc=11;assert(transport_watch_ble_request(true,fake_now));watch_power_step();host(reinterpret_cast<void*>(uintptr_t(watch_host_epoch)));park_worker();
  transport_watch_ble_poll();watch_power_step();assert(watch_power.error==11&&watch_power.cleanup_error==-95&&!transport_watch_ble_off_proven());
  const auto failed_cleanup_deadline=watch_power.cleanup_deadline_us;transport_watch_ble_request(false,fake_now+10);transport_watch_ble_poll();
- assert(watch_power.cleanup_deadline_us==failed_cleanup_deadline&&!transport_watch_ble_recover());retire_worker();
+ assert(watch_power.cleanup_deadline_us==failed_cleanup_deadline&&!transport_watch_ble_recover());park_worker();
  // App address failure after the actual host has entered uses host-tail
  // drainage and an empty-queue barrier; it never skips a running host.
- fresh();off();assert(transport_watch_ble_request(true,fake_now));watch_power_step();retire_worker();watch_host_run_entered=true;fixture_ensure_rc=77;sync();
+ fresh();off();assert(transport_watch_ble_request(true,fake_now));watch_power_step();park_worker();watch_host_run_entered=true;fixture_ensure_rc=77;sync();
  transport_watch_ble_poll();pump();watch_power_step();pump();assert(watch_power.stage==watch::BlePower::HostStop);
  queue_blocked=true;const auto stops_before_queue=stop_calls;watch_power_step();assert(stop_calls==stops_before_queue&&!transport_watch_ble_off_proven());
- queue_blocked=false;watch_power_step();watch_power_step();assert(transport_watch_ble_off_proven()&&watch_power.error==77&&!watch_power.cleanup_error);retire_worker();
+ queue_blocked=false;watch_power_step();watch_power_step();assert(transport_watch_ble_off_proven()&&watch_power.error==77&&!watch_power.cleanup_error);park_worker();
  // Stop failure remains terminal; no new cleanup lease retries that API.
  fresh();stop_rc=9;assert(transport_watch_ble_request(false,fake_now));pump();watch_power_step();pump();watch_power_step();
  const auto stop_failure_deadline=watch_power.deadline_us;transport_watch_ble_poll();assert(!watch_power.cleanup_active&&watch_power.cleanup_error==9&&watch_power.deadline_us==stop_failure_deadline&&!transport_watch_ble_off_proven());
@@ -223,11 +224,11 @@ int main(){
  // reservation retires. This is the exact observed62 Draining timeout.
  fresh();assert(transport_watch_ble_request(false,fake_now));pump();
  preempt_prepare=true;watch_power_step();assert(watch_power.stage==watch::BlePower::HostStop&&!watch_event_gate&&!watch_posters);
- watch_power_step();watch_power_step();assert(transport_watch_ble_off_proven());retire_worker();
+ watch_power_step();watch_power_step();assert(transport_watch_ble_off_proven());park_worker();
  // Other already-reserved producers may finish enqueueing after gate close,
  // but no SDK stop/free occurs until every one has actually returned.
  fresh();assert(transport_watch_ble_request(false,fake_now));pump();++watch_posters;
  preempt_prepare=true;watch_power_step();assert(watch_power.stage==watch::BlePower::HostStop&&!watch_event_gate&&watch_posters==1);
- watch_power_step();assert(!stop_calls);--watch_posters;watch_power_step();watch_power_step();assert(transport_watch_ble_off_proven());retire_worker();
+ watch_power_step();assert(!stop_calls);--watch_posters;watch_power_step();watch_power_step();assert(transport_watch_ble_off_proven());park_worker();
  std::puts("PASS actual native transport: SDK stop/exit/NPLdeinit/controllerdeinit/reinit+services, original deadlines, clock-reader/admission/post fences, stale epoch, rapid toggle, OFF maintenance, drain/stop/deinit/init/late failures; no hardware");
 }

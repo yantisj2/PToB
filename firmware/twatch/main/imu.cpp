@@ -17,6 +17,7 @@ namespace {
 watch::WristPose wrist;
 bool pose_allow=false,pose_glancing=false,lower_event=false,retried_status=false;
 bhy2_dev hub{};Status state{};uint8_t fifo[512];uint64_t deadline=0,last_event=0;bool event=false,armed=false;uint64_t arm_after=0,last_poll=0,last_service=0;
+uint64_t tilt_retry_us=0;
 uint64_t clock_us(){return uint64_t(esp_timer_get_time());}
 int8_t bus_result(int rc,uint8_t reg,uint32_t n,bool writing,uint64_t start){
  const auto duration=uint32_t(clock_us()-start);state.bus_max_us=std::max(state.bus_max_us,duration);
@@ -64,9 +65,28 @@ void meta(const bhy2_fifo_parse_data_info* info,void*){
  if(state.last_meta==BHY2_META_EVENT_SENSOR_ERROR){++state.sensor_errors;++state.errors;state.ready=false;event=false;wrist.reset();}
  if(state.last_meta==BHY2_META_EVENT_RESET){++state.resets;if(state.ready){state.ready=false;++state.errors;event=false;wrist.reset();}}
 }
+// Only acceleration drives wrist recognition. Read back the optional tilt
+// stream on cable transitions, outside the wrist FIFO service budget.
+void tilt_power(bool usb,uint64_t now){
+ if(!(state.available&4)||now<tilt_retry_us)return;
+ if(state.rate_millihz!=UINT32_MAX&&(state.rate_millihz!=0)==usb)return;
+ deadline=clock_us()+50000;
+ bhy2_virt_sensor_conf conf{};
+ const auto id=BHY2_SENSOR_ID_WRIST_TILT_GESTURE;
+ if(bhy2_set_virt_sensor_cfg(id,usb?1.0f:0.0f,0,&hub)==BHY2_OK&&
+    bhy2_get_virt_sensor_cfg(id,&conf,&hub)==BHY2_OK){
+  ++state.config_reads;
+  if(conf.sample_rate>=0&&conf.sample_rate<10000&&(conf.sample_rate>0)==usb){
+   state.rate_millihz=uint32_t(conf.sample_rate*1000);return;
+  }
+ }
+ // The write may have succeeded even if readback failed. Retry from an
+ // unknown state; an optional witness failure cannot disarm wrist wake.
+ state.rate_millihz=UINT32_MAX;++state.errors;tilt_retry_us=now+5000000;
+}
 }
 bool init(){
- state={};hub={};wrist=watch::WristPose{};pose_allow=pose_glancing=lower_event=retried_status=false;event=false;armed=false;arm_after=last_event=last_poll=last_service=0;state.stage=1;deadline=clock_us()+8000000;
+ tilt_retry_us=0;state={};hub={};wrist=watch::WristPose{};pose_allow=pose_glancing=lower_event=retried_status=false;event=false;armed=false;arm_after=last_event=last_poll=last_service=0;state.stage=1;deadline=clock_us()+8000000;
  if(!watchboard::imu_bus_open()){state.error=-1;++state.errors;return false;}
  gpio_config_t pin{};pin.pin_bit_mask=1ULL<<8;pin.mode=GPIO_MODE_INPUT;
  if(gpio_config(&pin)!=ESP_OK)return check(-1);
@@ -84,7 +104,7 @@ bool init(){
  state.stage=5;
  if(!check(bhy2_register_fifo_parse_callback(BHY2_SYS_ID_META_EVENT,meta,nullptr,&hub))||!check(bhy2_register_fifo_parse_callback(BHY2_SYS_ID_META_EVENT_WU,meta,nullptr,&hub))||!check(bhy2_get_and_process_fifo(fifo,sizeof fifo,&hub))||!check(bhy2_update_virtual_sensor_list(&hub)))return false;
  state.available=(bhy2_is_sensor_available(BHY2_SENSOR_ID_GLANCE_GESTURE,&hub)?1:0)|(bhy2_is_sensor_available(BHY2_SENSOR_ID_ACC,&hub)?2:0)|(bhy2_is_sensor_available(BHY2_SENSOR_ID_WRIST_TILT_GESTURE,&hub)?4:0);
- if((state.available&6)!=6)return check(-1);
+ if(!(state.available&2))return check(-1);
  // Ultra production mounting: TOP_LAYER_BOTTOM_RIGHT_CORNER (P2), LILYGO.
  bhy2_orient_matrix orientation{{-1,0,0,0,-1,0,0,0,1}};
  state.stage=6;
@@ -95,20 +115,22 @@ bool init(){
  if(!state.orientation_ok)return check(-1);
  if(!check(bhy2_register_fifo_parse_callback(BHY2_SENSOR_ID_GLANCE_GESTURE,gesture,nullptr,&hub))||!check(bhy2_set_virt_sensor_cfg(BHY2_SENSOR_ID_GLANCE_GESTURE,0.0f,0,&hub)))return false;
  if(!check(bhy2_register_fifo_parse_callback(BHY2_SENSOR_ID_ACC,acceleration,nullptr,&hub))||!check(bhy2_set_virt_sensor_cfg(BHY2_SENSOR_ID_ACC,12.5f,0,&hub)))return false;
- // Keep the on-change detector running; gate display wake on the host.
- // Disabling/re-enabling this stream at each glance would reset its history.
- if(state.available&4)if(!check(bhy2_register_fifo_parse_callback(BHY2_SENSOR_ID_WRIST_TILT_GESTURE,gesture,nullptr,&hub))||!check(bhy2_set_virt_sensor_cfg(BHY2_SENSOR_ID_WRIST_TILT_GESTURE,1.0f,0,&hub)))return false;
+ if(state.available&4){
+  if(!check(bhy2_register_fifo_parse_callback(BHY2_SENSOR_ID_WRIST_TILT_GESTURE,gesture,nullptr,&hub)))return false;
+  state.rate_millihz=UINT32_MAX; // First poll verifies the requested power state.
+ }
  bhy2_virt_sensor_conf conf{};
  if(!check(bhy2_get_virt_sensor_cfg(BHY2_SENSOR_ID_ACC,&conf,&hub)))return false;
  ++state.config_reads;state.accel_millihz=uint32_t(conf.sample_rate*1000);
  if(state.accel_millihz!=12500)return check(-1);
  event=false;state.ready=true;state.stage=7;return true;
 }
-Motion poll(uint64_t now,bool asleep,bool glancing){
+Motion poll(uint64_t now,bool asleep,bool glancing,bool usb){
  ++state.polls;state.sampled_us=now;state.irq=gpio_get_level(GPIO_NUM_8)!=0;if(state.irq)++state.irq_high;
  if(last_poll&&now>=last_poll)state.max_poll_gap_us=std::max(state.max_poll_gap_us,uint32_t(std::min(uint64_t(UINT32_MAX),now-last_poll)));
  last_poll=now;
  if(!glancing)wrist.cancel_return();
+ if(state.stage==7)tilt_power(usb&&state.ready,now);
  if(!state.ready)return Motion::None;
  deadline=clock_us()+50000;retried_status=false;
  if(!asleep){
@@ -128,9 +150,7 @@ Motion poll(uint64_t now,bool asleep,bool glancing){
  if(!state.ready)return Motion::None;
  if(!event&&asleep&&!armed&&now>=arm_after){
   armed=true;++state.arms;
-  bhy2_virt_sensor_conf conf{};
-  if(!check(bhy2_get_virt_sensor_cfg(BHY2_SENSOR_ID_WRIST_TILT_GESTURE,&conf,&hub)))return Motion::None;
-  ++state.config_reads;state.rate_millihz=uint32_t(conf.sample_rate*1000);
+
  }
  if(glancing&&lower_event){++state.lowered;return Motion::Lower;}
  if(!event)return Motion::None;

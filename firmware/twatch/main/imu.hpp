@@ -16,5 +16,5 @@ struct Status {
  uint64_t sampled_us=0,sensor_us=0,last_event_us=0,last_sample_us=0;
 };
 enum class Motion {None,Raise,Lower};
-bool init();Motion poll(uint64_t now,bool asleep,bool glancing);Status status();
+bool init();Motion poll(uint64_t now,bool asleep,bool glancing,bool usb);Status status();
 }

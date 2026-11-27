@@ -100,7 +100,7 @@ def main():
      assert u.get('ble_host_running')==str(int(ble)),'Unexpected actual host task state'
      assert u.get('ble_power_requested')==str(int(ble)),'Wrong BLE power request'
      assert ble or u.get('ble_power_off_ack')=='1','Controller OFF not acknowledged'
-     if 'ble_power_worker' in u:assert u['ble_power_worker']=='0','Transient power worker did not retire'
+     if 'ble_power_worker' in u:assert u['ble_power_worker']=='0','BLE lifecycle worker did not settle'
     if ble:
      assert b['requested']=='1' and b['client_running']=='1' and b['fault']=='0','BLE did not restart'
     else:

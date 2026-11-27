@@ -11,9 +11,11 @@ hs=f/'host/ble_hs.h';hs.write_text(hs.read_text().replace('inline int ble_hs_uti
 (f/'freertos/task.h').write_text('''#pragma once
 using TaskHandle_t=void*;
 using StackType_t=unsigned;
+struct StaticTask_t {};
 void vTaskDelay(unsigned);void vTaskDelete(void*);void xTaskNotifyGive(TaskHandle_t);unsigned ulTaskNotifyTake(int,unsigned);
 inline unsigned uxTaskGetStackHighWaterMark(void*){return 3000;}
 int xTaskCreatePinnedToCore(void(*)(void*),const char*,unsigned,void*,unsigned,TaskHandle_t*,unsigned);
+TaskHandle_t xTaskCreateStaticPinnedToCore(void(*)(void*),const char*,unsigned,void*,unsigned,StackType_t*,StaticTask_t*,unsigned);
 ''')
 with (f/'freertos/FreeRTOS.h').open('a') as h:h.write('\n#define pdTRUE 1\n#define portMAX_DELAY 0xffffffff\n')
 (f/'esp_bt.h').write_text('#pragma once\n#define ESP_BT_CONTROLLER_STATUS_IDLE 0\nint esp_bt_controller_get_status();\n')

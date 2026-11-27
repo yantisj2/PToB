@@ -19,6 +19,55 @@ int main(int argc,char** argv){
   assert(!v12::watch_host_resume_pending&&v12::client.running);return 0;
  }
  assert(v12::r2_host_sync());step(8);v12::stop_scan();
+ if(which=="auto-rebind-off"||which=="auto-rebind-off-late"){
+  using namespace v12;
+  const auto admitted=fake_now;
+  assert(parent_diagnostic.admit(0,admitted,true));
+  ble_acquisition_rebind=true;
+  parent_diagnostic_poll(fake_now);
+  assert(parent_diagnostic.state==3); // Baseline uncontented rebind can finish.
+  fake_now+=25000;
+  const auto started=fake_now;
+  assert(parent_diagnostic.admit(1234,started,true));
+  ble_acquisition_rebind=true;
+  synced=true;sync_handle=9;sync_capture_epoch=77;
+  sync_terminate_error=BLE_HS_HCI_ERR(0x0c);
+  parent_diagnostic_poll(fake_now);pump_cleanup();
+  assert(parent_diagnostic.state==2&&sync_terminating);
+  fake_now+=1200000;
+  r2_stop();step(1);
+  assert(!parent_diagnostic.pending()&&!parent_diagnostic.target&&!ble_acquisition_rebind);
+  assert(client.stop_requested_us==started&&client.stop_deadline_us==started+2000000);
+  assert(!r2_watch_host_suspend());
+  fake_now=client.stop_deadline_us-(which=="auto-rebind-off"?100000:0);
+  r2_observe(fake_now);
+  ble_gap_event lost{};lost.type=BLE_GAP_EVENT_PERIODIC_SYNC_LOST;lost.periodic_sync_lost.sync_handle=9;
+  gap(&lost,reinterpret_cast<void*>(uintptr_t(77)));r2_host_poll();
+  if(which=="auto-rebind-off-late")assert(!r2_watch_host_suspend()&&client.deadline_exceeded);
+  else {
+   assert(r2_watch_host_suspend()&&!fault&&client.off());
+   r2_watch_host_fenced();assert(r2_watch_host_rearm());
+   r2_watch_host_resume(true);assert(r2_host_init()&&r2_host_sync());step(8);
+   assert(client.running&&!anchor.source&&!member&&!parent_selection.pinned());
+   fresh_direct(777,888,2,3);assert(anchor.root==777&&following(fake_now));
+  }
+  return 0;
+ }
+ if(which=="failed-rebind-off"){
+  using namespace v12;
+  assert(r2_rc_parent(1234));
+  error(BLE_HS_EINVAL,R2Api::ScanStart);
+  parent_diagnostic_poll(fake_now);
+  assert(fault&&parent_diagnostic.state==4);
+  step(8);assert(client.off()&&client.completed_us<parent_diagnostic.deadline_us);
+  r2_stop();assert(r2_watch_host_suspend()&&!r2_status().off_ack);
+  r2_watch_host_fenced();assert(r2_watch_host_rearm());
+  assert(!fault&&r2_status().off_ack&&!parent_diagnostic.state&&!parent_diagnostic.target);
+  r2_watch_host_resume(true);assert(r2_host_init()&&r2_host_sync());step(8);
+  assert(client.running&&!member&&!parent_selection.pinned());
+  assert(r2_watch_radio_fault_status().rc==BLE_HS_EINVAL);
+  return 0;
+ }
  if(which=="host-cycle"){
   const auto original_id=v12::client.request_id;const auto original_generation=v12::client.generation;
   v12::r2_stop();step(8);assert(v12::client.off()&&v12::r2_watch_host_suspend());
@@ -75,6 +124,12 @@ int main(int argc,char** argv){
    if(which=="address")event.periodic_sync.adv_addr.val[0]^=1;
   }
   v12::gap(&event,reinterpret_cast<void*>(uintptr_t(epoch)));
+  if(which=="epoch-failed"){
+   assert(!v12::fault&&v12::sync_pending&&!v12::r2_watch_radio_recovery_status().unretired_periodic);
+   v12::gap(&event,fixture_sync_arg);
+   assert(!v12::fault&&!v12::sync_pending);
+   return 0;
+  }
   const auto cause=v12::r2_watch_radio_fault_status();
   assert(v12::fault&&cause.reason==expected_reason&&cause.parent==501&&cause.callback_epoch==epoch&&cause.capture_epoch==v12::sync_capture_epoch);
   assert(cause.handle==9&&cause.expected_sid==12&&cause.observed_sid==event.periodic_sync.sid&&cause.interval==event.periodic_sync.per_adv_ival);
@@ -94,7 +149,7 @@ int main(int argc,char** argv){
  if(which=="rebind-late")assert(episode.rc==BLE_HS_ETIMEOUT&&episode.api==uint8_t(v12::R2Api::SyncTerminate)&&episode.site==4);
  step(3);
  // Pending create cancellation retains its existing500ms callback grace.
- if(which=="epoch"||which=="epoch-failed"){fake_now+=500000;step(3);}
+ if(which=="epoch"){fake_now+=500000;step(3);}
  const auto old_generation=v12::client.generation;
  const auto original_stop=v12::client.stop_requested_us,original_deadline=v12::client.stop_deadline_us;
  const auto original_completed=v12::client.completed_us;
@@ -140,12 +195,12 @@ int main(int argc,char** argv){
  assert(v12::parent_diagnostic.target==((which=="pin"||which=="rebind")?777:0));
  if(which=="host-reset"){
   // Reset publishes its fault snapshot immediately. The host need not resume
-  // before main can read the new UNKNOWN episode instead of the old API cause.
+  // before main can read the new reset episode instead of the old API cause.
   ++fake_now;v12::r2_host_reset(77);
   const auto reset=v12::r2_watch_radio_fault_status();
   assert(v12::r2_status().fault&&!v12::host_ready);
-  assert(reset.episode==2&&reset.at_us==fake_now&&reset.reason==v12::WatchFaultUnknown);
-  assert(!reset.api&&!reset.rc&&!reset.site&&reset.handle==UINT16_MAX);
+  assert(reset.episode==2&&reset.at_us==fake_now&&reset.reason==v12::WatchFaultHostReset);
+  assert(!reset.api&&reset.rc==77&&!reset.site&&reset.handle==UINT16_MAX);
   assert(v12::first_error_api==old_api&&v12::first_fault_site==old_site);
   v12::publish(fake_now);assert(v12::r2_watch_radio_fault_status().episode==reset.episode);
  }

@@ -22,8 +22,9 @@ deep-sleep battery figures do not describe this workload.
   I2C transactions; fence a failed display transfer instead of reusing in-flight
   buffers. The UI runs at low priority on the core opposite BLE.
 - Gate the main GNSS BLDO1 supply to the awake, visible Shadow face. Preserve backup and CPU rails. SD, audio,
-  NFC supplies are off. Enable the sensor’s ALDO4 at 1.8 V for Bosch
-  glance detection; only gesture events are subscribed. Do not rewrite battery gauge calibration,
+  NFC supplies are off. Enable the sensor’s ALDO4 at 1.8 V for the
+  12.5 Hz wrist-wake accelerometer. The Bosch tilt comparison runs only on
+  USB power. Do not rewrite battery gauge calibration,
   charge voltage or charge current during app startup.
 - A [wrist raise](wrist-wake.md) wakes the last face for 5 seconds; repeated
   motion does not extend the glance. Touch restores the normal timeout.
@@ -51,6 +52,10 @@ expiry. Cable transitions abandon queued/partial output with explicit drop
 counters, disarm diagnostic capture, and invalidate partial input lines; old
 responses do not replay after reconnect. The existing UI PMU observation updates
 VBUS state every 500 ms, so disconnect handling has that observation latency.
+The main loop checks USB transmit completion only for an admitted ROM-entry
+request. Battery history continues sampling every 30 seconds. Its USB chart
+summary is built only on external power, and the chart reads only minute
+records in the selected window. Stack-watermark scans are rate-limited.
 Persistent fault recording remains independent of USB. A charge-only supply
 still counts as VBUS; it is not evidence that a host is reading diagnostics.
 
@@ -64,8 +69,11 @@ field observation.
 
 `TWATCH_UI` adds `cpu_mhz`, `cpu_ble`, `cpu_panel` and `cpu_rc`. The frequency is
 a sample taken during an active status task; it does not measure idle residency
-or current. `cpu_rc` retains the first power-manager failure. Source permissions,
-counter-wrap service and the main timing loop's cadence are preserved.
+or current. `cpu_rc` retains the first power-manager failure. Source expiry and
+counter-wrap service stay active. BLE reception and transitions use the
+1 ms main-task wait. After confirmed BLE OFF, the main task waits 20 ms
+between passes. Update and shutdown use the fast cadence. ESP32-S3 light
+sleep would gate the peripheral clocks used for continuous timing.
 
 Offline regressions include the actual power-manager calls, owner holds, failed
 acquire/release, repeated BLE startup/teardown, panel command ordering, USB
@@ -106,9 +114,9 @@ successfully disables/deinitializes the controller before acknowledging OFF.
 The previous activity-only stop left the controller initialized. This change
 establishes controller state, not measured battery savings. LoRa remains
 independent and uses boosted RX (`SetRx(0xffffff)`) inside guarded windows,
-with configuration-retaining sleep between them. Its worker polls at 2 ms while
-receiving and 50 ms while asleep; OFF and maintenance notifications interrupt
-the wait. The MCU and timing counter remain running.
+with configuration-retaining sleep between them. The DIO1 capture interrupt wakes the worker for a packet. Pending headers
+and map captures use a 2 ms fallback. Otherwise the worker waits up to 50 ms
+for an interrupt or control request in both RX and radio sleep. The MCU and timing counter remain running.
 
 ### 1. BLE controller OFF and restart
 
@@ -164,7 +172,7 @@ It never extends source permissions or timing evidence.
 
 Only the SX1262 sleeps. The capture timer/epoch, clock estimator, authentication
 and replay floors remain alive. The worker continues bounded counter-map upkeep
-at 50 ms rather than polling every 2 ms. Source loss retains the watch clock
+at intervals of at most 50 ms. Source loss retains the watch clock
 under the existing HOLD policy, with unknown accuracy.
 
 The owner enters standby and rechecks pending IRQ state before `SetSleep(0x04)`.

@@ -15,6 +15,7 @@ execute('energy-compile',[cxx,*flags,'-I'+str(APP/'tests/energy_fakes'),'-I'+str
 execute('energy',[out/'energy'])
 for failure in (1,2,4):execute('energy-failure-'+str(failure),[out/'energy',str(failure)])
 f=out/'fakes';(f/'driver').mkdir(parents=True);(f/'freertos').mkdir()
+(f/'esp_attr.h').write_text('#pragma once\n#define EXT_RAM_BSS_ATTR\n')
 (f/'driver/usb_serial_jtag.h').write_text('''#pragma once
 #include <cstddef>
 #define ESP_OK 0

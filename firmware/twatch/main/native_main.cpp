@@ -3,6 +3,7 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 #include "native_transport.hpp"
 #include "energy.hpp"
+#include "board.hpp"
 #include "console_power.hpp"
 #include "native_device_binding.hpp"
 #include "rc9_diagnostics.hpp"
@@ -280,6 +281,10 @@ void pps(const gnss_pps::Observation& edge){
     " rs7=%08" PRIx32 "/%08" PRIx32 "/%08" PRIx32 " rcq=%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%u"
 #endif
     " path7=%s sel7=%u/%d/%d/%u"
+    " roam_probe=1/%u/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32
+    " roam_rx=1/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32
+    " roam_try=1/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32
+    " roam_relays=1/%016" PRIx64 "/%016" PRIx64 "/%016" PRIx64
     " event_capture=SHADOW_ONLY precision=UNAVAILABLE RF_quiet=UNKNOWN WiFi=OFF PTS=OFF\n",
     V12_R2_PROFILE,V12_R2_ENROLLMENT_SHA,unsigned(mesh.self),unsigned(mesh.mode),unsigned(mesh.requested),unsigned(mesh.scan),unsigned(mesh.advertising),unsigned(mesh.sync_pending),unsigned(mesh.synced),unsigned(mesh.connecting),mesh.connections,unsigned(mesh.owner_busy),
     unsigned(mesh.off_ack),unsigned(mesh.fault),unsigned(mesh.coordinator),unsigned(mesh.root),unsigned(mesh.standby),unsigned(mesh.members),unsigned(mesh.role),unsigned(mesh.serving),unsigned(mesh.following),unsigned(mesh.source),unsigned(mesh.boot_client),unsigned(mesh.boot_client_attempted),
@@ -296,6 +301,10 @@ void pps(const gnss_pps::Observation& edge){
     ,mesh.rc7_server_flags,mesh.rc7_server_publication,mesh.rc7_server_admissions,mesh.rc7_admission_overlaps,mesh.rc7_quarantine_active,mesh.rc7_quarantine_timeouts,unsigned(mesh.g1_first_fault_site)
 #endif
     ,mesh.rc7_path_hex,unsigned(mesh.g1_parent_entries),int(mesh.g1_parent_score),int(mesh.g1_parent_best),unsigned(mesh.g1_parent_reason)
+    ,unsigned(mesh.standby_owned),mesh.standby_probes,mesh.standby_gm_ready,mesh.standby_relay_ready,mesh.standby_requests,mesh.standby_handoffs
+    ,mesh.standby_gm_syncs,mesh.standby_relay_syncs,mesh.standby_gm_reports,mesh.standby_relay_reports,mesh.standby_gm_auth,mesh.standby_relay_auth
+    ,mesh.standby_scheduled,mesh.standby_gm_attempts,mesh.standby_relay_attempts,mesh.standby_preferred_requests
+    ,mesh.standby_relay_sampled[0],mesh.standby_relay_sampled[1],mesh.standby_relay_sampled[2]
     );
   }
 #else
@@ -525,8 +534,9 @@ void respond_status(uint64_t nonce,uint64_t begin){if(snapshot_diagnostic_respon
   n30_display_publish(mesh,state,micros(),ble_ui_off);
 }
 void stop_all(){
-  watchshadow::stop();
+  watch::radio_watchdog_ble_enabled(false);
   if(update_gate.latched()||power_off.requested())watch::radio_journal_stop();
+  watchshadow::stop();
   ble_ui_off=true;
   (void)v12::transport_watch_ble_request(false,micros());
   lora_app_wanted=false;
@@ -583,7 +593,7 @@ void stop_all(){
     const bool ok=!update_gate.latched()&&!power_off.requested()&&watch::display_select_face(unsigned(action[8]-'0'));
     last_command={nonce,admitted,ok,"UI_FACE",ok?"DISPLAY_OWNER_QUEUED":"DISPLAY_UNAVAILABLE"};
   }
-  else if(!std::strcmp(action,"ui page 0")||!std::strcmp(action,"ui page 1")||!std::strcmp(action,"ui page 2")||!std::strcmp(action,"ui page 3")||!std::strcmp(action,"ui page 4")){
+  else if(!std::strcmp(action,"ui page 0")||!std::strcmp(action,"ui page 1")||!std::strcmp(action,"ui page 2")||!std::strcmp(action,"ui page 3")||!std::strcmp(action,"ui page 4")||!std::strcmp(action,"ui page 5")||!std::strcmp(action,"ui page 6")){
     const bool ok=n30_display_page(action[8]-'0');last_command={nonce,admitted,ok,"UI_PAGE",ok?"DISPLAY_ONLY":"INVALID_PAGE"};
   }
   else if(!std::strcmp(action,"ui radio ble")||!std::strcmp(action,"ui radio lora")){
@@ -660,7 +670,7 @@ void stop_all(){
 #ifdef V12_R2_ENABLED
   else if(!std::strcmp(action,"r2 client")){
     const auto ls=v12::lora_status();const bool ok=!ls.enabled&&!ls.requested&&!ls.worker_busy&&ls.off_acknowledged&&!ls.failed&&v12::r2_client_start(nonce);
-    if(ok){ble_ui_off=false;lora_app_wanted=true;}
+    if(ok){ble_ui_off=false;lora_app_wanted=true;watch::radio_watchdog_ble_enabled(true);}
     last_command={nonce,admitted,ok,"R2_CLIENT",ok?"PERSISTENT_COARSE_CLIENT_BOUNDED_START_STOP":"R2_RESOURCE_PROFILE_OR_BOOT_SCOPE"};
   }
 #if V12_R2_CONFIG == 13
@@ -674,6 +684,10 @@ void stop_all(){
     const bool ok=parsed&&v12::r2_rc9_parent(target);
     last_command={nonce,admitted,ok,"RC9_PARENT",ok?"VOLATILE_RC9_PARENT_ORIGINAL_2S_REBIND":"RC9_PARENT_RESOURCE_OR_PENDING"};
   }
+  else if(!std::strcmp(action,"rc-parent release")){
+    const bool ok=v12::r2_watch_release_parent();
+    last_command={nonce,admitted,ok,"RC_PARENT_RELEASE",ok?"HOST_CHECK_ACTIVE_RELAY_TO_AUTO":"RELEASE_RESOURCE_OR_POLICY"};
+  }
   else if(!std::strncmp(action,"rc-parent ",10)||!std::strncmp(action,"gm-parent ",10)){
     uint64_t target=0;const char* value=action+10;
     const bool parsed=!std::strcmp(value,"auto")||(std::strlen(value)==16&&v12::hex_id(value,target));
@@ -684,7 +698,7 @@ void stop_all(){
   else if(!std::strcmp(action,"r2 client 50")||!std::strcmp(action,"r2 client 100")){
     const auto ls=v12::lora_status();const auto percent=!std::strcmp(action,"r2 client 50")?50:100;
     const bool ok=!ls.enabled&&!ls.requested&&!ls.worker_busy&&ls.off_acknowledged&&!ls.failed&&v12::r2_client_start_profile(nonce,percent);
-    if(ok){ble_ui_off=false;lora_app_wanted=true;}
+    if(ok){ble_ui_off=false;lora_app_wanted=true;watch::radio_watchdog_ble_enabled(true);}
     last_command={nonce,admitted,ok,"R2_CLIENT_PROFILE",ok?"EXACT_OFF_NEW_GENERATION_PROFILE":"R2_RESOURCE_PROFILE_OR_BOOT_SCOPE"};
   }
 #endif
@@ -796,8 +810,10 @@ void stop_all(){
   if(n30_display_take_ble_toggle(micros())){
     bool accepted=false;
     if(!update_gate.latched()){
+      if(!ble_ui_off)watch::radio_watchdog_ble_enabled(false);
       accepted=v12::transport_watch_ble_request(ble_ui_off,micros());
       if(accepted){ble_ui_off=!ble_ui_off;if(!ble_ui_off)lora_app_wanted=true;}
+      watch::radio_watchdog_ble_enabled(!ble_ui_off);
     }
     n30_display_action_result(n30::Action::ToggleBle,accepted);
   }
@@ -806,7 +822,7 @@ void stop_all(){
     n30_display_action_result(n30::Action::ToggleLoRa,!update_gate.latched()&&n30_lora_mode(lora.mode!=uint8_t(n30::LoRaMode::KeepOff)?n30::LoRaMode::KeepOff:n30::LoRaMode::KeepOn));
   }
 }
-[[gnu::noinline]] void clock_fault_progress(){
+[[gnu::noinline]] void clock_fault_progress(bool& update_ui, bool& ble_retired){
   static_assert(V12_NO_TIME_SYNC_US==n30::NoTimeRestartUs);
   const auto rx=v12::transport_status();const auto tx=v12::diagnostic_tx_status();
   const auto direct=v12::direct_status();const auto lora=v12::lora_status();
@@ -821,6 +837,8 @@ void stop_all(){
 #ifdef V12_R2_ENABLED
   const auto mesh=v12::r2_status();const auto source_now=micros();
   const auto power_status=v12::transport_watch_ble_status();
+  ble_retired=ble_ui_off&&power_status.off_ack();
+  update_ui=update_ui||dashboard.needs_authority_update(mesh);
   const bool power_fault=watch::power_fault_active(power_status);
   if(power_fault)mask|=v12::FaultR2;
   const auto ble_refusal=ble_ui_off?uint32_t(n30::BleDisabled):n30::ble_lock_refusal(mesh,source_now);
@@ -845,14 +863,26 @@ void stop_all(){
   // No packet/source is not itself a radio fault and cannot trigger a reset.
   static watch::RadioFaultTimer timers[2];static bool fault_seen[2]{};
   static uint32_t episode_seen[2]{},rearmed_seen=0,refused_seen=0;static int32_t error_seen[2]{};
-  static uint8_t recovery_event_seen[2]{};
+  static uint8_t recovery_event_seen[2]{},refusal_reason_seen=0;
   const auto recovery=v12::r2_watch_radio_recovery_status();
   const auto cause=v12::r2_watch_radio_fault_status();
-  const bool faults[2]={bool(mask&v12::FaultR2),lora_time.fault||lora.failed};
+  const bool faults[2]={bool(mask&(v12::FaultR2|v12::FaultRx)),lora_time.fault||lora.failed};
   const bool enabled[2]={!ble_ui_off,lora_app_wanted&&lora_time.mode!=uint8_t(n30::LoRaMode::KeepOff)};
+  watch::RadioFaultContext context;
+  context.lora_edge_us=lora_time.edge_us;context.lora_errors=lora.radio_errors;
+  context.lora_stage=lora_time.stage;
+  context.recovery_attempts=recovery.attempts;context.recovery_refusals=recovery.refused;
+  context.power_generation=power_status.generation;context.ble_resources=power_status.resource_mask;
+  context.ble_stage=power_status.stage;context.sdk_operation=power_status.sdk_operation;
+  context.power_rc=power_status.cleanup_error?power_status.cleanup_error:power_status.last_error;
+  const auto log=v12::log_status();
+  context.usb_write_errors=log.write_errors;context.usb_frame_drops=log.frame_drops;
+  context.flags=unsigned(watch::energy::usb())|(unsigned(power_status.requested)<<1)|
+     (unsigned(lora_time.requested)<<2)|(unsigned(lora_time.active)<<3)|
+     (unsigned(lora_time.fault)<<4)|(unsigned(lora_time.time_valid)<<5)|(unsigned(rx.host_ready)<<6);
   for(unsigned i=0;i<2;++i){
-    watch::RadioFaultRecord f;f.radio=uint8_t(i);f.at_us=watchdog_now;
-    if(i==0){f.mask=mask&v12::FaultR2;f.api=cause.api;f.rc=cause.rc;f.site=cause.site;
+    watch::RadioFaultRecord f;f.radio=uint8_t(i);f.at_us=watchdog_now;f.context=context;
+    if(i==0){f.mask=mask&(v12::FaultR2|v12::FaultRx);f.api=cause.api;f.rc=cause.rc;f.site=cause.site;
       f.reason=cause.reason;f.episode=cause.episode;f.capture_epoch=cause.capture_epoch;f.callback_epoch=cause.callback_epoch;
       f.handle=cause.handle;f.interval=cause.interval;f.expected_sid=cause.expected_sid;f.observed_sid=cause.observed_sid;f.address_match=cause.address_match;
       f.requested_parent=cause.requested_parent;f.boot_first_api=api;f.boot_first_rc=rc;f.boot_first_at=mesh.first_error_at_us;f.stage=uint8_t(mesh.rc_parent.state);
@@ -869,20 +899,30 @@ void stop_all(){
         f.capture_epoch=mesh.rx_capture.epoch;f.callback_epoch=0;f.handle=UINT16_MAX;
         f.interval=0;f.expected_sid=0;f.observed_sid=0;f.address_match=0;
       }
-      if(power_fault)watch::power_fault_record(f,power_status);}
+      if(power_fault)watch::power_fault_record(f,power_status);
+      f.recovery_reason=recovery.reason;watch::radio_watchdog_sample(f);}
     else {f.reason=1;f.mask=v12::FaultLoRa;f.rc=lora_time.error;f.site=lora_time.current_reason;f.stage=lora_time.stage;
       f.api=lora_time.opcode;f.parent=lora_time.parent;f.root=lora_time.root;f.generation=lora_time.request_generation;f.owner_flags=unsigned(lora_time.off_acknowledged)|(unsigned(lora_time.spi_retired)<<1)|(unsigned(lora_time.capture_released)<<2)|(unsigned(lora_time.reset_asserted)<<3)|(unsigned(n30_lora_cleanup_fault())<<4);f.error_at_us=lora_time.current_us;f.last_rc=lora_time.current_rc;}
     const auto episode=f.episode?f.episode:f.generation;
     if(faults[i]&&(!fault_seen[i]||episode_seen[i]!=episode||error_seen[i]!=f.rc)){
-      f.event=1;watch::radio_journal_record(f);episode_seen[i]=episode;error_seen[i]=f.rc;recovery_event_seen[i]=0;
+      f.event=watch::FaultObserved;watch::radio_journal_record(f);
+      episode_seen[i]=episode;error_seen[i]=f.rc;recovery_event_seen[i]=0;
+      if(i==0)refusal_reason_seen=0;
     }
     if(i==0&&(recovery.recovered!=rearmed_seen||recovery.refused!=refused_seen)){
-      f.event=recovery.refused!=refused_seen?7:6;f.recovery_reason=recovery.reason;watch::radio_journal_record(f);
+      // Repeated identical refusals must not overwrite the fault episode.
+      if(recovery.recovered!=rearmed_seen){f.event=6;watch::radio_journal_record(f);}
+      else if(refusal_reason_seen!=recovery.reason){f.event=7;watch::radio_journal_record(f);}
+      refusal_reason_seen=recovery.reason;
       rearmed_seen=recovery.recovered;refused_seen=recovery.refused;
     }
-    if(!faults[i]&&fault_seen[i]){f.event=4;watch::radio_journal_record(f);}
+    if(!faults[i]&&fault_seen[i]){f.event=watch::FaultCleared;watch::radio_journal_record(f);}
     fault_seen[i]=faults[i];
-    if(timers[i].observe(watchdog_now,faults[i],enabled[i]&&!update_gate.latched()&&!power_off.requested())){
+    // SyncTerminate site 4 is set only after the primary SDK owner proved closure.
+    const bool proven_closed=i==0&&mesh.fault&&!power_fault&&!mesh.rx_capture.fault&&
+      !mesh.client.deadline_exceeded&&!mesh.client.stopping&&!recovery.unretired_periodic&&
+      cause.reason==v12::WatchFaultApi&&cause.api==uint8_t(v12::R2Api::SyncTerminate)&&cause.site==4;
+    if(timers[i].observe(watchdog_now,faults[i],enabled[i]&&!update_gate.latched()&&!power_off.requested(),proven_closed)){
       const bool queued=i==0?(power_fault?v12::transport_watch_ble_recover():v12::r2_watch_radio_recover()):n30_lora_fault_recover();
       f.event=queued?2:3;
       // Repeated identical refusals stay in RAM; persist changes, not a write every 90 seconds.
@@ -891,21 +931,7 @@ void stop_all(){
   }
   v12::fault_watchdog_main_progress(mask,api,rc,parent,relay,applied);
 }
-#ifdef V12_R2_ENABLED
-[[gnu::noinline]] bool r2_authority_update_needed(){return dashboard.needs_authority_update(v12::r2_status());}
-#endif
-#if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13 && !defined(V12_GPS_SHADOW_OBSERVER)
-[[gnu::noinline]] void aid_gnss_from_ble(){
-  // Preserve the existing authenticated JOIN snapshot and aid gates. Do not
-  // reserve this large snapshot across every other operation in app_main().
-  const auto aid=v12::r2_status();
-  if(!update_gate.latched() && aid.requested && !aid.fault && aid.following && aid.group_member)
-    gnss_pps::aid_time({true,aid.follower_utc_us,aid.follower_snapshot_us,aid.follower_received_us,
-      aid.service_until_us,aid.root_identity,aid.root_boot,uint32_t(aid.g1_anchor_guard_us),aid.source_epoch,aid.publication},micros());
-}
-#endif
-
-}
+} // namespace
 extern "C" bool IRAM_ATTR n30_lora_reference_read(uint64_t* count){
   // The LoRa DIO1 map needs short brackets and never reads the BLE model.
   // Its original counter remains running even when BLE selects MCPWM1.
@@ -949,7 +975,7 @@ extern "C" void app_main(){
     " max_data=191 max_GMs=4 activities=6 syncs=2 adv_sets=2 mtu=247"
     " precision=UNAVAILABLE GM=DISABLED LoRa=OFF WiFi=OFF PTS=OFF\n",
     V12_UNIT,factory_text,unsigned(identity),session,V12_SOURCE_REVISION,V12_BUILD_ID);
-  std::printf("TWATCH_TARGET version=0.1.21 profile=RC GPS=SHADOW_FACE_AUTO flash_mb=16 console=USB_JTAG hardware=UNVALIDATED\n");
+  std::printf("TWATCH_TARGET version=" PTOB_TWATCH_VERSION " profile=RC GPS=SHADOW_FACE_AUTO flash_mb=16 console=USB_JTAG hardware=UNVALIDATED\n");
   if(!identity||!session){std::printf("W12_V12_FATAL reason=FACTORY_OR_BOOT_BINDING peripherals=UNTOUCHED\n");return;}
   if(!watch::energy::init()){std::printf("W12_V12_FATAL reason=CPU_POWER_POLICY\n");return;}
   for(const auto byte:factory)fine_factory=(fine_factory<<8)|byte;
@@ -962,8 +988,7 @@ extern "C" void app_main(){
   watchshadow::init(session,fine_factory,clock_reference_read);
   watchdual::init(session,clock_reference_read);
   if(!v12::fault_watchdog_start(factory,session)){std::printf("W12_V12_FATAL reason=FAULT_SUPERVISOR\n");return;}
-  // This initial diagnostic candidate never initializes, migrates or writes
-  // legacy NVS. Native credentials remain refused until that separate gate.
+  watch::radio_journal_ready(watchboard::settings_init());
   gptimer_config_t timer{};timer.clk_src=GPTIMER_CLK_SRC_XTAL;
   timer.direction=GPTIMER_COUNT_UP;timer.resolution_hz=20000000;
   if(gptimer_new_timer(&timer,&clock_timer)!=ESP_OK||gptimer_enable(clock_timer)!=ESP_OK||gptimer_start(clock_timer)!=ESP_OK){
@@ -995,12 +1020,10 @@ extern "C" void app_main(){
   const uint8_t wire_id=device->wire_id;
   if(!v12::lora_start_worker()||!v12::direct_init(factory,wire_id)||!v12::public_observer_init()||!v12::transport_init()){
     v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=UI_OR_NATIVE_HOST_INIT RF=OFF\n");return;}
-  v12::fault_watchdog_host_expected();
   // Start the BLE owner and its clock acquisition before OLED reset/I2C waits.
   // The splash lives only in the independent low-priority display worker.
   ui_ready=display_init();
   if(!ui_ready){v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=UI_INIT\n");return;}
-  watch::radio_journal_ready();
   while(true){
     v12::transport_watch_ble_poll();
     // Independent of output and the NimBLE task: expiry remains visible even
@@ -1010,7 +1033,7 @@ extern "C" void app_main(){
 #ifdef V12_R2_ENABLED
     v12::r2_observe(micros());
 #endif
-    #ifndef V12_GPS_SHADOW_OBSERVER
+    #if !defined(V12_GPS_SHADOW_OBSERVER) && !PTOB_GNSS_DISABLED
 #ifdef PTOB_G1_PPS_DIAGNOSTIC
     observe_production_pps_diagnostic();
 #endif
@@ -1024,10 +1047,6 @@ extern "C" void app_main(){
     poll_display_action();
 #ifdef V12_GPS_SHADOW_OBSERVER
     observe_gps_actuator();
-#else
-#if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13
-    aid_gnss_from_ble();
-#endif
 #endif
 #ifdef V12_GPS_SHADOW_OBSERVER
     gnss_pps::poll(ticks());
@@ -1096,7 +1115,7 @@ extern "C" void app_main(){
     g1_task_diagnostics(now);
 #endif
     poll_update_drain(now);
-    if(bootrom.poll(micros(),update_gate.stage==v12::UpdateStage::Ready&&n30_display_power_ready(),v12::watch_completed_frame(),n30_console::drained()==ESP_OK)){
+    if(bootrom.nonce&&bootrom.poll(micros(),update_gate.stage==v12::UpdateStage::Ready&&n30_display_power_ready(),v12::watch_completed_frame(),n30_console::drained()==ESP_OK)){
       REG_WRITE(RTC_CNTL_OPTION1_REG,RTC_CNTL_FORCE_DOWNLOAD_BOOT);
       esp_restart();
     }
@@ -1107,10 +1126,8 @@ extern "C" void app_main(){
       v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=POWER_OFF rc=%d\n",rc);
     }
     bool update_ui=now-last_ui>=125000;
-#ifdef V12_R2_ENABLED
-    // Clear a revoked root/fault promptly;1s is only the routine repaint cadence.
-    update_ui|=r2_authority_update_needed();
-#endif
+    bool ble_retired=false;
+    clock_fault_progress(update_ui,ble_retired);
     if(update_ui&&!power_off.requested()){last_ui=now;ui();}
 #if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13
     if(ui_ready&&!power_off.requested()&&now-last_indicator_us>=20000){
@@ -1129,7 +1146,9 @@ extern "C" void app_main(){
 #endif
     n30_display_trace_poll();
     n30_window_poll();
-    clock_fault_progress();
-    vTaskDelay(pdMS_TO_TICKS(1));
+    // The LoRa IRQ wakes its own owner. Keep BLE, maintenance and power-off
+    // transitions at their original cadence. The counter keeps running.
+    const bool idle=ble_retired&&!update_gate.latched()&&!power_off.requested();
+    vTaskDelay(pdMS_TO_TICKS(idle?20:1));
   }
 }

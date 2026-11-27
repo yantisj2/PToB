@@ -146,18 +146,19 @@ def capture_action(action):
  return bool(m and 10000<=int(m[1])<=600000)
 
 def mutation_command(frame,nonce,action):
- base.require(timing_action(action) or fine_action(action) or window_action(action) or capture_action(action) or re.fullmatch(r'pps read (0|[1-9][0-9]{0,9})',action) and int(action[9:])<=0xffffffff or re.fullmatch(r'ui face [0-3]',action) or action in ('clock read','prepare_update','bootrom','ui page 0','ui page 1','ui page 2','ui page 3','ui page 4','lora diag','imu diag','imu restart','shadow diag','ui sleep','dual read 0 0','upstream auto','upstream relay','rc-parent auto','gm-parent auto','lora auto','ui radio ble','ui radio lora') or re.fullmatch(r'dual read (?:[0-9]|10) 0',action) or re.fullmatch(r'(rc|gm)-parent [0-9a-f]{16}',action),'Unsupported watch action')
+ base.require(timing_action(action) or fine_action(action) or window_action(action) or capture_action(action) or re.fullmatch(r'pps read (0|[1-9][0-9]{0,9})',action) and int(action[9:])<=0xffffffff or re.fullmatch(r'ui face [0-3]',action) or action in ('clock read','prepare_update','bootrom','ui page 0','ui page 1','ui page 2','ui page 3','ui page 4','ui page 5','ui page 6','lora diag','imu diag','imu restart','shadow diag','ui sleep','dual read 0 0','upstream auto','upstream relay','rc-parent auto','rc-parent release','gm-parent auto','lora auto','ui radio ble','ui radio lora') or re.fullmatch(r'dual read (?:[0-9]|1[01]) 0',action) or re.fullmatch(r'(rc|gm)-parent [0-9a-f]{16}',action),'Unsupported watch action')
  base.require(base.HEX16.fullmatch(nonce) and int(nonce,16) and nonce!=frame['begin']['nonce'],'Fresh nonce required')
  b=frame['begin']
  return INPUT_ABORT+f"v12 do {b['ticket']} {nonce} {b['factory']} {b['session']} {action}\n".encode()
 
-CONTROLLER_OFF_CONTRACTS=('CONTROLLER_OFF_V1','FAULT_CLEANUP_OFF_V2')
+FAULT_CLEANUP_CONTRACTS=('FAULT_CLEANUP_OFF_V2','RESERVED_WORKER_FAULT_CLEANUP_OFF_V3')
+CONTROLLER_OFF_CONTRACTS=('CONTROLLER_OFF_V1',*FAULT_CLEANUP_CONTRACTS)
 def require_update_off(frame,manifest):
  """Physical V2 receipt permits retained operating errors, never failed cleanup.
  The parser has already authenticated identity/session, CRC, nonce and coverage.
  Older images retain their original strict logical-owner checks.
  """
- if manifest.get('ble_power_lifecycle')!='FAULT_CLEANUP_OFF_V2':
+ if manifest.get('ble_power_lifecycle') not in FAULT_CLEANUP_CONTRACTS:
   return base.require_off(frame,controller_off=manifest.get('ble_power_lifecycle')=='CONTROLLER_OFF_V1')
  rows=frame['rows'];power=rows['TWATCH_UI'];lor=rows['W12_V12_LORA_STATUS'];cmd=rows['W12_V12_COMMAND']
  if manifest.get('control_contract')=='BOUNDED_CONTROL_V1':

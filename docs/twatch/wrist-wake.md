@@ -3,7 +3,7 @@
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
 The Ultra uses a **Bosch BHI260AP**, not the BMA423 found on earlier T-Watches.
-The current experimental detector uses settled, direction-aware acceleration history for **left wrist, buttons toward elbow**. Bosch Wrist Tilt (67) remains a shadow counter; Glance (59) remains disabled. A 12.5 Hz corrected-acceleration stream supplies a short, volatile pose history for raising and arm-lower dismissal. Gyro, fitness and continuous orientation streams are not
+The current experimental detector uses settled, direction-aware acceleration history for **left wrist, buttons toward elbow**. Bosch Wrist Tilt (67) supplies a comparison counter on USB power; Glance (59) remains disabled. A 12.5 Hz corrected-acceleration stream supplies a short, volatile pose history for raising and arm-lower dismissal. Gyro, fitness and continuous orientation streams are not
 requested separately.
 
 ## Prior art and integration
@@ -15,7 +15,7 @@ requested separately.
 I2C uses address **0x28**, SDA3/SCL2; sensor HIRQ is GPIO8. The production
 mounting transform is P2: X/Y inverted and Z unchanged, applied to accelerometer
 and gyroscope. The first wrist-tilt-only revision (sensor 67) produced missed raises and
-unexpected wakes in operator testing. The baseline Glance detector used sleep-only one-shot arming. The Wrist Tilt stream runs continuously as a diagnostic witness; its events no longer wake the display. The host accepts a settled-pose raise only while asleep, after a 700 ms quiet interval and with fresh acceleration history. Refractory gating remains 1.5 seconds.
+unexpected wakes in operator testing. The baseline Glance detector used sleep-only one-shot arming. The UI owner turns the diagnostic Wrist Tilt stream on with USB power and off on battery. It reads the configured rate back on each change. The host accepts a settled-pose raise only while asleep, after a 700 ms quiet interval and with fresh acceleration history. Refractory gating remains 1.5 seconds.
 The operator’s initial wearing position is left wrist, buttons toward the elbow;
 the board mounting transform is unchanged until physical orientation evidence
 justifies changing it.
@@ -80,7 +80,7 @@ Current operator testing still misses wrist raises. The latest finite service ch
 | Board mapping matches the vendor | Pinned LilyGoLib `fe74cf72326c5673e43d69be4883a6ba5f589aa9` selects P2. SensorLib `93d109d330a3b212b0a61236bbfcb1959df66f06` maps both accelerometer and gyro to `diag(-1,-1,+1)`. The candidate reads both matrices back and refuses gesture initialization on a mismatch. This verifies configuration, not the physical axes of this particular watch. |
 | Glance does not specify a particular wrist motion | [Android's interaction-sensor contract](https://source.android.com/docs/core/interaction/sensors/sensor-types#glance_gesture) leaves its motion definition to the manufacturer. The name alone cannot establish that a natural watch-check motion will trigger Bosch's image. |
 | Glance and wrist tilt have different reporting modes | [Bosch's sensor table](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bhi260ap-ds000.pdf) lists 59 as one-shot and 67 as on-change. The initial comparison counted 67 as shadow-only. Sensor 67 now remains an independent shadow witness; host detector 1001 controls wake. |
-| Vendor firmware differs | LILYGO's pinned initialization selects KLIO firmware; this target uses Bosch's standard BHI260AP image. Both gesture IDs must be discovered at runtime. Algorithm equivalence between images has not been established; firmware is not swapped speculatively. |
+| Vendor firmware differs | LILYGO's pinned initialization selects KLIO firmware; this target uses Bosch's standard BHI260AP image. Runtime discovery identifies the available gesture sensors. Wrist wake requires corrected acceleration. The USB tilt comparison also requires sensor 67. Algorithm equivalence between images has not been established; firmware is not swapped speculatively. |
 | An established watch implementation checks settled motion | [InfiniTime's motion controller](https://github.com/InfiniTimeOrg/InfiniTime/blob/main/src/components/motion/MotionController.cpp) combines recent acceleration history, variance and roll change, and has a separate lower-to-sleep decision. Its axes, scale and sample rate belong to PineTime, so its thresholds cannot be transplanted directly. No InfiniTime code is copied. |
 
 Pinned vendor sources: [Ultra initialization](https://github.com/Xinyuan-LilyGO/LilyGoLib/blob/fe74cf72326c5673e43d69be4883a6ba5f589aa9/src/LilyGoWatchUltra.cpp),
@@ -98,8 +98,8 @@ and no radio changes. The `TWATCH_IMU` row contains:
 - Firmware kernel, available-sensor mask (glance=1, acceleration=2, wrist tilt=4),
   verified P2 mapping, interrupt configuration and sampled IRQ level.
 - Requested arming state, arm/disarm counts, last read-back selected-detector rate and
-  initial acceleration rate. Rates are in millihertz; detector readback is historical,
-  not proof that a one-shot sensor remains enabled after its event.
+  initial acceleration rate. Rates are in millihertz. A tilt readback of zero
+  means disabled and 4294967295 means the configuration is unverified.
 - Corrected acceleration **counts**, hub timestamp, host receipt time and sample
   age. Counts are not claimed as calibrated g. Host receipt time includes FIFO delay.
 - Poll/service counts, maximum service and poll gaps, stale-IRQ fallback count,
@@ -110,8 +110,8 @@ and no radio changes. The `TWATCH_IMU` row contains:
 
 Only `imu diag` exposes axis snapshots; normal status retains aggregate counters.
 No motion history is written to watch NVS. USB capture stays in ignored local
-artifacts. The continuous tilt stream adds a sensor subscription, so its incremental power cost
-still needs measurement.
+artifacts. Battery operation keeps the 12.5 Hz acceleration stream for wrist
+wake and arm lowering. The tilt comparison resumes with USB power.
 
 Two code-level faults now have regression tests: service the FIFO before a new
 arm so an old event cannot become a fresh wake; reset a stale gravity estimate

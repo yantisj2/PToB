@@ -89,7 +89,7 @@ struct Observation {
 };
 struct ClockView {
  uint64_t tick=0,utc_ns=0,instance=0,domain=0,holdover_age_us=0,updates=0,rejected=0,sampled_us=0;
- uint64_t holdover_entries=0,holdover_total_us=0;
+ uint64_t holdover_entries=0,holdover_total_us=0,lora_total_us=0;
  double rate_ppb=0;uint32_t uncertainty_floor_ns=UINT32_MAX;
  Mode mode=Mode::Unsynced;bool valid=false,authoritative=false,fine=false,enabled=false,calibrated=false;
 };
@@ -100,7 +100,7 @@ class Clock {
  uint64_t instance_=0,domain_=0,tick_=0,ns_=0,last_live_=0,updates_=0,rejected_=0,permission_=0;
  uint64_t ids_[2]{},scopes_[2]{},domains_[2]{},ble_since_=0,ble_last_=0,qual_scope_=0,qual_domain_=0,qual_id_=0;
  uint64_t coarse_last_=0;uint8_t selected_=2;
- uint64_t holdover_entries_=0,holdover_ticks_=0;
+ uint64_t holdover_entries_=0,holdover_ticks_=0,lora_ticks_=0;
  uint64_t fine_rc2_binding_=0;
  static constexpr uint64_t Rc2CoastTicks=UINT64_C(250000)*20;
  double rate_=0,phase_=0,fraction_=0;Mode mode_=Mode::Unsynced;bool enabled_=false,fault_=false,calibrated_=false;
@@ -118,6 +118,7 @@ class Clock {
   const auto elapsed=adjust<0?nominal-uint64_t(-adjust):nominal+uint64_t(adjust);
   if(ns_>uint64_t(INT64_MAX)-elapsed)return false;
   if(mode_==Mode::Hold)holdover_ticks_+=tick-tick_;
+  if(mode_==Mode::LoRa)lora_ticks_+=tick-tick_;
   ns_+=elapsed;phase_-=applied;tick_=tick;return true;
  }
  bool advance(uint64_t tick){
@@ -136,6 +137,7 @@ class Clock {
    v.fine=copy.mode_==Mode::Ble;v.calibrated=v.authoritative&&copy.calibrated_;
    v.uncertainty_floor_ns=!v.calibrated?UINT32_MAX:v.fine?50:copy.mode_==Mode::LoRa?10000:UINT32_MAX;
    if(copy.mode_==Mode::Hold&&tick>=copy.last_live_)v.holdover_age_us=(tick-copy.last_live_)/20;}
+  v.lora_total_us=copy.lora_ticks_/20;
   v.holdover_entries=copy.holdover_entries_;v.holdover_total_us=copy.holdover_ticks_/20;
   return v;
  }

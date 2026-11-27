@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 #include "watch.hpp"
+#include "face_feedback.hpp"
 #include "font.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -28,10 +29,12 @@ struct Canvas {
  void chevron(int x,int y){for(int i=0;i<8;++i){rect(x+i,y+i,2,2,Muted);rect(x+i,y+14-i,2,2,Muted);}}
 };
 const char* source(Source s){switch(s){case Source::BLE:return "BLE";case Source::LOR:return "LOR";case Source::RC1:return "RC1";case Source::RC2:return "RC2";case Source::RC9:return "RC9";default:return "---";}}
-const char* rms_caption(const Model& m,uint64_t now){
- if(!receiver_rms_current(m,now))return "RX RMS";
- switch(rms_receiver(m)){case Source::BLE:return "BLE RMS";case Source::RC1:return "RC1 RMS";
+const char* rms_caption(Source receiver){
+ switch(receiver){case Source::BLE:return "BLE RMS";case Source::RC1:return "RC1 RMS";
  case Source::RC2:return "RC2 RMS";case Source::LOR:return "LOR RMS";default:return "RX RMS";}
+}
+const char* rms_caption(const Model& m,uint64_t now){
+ return rms_caption(receiver_rms_current(m,now)?rms_receiver(m):Source::None);
 }
 constexpr double Pi=3.14159265358979323846;
 struct Point {int x,y;};
@@ -449,6 +452,7 @@ void battery_app(Canvas& c,const Model& m,const View& v,uint64_t now){
  else std::snprintf(b,sizeof b,"Up %llus",(unsigned long long)m.uptime_s);
  centered(c,205,452,b,20,Muted);
 }
+#include "timing_app.inc"
 #include "shadow_face.inc"
 }
 const char* zone_name(uint16_t id,int16_t offset){
@@ -462,7 +466,17 @@ void hold_text(char* out,unsigned size,uint64_t us){
 }
 void View::tick(uint64_t now,bool usb){if(usb&&!manual_sleep){asleep=false;glance_until_us=0;activity_us=now;return;}if(now<activity_us){activity_us=now;glance_until_us=0;return;}if(glance_until_us?now>=glance_until_us:now-activity_us>=uint64_t(settings.timeout_s)*1000000){asleep=true;glance_until_us=0;}}
 void View::button(uint64_t now){glance_until_us=0;activity_us=now;if(asleep){asleep=false;manual_sleep=false;return;}screen=screen==Screen::Face?Screen::Launcher:Screen::Face;}
-void View::touch(int x,int y,uint64_t now){if(x<0||x>=Width||y<0||y>=Height)return;glance_until_us=0;activity_us=now;if(asleep){asleep=false;manual_sleep=false;return;}if(screen==Screen::Face){if(y>=430)screen=Screen::Launcher;return;}if(y<95){screen=screen==Screen::Launcher?Screen::Face:Screen::Launcher;return;}if(screen==Screen::Launcher){if(y<215)screen=Screen::Faces;else if(y<325)screen=Screen::Settings;else if(y<425)screen=Screen::Battery;else screen=Screen::Face;}else if(screen==Screen::Battery){if(x>=42&&x<368&&y>=100&&y<148){const uint8_t hours[]={1,6,12,24};battery_hours=hours[std::min(3,(x-42)/82)];}}else if(screen==Screen::Faces){if(y>=105&&y<425){settings.face=uint8_t((y-105)/80);dirty=true;screen=Screen::Face;}}else if(screen==Screen::Settings){if(y>=105&&y<185){settings.brightness=uint8_t(settings.brightness==100?10:std::min(100,int(settings.brightness)+10));dirty=true;}else if(y>=185&&y<265){settings.timeout_s=settings.timeout_s==15?30:settings.timeout_s==30?60:settings.timeout_s==60?90:15;dirty=true;}else if(y>=265&&y<345){radio_request=1;}else if(y>=345&&y<425){radio_request=2;}}}
+void View::touch(int x,int y,uint64_t now){if(x<0||x>=Width||y<0||y>=Height)return;glance_until_us=0;activity_us=now;if(asleep){asleep=false;manual_sleep=false;return;}if(screen==Screen::Face){if(y>=430)screen=Screen::Launcher;return;}if(screen==Screen::Timing||screen==Screen::Sources){
+ if(y<82){screen=screen==Screen::Sources?Screen::Timing:Screen::Launcher;timing_page=0;}
+ else if(y>=83&&y<130&&x>=42&&x<368){const uint8_t scales[]={1,6,12,24};timing_hours=scales[(x-42)/82];timing_page=0;}
+ else if(screen==Screen::Timing&&x>=42&&x<369&&((y>=130&&y<230)||(y>=265&&y<355))){
+  using M=TimingHistory::Metric;
+  timing_metric=timing_metric==M::Peak?M::Current:timing_metric==M::Current?M::Mean:M::Peak;
+ }
+ else if(screen==Screen::Timing&&y>=363&&y<478){screen=Screen::Sources;timing_page=0;}
+ else if(screen==Screen::Sources&&y>=322&&y<360)++timing_page;
+ return;
+}if(y<95){screen=screen==Screen::Launcher?Screen::Face:Screen::Launcher;return;}if(screen==Screen::Launcher){if(y<215)screen=Screen::Faces;else if(y<325)screen=Screen::Settings;else if(y<388)screen=Screen::Battery;else if(y<470)screen=Screen::Timing;else screen=Screen::Face;}else if(screen==Screen::Battery){if(x>=42&&x<368&&y>=100&&y<148){const uint8_t hours[]={1,6,12,24};battery_hours=hours[std::min(3,(x-42)/82)];}}else if(screen==Screen::Faces){if(y>=105&&y<425){settings.face=uint8_t((y-105)/80);dirty=true;screen=Screen::Face;}}else if(screen==Screen::Settings){if(y>=105&&y<185){settings.brightness=uint8_t(settings.brightness==100?10:std::min(100,int(settings.brightness)+10));dirty=true;}else if(y>=185&&y<265){settings.timeout_s=settings.timeout_s==15?30:settings.timeout_s==30?60:settings.timeout_s==60?90:15;dirty=true;}else if(y>=265&&y<345){radio_request=1;}else if(y>=345&&y<425){radio_request=2;}}}
 void rms_text(char* out,unsigned size,uint32_t ns){
  if(ns==UINT32_MAX)std::snprintf(out,size,"--");
  else if(ns<10000)std::snprintf(out,size,"%u ns",unsigned(ns));
@@ -470,7 +484,7 @@ void rms_text(char* out,unsigned size,uint32_t ns){
  else if(ns<1000000000)std::snprintf(out,size,"%.2f ms",ns/1000000.0);
  else std::snprintf(out,size,"%.3f s",ns/1000000000.0);
 }
-void render(uint16_t* pixels,const Model& m,const View& v,uint64_t now,RenderCache* cache){
+void render(uint16_t* pixels,const Model& m,const View& v,uint64_t now,RenderCache* cache,const FaceReadout* feedback){
  Canvas c{pixels};
  if(!v.asleep&&v.screen==Screen::Face&&v.settings.face==3){if(cache){cache->valid=false;std::memset(cache->changed,1,sizeof cache->changed);}shadow_face(c,m,now);return;}
  if(!v.asleep&&v.screen==Screen::Face&&v.settings.face==2){solar_face(c,m,now,cache);return;}
@@ -482,9 +496,10 @@ void render(uint16_t* pixels,const Model& m,const View& v,uint64_t now,RenderCac
  (void)instrument_background();
  char b[64];
 
+ if(v.screen==Screen::Timing||v.screen==Screen::Sources){timing_app(c,m,v,now);return;}
  if(v.screen!=Screen::Face){
   c.text(52,42,"<",36,Amber);c.text(89,42,v.screen==Screen::Launcher?"APPS":v.screen==Screen::Settings?"SETTINGS":v.screen==Screen::Battery?"BATTERY":"WATCH FACES",36,Ink);c.rect(42,96,326,1,Rule);
-  if(v.screen==Screen::Launcher){row(c,116,"Watch faces",v.settings.face==0?"DIGITAL / selected":v.settings.face==1?"INSTRUMENT / selected":v.settings.face==2?"SOLAR / selected":"SHADOW / selected");row(c,226,"Settings","Display and radio controls");row(c,336,"Battery","Level and display-on history");centered(c,205,448,"Return to watch",20,Muted);}
+  if(v.screen==Screen::Launcher){row(c,106,"Watch faces",v.settings.face==0?"DIGITAL / selected":v.settings.face==1?"INSTRUMENT / selected":v.settings.face==2?"SOLAR / selected":"SHADOW / selected");row(c,213,"Settings","Display and radio controls");row(c,312,"Battery","Level and display-on history");c.text(48,398,"Timing history",36,Ink);c.text(48,439,"Receiver RMS and sources",20,Muted);c.chevron(350,418);}
   else if(v.screen==Screen::Battery)battery_app(c,m,v,now);
   else if(v.screen==Screen::Settings){
    auto setting=[&](int y,const char* name,const char* value,const char* detail,bool warn=false){c.text(42,y,name,26,Ink);c.text(275,y,value,26,warn?Amber:Ink);c.text(42,y+32,detail,20,Muted);c.rect(42,y+68,326,1,Rule);};
@@ -517,13 +532,16 @@ void render(uint16_t* pixels,const Model& m,const View& v,uint64_t now,RenderCac
  c.digit(327,230,16,34,live?date.tm_sec/10:-1,Amber);c.digit(349,230,16,34,live?date.tm_sec%10:-1,Amber);
  for(int i=0;i<60;++i)c.rect(48+i*5,282,3,i%5==0?9:5,live&&i<=date.tm_sec?Amber:Rule);
  c.frame(32,316,346,67,8,Rule);c.rect(139,324,1,51,Rule);c.rect(264,324,1,51,Rule);
- c.text(46,322,"RX SRC",20,Muted);c.text(151,322,rms_caption(m,now),20,Muted);c.text(278,322,"PLL",20,Muted);
- c.text(46,346,receive_label(m,now,live,26,89),26,Ink);
- if(receiver_rms_current(m,now))rms_text(b,sizeof b,m.rms_ns);else std::snprintf(b,sizeof b,"--");c.text(151,346,b,26,Ink);
- const bool lora_clock=live&&!m.holding&&m.common_clock&&m.source==Source::LOR;
- c.text(278,lora_clock?350:346,!live?"WAIT":m.holding?"HOLD":lora_clock?"LOR COARSE":m.locked?"LOCK":"ACQ",lora_clock?14:26,live&&m.locked?Green:Amber);
+ const auto readout=feedback?*feedback:face_readout(m,now);
+ const auto& rx=readout.receiver;
+ c.text(46,322,"RX SRC",20,Muted);c.text(151,322,rms_caption(readout.rms_source),20,Muted);c.text(278,322,"PLL",20,Muted);
+ c.text(46,346,rx.name&&text_width(rx.name,26)<=89?rx.name:source(rx.source),26,Ink);
+ rms_text(b,sizeof b,readout.rms_ns);c.text(151,346,b,26,Ink);
+ static constexpr const char* pll[]={"WAIT","ACQ","LOCK","HOLD","LOR COARSE"};
+ const bool lora_clock=readout.pll==FacePll::LoRa;
+ c.text(278,lora_clock?350:346,pll[uint8_t(readout.pll)],lora_clock?14:26,readout.pll==FacePll::Lock?Green:Amber);
  c.frame(32,393,346,39,8,Rule);c.text(46,399,"BLE P99 <1us HOLD",20,Muted);
- if(sampled_hold(m,now))hold_text(b,sizeof b,uint64_t(m.hold_ms)*1000);else std::snprintf(b,sizeof b,"--");c.text(250,395,b,26,Ink);
+ if(readout.hold_ms)hold_text(b,sizeof b,uint64_t(readout.hold_ms)*1000);else std::snprintf(b,sizeof b,"--");c.text(250,395,b,26,Ink);
  c.text(66,450,m.lora_on?"LOR":"LOR OFF",20,m.lora_on?Muted:Amber);
  if(m.lora_on){for(int i=0;i<3;++i)c.rect(104+i*6,466-i*4,3,4+i*4,m.lora_receiving?Green:Rule);}
 

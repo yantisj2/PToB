@@ -21,5 +21,12 @@ int main(){
  assert(f.bytes.size()<4000);assert(f.bytes.find('\n')==std::string::npos);
  assert(f.bytes.find(" ble_fault_seq=")!=std::string::npos);
  assert(f.bytes.find(" lor_fault_seq=")!=std::string::npos);
- assert(f.bytes.find("rf_reset=0")!=std::string::npos);
+ assert(f.bytes.find("rf_reset=1 rf_reset_s=300")!=std::string::npos);
+ s.slot=watch::RestartFaultSlot;s.slot_valid=true;
+ s.latest[0].version=2;s.latest[0].context.hci_opcode=0x2045;s.latest[0].context.hci_at_us=17;
+ s.latest[0].context.restarted_boot=0x123;s.latest[0].context.next_reset_reason=3;
+ Frame retained;watch::radio_fault_fields(retained,s,Recovery{});
+ assert(retained.bytes.find("rf_hci=2045/17")!=std::string::npos);
+ assert(retained.bytes.find("rf_next_boot=0000000000000123 rf_next_reset=3")!=std::string::npos);
+ assert(retained.bytes.size()<4000);
 }

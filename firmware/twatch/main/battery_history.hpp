@@ -39,8 +39,10 @@ public:
   // Each column spans exactly 1/30 of the chosen scale, including before boot.
   const uint64_t edge=std::max(now,w.span_us),padding=edge-now,start=edge-w.span_us;
   const uint64_t width=w.span_us/Columns;
-  for(const auto& r:records){
-   if(r.tag==UINT64_MAX)continue;
+  const uint64_t first=now>w.span_us?(now-w.span_us)/Minute:0;
+  for(uint64_t minute=first;minute<=now/Minute;++minute){
+   const auto& r=records[minute%Capacity];
+   if(r.tag!=minute)continue;
    const uint64_t begin=r.tag*Minute+padding,end=begin+Minute;
    if(end<=start||begin>edge)continue;
    const uint64_t sampled=begin+r.sample_offset;

@@ -6,6 +6,7 @@
 #include "client_lifecycle.hpp"
 #include "n30_console.hpp"
 #include "tx_capture.hpp"
+#include "esp_attr.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -16,12 +17,11 @@
 namespace v12 {
 namespace {
 struct Line {uint16_t length=0;uint64_t deadline=0;char bytes[1536]{};};
-// Reserve controller allocation headroom. Priority CRC response buffers and
-// every per-record expiry/drop counter remain unchanged. Ordinary observers
-// have eight fixed slots; a full queue refuses/counts the new record.
+// These queues and the output scratch are task-only. The USB driver copies
+// the offered bytes into its own ring before its ISR can consume them.
 constexpr unsigned ObserverLineSlots=8;
-Ring<Line,ObserverLineSlots> lines;
-Ring<ConsoleFrame,2> frames;
+EXT_RAM_BSS_ATTR Ring<Line,ObserverLineSlots> lines;
+EXT_RAM_BSS_ATTR Ring<ConsoleFrame,2> frames;
 portMUX_TYPE log_mux=portMUX_INITIALIZER_UNLOCKED;
 LogStatus stats;
 TaskHandle_t log_task=nullptr;
@@ -34,8 +34,8 @@ void add(uint64_t& n,uint64_t amount){if(amount>UINT64_MAX-n){n=UINT64_MAX;stats
 void frame_drop(){increment(stats.frame_drops);increment(stats.dropped);}
 void line_drop(bool expired=false){increment(stats.dropped);if(expired)increment(stats.expired);}
 // Static buffers keep the finite console task's stack independent of frame size.
-ConsoleFrame current_frame;
-Line current_line;
+EXT_RAM_BSS_ATTR ConsoleFrame current_frame;
+EXT_RAM_BSS_ATTR Line current_line;
 char trailer[800]{};
 void output(void*){
   size_t offset=0,line_offset=0,end_offset=0,end_length=0;bool frame_active=false,ending=false;

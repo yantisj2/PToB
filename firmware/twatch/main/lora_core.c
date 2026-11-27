@@ -8,15 +8,26 @@
 #include "holdover.h"
 #include <math.h>
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#endif
 static watch_lora_shadow_observer watch_lora_shadow_event;
 void watch_lora_shadow_set_observer(watch_lora_shadow_observer fn){watch_lora_shadow_event=fn;}
 static struct lp_rx receiver;
 // Non-evicting boot-local replay floors. Radio OFF/ON fences time state,
 // never the ordering already observed from any authenticated field emitter.
-enum { ReplayPeers=4 };
-static struct {uint64_t emitter;struct lp_replay floor;} replay[ReplayPeers];
+enum { ReplayPeers=16 };
+struct replay_entry {uint64_t emitter;struct lp_replay floor;};
+#ifdef ESP_PLATFORM
+// Only the LoRa worker accesses this ledger, outside its ISR and DMA paths.
+// Keep the bounded table out of the internal heap used by radio and display.
+static struct replay_entry *replay;
+#else
+static struct replay_entry replay[ReplayPeers];
+#endif
 static struct r2_group_config group;
 static uint64_t factory_id,current_tick,current_epoch,current_us,meta_us;
+static uint64_t first_history_meta_us=UINT64_MAX;
 static uint32_t generation,metadata,rejected,replayed;
 static bool enabled,time_valid;
 static struct gm_clock thermal;
@@ -137,10 +148,19 @@ bool n30_rc8_init(uint64_t factory,uint64_t source,uint64_t id,uint32_t epoch,co
  if(!key||!factory)return false;
  group=(struct r2_group_config){.id=id,.epoch=epoch};memcpy(group.psk,key,32);
  if(!r2_group_valid(&group))return false;
- lp_rx_clear(&receiver);clear_context();gm_clear(&thermal);memset(&watch,0,sizeof watch);memset(&watch_description,0,sizeof watch_description);memset(&watch_model,0,sizeof watch_model);memset(&watch_forecast,0,sizeof watch_forecast);memset(&hold60,0,sizeof hold60);hold_id=hold_start=hold_until=hold_grant=0;hold_state=hold_abort=0;hold_runs=0;memset(&replay,0,sizeof replay);factory_id=factory;
+#ifdef ESP_PLATFORM
+ if(!replay)replay=heap_caps_calloc(ReplayPeers,sizeof *replay,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+ if(!replay)return false;
+#endif
+ memset(replay,0,ReplayPeers*sizeof *replay);
+ lp_rx_clear(&receiver);clear_context();gm_clear(&thermal);memset(&watch,0,sizeof watch);memset(&watch_description,0,sizeof watch_description);memset(&watch_model,0,sizeof watch_model);memset(&watch_forecast,0,sizeof watch_forecast);memset(&hold60,0,sizeof hold60);hold_id=hold_start=hold_until=hold_grant=0;hold_state=hold_abort=0;hold_runs=0;factory_id=factory;
+ first_history_meta_us=UINT64_MAX;
  generation=metadata=rejected=replayed=0;current_tick=current_epoch=current_us=meta_us=0;enabled=time_valid=false;return true;
 }
 uint32_t n30_rc8_switch(bool on){
+#ifdef ESP_PLATFORM
+ if(on&&!replay)return 0;
+#endif
  if(generation==UINT32_MAX){enabled=false;return 0;}
  ++generation;enabled=on;watch_fence(5);lp_rx_clear(&receiver);clear_context();if(!on&&hold_state==3&&hold_abort==1)hold_abort=5;time_valid=false;current_tick=current_epoch=current_us=meta_us=0;return generation;
 }
@@ -169,6 +189,7 @@ bool n30_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
   uint8_t old_context[16];memcpy(old_context,receiver.context,16);
   if(!lp_rx_meta(&receiver,&packet,&group,NULL,local,now)){inc(&rejected);return false;}
   if(memcmp(old_context,receiver.context,16)||!packet.time_valid){clear_context();if(hold_state==3&&hold_abort==1)hold_abort=packet.time_valid?2:3;}
+  if(first_history_meta_us==UINT64_MAX)first_history_meta_us=now; // Complete, authenticated, replay-admitted META.
   watch_meta(&packet,receiver.context,local);replay[peer].emitter=packet.scope.emitter;lp_replay_commit(&replay[peer].floor,&packet);time_valid=packet.time_valid;meta_us=local;inc(&metadata);
   if(watch_lora_shadow_event)watch_lora_shadow_event(LP_META,receiver.context,epoch,packet.cursor,local,0,packet.time_valid);
   return false;
@@ -196,6 +217,9 @@ bool n30_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
   }
  }
  return ok;
+}
+struct watch_lora_history_evidence watch_lora_history_evidence_read(void){
+ return (struct watch_lora_history_evidence){first_history_meta_us,watch.error_at};
 }
 void n30_rc8_snapshot_sample(struct n30_lora_view* out,uint64_t sampled,uint64_t now){
  if(!out)return;

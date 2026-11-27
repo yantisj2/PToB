@@ -29,6 +29,12 @@ subprocess.run(['python3',str(app/'tests/receiver_report_test.py')],check=True,t
 sources += [app/'tools/receiver_report.py',app/'tests/receiver_report_test.py']
 sources += [app/'main/imu.cpp',app/'main/imu.hpp',app/'tests/imu_adapter_test.cpp',*sorted((app/'tests/imu_stubs').rglob('*.h'))]
 base=['c++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(app/'main'),str(app/'main/watch.cpp'),str(app/'main/calendar.cpp')]
+subprocess.run(base+[str(app/'tests/timing_history_test.cpp'),'-o',str(a.out/'timing-history-test')],check=True,timeout=60)
+subprocess.run([str(a.out/'timing-history-test')],check=True,timeout=10)
+sources += [app/'main/timing_history.hpp',app/'main/timing_app.inc',app/'tests/timing_history_test.cpp']
+subprocess.run(base+[str(app/'tests/face_feedback_test.cpp'),'-o',str(a.out/'face-feedback')],check=True,timeout=60)
+subprocess.run([str(a.out/'face-feedback')],check=True,timeout=10)
+sources += [app/'main/face_feedback.hpp',app/'tests/face_feedback_test.cpp']
 subprocess.run(base+[str(app/'tests/battery_test.cpp'),'-fsanitize=undefined','-o',str(a.out/'battery-test')],check=True,timeout=60);subprocess.run([str(a.out/'battery-test')],check=True,timeout=15)
 sources += [app/'main/battery_history.hpp',app/'main/power_key.hpp',app/'tests/battery_test.cpp']
 subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(app/'main'),str(app/'main/calendar.cpp'),str(app/'tests/solar_geometry_test.cpp'),'-o',str(a.out/'solar-geometry-test')],check=True,timeout=60)

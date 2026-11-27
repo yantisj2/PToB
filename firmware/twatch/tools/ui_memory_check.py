@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check retained native compiler stack receipts for the Battery rendering path.
+"""Check retained native compiler stack receipts for the Battery and Timing history paths.
 Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 This is a static direct-call budget, not measured hardware stack high-water.
 """
@@ -40,12 +40,16 @@ def main():
         'worker': size(d, 'void {anonymous}::worker(void*)'),
         'render': size(r, 'void watch::render('),
         'battery_app': size(r, 'void watch::{anonymous}::battery_app(', False),
+        'timing_app': size(r, 'void watch::{anonymous}::timing_app(', False),
+        'timing_plot': size(r, 'void watch::{anonymous}::timing_plot(', False),
+        'timing_snapshot': size(d, ':const watch::TimingHistory::Window& watch::TimingHistory::snapshot('),
         'history_totals': size(d, 'void {anonymous}::history_totals('),
         'window': size(r, 'watch::BatteryHistory::window('),
     }
     direct = frames['worker'] + max(
         frames['render'] + frames['battery_app'] + frames['window'],
         frames['history_totals'] + frames['window'],
+        frames['render'] + frames['timing_app'] + max(frames['timing_snapshot'], frames['timing_plot']),
     )
     stack, reserve = 6144, 1536
     passed = direct + reserve <= stack

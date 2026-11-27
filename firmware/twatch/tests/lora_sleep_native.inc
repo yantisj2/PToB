@@ -19,6 +19,7 @@ static void until(uint64_t end){while(fake::us<end)step(true,std::min<uint64_t>(
 int main(){
  ready_sleep();const auto epoch=capture_epoch;const auto gen=core_generation;step(true);
  assert(radio_sleeping&&fake::asleep&&fake::gpio[48]&&!failed);
+ assert(worker_wait_ms()==(map_pending?2u:50u));
  assert(sleep_state.sleeps==1&&owned.enabled&&timer_started&&current_enabled);
  until(395900000);assert(radio_sleeping);
  until(396100000);assert(!radio_sleeping&&!fake::asleep&&!failed&&sleep_state.wakes==1);
@@ -50,7 +51,8 @@ int main(){
  assert(!radio_sleeping&&!shadow.v.tracking&&shadow.v.reason==10);
  // Never interrupt a pending payload/FOLLOW-side receive owner.
  ready_sleep();header_pending=true;header_until=fake::us+1000000;step(true);
- assert(!radio_sleeping&&header_pending&&!failed);
+ assert(!radio_sleeping&&header_pending&&!failed&&worker_wait_ms()==2);
+ header_pending=false;map_pending=0;assert(worker_wait_ms()==50);
  // A spurious physical IRQ while asleep withdraws the forecast as well.
  ready_sleep();step(true);fake::irq=0x10;fake::gpio[14]=1;
  mcpwm_capture_event_data_t event{fake::capture()};on_edge(edge_channel,&event,fake::physical_cookie);step(true);

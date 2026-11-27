@@ -12,9 +12,9 @@ sources=[APP/'main/fault_watchdog.cpp',APP/'main/radio_watchdog.hpp',APP/'main/r
 for name in ('radio_watchdog','radio_journal','radio_diagnostics'):
  source=APP/'tests'/f'{name}_test.cpp';sources.append(source)
  exe=a.out/name
- subprocess.run([os.environ.get('CXX','c++'),'-std=c++17','-Wall','-Wextra','-Werror','-fsanitize=undefined','-DESP_PLATFORM',
+ subprocess.run([os.environ.get('CXX','c++'),'-std=c++17','-Wall','-Wextra','-Werror','-fsanitize=undefined','-DESP_PLATFORM','-DPTOB_TWATCH',
                  '-I'+str(APP/'tests/watchdog_stubs'),'-I'+str(APP/'main'),'-I'+str(APP.parent/'w12/main'),str(source),'-o',str(exe)],check=True)
  subprocess.run([str(exe.resolve())],check=True)
 sources+=sorted((APP/'tests/watchdog_stubs').rglob('*.h'))
 (a.out/'receipt.json').write_text(json.dumps(dict(status='PASS',scope='HOST_FAULT_TIMERS_ACTUAL_JOURNAL_FAKE_NVS_NO_HARDWARE',sources={str(s):hashlib.sha256(s.read_bytes()).hexdigest() for s in sources}),indent=2)+'\n')
-print('PASS independent 90-second timers, OFF suppression, bounded flash ring, reload, storage errors, no loss-of-time reset')
+print('PASS 90-second owner retry, five-minute fault restart, stall and OFF gates, legacy flash reload, and restart packet replay')

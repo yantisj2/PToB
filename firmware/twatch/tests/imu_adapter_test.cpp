@@ -7,6 +7,7 @@
 #include <array>
 #include <vector>
 #include <cstring>
+static unsigned tilt_writes=0;static bool usb=true,tilt_read_error=false;
 static uint64_t now=1000000;static bool irq=true,bad_orientation=false;static int8_t fifo_error=0;
 static bhy2_read_fptr_t transport_read=nullptr;static int transport_error=0;static unsigned transfer_us=30000,transport_calls=0,fail_calls=999;static uint8_t transport_reg=2;
 static bhy2_fifo_parse_callback_t callbacks[256]{};static float rates[256]{};
@@ -29,8 +30,8 @@ int8_t bhy2_update_virtual_sensor_list(bhy2_dev*){return 0;}
 uint8_t bhy2_is_sensor_available(uint8_t,const bhy2_dev*){return 1;}
 int8_t bhy2_set_orientation_matrix(uint8_t,bhy2_orient_matrix m,bhy2_dev*){assert(m.c[0]==-1&&m.c[4]==-1&&m.c[8]==1);return 0;}
 int8_t bhy2_get_orientation_matrix(uint8_t,bhy2_orient_matrix* m,bhy2_dev*){*m={{-1,0,0,0,-1,0,0,0,1}};if(bad_orientation)m->c[0]=1;return 0;}
-int8_t bhy2_set_virt_sensor_cfg(uint8_t id,bhy2_float rate,uint32_t,bhy2_dev*){rates[id]=rate;return 0;}
-int8_t bhy2_get_virt_sensor_cfg(uint8_t id,bhy2_virt_sensor_conf* c,bhy2_dev*){*c={};c->sample_rate=rates[id];return 0;}
+int8_t bhy2_set_virt_sensor_cfg(uint8_t id,bhy2_float rate,uint32_t,bhy2_dev*){if(id==BHY2_SENSOR_ID_WRIST_TILT_GESTURE)++tilt_writes;rates[id]=rate;return 0;}
+int8_t bhy2_get_virt_sensor_cfg(uint8_t id,bhy2_virt_sensor_conf* c,bhy2_dev*){if(id==BHY2_SENSOR_ID_WRIST_TILT_GESTURE&&tilt_read_error)return BHY2_E_IO;*c={};c->sample_rate=rates[id];return 0;}
 int8_t bhy2_get_and_process_fifo(uint8_t*,uint32_t,bhy2_dev*){
  if(fifo_error)return fifo_error;
  if(transport_error){uint8_t b=0;return transport_read(transport_reg,&b,1,nullptr)?BHY2_E_IO:BHY2_OK;}
@@ -41,7 +42,7 @@ int8_t bhy2_get_and_process_fifo(uint8_t*,uint32_t,bhy2_dev*){
  queue.clear();return 0;
 }
 }
-static watchimu::Motion poll(bool asleep,bool glance=false,uint64_t dt=100000){now+=dt;return watchimu::poll(now,asleep,glance);}
+static watchimu::Motion poll(bool asleep,bool glance=false,uint64_t dt=100000){now+=dt;return watchimu::poll(now,asleep,glance,usb);}
 static watchimu::Motion accel(int16_t x,int16_t y,int16_t z,bool asleep=true,bool glance=false){
  Event e{BHY2_SENSOR_ID_ACC,{}};const int16_t values[]={x,y,z};
  for(unsigned i=0;i<3;++i){e.data[2*i]=uint16_t(values[i])&255;e.data[2*i+1]=uint16_t(values[i])>>8;}
@@ -55,6 +56,9 @@ int main(){using watchimu::Motion;
  assert(watchimu::status().tilt_events==1&&watchimu::status().wake_events==0);
  irq=true;poll(true,false,1600000);assert(watchimu::status().armed);
  queue.push_back({BHY2_SENSOR_ID_GLANCE_GESTURE,{}});assert(poll(true)==Motion::None);assert(watchimu::status().events==1);
+ // Unplugging disables only the comparison algorithm, even across many arm cycles.
+ usb=false;poll(true);assert(watchimu::status().rate_millihz==0&&rates[BHY2_SENSOR_ID_ACC]==12.5f);
+ const auto unplug_writes=tilt_writes;
  // Settled lowered -> viewing direction wakes once without Bosch event.
  for(int i=0;i<12;++i)assert(accel(700,3100,2600)==Motion::None);
  assert(watchimu::status().pose_prepared);
@@ -65,6 +69,11 @@ int main(){using watchimu::Motion;
  queue.push_back({BHY2_SENSOR_ID_WRIST_TILT_GESTURE,{}});
  unsigned lowers=0;for(int i=0;i<12;++i)if(accel(700,3100,2600,false,true)==Motion::Lower)++lowers;
  assert(lowers==1&&watchimu::status().lowered==1);
+ assert(tilt_writes==unplug_writes&&rates[BHY2_SENSOR_ID_WRIST_TILT_GESTURE]==0);
+ usb=true;tilt_read_error=true;poll(false);assert(watchimu::status().ready&&watchimu::status().rate_millihz==UINT32_MAX);
+ const auto attempts=tilt_writes;poll(false);assert(tilt_writes==attempts);
+ usb=false;tilt_read_error=false;poll(false,false,5000000);assert(watchimu::status().rate_millihz==0&&rates[BHY2_SENSOR_ID_WRIST_TILT_GESTURE]==0);
+ usb=true;poll(false);assert(watchimu::status().rate_millihz==1000);
  assert(rates[BHY2_SENSOR_ID_WRIST_TILT_GESTURE]==1&&rates[BHY2_SENSOR_ID_GLANCE_GESTURE]==0);
  irq=false;queue.push_back({BHY2_SENSOR_ID_ACC,{0,0,0,0,0,4}});assert(poll(false,false,600000)==Motion::None);
  s=watchimu::status();assert(s.z==1024&&s.stale_polls>0&&s.sample_age_ms==0);
