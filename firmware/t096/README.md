@@ -65,7 +65,7 @@ its independent LoRa fallback and HOLD display.
 | GM coordination | Broadcast ANN/STATUS/ROLE, persistent G1 following without GM admission, local HOT readiness and independent GNSS qualification. Client GATT admission remains required. |
 | LoRa timing | **Passive wire3** fallback with a designated boot-default transmitter or manually enabled GM transmitter, exporting qualified local GM time or authenticated locked BLE time. |
 | USB | Hardware-captured USB frame boundaries; RC exports BLE time, DC exports local GNSS time to the macOS client. |
-| Local holdover | BLE-only guarded rate consensus, paired frozen shadow clocks and a120s local watch estimate; [policy and verification](../../docs/t096/holdover.md). |
+| Local holdover | BLE-only guarded rate consensus, paired frozen shadow clocks and a 120 s local watch estimate; [policy and verification](../../docs/t096/holdover.md). |
 | Time zone | Offline US and EU zone selection on the GM using GNSS and pinned IANA calendars, with manual-zone/fixed-offset overrides. The clock face and analog screensaver show seasonal abbreviations. The display retains its learned zone for the current boot. |
 | Development | Zephyr-based native builds with pinned public dependencies; private device binding and GM/RC enrollment. No enrolled binary is distributed. |
 
@@ -77,9 +77,8 @@ Precision payload names alone do not establish coarse-wire compatibility.
 [Automatic time zones and DST](../../docs/t096/auto-time-zone-plan.md).
 
 Clock validity and button/menu handling continue independently of optional rendering.
-The PPS lamp follows the captured local pulse's250ms display window; it is not a
-synthetic BLE beat. On-demand USB diagnostics distinguish critical-region SPI
-completion, event misses and rendered timestamps from a completed whole page or
+The PPS lamp stays lit for 250 ms after each captured local pulse. On-demand USB
+diagnostics distinguish critical-region SPI completion, event misses and rendered timestamps from a completed whole page or
 analog face. SPI retirement does not establish optical scan time or independent
 UTC accuracy.
 
@@ -133,17 +132,18 @@ minus LoRa, and PPB compares their delivered rates. Fresh provisional values are
 marked EST; an unmeasured rate or expired clock shows `--`. These on-demand
 display comparisons grant no synchronization, relay or source authority.
 
-The slow profile sends precision every30s, discovery every120s and full META
-every300s. Matched schedule-3 receivers are required; the7s SYNC offset and
+The slow profile sends precision every 30 s, discovery every 120 s and full META
+every 300 s. Matched schedule-3 receivers are required; the 7 s SYNC offset and
 packet-level source/capture guards remain mandatory. GNSS and BLE timing retain priority. Internal precision/META retries
 retain owed work after proven closure; clients send no ACK or retransmission.
 See the [build guide](../../docs/t096/build.md#optional-lora-configuration) for
 selection and the [soak guide](../../docs/t096/lora-soak.md) for measured checks.
 
-The matched fixed500 setup selects schedule8: a single922.4MHz/SF11/BW500/CR4/8
-PHY,30s precision pairs and360s META with no DISC. Missed META remains due on
-the next eligible precision slot. Nominal guarded airtime is77.467040s/h under
-a90s/h engineering cap. LoRa RX is on by default and stays continuous while
+The matched fixed500 setup uses schedule 8 on one 922.4 MHz channel
+(SF11, 500 kHz bandwidth, CR 4/8). It sends precision pairs every 30 s and
+META every 360 s, with no DISC. Missed META remains due on
+the next eligible precision slot. Nominal guarded airtime is 77.467040 s/h under
+a 90 s/h engineering cap. LoRa RX is on by default and stays continuous while
 BLE supplies time. In RC, an authenticated usable BLE clock immediately takes
 over from LoRa. The clock can show BLE HOLD through brief correction gaps on
 the same admitted stream. Loss of reception or expiry of this display allowance
@@ -164,7 +164,7 @@ protection against every competing active GM.
 Runtime state is RAM-only: boot resets airtime, cooldown/session state, fits,
 faults and replay history. Profile/source changes within a boot retain airtime.
 Historical LoRa ledger bytes remain unused and untouched. Fault-only evidence can
-append to a separate16-slot diagnostic journal before radio startup, with no
+append to a separate 16-slot diagnostic journal before radio startup, with no
 erase or runtime writes. Full storage retains RAM and reports failure; see
 [durable fault readout and limits](../../docs/t096/diagnostics.md#fault-only-reset-retention-and-durable-readout). The 108 s per
 rolling-hour engineering cap has no cross-boot enforcement and establishes no
@@ -179,7 +179,7 @@ is the RMS of the latest eight known pre-update errors; it is retained with its
 actual age through loss. It is a relative packet-clock measurement, not an
 independent UTC bound. Source identity, RX strength and the **30 s** badge use
 their original observations. UTC remains the internal coordinate. The qualified
-fit still requires at least180s of physical observations; early display does not
+fit still requires at least 180 s of physical observations; early display does not
 wait for it or grant its permissions. Other passive profiles retain **FIT RMS**.
 LoRa grants no GM service/election, HOT, BLE relay or USB timing authority.
 Passive wire3 has no RTT/ToF exchange.

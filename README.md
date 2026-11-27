@@ -135,8 +135,7 @@ calibrated GNSS-input/model measurements; independent output, portable UTC
 and field-range accuracy remain unqualified.
 [Source, selected data and reproduction](papers/lora-sparse-timing/README.md)
 and the [approval record](papers/lora-sparse-timing/publication.json)
-accompany the paper. Repository publication is prepared locally; the push is
-deferred until the firmware fixes are ready.
+accompany the paper.
 
 **Approved public review draft, 3 November 2026:**
 [Paired Clock Time Transfer from Starlink over Wi-Fi: Causal Filtering, Drift, and GNSS-Shadow Validation](https://ptob.dev/research/starlink-wifi-timing/)
