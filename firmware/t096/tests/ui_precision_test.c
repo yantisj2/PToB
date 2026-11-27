@@ -32,7 +32,7 @@ int main(int argc,char **argv){
  r2_ui_holds_update(&h,&m,62001);assert(!h.pps_since); /* age advances between models */
  m.clock.pps_age_us=0;m.profile_rc=true;r2_ui_holds_update(&h,&m,62000);assert(!h.hot_since);
  assert(r2_ui_witness_page(&m,2));m.profile_rc=false;assert(r2_ui_witness_page(&m,2));
- assert(r2_ui_witness_page(&m,6)&&!r2_ui_witness_page(&m,0));
+ assert(r2_ui_witness_page(&m,R2_UI_SHADOW_PAGE)&&!r2_ui_witness_page(&m,0));
  /* Role duration is distinct from PPS/HOT and survives repeated models. */
  m.role=R2_UI_GM;r2_ui_holds_update(&h,&m,62000);assert(h.active_since==63&&!h.hot_since);
  m.sampled_ms=123000;r2_ui_holds_update(&h,&m,123000);assert(h.active_since==63);
