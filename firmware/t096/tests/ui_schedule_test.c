@@ -306,7 +306,8 @@ int main(int argc,char **argv){
  r2_ui_start();assert(priority==9&&r2_ui_close_result()==-EAGAIN);
  entry(NULL,NULL,NULL);
  assert(status.stopped&&!r2_ui_close_result()&&frame_calls>20&&builds>15);
- assert(builds>400&&builds<650); /* mandatory50Hz, renderer still4/8Hz */
+ assert(builds>400&&builds<650); /* Logical refresh stays independent of raster cadence. */
+ if(scene==1)assert(frame_calls>140&&frame_calls<=170); /* RF frames over ten seconds. */
  if(scene==2)assert(builds_during_busy>90);
  if(scene==2)assert(busy_expiry_seen&&learned_survived);
  if(scene==3)assert(render_invalidated&&dropped==1&&render_calls>(unsigned)frame_calls);

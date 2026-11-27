@@ -91,6 +91,11 @@ static void ui_logic_main(void);
 static void input_main_advance(uint64_t ms){
  uint64_t end=fake_now+ms;
  while(fake_now<end){uint64_t step=end-fake_now>20?20:end-fake_now;
+#ifdef R2_UI_MAIN_PRODUCER_FIXTURE
+  /* Sample main on its 20 ms grid even when SPI or worker sleeps end off-grid. */
+  uint64_t next_tick=20-fake_now%20;
+  if(step>next_tick)step=next_tick;
+#endif
   fake_now+=step;
 #ifndef R2_INPUT_BASELINE
   r2_ui_input_tick(fake_now);
