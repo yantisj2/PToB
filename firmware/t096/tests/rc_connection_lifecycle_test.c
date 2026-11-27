@@ -8,6 +8,7 @@
 #define R2_TIMING_EVENTS_TEST 1
 #include "timing_events.h"
 #include "rc_admission_policy.h"
+#include "../protocol/ble_transport.h"
 #define CONFIG_BT_MAX_CONN 6
 #define K_NO_WAIT 0
 #define K_FOREVER -1
@@ -41,6 +42,10 @@ static struct rc7_control lt_incoming;
 static uint64_t self_identity,local_boot;
 static int group;
 static unsigned join_events;
+static uint8_t gm_wire[2]; /* Only the completed JOIN header is read here. */
+void r2_ble_note_lamp(enum r2_ble_lamp kind,bool tx,uint64_t at){
+ (void)kind;(void)tx;(void)at;
+}
 static int rc7_control_decode(struct rc7_control *out,const uint8_t *wire,
                              unsigned len,const int *g){
  (void)out;(void)wire;(void)len;(void)g;assert(false);return -EINVAL;

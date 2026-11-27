@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "rc_gm_adapter.h"
+#include "../protocol/ble_transport.h"
 #include "timing_events.h"
 #include "rc_stream_quality.h"
 #include "rc_admission_policy.h"
@@ -20,6 +21,11 @@ static uint64_t lt_deadline,lt_next,lt_budget_until,last_context_progress,lt_ren
 static unsigned lt_rejects,lt_bindings,lt_attempts,lt_phase,deferred,nonroot;
 #define LT_GM_PROOF 1
 static uint64_t lt_now(void){return UINT64_C(16000000);}
+static unsigned admission_lamps;
+static uint64_t mono_us(void){return lt_now()/16;}
+void r2_ble_note_lamp(enum r2_ble_lamp kind,bool tx,uint64_t at){
+ assert(kind==R2_LAMP_ADM&&!tx&&at==mono_us());++admission_lamps;
+}
 static void startup_complete(void){}
 static void candidate_defer(uint64_t id,uint64_t now){(void)id;(void)now;++deferred;}
 static void candidate_nonroot(uint64_t id,uint64_t now){(void)id;(void)now;++nonroot;}
@@ -65,7 +71,8 @@ int main(void){
  uint8_t wire[164];assert(!r2_group_join_encode(wire,&r,&group));
  gm_apply(wire);assert(gm_admission_diagnostic[1]==6&&!deferred&&!nonroot&&gm_context.authenticated&&gm_context.at_tick==123);
  unsigned rejects=lt_rejects;gm_apply(wire);assert(lt_rejects==rejects+1&&gm_admission_diagnostic[1]==2&&!nonroot);
- wire[148]^=1;gm_apply(wire);assert(gm_admission_diagnostic[1]==1&&!nonroot&&gm_context.authenticated);
+ assert(admission_lamps==1);
+ wire[148]^=1;gm_apply(wire);assert(admission_lamps==1);assert(gm_admission_diagnostic[1]==1&&!nonroot&&gm_context.authenticated);
  /* Forced selection remains advisory: wrong-group and wrong-exchange peers
   * cannot turn a directGM locator into fresh authenticated time. */
  struct r2_group_config wrong_group=group;wrong_group.id^=1;
