@@ -152,7 +152,11 @@ void r2_time_service(void)
    * physical PPS records (including explicit NO_MAP outcomes) flowing for
    * the independent LoRa witness. shadow_poll serializes an overlapping old
    * RC caller during mode changes; this main path refuses RC field maps. */
-  if(!r2_switch_rc_active()||!r2_service_ble_rx_requested())
+  if(!r2_switch_rc_active()
+#ifdef R2_GM7_NATIVE
+      || !r2_service_ble_rx_requested()
+#endif
+     )
 #endif
   r2_shadow_poll_normal();
 #endif

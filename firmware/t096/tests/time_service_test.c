@@ -1,5 +1,6 @@
 /* Actual owner: an IRQ arrives after polling sampled time. */
 #define R2_SWITCHABLE_FIELD 1
+#define R2_GM7_NATIVE 1
 #include <assert.h>
 #include <stdio.h>
 #include "time_service.h"

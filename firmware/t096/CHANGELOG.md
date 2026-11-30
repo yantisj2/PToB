@@ -32,6 +32,7 @@
   state and channel counters independently of the existing TZ and LoRa budgets.
   The minimum unallocated RAM stays at 1 KiB.
 - Link the shared console formatter in the separate DC and PC images.
+  Keep the BLE RX parking check in the GM7/RC backend that owns that control.
 
 ## 0.15.374 — Relay recovery under packet loss
 
