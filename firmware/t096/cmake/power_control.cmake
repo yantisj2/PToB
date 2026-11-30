@@ -23,7 +23,7 @@ endif()
 set_source_files_properties(src/rc_dynamic_service.c PROPERTIES COMPILE_DEFINITIONS "R2_DYNAMIC_BACKEND=1;R2_RC_DYNAMIC=1")
 set_source_files_properties(src/rc_shadow.c PROPERTIES COMPILE_DEFINITIONS R2_SHADOW_FIELD_MAP=1)
 target_sources(app PRIVATE
- src/main.c src/board.c src/console.c src/core.c src/platform.c src/clock.c src/nmea.c
+ src/main.c src/board.c src/console.c src/core.c src/platform.c src/clock.c src/nmea.c src/bounded_json.c
  src/time_service.c src/gnss.c src/ui_render.c src/ui_service.c src/display.c src/timing_events.c src/initiator_diag.c
  src/precision.c src/capture.c src/radio_capture.c src/radio_audit.c src/rc_boundary.c src/rc_shadow.c
  src/rc_dynamic_service.c src/rc_slots.c src/rc_unicast.c

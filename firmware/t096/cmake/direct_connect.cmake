@@ -15,7 +15,7 @@ configure_file(include/build_identity.h.in ${CMAKE_CURRENT_BINARY_DIR}/build_ide
 target_include_directories(app PRIVATE include protocol ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(app PRIVATE R2_DC_PROFILE=1 R2_USB_SOURCE_STREAM=1 R2_USB_SOF_PROBE=1 R2_WATCHDOG=1 PTOB_NAME_REGISTRY=1)
 target_sources(app PRIVATE
- src/main.c src/board.c src/console.c src/core.c src/dc_platform.c
+ src/main.c src/board.c src/console.c src/core.c src/dc_platform.c src/bounded_json.c
  src/clock.c src/nmea.c src/time_service.c src/gnss.c src/precision.c src/capture.c
  src/ui_render.c src/ui_service.c src/display.c src/rc_shadow.c src/rc_boundary.c
  src/usb_source.c src/usb_sof_probe.c src/usb_sof_observer.c src/usb_reference_interface.c

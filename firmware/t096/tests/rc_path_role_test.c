@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "rc_dynamic.h"
+#include "rc_phase_policy.h"
 #include "rc_slots.h"
 #define RC_FIELD_HOLD_TICKS UINT64_C(8000000)
 static bool transmitter=true,running,phase_admitted,start_prepared,slot_selected,holdover_expired,fit_rms_valid;
@@ -15,6 +16,7 @@ static struct rc5_routes routes;
 static struct rc5_rate_fit fit;
 static struct rc5_clock local_clock;
 static struct rc5_origin current_origin;
+static struct rc_phase_retry phase_retry;
 static struct rc7_path upstream_path,publication_path;
 static struct rc_slots slot_state;
 static int64_t slot_target_ns,parent_slot_delta_ns;
@@ -36,7 +38,9 @@ static void reset(void){
 int main(void){
  for(unsigned first_slot=1;first_slot<=2;first_slot++){
   reset();struct rc7_path p=parent(1,first_slot);
+  rc_phase_retry_failed(&phase_retry,123);
   assert(parent_path_usable(&p)&&layout_path(&p));
+  assert(!phase_retry.until&&!phase_retry.shift);
   assert(routes.node[node].transmitter&&routes.node[node].depth==2&&routes.node[node].slot==first_slot+1);
   assert(make_publication_path()&&publication_path.depth==2&&publication_path.node[2].id==self_identity);
   /* The final client accepts the RC2 publisher and cannot add another hop. */

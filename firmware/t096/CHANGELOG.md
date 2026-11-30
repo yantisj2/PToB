@@ -31,6 +31,7 @@
 - Native inspection accounts for the exact linked RX buffers, phase retry
   state and channel counters independently of the existing TZ and LoRa budgets.
   The minimum unallocated RAM stays at 1 KiB.
+- Link the shared console formatter in the separate DC and PC images.
 
 ## 0.15.374 — Relay recovery under packet loss
 
