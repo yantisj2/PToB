@@ -28,6 +28,9 @@
   the owner reaches its slot late.
 - Report per-channel periodic RX counters through read-only diagnostics. This
   retains channel denominators even when the timing journal wraps during loss.
+- Native inspection accounts for the exact linked RX buffers, phase retry
+  state and channel counters independently of the existing TZ and LoRa budgets.
+  The minimum unallocated RAM stays at 1 KiB.
 
 ## 0.15.374 — Relay recovery under packet loss
 
