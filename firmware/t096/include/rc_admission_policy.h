@@ -5,6 +5,9 @@
 #include "cleanup_budget.h"
 #include <stdbool.h>
 #include <stdint.h>
+#ifndef R2_RC1_PREFERRED
+#define R2_RC1_PREFERRED 0
+#endif
 /* Extended discovery/capability events use625us GAP units. They carry no
  * precision observations. Keep the independent periodic train at62.5ms. */
 #define RC_DISCOVERY_ADV_INTERVAL 160u /*100ms, before controller advDelay*/
@@ -24,10 +27,11 @@ static inline uint64_t rc_admission_warm_retry_us(uint64_t nonce)
  * Units:16MHz. */
 static inline uint64_t rc_admission_gm_renew_ticks(void)
 {return UINT64_C(3840000000);}
-/* Relay authentication has the same360s ceiling and rolling start budget.
- * Reserve two minutes there too; earlier authentication grants no time. */
+/* Relay READY can be intermittent even while the train remains in sync.
+ * Begin halfway through the original 360s context to allow more bounded
+ * exchanges without depending on a single short READY period. */
 static inline uint64_t rc_admission_relay_renew_ticks(void)
-{return UINT64_C(240000000)*16;}
+{return UINT64_C(180000000)*16;}
 /* Warm same-parent RC7 renewal only. Reserve the original2s exchange plus1s
  * for scheduling/cleanup, without extending either deadline. The independent
  * two-start/60s and20s minimum start spacing remain the final start gate.
@@ -44,7 +48,7 @@ static inline uint64_t rc_admission_relay_retry_us(uint64_t nonce,uint64_t tick,
 }
 /* Fresh admitted count0 originals identify an unavailable relay source, not a
  * broken authentication context. Preserve scarce NEW recovery starts while
- * that stream is present. Nominal240s renewal and original expiry always win;
+ * that stream is present. Scheduled renewal and original expiry always win;
  * startup, lost PA and stale/missing originals never wait. This scheduling
  * hint grants no time, source, output or controller-lifetime permission. */
 static inline bool rc_admission_source_wait(bool warm_relay,bool pa,bool bound,
@@ -74,12 +78,12 @@ static inline struct rc_admission_scan rc_admission_scan(uint64_t nonce){
  return (struct rc_admission_scan){.interval=(uint16_t)(80u+nonce%81u),
   .window=(uint16_t)(16u+(nonce/81u)%17u)};
 }
-/* GM JOIN and renewal retain the250ms reply-age gate. Sparse50ms ACL events
- * can exhaust it across dependent exchanges even while PA timing is healthy.
- * Use the existing7.5ms cold cadence for all direct-GM transactions; relay
- * renewals retain50ms. Precision preempts control and original bounds remain. */
+/* Direct GM needs the cold 7.5ms cadence for its 250ms reply-age gate.
+ * A warm relay exchange runs MTU, discovery, capability read, request and
+ * reply under one 2s deadline, alongside periodic RX. Use 20ms to give
+ * those steps more ACL opportunities while leaving gaps for precision RF. */
 static inline unsigned rc_admission_interval(bool renewing,bool relay)
-{return renewing&&relay?40u:6u;}
+{return renewing&&relay?16u:6u;}
 /* G1 version1's passive-client bit is not a direct GM locator. Such a peer
  * can still be considered through its separately authenticated RC7 capability.
  * This rejects unsuitable discovery, never grants source/time authority. */

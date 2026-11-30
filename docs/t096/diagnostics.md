@@ -517,6 +517,13 @@ reset with the logical owner. Zero, saturated or cross-scope values are unknown.
 No new timer capture/task, radio scheduling, validity gate or routine packet
 output is introduced.
 
+From 0.15.375, `diag 0300` through `diag 0309` also return boot-local periodic
+RX counters by BLE data channel. Each 64-byte response contains four rows in
+channel order. Read each row as four little-endian unsigned 32-bit values for
+armed, completed, no DONE and bad CRC. The final page covers channel 36 and
+three zero rows. Compare deltas within one stable parent and capture scope.
+Pages are read independently, so events can land between replies.
+
 Counter/flag changes alone do not increase the existing one-minute console cadence;
 retry/enable/reset transitions keep their existing prompt reports.
 
@@ -573,9 +580,8 @@ idle synchronized relay can still be discovered. Existing UCS1 clients retain
 their sessions and explicit validity/withdrawal reporting.
 
 The current RC7 codec defines the 144-byte authenticated capability projection
-and a 360-second maximum lease, but no encoded discovery interval. From0.15.100,
-T096 relay authentication renews after240 seconds; earlier T096 relay versions
-used300 seconds. From 0.15.95, T096 direct-GM authentication renews after 240 seconds
+and a 360-second maximum lease. The discovery interval is local owner policy.
+T096 begins relay renewal after 180 seconds and direct-GM renewal after 240 seconds
 to leave time for failed exchanges under the rolling two-starts-per-minute
 budget and unchanged 20–40-second warm backoff. Starting at 300 seconds could consume
 the entire remaining minute after two failures. Earlier renewal does not extend
@@ -595,7 +601,7 @@ From0.15.102 an established relay can defer a new recovery start while a fresh
 canonical count-zero original has passed the production admitted-path and
 replay matcher. This is a scheduling hint, with a 500 ms age limit, not time
 permission. Exact duplicates retain only the original observation time. The
-original authentication context must remain live and younger than 240 seconds;
+original authentication context must remain live and younger than 180 seconds;
 normal renewal and expiry, missing PA, startup and changed authenticated paths
 bypass the hint. A pending path change cannot be masked by old-path packets.
 In-flight exchanges and the rolling start budget are unchanged. Tests replay
@@ -621,8 +627,8 @@ owned; no wait is rearmed. Client-specific replay-anchor and
 permission-gap refresh policies must be diagnosed separately; increasing a
 lease alone cannot authorize stale output.
 
-Cold RC admission requests 7.5ms ACL events. From 0.15.86, direct-GM renewals
-also request 7.5ms; relay renewals retain 50ms. A failed GM renewal can otherwise
+Cold RC admission and direct-GM renewal request 7.5 ms ACL events. Warm relay
+renewal requests 20 ms. A slower direct-GM renewal can otherwise
 exceed the original 250ms reply-age gate across dependent ATT exchanges despite
 live periodic timing, leaving too few successful retries before binding expiry.
 This gives the dependent JOIN exchanges more opportunities to meet the unchanged

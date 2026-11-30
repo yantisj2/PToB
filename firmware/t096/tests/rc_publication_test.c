@@ -11,6 +11,7 @@ static struct rc5_state timing;
 static struct r2_radio_capture_stats delivery_capture_baseline;
 static struct rc5_clock local_clock;
 static struct rc5_origin current_origin;
+static uint8_t current_proof[16];
 static struct rc7_path upstream_path;
 static struct rc5_routes routes;
 static struct r2_group_config group;
@@ -33,10 +34,15 @@ bool rc5_map_project(const struct rc5_map *m,uint64_t tick,uint64_t *ns,uint64_t
 }
 void r2_radio_capture_stats(struct r2_radio_capture_stats *s){memset(s,0,sizeof *s);}
 #define r2_timing_event record_event
-static unsigned source_lost_events,source_recovered_events;
+static unsigned source_lost_events,source_recovered_events,recovery_events;
+static uint32_t recovery_generation;
 static void record_event(unsigned k,int r,uint64_t p,uint32_t d,uint32_t a,uint32_t b){
  (void)p;(void)d;(void)a;(void)b;
  if(k==R2_TIMING_RC_DELIVERY&&d==1){source_lost_events+=r==3;source_recovered_events+=r==4;}
+ if(k==R2_TIMING_HOLDOVER_RECOVER){
+  assert(permission&&maps[0].clock.map.generation==recovery_generation);
+  ++recovery_events;
+ }
 }
 #include "rc_publication_under_test.h"
 static uint64_t get(const uint8_t *p,unsigned n){uint64_t v=0;for(unsigned i=0;i<n;i++)v|=(uint64_t)p[i]<<(i*8);return v;}
@@ -45,7 +51,9 @@ static uint8_t *read_source(uint64_t event,uint64_t now){
  static struct usb_setup_packet s={0xc1,0x53,0,2,256};int32_t len;uint8_t *p;assert(!r2_usb_source_request(&s,&len,&p));return p;
 }
 static void next_map(uint64_t completed,uint32_t generation){
- timing.reference=(struct rc5_reference){.completed_at=completed,.rx=completed-1000000,.valid=true};
+ timing.reference.completed_at=completed;
+ timing.reference.rx=completed-1000000;
+ timing.reference.valid=true;
  local_clock.map[(local_clock.head+3)%4]=(struct rc5_map){.effective=completed,.anchor_tick=completed,.anchor_ns=1000000000,.generation=generation};
  sampled.tick=completed+1000; /* actual publication62.5us after completion */
  r2_usb_source_begin(completed+500,1);discipline_commit(completed);
@@ -53,8 +61,8 @@ static void next_map(uint64_t completed,uint32_t generation){
 int main(void){
  struct r2_identity id={.silicon="1000000000000004",.boot=99};r2_usb_source_init(&id);
  local_clock.count=1;local_clock.head=1;timing.bound=true;timing.context_until=UINT64_MAX;
- current_origin=(struct rc5_origin){.root=17,.boot=18,.epoch=19,.issued=1,.expires=1000000000000,.utc_offset=100000000000};
- local_clock.root_boot=current_origin.boot;local_clock.root_epoch=current_origin.epoch;
+ timing.reference.origin=(struct rc5_origin){.root=17,.boot=18,.epoch=19,.issued=1,.expires=1000000000000,.utc_offset=100000000000};
+ local_clock.root_boot=timing.reference.origin.boot;local_clock.root_epoch=timing.reference.origin.epoch;
  timing.parent_boot=local_clock.parent_boot=20;timing.parent_epoch=local_clock.parent_epoch=21;
  delivery_packet_tuple=55;rx=7;
  next_map(100000,1);
@@ -81,15 +89,20 @@ int main(void){
  p=read_source(16150000,16150010);assert(get(p+36,4)&&get(p+104,8)==16200000);
  p=read_source(16200000,16200001);assert(!get(p+36,4));
  /* Source expiry is independently enforced, even inside map/context hold. */
- timing.context_until=UINT64_MAX;current_origin.expires=1000100000;next_map(20000000,5);
+ timing.context_until=UINT64_MAX;timing.reference.origin.expires=1000100000;next_map(20000000,5);
  p=read_source(20002000,20002001);assert(!get(p+36,4));
  c=clock_offer(20002001);delivery_source_poll(&c,20002001);
  assert(source_lost_events==1&&delivery_source_lost);
  delivery_source_poll(&c,20002002);assert(source_lost_events==1); /* no periodic spam */
- current_origin.expires=1000000000000;next_map(20100000,6);
+ timing.reference.origin.expires=1000000000000;timing.reference.proof[0]=42;
+ c=clock_offer(20002002);assert(c.origin.expires==1000100000&&!current_proof[0]);
+ next_map(20100000,6);
+ assert(current_origin.expires==timing.reference.origin.expires&&current_proof[0]==42);
  assert(source_recovered_events==1&&!delivery_source_lost);
  holdover_expired=true;c=clock_offer(sampled.tick);assert(!c.valid);r2_usb_source_publish(&c);assert(!permission);
- holdover_expired=false;++local_clock.root_epoch;c=clock_offer(sampled.tick);
+ recovery_generation=7;next_map(28102000,recovery_generation);
+ assert(recovery_events==1&&holdover_recoveries==1&&!holdover_expired);
+ ++local_clock.root_epoch;c=clock_offer(sampled.tick);
  assert(!c.valid&&!c.estimate); /* Retained maps cannot cross a source scope. */
  --local_clock.root_epoch;++local_clock.parent_epoch;c=clock_offer(sampled.tick);
  assert(!c.valid&&!c.estimate); /* Nor an authenticated parent incarnation. */
@@ -100,7 +113,7 @@ int main(void){
  assert(revision==before_poll&&permission);
  ++local_clock.map[(local_clock.head+3)%4].generation;usb_offer_now();
  p=read_source(sampled.tick+16000,sampled.tick+16001);
- assert(get(p+36,4)&&get(p+100,4)==7);transmitter=true;
+ assert(get(p+36,4)&&get(p+100,4)==8);transmitter=true;
  holdover_expired=false;sampling=false;usb_offer_now();assert(!permission&&!maps[0].set);
  puts("PASS production immediateUSB commit before control delay; real500ms/source/context expiry, no backdating, no same-generation extension, capture failure withdrawal");
 }

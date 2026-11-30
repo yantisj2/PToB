@@ -78,6 +78,14 @@ int main(void){
  r2_radio_capture_stats(&s);assert(s.rx.aborted==before.aborted+2&&((s.rx.last_abort>>24)&255)==4);
  for(unsigned i=0;i<17;i++){r2_radio_capture_arm(&owner,pdu,20+i,4,1,false);r2_radio_capture_complete(&owner,true,true);}
  r2_radio_capture_stats(&s);assert(s.rx.overflow==before.overflow+1&&s.rx.completed==before.completed+17);
+ uint32_t page[16];
+ assert(!r2_radio_capture_channel_read(1,(uint8_t *)page));
+ assert(page[0]==23&&page[1]==17&&page[2]==1&&page[3]==1);
+ for(unsigned i=4;i<16;i++)assert(!page[i]);
+ assert(!r2_radio_capture_channel_read(9,(uint8_t *)page));
+ for(unsigned i=0;i<16;i++)assert(!page[i]); // TX channel36 does not count.
+ assert(r2_radio_capture_channel_read(10,(uint8_t *)page)==-EINVAL);
+ assert(r2_radio_capture_channel_read(0,NULL)==-EINVAL);
  assert(r2_radio_capture_flush()==16);
  rx_stats.aborted=UINT32_MAX;r2_radio_capture_arm(&owner,pdu,40,4,1,false);r2_radio_capture_abort(&owner);
  r2_radio_capture_stats(&s);assert(s.rx.aborted==UINT32_MAX&&!s.armed);

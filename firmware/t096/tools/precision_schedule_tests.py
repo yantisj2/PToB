@@ -21,6 +21,7 @@ src='''#include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include "rc_field_policy.h"
 #include "rc_phase_policy.h"
 #define CONFIG_BT_TICKER_PRIORITY_SET 1
 #define TICKER_PRIORITY_CRITICAL -128
@@ -34,7 +35,25 @@ typedef void (*lll_prepare_cb_t)(void);
 static int precision;
 bool r2_precision_radio(void *p){return p==&precision;}
 static int lll_is_abort_cb(void *a,void *b,lll_prepare_cb_t *c){(void)a;(void)b;(void)c;return -ECANCELED;}
-'''+fn(collision,'ticker_resolve_collision')+'\n'+fn(body,'r2_ticker_remainder_step')+'\n'+fn((out/'lll/lll_adv_sync.c').read_text(),'r2_tx_is_abort')+'''
+struct r2_capture {uint64_t tick;};
+static uint64_t tick,restart_at,phase_rx,requested,start_delay;
+static uint32_t train,waited,interruption;
+static bool stop_requested,fault,start_prepared;
+static unsigned starts,events;
+static bool r2_capture_now(struct r2_capture *sample){sample->tick=tick;return true;}
+static void k_busy_wait(uint32_t us){waited+=us;tick+=(uint64_t)us*16+interruption;}
+static bool atomic_get(const bool *value){return *value;}
+static uint64_t mono_us(void){return tick/16;}
+static void check(bool ok,const char *message){(void)message;assert(ok);}
+static bool start(uint64_t target){
+ if(!rc_phase_start_due(target,tick))return false;
+ requested=tick;++starts;return true;
+}
+#define R2_TIMING_RC_PHASE 1
+static void r2_timing_event(unsigned kind,int result,uint64_t peer,uint32_t a,uint32_t b,uint32_t c){
+ (void)kind;(void)result;(void)peer;(void)a;(void)b;(void)c;++events;
+}
+'''+fn(collision,'ticker_resolve_collision')+'\n'+fn(body,'r2_ticker_remainder_step')+'\n'+fn((out/'lll/lll_adv_sync.c').read_text(),'r2_tx_is_abort')+'\n'+fn((app/'src/rc_dynamic_service.c').read_text(),'start_at_phase')+'''
 int main(void){
  struct ticker_node n[3]={{.next=1,.ticks_slot=20,.ticks_periodic=100,.priority=-1},
   {.next=255,.ticks_to_expire=10,.ticks_slot=20,.ticks_periodic=100,.force=255,.lazy_current=65535}};
@@ -54,6 +73,36 @@ int main(void){
  assert(!rc_phase_step(500000,6000000,10000000,9999999,0,true));
  assert(!rc_phase_step(6000001,6000000,10000000,10000001,0,true));
  assert(!rc_phase_step(500000,6000000,10000000,10000001,0,false));
+ assert(!rc_phase_start_due(1000000,999999));
+ assert(rc_phase_start_due(1000000,1000000));
+ assert(rc_phase_start_due(1000000,1004000));
+ assert(!rc_phase_start_due(1000000,1004001));
+ struct rc_phase_retry retry={0};
+ for(unsigned i=0;i<=RC_PHASE_RETRY_MAX_SHIFT+1;i++){
+  uint64_t at=10*RC_PHASE_FRAME_TICKS;
+  rc_phase_retry_failed(&retry,at);
+  unsigned shift=i<RC_PHASE_RETRY_MAX_SHIFT?i:RC_PHASE_RETRY_MAX_SHIFT;
+  assert(retry.until-at==(RC_PHASE_FRAME_TICKS<<shift));
+ }
+ rc_phase_retry_valid(&retry,retry.until+16*RC_PHASE_FRAME_TICKS-1);
+ assert(retry.shift==RC_PHASE_RETRY_MAX_SHIFT);
+ rc_phase_retry_valid(&retry,retry.until+16*RC_PHASE_FRAME_TICKS);
+ assert(!retry.until&&!retry.shift);
+ rc_phase_retry_failed(&retry,UINT64_MAX-1);
+ assert(retry.until==UINT64_MAX);
+ restart_at=2000000;start_prepared=true;tick=1900000;
+ start_at_phase(0);
+ assert(!waited&&!starts&&start_prepared&&restart_at==2000000);
+ tick=1968000;interruption=5000;
+ start_at_phase(0);
+ assert(waited==2000&&!starts&&start_prepared&&restart_at==2000000);
+ start_at_phase(0);
+ assert(waited==2000&&!starts&&restart_at==3000000);
+ tick=2984000;interruption=0;
+ start_at_phase(187500);
+ assert(waited==3000&&!starts&&start_prepared&&restart_at==3000000);
+ start_at_phase(0);
+ assert(starts==1&&events==1&&!start_prepared&&!restart_at);
  /* Six simulated hours in either direction; frequency error is physical RF
   * phase only. No source/map/deadline is synthesized by the servo. */
  for(int drift=-80;drift<=80;drift+=160){

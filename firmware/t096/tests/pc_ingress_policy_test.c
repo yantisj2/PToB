@@ -7,6 +7,7 @@ static bool upstream_usable,relay_fallback,parent_known=true,parent_synced=true;
 static bool parent_relay,parent_locked=true,parent_failed,parent_ineligible;
 static unsigned parent_admission=2,parent_index,rebinds;
 static uint64_t upstream_bad_since,last_context_progress,lt_attempts,lt_budget_until,lt_attempt_ready;
+static uint64_t discipline_at;
 static struct rc5_routes routes={.count=2,.node={{.id=42}}};
 static struct rc5_state timing;
 static struct rc5_rate_fit fit={.valid=true};
@@ -35,7 +36,7 @@ int main(void){
   r2_link_quality_rx(&delivery,1,(uint16_t)i,us);
   delivery_tick(us,tick);
   assert(!upstream_usable); /* Map/output is still expired after accounting. */
-  assert(!relay_fallback&&!parent_loss_due(us));
+  assert(!relay_fallback&&!parent_loss_due(us,tick));
   parent_recovery_poll(tick);assert(!rebinds);
  }
  uint64_t tick=timing.reference.completed_at+8000000;

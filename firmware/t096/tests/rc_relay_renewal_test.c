@@ -56,14 +56,34 @@ static void replay_failed_renewals(void){
  while(!rc_admission_start_allowed(starts,now))now+=16000;
  assert(now-starts[0]>=UINT64_C(960000000)&&now-starts[1]>=UINT64_C(320000000));
  // A new original2s challenge still fits the ORIGINAL authentication context.
- // Starting at300s fails this same numerical deadline, even after retry cap.
  assert(now+UINT64_C(2000000)*16<until);
  assert(timing.context_until==until&&timing.admission.now_tick==a.now_tick);
  printf("PASS recorded-duration RC7 renewal replay: next_start_us=%llu original_context_left_us=%llu\n",
   (unsigned long long)((now-a.now_tick)/16),(unsigned long long)((until-now)/16));
 }
+static void repeated_unavailable_replies(void) {
+ const struct rc5_admission a=admission();
+ timing=(struct rc5_state){0};assert(rc5_bind(&timing,&a));
+ const uint64_t until=timing.context_until, exchange=UINT64_C(2000000)*16;
+ uint64_t starts[2]={0}, tick=a.now_tick+rc_admission_relay_renew_ticks();
+ startup_admitted=parent_relay=true;
+ nonce=20000000; // High end of the existing warm jitter window.
+ lt_attempts=0;
+ for(unsigned i=0;i<4;i++) {
+  while(tick<until&&!rc_admission_start_allowed(starts,tick))tick+=16000;
+  assert(tick+exchange<until);
+  starts[0]=starts[1];starts[1]=tick;
+  ++lt_attempts;
+  lt_retry_after(tick+exchange,0,0);
+  tick=lt_renew_at;
+ }
+ while(tick<until&&!rc_admission_start_allowed(starts,tick))tick+=16000;
+ assert(tick+exchange<until);
+ assert(timing.context_until==until&&timing.admission.now_tick==a.now_tick);
+}
 int main(void){
  replay_failed_renewals();
+ repeated_unavailable_replies();
  const struct rc5_admission a=admission();assert(rc5_bind(&timing,&a));const uint64_t until=timing.context_until;
  startup_admitted=true;parent_relay=true;lt_attempts=2;nonce=20000000;
  uint64_t tick=until-UINT64_C(15000000)*16;

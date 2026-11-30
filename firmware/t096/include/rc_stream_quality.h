@@ -25,6 +25,7 @@
  * not cold acquisition. Give the old scope one fixed, short recovery grace. */
 #define RC_STREAM_OUTAGE_US UINT64_C(10000000)
 #define RC_STREAM_WINDOW 8u
+#define RC_STREAM_LOW_DELIVERY 700u
 struct rc_stream_row {
   uint64_t id;
   uint32_t observed, failed_at, retry_at;
@@ -43,6 +44,7 @@ struct rc_stream_sample {
   uint16_t total;
   bool previous, known;
   bool unstable;
+  uint8_t low_delivery_samples;
 };
 _Static_assert(sizeof(struct rc_stream_row) == 32, "Fixed stream history row");
 _Static_assert(sizeof(struct rc_stream_history) +
@@ -107,35 +109,34 @@ static inline bool rc_stream_blocked(struct rc_stream_history *h, uint64_t id,
          (uint32_t)(now / 1000000 - r->failed_at) <
              (uint32_t)(r->retry_at - r->failed_at);
 }
-static inline void rc_stream_failed(struct rc_stream_history *h, uint64_t id,
-                                    bool relay, uint64_t now) {
+static inline void rc_stream_record_failure(struct rc_stream_history *h,
+                                            uint64_t id, bool relay,
+                                            uint64_t now, uint32_t delay_s) {
   if (!id)
     return;
   struct rc_stream_row *r = rc_stream_obtain(h, id, relay, now);
   if (r->failures < 3)
     ++r->failures;
   r->failed_at = (uint32_t)(now / 1000000);
-  r->retry_at = r->failed_at + ((relay ? 30u : 300u) << (r->failures - 1));
+  r->retry_at = r->failed_at + (delay_s << (r->failures - 1));
   /* Acquisition failure is a separate observation, not a fabricated RF sample.
    */
+}
+static inline void rc_stream_failed(struct rc_stream_history *h, uint64_t id,
+                                    bool relay, uint64_t now) {
+  rc_stream_record_failure(h, id, relay, now, relay ? 30u : 300u);
 }
 static inline void rc_stream_admission_failed(struct rc_stream_history *h,
                                               uint64_t id, bool relay,
                                               uint64_t now) {
-  if (!id)
-    return;
-  struct rc_stream_row *r = rc_stream_obtain(h, id, relay, now);
-  if (r->failures < 3)
-    ++r->failures;
-  r->failed_at = (uint32_t)(now / 1000000);
-  r->retry_at = r->failed_at + ((relay ? 30u : 60u) << (r->failures - 1));
+  rc_stream_record_failure(h, id, relay, now, relay ? 30u : 60u);
 }
-/* A GM that already supplied sustained usable time can become available again
- * after a source/stream interruption. Use the shorter bounded retry schedule;
- * retain its failure penalty and require fresh admission and observed recovery. */
+/* A previously admitted direct GM can recover even when its corrections were
+ * too intermittent to reach sustained lock. Bound its retry delay while
+ * retaining the failure penalty. The next selection needs fresh admission. */
 static inline void rc_stream_gm_recovery_failed(struct rc_stream_history *h,
                                                uint64_t id,uint64_t now) {
-  rc_stream_admission_failed(h,id,false,now);
+  rc_stream_record_failure(h, id, false, now, 10u);
 }
 /* Aging affects advisory confidence only. Unknown is a prior, never a
  * fabricated observation. Five-minute linear half-life; counts saturate only
@@ -228,6 +229,10 @@ static inline void rc_stream_observe(struct rc_stream_history *h,
       rc_stream_ewma(&r->delivery, &r->delivery_samples,
                      (unsigned)((uint64_t)received * 1000 /
                                 (listened / R2_LINK_INTERVAL_US)));
+      if (r->delivery >= RC_STREAM_LOW_DELIVERY)
+        s->low_delivery_samples = 0;
+      else if (s->low_delivery_samples < RC_STREAM_WINDOW)
+        ++s->low_delivery_samples;
       if (s->owned == listened) {
         unsigned good = (unsigned)(s->usable * 1000 / listened);
         rc_stream_window(s, good);

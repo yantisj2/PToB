@@ -48,6 +48,11 @@ int r2_radio_capture_disable(void);
 int r2_radio_capture_flush(void);
 bool r2_radio_capture_pop(struct r2_radio_record *out);
 void r2_radio_capture_stats(struct r2_radio_capture_stats *out);
+#define R2_RADIO_RX_CHANNEL_PAGE_BASE 0x300u
+#define R2_RADIO_RX_CHANNEL_PAGES 10u
+/* Four BLE data channels per page. Each row is four little-endian u32s:
+ * armed, completed, no DONE, and bad CRC. Unused final rows are zero. */
+int r2_radio_capture_channel_read(unsigned page, uint8_t out[64]);
 /* Pinned LLL observation points only. One RADIO event can be armed at a time.
  * No kernel calls, dynamic allocation, crypto, flash or controller task writes.
  */

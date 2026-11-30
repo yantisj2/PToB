@@ -28,8 +28,8 @@ policy=app/'include/rc_admission_policy.h';extra=[]
 if a.legacy_renewal or a.legacy_retry:
  old=policy.read_text()
  if a.legacy_renewal:
-  needle='{return UINT64_C(240000000)*16;}'
-  assert old.count(needle)==1;old=old.replace(needle,'{return UINT64_C(300000000)*16;}')
+  needle='{return UINT64_C(180000000)*16;}'
+  assert old.count(needle)==1;old=old.replace(needle,'{return UINT64_C(240000000)*16;}')
  else:
   needle='return delay<latest?delay:latest;';assert old.count(needle)==1;old=old.replace(needle,'(void)latest;return delay;')
  folder=out/'legacy-include';folder.mkdir();policy=folder/policy.name;policy.write_text(old);extra=['-I'+str(folder)]

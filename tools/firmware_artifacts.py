@@ -182,6 +182,8 @@ def grouping(root, r):
     # never rotate an ordinary image out of its latest-two retention group.
     if r.get('usb_awake_control', False):
         options['usb_awake_control'] = True
+    if r.get('rc1_preferred', False):
+        options['rc1_preferred'] = True
     if r.get('lora_boot_tx', False):
         options['lora_boot_tx'] = True
     if kind == 'ESP32_REF':

@@ -27,6 +27,9 @@ static struct {
 } active;
 static uint32_t completed, aborted, invalid, overflow;
 static struct r2_radio_rx_stats rx_stats;
+static struct {
+  uint32_t armed, completed, no_done, bad_crc;
+} channels[37];
 static struct r2_rx_loss_capsule loss;
 _Static_assert(sizeof loss<=160,"RX capsule budget");
 static void loss_event(uint64_t tuple,uint32_t outcome,void *owner,bool freeze){
@@ -126,7 +129,7 @@ void r2_radio_capture_arm(void *owner, const void *pdu, uint16_t event,
     return;
   }
   active.armed = true;
-  if(!tx){inc(&rx_stats.armed);rx_stats.last_arm=rx_tuple(0);
+  if(!tx){inc(&rx_stats.armed);inc(&channels[channel].armed);rx_stats.last_arm=rx_tuple(0);
     rx_stats.last_arm_owner=(uint32_t)(uintptr_t)owner;}
 }
 void r2_radio_capture_metadata(void *owner, uint32_t reservation_us,
@@ -160,9 +163,9 @@ void r2_radio_capture_complete(void *owner, bool done, bool crc) {
   if(!active.tx)loss_event(rx_tuple(0),(done?1u:0u)|(address?2u:0u)|(crc?4u:0u),owner,!done||!address||!crc);
   if (!done || !address || (!active.tx && !crc)) {
     if(!active.tx){
-      if(!done)inc(&rx_stats.no_done);
+      if(!done){inc(&rx_stats.no_done);inc(&channels[active.channel].no_done);}
       else if(!address)inc(&rx_stats.no_address);
-      else inc(&rx_stats.bad_crc);
+      else {inc(&rx_stats.bad_crc);inc(&channels[active.channel].bad_crc);}
     }
     inc(&invalid);
     return;
@@ -208,7 +211,7 @@ void r2_radio_capture_complete(void *owner, bool done, bool crc) {
   memcpy(r->ad, ad, ad_length);
   __atomic_store_n(&head, h + 1, __ATOMIC_RELEASE);
   inc(&completed);
-  if(!active.tx){inc(&rx_stats.completed);rx_stats.last_complete=rx_tuple(0);}
+  if(!active.tx){inc(&rx_stats.completed);inc(&channels[active.channel].completed);rx_stats.last_complete=rx_tuple(0);}
 }
 bool r2_radio_capture_pop(struct r2_radio_record *out) {
   uint32_t t = __atomic_load_n(&tail, __ATOMIC_RELAXED),
@@ -234,6 +237,22 @@ void r2_radio_capture_stats(struct r2_radio_capture_stats *out) {
   *out = (struct r2_radio_capture_stats){.completed=completed,.aborted=aborted,
     .invalid=invalid,.overflow=overflow,.armed=active.armed,.rx=rx_stats};
   irq_unlock(key);
+}
+
+int r2_radio_capture_channel_read(unsigned page, uint8_t out[64]) {
+  if (page >= R2_RADIO_RX_CHANNEL_PAGES || !out)
+    return -EINVAL;
+  unsigned first = page * 4;
+  unsigned count = sizeof channels / sizeof channels[0] - first;
+  if (count > 4)
+    count = 4;
+  /* The controller target is little-endian and every row is four u32s. */
+  _Static_assert(sizeof channels[0] == 16, "RX channel page layout");
+  memset(out, 0, 64);
+  unsigned key = irq_lock();
+  memcpy(out, &channels[first], count * sizeof channels[0]);
+  irq_unlock(key);
+  return 0;
 }
 
 bool r2_radio_capture_available(void){return __atomic_load_n(&enabled,__ATOMIC_ACQUIRE)&&!active.armed;}

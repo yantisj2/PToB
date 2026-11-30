@@ -99,6 +99,15 @@ back to it. DC and PC exclude GM7 and reject either GM selector. See the
 [GM7 implementation guide](gm7-implementation.md) for frozen contracts and
 current validation limits.
 
+Add `--prefer-rc1` to a normal RC boot image to prefer a locally discovered
+one-hop relay during automatic parent selection. This uses the usual bounded
+neighborhood scan and preserves a healthy selected parent. A direct GM or RC2
+can supply time when an eligible RC1 is unavailable. A fresh authenticated
+serving-GM announcement can also trigger a direct admission attempt when an
+established relay has sustained delivery loss and gaps in usable time. The
+option lives in the build receipt and uses the same enrollment and fresh
+admission checks.
+
 The normal image now selects the breaking [coarse TZ wire](../../protocol/time-zone-v1/README.md):
 GM revision 4, JOIN revision 5, and RC control/capability revision 8. GM and RC
 must use matching coarse revisions; [W12/N30 ports](../esp32-time-zones.md)

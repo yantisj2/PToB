@@ -7,10 +7,12 @@
 #include <string.h>
 #include "rc_dynamic.h"
 #include "rc_gm_adapter.h"
+#include "rc_phase_policy.h"
 #include "rc_stream_quality.h"
 #include "rc_transport_hold.h"
 #include "rc_admission_policy.h"
 static struct rc_transport_hold downstream_hold;
+static struct rc_phase_retry phase_retry;
 static struct rc7_receiver receiver;
 #define timing receiver.clock
 static struct rc5_gm_context gm_context;
@@ -52,7 +54,7 @@ static void r2_timing_event(unsigned event,int rc,uint64_t peer,unsigned sid,uns
  assert(event==R2_TIMING_SYNC_CREATE&&rc==create_result&&peer==routes.node[0].id&&
         sid==12&&timeout==250&&!unused);
 }
-static bool parent_loss_due(uint64_t now){(void)now;return outage_due;}
+static bool parent_loss_due(uint64_t now,uint64_t tick){(void)now;(void)tick;return outage_due;}
 static void parent_failure_record(uint64_t now,unsigned reason){(void)now;assert(reason==5);++failure_records;}
 static void candidate_defer(uint64_t id,uint64_t now){assert(id==11);(void)now;++deferrals;}
 static bool stop(void){if(stop_fails)return false;running=false;return true;}
@@ -76,10 +78,12 @@ static void r2_shadow_normal_withdraw(void){}
 int main(void){
  parent_ineligible=lt_acquiring=lt_paused=phase_admitted=start_prepared=awaiting_first_tx=holdover_expired=fit_rms_valid=true;
  discipline_at=phase_rx=requested=restart_at=start_delay=upstream_retry_at=123;
+ rc_phase_retry_failed(&phase_retry,123);
  receiver.clock.bound=true;local_clock.count=2;sent_count=2;lt_attempts=3;current_origin.expires=100;
  memset(current_proof,1,sizeof current_proof);
  downstream_hold=(struct rc_transport_hold){.deadline=100,.recovered=50,.last=60,.armed=true};
  parent_handoff_reset();
+ assert(!phase_retry.until&&!phase_retry.shift);
  assert(!downstream_hold.armed&&!downstream_hold.deadline&&!downstream_hold.recovered&&!downstream_hold.last);
  assert(!parent_ineligible);
  assert(!lt_acquiring&&!lt_paused&&!phase_admitted&&!start_prepared&&!awaiting_first_tx&&!holdover_expired&&!fit_rms_valid);
@@ -135,10 +139,10 @@ int main(void){
  parent_synced=creating=false;sync=NULL;lt_conn=&train;
  parent_selected_at=parent_stage_at=upstream_bad_since=1;
  timing.bound=true;fit.valid=true;current_origin.expires=99;sent_count=2;
- assert(parent_loss_poll(fake_now)&&lt_paused&&parent_known&&timing.bound);
+ assert(parent_loss_poll(fake_now,fake_now*16)&&lt_paused&&parent_known&&timing.bound);
  assert(!failure_records&&!deferrals);
  lt_conn=NULL;sync=&fake_sync;creating=true;sync_started=fake_now-1750000;
- assert(parent_loss_poll(fake_now));
+ assert(parent_loss_poll(fake_now,fake_now*16));
  assert(cancel_until==fake_now+250000); // Original PA attempt wins over 500ms.
  assert(!parent_known&&!parent_synced&&!creating&&!slot_selected);
  assert(!timing.bound&&!fit.valid&&!current_origin.expires&&!sent_count&&!running);
@@ -148,11 +152,11 @@ int main(void){
  // Failed controller drain retains the selection and authentication state;
  // the existing fault/watchdog path owns that failure, never unsafe reuse.
  parent_known=true;sync=&fake_sync;creating=true;drain_ok=false;timing.bound=true;
- assert(parent_loss_poll(fake_now)&&parent_known&&timing.bound&&failure_records==1);
+ assert(parent_loss_poll(fake_now,fake_now*16)&&parent_known&&timing.bound&&failure_records==1);
  sync=NULL;creating=false;drain_ok=true;stop_fails=true;running=true;
- assert(parent_loss_poll(fake_now)&&parent_known&&timing.bound&&failure_records==1);
+ assert(parent_loss_poll(fake_now,fake_now*16)&&parent_known&&timing.bound&&failure_records==1);
  stop_fails=false;outage_due=false;
- assert(!parent_loss_poll(fake_now)&&parent_known&&failure_records==1);
+ assert(!parent_loss_poll(fake_now,fake_now*16)&&parent_known&&failure_records==1);
  /* A current admission can start PA before any timing-only scan report.
   * A rejected command with no object neither faults nor owns a sync. */
  faulted=false;node=1;scanning=true;parent=42;create_result=-EACCES;

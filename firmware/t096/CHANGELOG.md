@@ -18,6 +18,55 @@
   Keep the production shadow assertions and require both page commands to run.
   These fixture corrections do not establish hardware acceptance.
 
+## 0.15.375 — Commit recovered relay time before diagnostics
+
+- Bind the signed source envelope and proof to the successfully disciplined
+  clock map. A received correction alone cannot update the previous map's
+  source permission. Publish a recovered map before emitting its recovery
+  journal records, under the existing correction and source deadlines.
+- Check map validity at the captured downstream train start, including when
+  the owner reaches its slot late.
+- Report per-channel periodic RX counters through read-only diagnostics. This
+  retains channel denominators even when the timing journal wraps during loss.
+
+## 0.15.374 — Relay recovery under packet loss
+
+- Reserve twelve controller RX buffers to reduce connection setup failures
+  when matching advertisements arrive with fewer than four RX nodes free.
+- Keep RC1 preference until sustained low packet delivery also costs usable
+  time. Automatic RC can then try an authenticated serving-GM announcement.
+- Cap the owner’s busy wait for a downstream periodic train start at 2 ms
+  and defer missed starts by whole frames. Back off repeated out-of-slot TX
+  starts so the owner can service upstream captures and admission.
+
+## 0.15.373 — Prefer locally discovered RC1 timing
+
+- Add an RC build option that ranks authenticated RC1 locators ahead of direct
+  GM and RC2 locators. A serving-GM announcement cannot preempt the relay trial
+  or a healthy RC1. If the relay is unavailable, normal bounded selection can
+  still select another source. Admission, source expiry and replay checks apply
+  to every choice.
+- Start relay renewal at 180 seconds and use 20 ms ACL intervals for warm
+  exchanges. This gives retries more room before the original 360-second
+  context expires and more control events within each two-second attempt.
+
+## 0.15.372 — Keep LoRa RX through RC BLE owner changes
+
+- Keep the independent LoRa receiver and its existing timing fit active during
+  RC BLE RX off/on and same-profile recovery. Changing the device role or
+  entering maintenance still drains LoRa, and re-enabling BLE requires fresh
+  authenticated timing.
+
+## 0.15.371 — RC recovery from LoRa fallback
+
+- Keep an admitted direct GM's periodic sync through brief correction gaps
+  while RC can still search for another BLE parent. A selection scan records a
+  failure only when the owner retires or replaces the parent.
+- Retry a previously admitted direct GM after 10, 20 or 40 seconds, including
+  when it supplied intermittent corrections before reaching sustained lock.
+  Rediscovery still requires fresh admission. BLE timing expires on its existing
+  deadline and usable BLE takes precedence over LoRa as soon as it returns.
+
 ## 0.15.370 — RF activity and receiver clock comparison
 
 - Remove the GM Peer and Clock Quality screens. Page 2 shows recent BLE and

@@ -13,6 +13,7 @@ static uint64_t mono_us(void){return fake_now;}
 #include "rc_stream_quality.h"
 #include "rc_search.h"
 #include "rc_gm_failover.h"
+#include "precision_servo.h"
 #include "watchdog_policy.h"
 #include "timing_events.h"
 static unsigned failure_events;
@@ -22,10 +23,15 @@ static void selection_event(unsigned k,int result,uint64_t peer,uint32_t why,uin
 }
 #define r2_timing_event selection_event
 #include "rc_admission_policy.h"
+static bool prefer_rc1;
+#undef R2_RC1_PREFERRED
+#define R2_RC1_PREFERRED prefer_rc1
 static struct r2_link_quality delivery;
 static struct {bool valid;} fit;
 static struct {uint64_t expires;} current_origin;
-static unsigned local_clock,timing;
+static unsigned local_clock;
+static struct {bool bound;uint64_t context_until;} timing;
+static uint64_t discipline_at;
 struct rc5_stamp {uint64_t ns;bool pll_tracking;};
 static bool captured,tracking;
 static bool parent_synced;
@@ -41,14 +47,16 @@ static void clear(void) {
  memset(candidates,0,sizeof candidates);candidate_since=upstream_bad_since=0;
  gm_failover=(struct rc_gm_failover){0};
  parent_selected_at=parent_stage_at=0;fake_now=0;
- upstream_usable=relay_fallback=startup_admitted=startup_attempted=false;
+ upstream_usable=relay_fallback=startup_admitted=startup_attempted=prefer_rc1=false;
  exclude_direct=parent_known=parent_synced=parent_failed=parent_locked=parent_relay=parent_ineligible=false;
  forced_parent=parent_admission=0;delivery=(struct r2_link_quality){0};
  stream_history=(struct rc_stream_history){0};stream_sample=(struct rc_stream_sample){0};
  captured=tracking=fit.valid=false;current_origin.expires=UINT64_MAX;
+ timing.bound=false;timing.context_until=discipline_at=0;
 }
-static void seen(uint64_t id,bool relay,bool publishing,int8_t rssi,uint64_t now){bt_addr_le_t address={{0}};candidate_seen(&address,id,relay,publishing,rssi,now);}
+static void seen(uint64_t id,bool relay,bool publishing,int8_t rssi,uint64_t now){bt_addr_le_t address={{0}};candidate_seen(&address,id,relay,publishing,relay,rssi,now);}
 static uint64_t choose(uint64_t now){struct candidate *c=candidate_choose(now,false);return c?c->id:0;}
+static bool loss_due(uint64_t now){return parent_loss_due(now,now*16);}
 static void select_parent(uint64_t id,bool relay) {
  parent_selected_at=parent_stage_at=upstream_bad_since=fake_now;
  parent_known=parent_synced=startup_attempted=startup_admitted=true;
@@ -62,13 +70,18 @@ static void select_parent(uint64_t id,bool relay) {
 static void bind(bool relay) {
  clear();fake_now=1000000;candidate_since=1;select_parent(11,relay);
 }
-static void sample(unsigned seconds,bool flicker) {
+static void sample_delivery(unsigned seconds, bool flicker, unsigned delivered) {
  static uint16_t event;
  for(unsigned i=0;i<seconds*16;i++) {
   fake_now+=62500;tracking=!flicker||((fake_now/1000000)%2==0);
-  r2_link_quality_rx(&delivery,1,++event,fake_now);
+  ++event;
+  if (i%16 < delivered)
+   r2_link_quality_rx(&delivery,1,event,fake_now);
   delivery_tick(fake_now,fake_now);
  }
+}
+static void sample(unsigned seconds,bool flicker) {
+ sample_delivery(seconds, flicker, 16);
 }
 /* Complete actual host-owner exposure, with no controller airtime claim. */
 static void collect(uint64_t start) {
@@ -101,6 +114,42 @@ int main(void) {
  CHECK(!choose(15000000));collect(12000000);CHECK(choose(22000000)==44);
  clear();seen(11,false,false,-60,1000000);seen(22,true,false,-30,1000000);
  collect(1000000);CHECK(choose(11000000)==11); // Cold GM preference preserved.
+ clear();prefer_rc1=true;
+ bt_addr_le_t relay_address={{0}};
+ seen(11,false,false,-20,1000000);
+ candidate_seen(&relay_address,33,true,true,false,-15,1000000); // RC2
+ seen(22,true,false,-60,1000000); // Nearby RC1, still idle.
+ collect(1000000);CHECK(choose(11000000)==22);
+ CHECK(rc_gm_hint_observe(&gm_failover,11,100,1,1,11000,11000,2000000,false));
+ seen(11,false,false,-20,11000000);
+ CHECK(!parent_failover_pending(11001000));
+ select_parent(22,true);upstream_usable=true;
+ CHECK(!choose(11001000)); // A signed GM hint cannot evict a healthy RC1.
+ bind(true);prefer_rc1=true;sample(10,false);CHECK(parent_locked);
+ sample_delivery(4,true,9);
+ seen(22,false,false,-40,fake_now);
+ CHECK(rc_gm_hint_observe(&gm_failover,22,100,1,1,fake_now/1000,fake_now/1000,2000000,false));
+ CHECK(!choose(fake_now)); // A short loss burst does not spend the GM attempt.
+ sample_delivery(18,false,9);
+ CHECK(stream_sample.low_delivery_samples==RC_STREAM_WINDOW);
+ seen(22,false,false,-40,fake_now);
+ CHECK(!rc_gm_hint_observe(&gm_failover,22,100,1,2,fake_now/1000,fake_now/1000,2000000,false));
+ CHECK(rc_gm_hint_fresh(&gm_failover,fake_now/1000));
+ CHECK(!choose(fake_now)); // Low delivery alone still supplies usable time.
+ sample_delivery(8,true,9);
+ seen(22,false,false,-40,fake_now);
+ CHECK(!choose(fake_now)); // The signed locator has expired.
+ CHECK(!rc_gm_hint_observe(&gm_failover,22,100,1,3,fake_now/1000,fake_now/1000,2000000,false));
+ CHECK(parent_failover_pending(fake_now)&&choose(fake_now)==22);
+ forced_parent=11;
+ CHECK(!parent_failover_pending(fake_now)&&!choose(fake_now));
+ forced_parent=0;
+ sample(8,false);seen(22,false,false,-40,fake_now);
+ CHECK(!rc_gm_hint_observe(&gm_failover,22,100,1,4,fake_now/1000,fake_now/1000,2000000,false));
+ CHECK(rc_gm_hint_fresh(&gm_failover,fake_now/1000));
+ CHECK(!stream_sample.low_delivery_samples&&!choose(fake_now));
+ clear();prefer_rc1=true;seen(11,false,false,-20,1000000);
+ collect(1000000);CHECK(choose(11000000)==11); // No RC1, use direct GM.
  // A positively authenticated non-root cannot trap direct-root search.
  bind(false);fake_now=4000000;candidate_nonroot(11,fake_now);
  CHECK(parent_ineligible);delivery_tick(fake_now,fake_now);CHECK(relay_fallback);
@@ -129,7 +178,9 @@ int main(void) {
  tracking=false;sample(20,true);CHECK(relay_fallback);
  seen(33,true,false,-50,fake_now);collect(fake_now);
  CHECK(choose(fake_now+10000000)==33);unsigned events=failure_events;
- CHECK(events==1);CHECK(choose(fake_now+10000001)==33&&failure_events==events);
+ CHECK(!events&&!parent_failed);
+ parent_failure_record(fake_now+10000000,4); // Owner committed the handoff.
+ CHECK(failure_events==events+1&&parent_failed);
  CHECK(rc_stream_blocked(&stream_history,11,true,fake_now+10000001));
  // RC1 and RC2 are the same relay candidate class. The path-role suite checks
  // authenticated RC2 depth and leaf layout. Long intermittent RC1 trouble
@@ -146,6 +197,7 @@ int main(void) {
  seen(11,true,true,-25,fake_now); // Current RC1 remains loud but unreliable.
  seen(22,true,true,-40,fake_now); // Nearby eligible RC2 gets no depth bonus.
  collect(fake_now);CHECK(choose(fake_now+10000000)==22);
+ parent_failure_record(fake_now+10000000,4);
  CHECK(rc_stream_blocked(&stream_history,11,true,fake_now+10000000));
  // With no trouble, the current parent remains retained despite alternatives.
  bind(true);sample(10,false);seen(22,true,true,-20,fake_now);collect(fake_now);
@@ -159,33 +211,52 @@ int main(void) {
  bind(true);sample(10,false);CHECK(parent_locked);
  parent_synced=captured=tracking=false;delivery_tick(fake_now,fake_now);
  uint64_t lost=fake_now;
- CHECK(parent_acquiring(lost)&&!parent_loss_due(lost+9999999));
+ CHECK(parent_acquiring(lost)&&!loss_due(lost+9999999));
  fake_now=lost+10000000;delivery_tick(fake_now,fake_now);
- CHECK(!relay_fallback&&parent_loss_due(fake_now));
+ CHECK(!relay_fallback&&loss_due(fake_now));
  // A single later PA establishment/admission stage cannot restart this loss.
  parent_wait(3);parent_synced=false;
- fake_now++;delivery_tick(fake_now,fake_now);CHECK(parent_loss_due(fake_now));
+ fake_now++;delivery_tick(fake_now,fake_now);CHECK(loss_due(fake_now));
  // Before the grace expires the same scope may resume usable time.
  bind(true);sample(10,false);parent_synced=false;captured=false;
  delivery_tick(fake_now,fake_now);fake_now+=9000000;
  parent_synced=captured=tracking=true;delivery_tick(fake_now,fake_now);
- CHECK(upstream_usable&&!parent_loss_due(fake_now));
+ CHECK(upstream_usable&&!loss_due(fake_now));
  // Cold admission and a live PA carrying no usable source keep their own
  // bounded trials, then exhausted recovery must retire without a candidate.
  bind(true);parent_locked=false;parent_synced=false;captured=false;
- fake_now+=10000000;delivery_tick(fake_now,fake_now);CHECK(!parent_loss_due(fake_now));
+ fake_now+=10000000;delivery_tick(fake_now,fake_now);CHECK(!loss_due(fake_now));
  fake_now=parent_selected_at+RC_STREAM_TRIAL_US;delivery_tick(fake_now,fake_now);
- CHECK(relay_fallback&&parent_loss_due(fake_now));
+ CHECK(relay_fallback&&loss_due(fake_now));
  bind(true);sample(10,false);captured=false;
  delivery_tick(fake_now,fake_now);fake_now+=10000000;delivery_tick(fake_now,fake_now);
- CHECK(parent_synced&&!parent_loss_due(fake_now));
+ CHECK(parent_synced&&!loss_due(fake_now));
  fake_now+=RC_STREAM_RELAY_LOSS_US;delivery_tick(fake_now,fake_now);
- CHECK(parent_loss_due(fake_now));
+ CHECK(loss_due(fake_now));
  // A cleared failed selection can reauthenticate the same identity after
  // probation; quality history and the failure penalty are still retained.
  parent_failure_record(fake_now,5);CHECK(parent_failed);
  parent_known=false;candidate_defer(11,fake_now);fake_now+=31000000;
  seen(11,true,true,-40,fake_now);collect(fake_now);
+ CHECK(choose(fake_now+10000000)==11);
+ // An admitted direct GM can deliver intermittent corrections for longer
+ // than the original acquisition trial without meeting sustained lock.
+ bind(false);parent_wait(3);fake_now+=RC_STREAM_GM_TRIAL_US;
+ captured=false;delivery_tick(fake_now,fake_now);
+ CHECK(relay_fallback&&!upstream_usable&&!parent_locked);
+ timing.bound=true;timing.context_until=(fake_now+10000000)*16;
+ discipline_at=(fake_now-1000000)*16;
+ CHECK(!loss_due(fake_now));
+ seen(11,false,false,-20,fake_now);collect(fake_now);
+ CHECK(!choose(fake_now+10000000)&&!parent_failed);
+ timing.context_until=fake_now*16;CHECK(loss_due(fake_now));
+ timing.context_until=(fake_now+10000000)*16;
+ CHECK(!loss_due(fake_now+999999));CHECK(loss_due(fake_now+1000000));
+ parent_failure_record(fake_now,5);
+ CHECK(rc_stream_blocked(&stream_history,11,false,fake_now+9999999));
+ CHECK(!rc_stream_blocked(&stream_history,11,false,fake_now+10000000));
+ parent_known=false;candidate_defer(11,fake_now);
+ fake_now+=5000000;seen(11,false,false,-20,fake_now);collect(fake_now);
  CHECK(choose(fake_now+10000000)==11);
  // Explicit parent identity accepts the same exact ID through its observed
  // GM or RC class. It does not change the default automatic retention policy.

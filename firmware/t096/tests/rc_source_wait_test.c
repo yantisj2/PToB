@@ -95,11 +95,12 @@ static void reply(bool ready,const struct rc7_path *next,uint64_t tick){
 }
 static void field_sequence(void){
  /* Recorded FIELD observations are inputs, not RF simulation. The original
-  * bind instant was not exported:575s is an explicit test population chosen
-  * so nominal240s renewal crosses the outage. Actual starts were805.123,
+  * bind instant was not exported. Pick a synthetic bind that puts nominal
+  * renewal at 815s, during the recorded outage. Actual starts were805.123,
   *825.128,865.204s; old PENDING control took1.824/.548s, new READY1.187s.
   * New-path packets appeared by826.276s. Keep every original start fence. */
- setup(T(575000000));const uint64_t until=timing.context_until;
+ setup(T(815000000)-rc_admission_relay_renew_ticks());
+ const uint64_t until=timing.context_until;
  uint64_t starts[2]={0},began[3]={0},end=0;unsigned n=0;bool finished=false,scope_seen=false;
  struct rc7_path next=upstream_path;next.node[0].id=33;next.node[0].boot=34;
  next.source_epoch=5;next.node[1].train=next.node[1].epoch=2;
@@ -127,11 +128,11 @@ static void field_sequence(void){
   lt_conn=&n;uint64_t duration=us>=826276000?1187000:n==1?1824000:548000;
   end=now+T(duration);lt_deadline=now+T(2000000);assert(end<lt_deadline);
  }
- printf("FIELD policy replay starts_us=%llu,%llu,%llu bindings=%u; assumed bind575s, not hardware\n",
+ printf("FIELD policy replay starts_us=%llu,%llu,%llu bindings=%u; synthetic bind puts renewal at815s\n",
   (unsigned long long)(began[0]/16),(unsigned long long)(began[1]/16),
   (unsigned long long)(began[2]/16),lt_bindings);fflush(stdout);
  /* Original source-blind policy consumes805/825starts and waits until865.
-  * Candidate conserves the first recovery start, still renews at240s/815s,
+  * Candidate conserves the first recovery start, still renews at815s,
   * and admits the recovered path on the second legal start around835s. */
  assert(finished&&n==2&&began[0]>=T(815000000)&&began[0]<T(815100000));
  assert(began[1]-began[0]>=T(20000000)&&began[1]<T(835100000));
@@ -191,6 +192,6 @@ static void boundaries_and_scope(void){
  assert(!lt_source_wait(now+64,true));
  lt_conn=NULL;capability(next,now+80,false);assert(parent_count0_at==UINT64_MAX&&lt_budget_until==budget);
  reply(true,&next,now+100);assert(!parent_count0_at&&lt_bindings==1&&timing.bound&&!timing.accepted);
- puts("PASS actual scope/control:500msfreshness,240srenewal,originalexpiry,overflow/startup/PA/unbound; forged/changedCAP+inflight/cooldown cannot refresh hint or reset budgets; actual READYbind clears it");
+ puts("PASS actual scope/control:500msfreshness,scheduled renewal,originalexpiry,overflow/startup/PA/unbound; forged/changedCAP+inflight/cooldown cannot refresh hint or reset budgets; actual READYbind clears it");
 }
 int main(void){field_sequence();matcher_cases();boundaries_and_scope();puts("PASS actual source-wait recovery policy; no hardware/precision permission expansion");}

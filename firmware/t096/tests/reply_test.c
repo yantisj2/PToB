@@ -40,6 +40,7 @@ static bool gm_diagnostic_reply;
 #include "radio_audit.h"
 #include "radio_capture.h"
 void r2_radio_capture_stats(struct r2_radio_capture_stats *s){memset(s,0xff,sizeof *s);s->armed=true;}
+int r2_radio_capture_channel_read(unsigned page,uint8_t out[64]){assert(page==9);memset(out,0xa5,64);return 0;}
 bool r2_radio_service_closed(void){return false;}
 uint32_t r2_radio_service_idle_discards(void){return UINT32_MAX;}
 #include "rc_shadow.h"
@@ -164,6 +165,10 @@ int main(void) {
  assert(strstr(captured,"\"management_until_us\":18446744073709551615")&&strstr(captured,"\"last_hot_withdrawal_reason\":4294967295")&&strstr(captured,"\"rx_queue_peak\":4294967295"));
  assert(strlen(captured)<R2_REPLY_BYTES);
  request.op=R2_DIAG;request.trace_page=255;reply(&request,1,0);assert(strstr(captured,"chunk")&&strstr(captured,"crash_persist_result")&&strstr(captured,"R2 END ffffffff"));
+#ifdef R2_NATIVE_BLE
+ request.trace_page=0x309;reply(&request,1,0);
+ assert(strstr(captured,"\"chunk\":777")&&strstr(captured,"\"hex\":\"a5a5"));
+#endif
  request.trace_page=263;reply(&request,1,0);assert(strstr(captured,"\"chunk\":263")&&strstr(captured,"\"result\":-2")&&strstr(captured,"R2 END ffffffff"));
 #endif
  puts("R2 actual response formatter: all pages at maximum field widths PASS");

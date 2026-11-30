@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "core.h"
 #include "ui_pages.h"
+#ifdef R2_NATIVE_BLE
+#include "radio_capture.h"
+#endif
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -160,6 +163,10 @@ int r2_parse(const char *line, struct r2_request *out)
    bool valid=chunk<264;
 #ifdef R2_FAULT_DURABLE
    valid=valid||(chunk>=512&&chunk<640); /* additive128x64B read-only journal */
+#endif
+#ifdef R2_NATIVE_BLE
+   valid=valid||(chunk>=R2_RADIO_RX_CHANNEL_PAGE_BASE&&
+       chunk<R2_RADIO_RX_CHANNEL_PAGE_BASE+R2_RADIO_RX_CHANNEL_PAGES);
 #endif
    if(!valid)return -EINVAL;
    out->trace_page=(unsigned)chunk;return 0;

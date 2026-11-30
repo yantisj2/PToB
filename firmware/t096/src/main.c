@@ -469,6 +469,12 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
 #else
     int wd_result=-ENOTSUP;unsigned cpu_slot=16,wd_slot=16;
 #endif
+#ifdef R2_NATIVE_BLE
+    if(r->trace_page>=R2_RADIO_RX_CHANNEL_PAGE_BASE&&
+       r->trace_page<R2_RADIO_RX_CHANNEL_PAGE_BASE+R2_RADIO_RX_CHANNEL_PAGES)
+      rc=r2_radio_capture_channel_read(r->trace_page-R2_RADIO_RX_CHANNEL_PAGE_BASE,bytes);
+    else
+#endif
 #ifdef R2_FAULT_DURABLE
     if(r->trace_page>=512&&r->trace_page<640)rc=r2_fault_flash_read(r->trace_page-512,bytes);
     else
@@ -807,7 +813,10 @@ int main(void)
       ble_preferred=service.active&&!service.closing&&!service.error&&
         ((ble_preferred&&now_us<service.service_until)||now_us<service.rc_display_hold_until);
     }
-    r2_lora_control(service.profile_rc,platform_ready&&normal_started&&maintenance.phase==R2_IDLE&&!poweroff_requested&&!r2_ui_poweroff_requested()&&!service.profile_pending,
+    /* A BLE-only drain/restart in RC must leave the independent receiver
+     * running. Actual role changes and maintenance still fence LoRa. */
+    bool lora_profile_ready=!service.profile_pending||(service.profile_rc&&service.profile_target_rc);
+    r2_lora_control(service.profile_rc,platform_ready&&normal_started&&maintenance.phase==R2_IDLE&&!poweroff_requested&&!r2_ui_poweroff_requested()&&lora_profile_ready,
       ble_preferred?RC8_SELECT_BLE:service.serving&&service.source_eligible?RC8_SELECT_LOCAL_GM:RC8_SELECT_NONE);
     r2_lora_shadow_publish();
     unsigned lora_action=r2_ui_take_lora_toggle();

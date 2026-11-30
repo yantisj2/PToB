@@ -298,6 +298,12 @@ def inspect(out,allow_development=False):
         if awake_control:
             require(gm7 and r['profile'] in ('GM','RC'),'USB awake control profile')
             require(r.get('usb_power_policy')=='PHY_AWAKE_DIAGNOSTIC_BUS_SUSPEND_PRESERVED','USB awake control declaration')
+    if r.get('rc1_preferred', False):
+        rc_commands=[c for c in json.loads(commands) if c['file'].endswith('/src/rc_dynamic_service.c')]
+        require(gm7 and r['profile']=='RC' and len(rc_commands)==1 and 'R2_RC1_PREFERRED=1' in str(rc_commands),
+                'RC1 preference compile binding')
+    else:
+        require('R2_RC1_PREFERRED=1' not in commands, 'Unexpected RC1 preference')
     if gm7 and tuple(map(int,r['version'].split('.'))) >= (0,15,202):
         require_tz_compile_mode(json.loads(commands))
     ui_partial_enabled='R2_UI_PARTIAL_JOBS=1' in commands
@@ -391,7 +397,8 @@ def inspect(out,allow_development=False):
     if not dc and tuple(map(int,r['version'].split('.'))) >= (0,15,63):
         rx=re.search(r'^CONFIG_BT_CTLR_RX_BUFFERS=(\d+)$',config,re.M)
         work=re.search(r'^CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=(\d+)$',config,re.M)
-        require(rx is not None and int(rx[1])>=8,'Insufficient native RX reserve')
+        minimum_rx = 12 if tuple(map(int,r['version'].split('.'))) >= (0,15,374) else 8
+        require(rx is not None and int(rx[1])>=minimum_rx,'Insufficient native RX reserve')
         require(work is not None and int(work[1])>=5120,'Insufficient workqueue stack')
         require(0x20040000-ram_end>=1024,'Insufficient static RAM margin')
     if gm7:
@@ -740,6 +747,8 @@ def inspect(out,allow_development=False):
         private_sha=hashlib.sha256((private_sha+':lora-boot-tx:1').encode()).hexdigest()
     if r.get('usb_awake_control',False):
         private_sha=hashlib.sha256((private_sha+':usb-awake-control:1').encode()).hexdigest()
+    if r.get('rc1_preferred', False):
+        private_sha=hashlib.sha256((private_sha+':rc1-preferred:1').encode()).hexdigest()
     binding=hashlib.sha256((r['source_sha256']+':'+private_sha+':'+sha(out/'target/zephyr/.config')).encode()).hexdigest()
     require(binding==r['watchdog_binding_sha256'],'Watchdog binding')
     return {'lora_manual_role_added_bytes':manual_role_added,'lora_manual_role_allocations':manual_role_objects,'ui_partial':ui_partial,'ui_partial_build_definition':('R2_UI_PARTIAL_JOBS=1' if ui_partial_enabled else None),'ui_label_cache_mutable_bytes':ui_label_cache_added,'ui_label_cache_allocation':ui_label_cache_allocation,'ui_label_cache_budget_bytes':24 if ui_label_cache_added else 0,'fault_durable_NV_boundary':boot_fault_store,'boot_fault_store':boot_fault_store,'fault_only_retention':fault_retention,'rf_presentation_mutable_bytes':rf_added,'rf_presentation_mutable_budget_bytes':192 if rf_enabled else 0,'rf_presentation_owner_allocations':rf_objects,'rf_presentation_UI_copy_bytes':rf_ui_added,'rf_presentation_UI_model_bytes':rf_ui_model_bytes,'lora_stage2_total_including_rf_bytes':lora_stage2_total,'ble_causal_mutable_bytes':causal_mutable_bytes,'ble_causal_added_mutable_bytes':causal_added,'ble_causal_budget_bytes':1024 if causal_expected else 0,'lab_audit_mutable_bytes':lab_audit_bytes,'lab_audit_added_mutable_bytes':lab_audit_added,'lab_audit_increment_budget_bytes':lab_audit_allowance,'lora_enhanced_added_mutable_bytes':lora_enhanced_added,'lora_enhanced_mutable_budget_bytes':lora_enhanced_allowance,'audit_mutable_bytes':audit_mutable_bytes,'audit_mutable_budget_bytes':1108,'holdover_mutable_bytes':holdover_mutable_bytes,'holdover_mutable_budget_bytes':1280,'status':'PASS','flash_load_end':flash_end,'ram_allocated_end':ram_end,'static_unallocated_bytes':0x20040000-ram_end,'crash_diagnostic_static_allowance_bytes':crash_allowance,'rc8_incremental_static_budget_bytes':4096,'hot_diagnostic_static_budget_bytes':hot_allowance,'tz_static_budget_bytes':tz_allowance,'auto_tz_static_budget_bytes':auto_tz_allowance,'menu_static_budget_bytes':menu_allowance,'ui_mutable_symbol_bytes':ui_mutable_bytes,'lora_stage2_static_budget_bytes':lora_stage2_allowance,'lora_stage2_added_mutable_bytes':lora_stage2_added,'lora_display_static_budget_bytes':lora_display_allowance,'lora_display_added_mutable_bytes':lora_display_added,'lora_display_mutable_by_unit':lora_display_mutable,'lora_passive_fast':r.get('lora_passive_fast',False),'lora_passive_slow':slow,'executable_end_exclusive':executable_end,'hardware':'NOT_TESTED','deployment_authorized':False}

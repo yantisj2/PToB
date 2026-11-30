@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include "rc_unicast.h"
 #include "rc_admission_policy.h"
+#include "rc_phase_policy.h"
 #include "rc_transport_hold.h"
 #include "timing_events.h"
 #define RC_FIELD_HOLD_TICKS UINT64_C(8000000)
@@ -86,7 +87,7 @@ static void transport_hold_cases(void){
   parent_synced=false;fake_tick+=16000;
   assert(publication_demand_poll(fake_tick)&&advertising_withdraw(fake_tick));
   // This is the actual worker's start eligibility, including its !running.
-  if(!running&&precision_synced(fake_tick))start();
+  if(!running&&precision_synced(fake_tick))start(fake_tick);
   assert(running&&train==1&&periodic_starts==old_starts&&periodic_stops==old_stops);
   assert(downstream_hold.deadline==deadline&&!downstream_ready(fake_tick));
   assert(lt_demand.deadline==original_demand.deadline&&lt_demand.highwater==original_demand.highwater);
@@ -99,8 +100,8 @@ static void transport_hold_cases(void){
  fake_tick=deadline;assert(advertising_withdraw(fake_tick)&&!running&&train==2&&periodic_stops==1);
  assert(advertising_withdraw(fake_tick)&&train==2);
  // Startup remains precision-only, even when asked inside a former hold.
- start();assert(!running&&periodic_starts==1);
- good();start();assert(running);parent_synced=false;assert(advertising_withdraw(fake_tick));
+ assert(!start(fake_tick)&&!running&&periodic_starts==1);
+ good();assert(start(fake_tick)&&running);parent_synced=false;assert(advertising_withdraw(fake_tick));
  for(unsigned i=0;i<=8;i++){
   fake_tick=1000+(uint64_t)i*RC_TRANSPORT_OBSERVATION_TICKS;discipline_at=fake_tick;parent_synced=true;
   assert(advertising_withdraw(fake_tick)&&running);
@@ -111,15 +112,15 @@ static void transport_hold_cases(void){
  // Original demand, scope and failed owner drains override transport hold.
  lt_demand.deadline=fake_tick/16;
  assert(publication_demand_poll(fake_tick)&&!running&&train==3&&!downstream_hold.armed);
- good();start();timing.reference.valid=false;
+ good();assert(start(fake_tick));timing.reference.valid=false;
  assert(advertising_withdraw(fake_tick)&&!running&&train==4);
- good();start();current_origin.expires=100;published.count=2;sent_count=2;
+ good();assert(start(fake_tick));current_origin.expires=100;published.count=2;sent_count=2;
  assert(advertising_withdraw(fake_tick)&&running&&!published.count&&!downstream_ready(fake_tick));
  stop_error=-EIO;assert(!stop()&&running&&fault==-EIO);
  stop_error=0;fault=0;assert(stop()&&!running&&!downstream_hold.armed);
- good();start();++timing.root_epoch;
+ good();assert(start(fake_tick));++timing.root_epoch;
  unsigned before_train=train;assert(advertising_withdraw(fake_tick)&&!running&&train==before_train+1);
- good();start();observation_ok=false;before_train=train;
+ good();assert(start(fake_tick));observation_ok=false;before_train=train;
  assert(advertising_withdraw(fake_tick)&&!running&&train==before_train+1);observation_ok=true;
  // Checked counter reversal/overflow refuses retention, never wraps a lease.
  struct rc_transport_hold h={0};assert(!rc_transport_hold_update(&h,1,false,false));
@@ -143,8 +144,10 @@ int main(void){
   * withdraw good timing, and an actually expired fresh capture must refuse. */
  discipline_at=150;assert(precision_synced(100));
  fake_tick=discipline_at+RC_FIELD_HOLD_TICKS;assert(!precision_synced(100));good();
- parent_synced=false;start();assert(!running&&!periodic_starts&&!starts);
- good();start();assert(running&&periodic_starts==1&&starts==1);
+ parent_synced=false;assert(!start(fake_tick)&&!running&&!periodic_starts&&!starts);
+ good();timing.context_until=fake_tick;
+ assert(!start(fake_tick-1)&&!running&&!periodic_starts&&!starts);
+ good();assert(start(fake_tick)&&running&&periodic_starts==1&&starts==1);
  assert(advertising_withdraw(fake_tick)&&running);
  transport_hold_cases();starts=stops=hints=0;good();
  /* No downstream demand/publication is required to discover a synced relay. */

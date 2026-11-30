@@ -78,6 +78,7 @@ def main():
     parser.add_argument('--enrollment', type=Path)
     parser.add_argument('--device-config', type=Path, required=True)
     parser.add_argument('--profile', choices=['GM', 'RC', 'DC', 'PC'], required=True)
+    parser.add_argument('--prefer-rc1', action='store_true', help='RC boot image that prefers locally discovered RC1 relays over a direct GM')
     parser.add_argument('--pc-parent', help='Exact direct-GM identity, or auto for authenticated direct-GM discovery')
     parser.add_argument('--registry', type=Path, default=REPO/'registry/example.json')
     parser.add_argument('--lora-boot-tx', action='store_true', help='Explicit GM passive-slow local TX boot default; preserves mesh priority and source admission')
@@ -129,6 +130,8 @@ def main():
     args.gm7 = not (dc or pc or args.legacy_gm_regression)
     if args.usb_awake_control and not args.gm7:
         parser.error('USB awake control requires a normal GM/RC image')
+    if args.prefer_rc1 and (args.profile != 'RC' or not args.gm7):
+        parser.error('RC1 preference requires a normal RC boot image')
     if args.lora_boot_tx and (args.lora_boot_rx or not args.lora_passive_slow or args.profile!='GM' or not args.gm7 or args.lora_bw_experiment or args.lora_tx_diagnostic):
         parser.error('TX boot override requires ordinary passive slow GM without RX override')
     try:
@@ -211,6 +214,7 @@ def main():
                'lora_passive_fast':args.lora_passive_fast}
     if args.gm7:receipt['rc_check_site_encoding']='RC_CHECK_LINE12_EIO_V1'
     receipt['usb_awake_control'] = args.usb_awake_control
+    receipt['rc1_preferred'] = args.prefer_rc1
     receipt['usb_power_policy'] = 'PHY_AWAKE_DIAGNOSTIC_BUS_SUSPEND_PRESERVED' if args.usb_awake_control else 'NORMAL_SUSPEND'
     receipt['time_zone'] = tz
     receipt['lora_rx_gain'] = 'SX1262_BOOSTED_08AC_96_READBACK_KCT8103L_RX_LNA_V1'
@@ -313,6 +317,7 @@ def main():
              '-DR2_LEGACY_GM_REGRESSION='+('ON' if args.legacy_gm_regression else 'OFF'),
              '-DR2_CONTROLLER_DIAGNOSTICS='+('ON' if args.controller_diagnostics else 'OFF'),
              '-DR2_USB_AWAKE_CONTROL='+('ON' if args.usb_awake_control else 'OFF'),
+             '-DR2_RC1_PREFERRED='+('ON' if args.prefer_rc1 else 'OFF'),
              '-DR2_SOURCE_DIRTY='+str(int(dirty)),
              '-DR2_IMAGE_PROFILE='+args.profile,
              '-DR2_LORA_PASSIVE_FAST='+('ON' if args.lora_passive_fast else 'OFF'),
@@ -348,6 +353,7 @@ def main():
         if args.lora_boot_rx:private_hash=hashlib.sha256((private_hash+':lora-boot-rx:1').encode()).hexdigest()
         if args.lora_boot_tx:private_hash=hashlib.sha256((private_hash+':lora-boot-tx:1').encode()).hexdigest()
         if args.usb_awake_control:private_hash=hashlib.sha256((private_hash+':usb-awake-control:1').encode()).hexdigest()
+        if args.prefer_rc1:private_hash=hashlib.sha256((private_hash+':rc1-preferred:1').encode()).hexdigest()
         binding=hashlib.sha256((source_hash+':'+private_hash+':'+sha(target/'.config')).encode()).hexdigest()
         if '#define R2_WATCHDOG_BINDING "'+binding+'"' not in (out/'target/build_identity.h').read_text():
             raise ValueError('Watchdog binding mismatch')
