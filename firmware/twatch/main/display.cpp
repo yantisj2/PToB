@@ -42,7 +42,7 @@ watch::WatchButton physical_button;esp_timer_handle_t button_timer=nullptr;
 uint64_t button_sample_at=0;bool button_raw=false;
 uint32_t power_key_presses=0,power_key_errors=0;
 uint32_t ui_stack_min=6144;
-struct BatteryStatus {uint64_t at=0,sample_at=0,awake_us=0,observed_us=0;uint32_t samples=0;int percent=-1;uint8_t page=0,hours=1,columns=0;bool available=false;};
+struct BatteryStatus {uint64_t at=0,sample_at=0,awake_us=0,observed_us=0;uint32_t samples=0;watch::BatteryReading reading;uint8_t page=0,hours=1,columns=0;bool available=false;};
 BatteryStatus battery_status;
 using History=watch::TimingHistory;
 // One publisher, one existing display owner. No timer, task, or notification.
@@ -160,7 +160,7 @@ void worker(void*){
   if(watch::valid(saved))view.settings=saved;
  }
  view.activity_us=now_us();bool sleeping=true;
- uint64_t last_frame=0,last_battery=0,last_usb=0,last_power_key=0,last_history_status=0,wake_event_at=0;uint8_t wake_kind=0;int battery=-1;bool usb=false;uint32_t battery_samples=0;
+ uint64_t last_frame=0,last_battery=0,last_usb=0,last_power_key=0,last_history_status=0,wake_event_at=0;uint8_t wake_kind=0;watch::BatteryReading battery;uint64_t last_history_sample=0;bool usb=false;uint32_t battery_samples=0;
  auto* frame=static_cast<uint16_t*>(heap_caps_malloc(watch::Width*watch::Height*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
  if(!frame){fail(StartupFailure::Framebuffer);vTaskDelete(nullptr);return;}
  if(!watchboard::display_init()){fail(StartupFailure::PanelInit);vTaskDelete(nullptr);return;}
@@ -225,11 +225,16 @@ void worker(void*){
   now=now_us();portENTER_CRITICAL(&mux);m=published;portEXIT_CRITICAL(&mux);
   if(history)history->observe(now,!sleeping);
   if(timing&&timing_box)timing_drain(*timing,timing_local);
-  // Gauge history continues at 30 seconds regardless of app or panel state.
-  if(!last_battery||now-last_battery>=30000000){battery=watchboard::battery();last_battery=now;++battery_samples;if(history)history->sample(now,battery,usb);}
+  // History always samples a fresh reading, including while the panel sleeps.
+  const bool history_due=!last_history_sample||now-last_history_sample>=30000000;
+  const bool battery_open=!view.asleep&&view.screen==watch::Screen::Battery;
+  if(history_due||(battery_open&&(force||now-last_battery>=5000000))){
+   battery=watchboard::battery();last_battery=now;++battery_samples;
+   if(history_due){if(history)history->sample(now,battery.percent,usb);last_history_sample=now;}
+  }
   // Publish small RAM-only diagnostics from the history's sole owner, asleep too.
   if(usb&&(force||!last_history_status||now-last_history_status>=1000000)){
-   BatteryStatus b;b.at=now;b.sample_at=last_battery;b.samples=battery_samples;b.percent=battery;b.page=uint8_t(view.screen);b.hours=view.battery_hours;b.available=history!=nullptr;
+   BatteryStatus b;b.at=now;b.sample_at=last_battery;b.samples=battery_samples;b.reading=battery;b.page=uint8_t(view.screen);b.hours=view.battery_hours;b.available=history!=nullptr;
    if(history)history_totals(*history,now,b);
    const auto stack_free=uint32_t(uxTaskGetStackHighWaterMark(nullptr));
    portENTER_CRITICAL(&mux);battery_status=b;timing_status=timing_local;ui_stack_min=std::min(ui_stack_min,stack_free);portEXIT_CRITICAL(&mux);last_history_status=now;
@@ -251,7 +256,7 @@ void worker(void*){
 
   if(!view.asleep&&(force||now-last_frame>=(view.screen==watch::Screen::Face?(view.settings.face==1?50000:(view.settings.face==2||view.settings.face==3)?100000:1000000):1000000))){
    phase(8);
-   m.battery=battery;m.uptime_s=now/1000000;m.charging=usb;m.battery_history=history;m.timing_history=timing_box?timing:nullptr;motion.apply(m,now);
+   m.battery=battery.percent;m.battery_mv=battery.millivolts;m.uptime_s=now/1000000;m.charging=usb;m.battery_history=history;m.timing_history=timing_box?timing:nullptr;motion.apply(m,now);
    if(m.timing_history&&(view.screen==watch::Screen::Timing||view.screen==watch::Screen::Sources)){
     const auto& summary=timing->snapshot(now/1000,view.timing_hours);
     timing_local.ble=summary.ble_peak;timing_local.lora=summary.lora_peak;
@@ -385,7 +390,7 @@ void n30_display_status(v12::ConsoleFrame& f){portENTER_CRITICAL(&mux);auto n=fr
  portENTER_CRITICAL(&mux);const auto pk=power_key_presses,pke=power_key_errors,ui_stack=ui_stack_min;const auto battery=battery_status;portEXIT_CRITICAL(&mux);
  f.format(" pmu_key=%u pmu_key_errors=%u",unsigned(pk),unsigned(pke));
  f.format(" ui_stack_min_bytes=%u ui_psram_bytes=%u battery_psram_bytes=%u",unsigned(ui_stack),unsigned(sizeof(UiWorkspace)),unsigned(sizeof(watch::BatteryHistory)));
- f.format(" app=%u battery_history=%u battery_pct=%d battery_samples=%u battery_sample_us=%llu battery_at_us=%llu battery_hours=%u battery_columns=%u battery_awake_us=%llu battery_observed_us=%llu",unsigned(battery.page),unsigned(battery.available),battery.percent,unsigned(battery.samples),(unsigned long long)battery.sample_at,(unsigned long long)battery.at,unsigned(battery.hours),unsigned(battery.columns),(unsigned long long)battery.awake_us,(unsigned long long)battery.observed_us);
+ f.format(" app=%u battery_history=%u battery_pct=%d battery_mv=%d battery_pmu=%d/%d/%d/%d/%d/%d/%u battery_samples=%u battery_sample_us=%llu battery_at_us=%llu battery_hours=%u battery_columns=%u battery_awake_us=%llu battery_observed_us=%llu",unsigned(battery.page),unsigned(battery.available),battery.reading.percent,battery.reading.millivolts,battery.reading.status,battery.reading.power,battery.reading.modules,battery.reading.adc,battery.reading.reset,battery.reading.raw_percent,battery.reading.recoveries,unsigned(battery.samples),(unsigned long long)battery.sample_at,(unsigned long long)battery.at,unsigned(battery.hours),unsigned(battery.columns),(unsigned long long)battery.awake_us,(unsigned long long)battery.observed_us);
  f.format(" heap_internal_largest=%u heap_internal_min=%u",unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)));
  const auto energy=watch::energy::status();f.format(" cpu_mhz=%u cpu_ble=%u cpu_panel=%u cpu_rc=%d",unsigned(energy.cpu_mhz),unsigned(energy.ble),unsigned(energy.display),energy.error);
  const auto p=v12::transport_watch_ble_status();

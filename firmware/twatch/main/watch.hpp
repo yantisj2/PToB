@@ -47,7 +47,7 @@ struct Model {
  int16_t source_rssi=-127,ble_rx_rssi=-127;
  double signal_position=0,tide_position=0;
  SolarPosition solar_clock{};
- int16_t tz_minutes=0,battery=-1;uint16_t tz_id=0;
+ int16_t tz_minutes=0,battery=-1,battery_mv=-1;uint16_t tz_id=0;
  Source source=Source::None;
  double rms_position=0,hold_position=0,reserve_position=0,phase_position=0;
  RadioState ble_state=RadioState::Changing,lora_state=RadioState::Changing;

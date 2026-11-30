@@ -1,10 +1,43 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 #include "watch.hpp"
 #include "power_key.hpp"
+#include "battery_gauge.hpp"
 #include <array>
 #include <cassert>
 using namespace watch;
+static void test_gauge(){
+ BatteryGauge gauge;
+ std::array<uint8_t,256> regs{};
+ regs[0]=0x08;regs[1]=0x50;regs[0x18]=6;regs[0x30]=0x12;regs[0xa4]=67;
+ int fail_reg=-1,fail_write=-1;unsigned writes=0;
+ auto read=[&](uint8_t reg,uint8_t& value){value=regs[reg];return reg!=fail_reg;};
+ auto write=[&](uint8_t reg,uint8_t value){
+  assert(reg==0x18||reg==0x30||reg==0x34||reg==0x36);
+  if(reg==fail_write)return false;
+  ++writes;regs[reg]=value;return true;
+ };
+ auto sample=[&]{return gauge.sample(read,write);};
+ auto voltage=[&](int mv){regs[0x34]=uint8_t(mv>>8);regs[0x35]=uint8_t(mv);};
+ // Replay the observed VBUS-only override, including a stale percentage.
+ regs[0x34]=0xc0;regs[0x36]=0x80;
+ auto b=sample();assert(b.percent==-1&&b.millivolts==-1&&b.recoveries==1);
+ assert(regs[0x18]==14&&regs[0x30]==0x13&&regs[0x34]==0&&regs[0x36]==0x80);
+ voltage(3879);regs[0xa4]=2;b=sample();assert(b.percent==2&&b.millivolts==3879&&writes==3);
+ regs[0xa4]=3;assert(sample().percent==3&&writes==3);
+ // Every other override also releases the ADC, retaining low-power mode.
+ regs[0x36]=0xc1;regs[0x34]|=0x40;fail_write=0x36;b=sample();assert(b.percent==-1&&b.recoveries==1);
+ fail_write=-1;b=sample();assert(b.percent==-1&&b.recoveries==2&&regs[0x36]==0x81);
+ assert(sample().percent==3);
+ regs[0xa4]=0;voltage(3300);assert(sample().percent==0);
+ regs[0xa4]=101;assert(sample().percent==-1);
+ regs[0xa4]=65;voltage(0);assert(sample().percent==-1);
+ voltage(6000);assert(sample().percent==-1);
+ voltage(3884);fail_reg=0xa4;b=sample();assert(b.percent==-1&&b.millivolts==3884);
+ fail_reg=0x36;assert(sample().percent==-1);
+ fail_reg=-1;regs[0]=0x20;b=sample();assert(b.percent==-1&&b.millivolts==-1);
+}
 int main(){
+ test_gauge();
  static BatteryHistory h;
  h.observe(0,false);h.sample(0,90,false);
  h.observe(10000000,true);h.observe(25000000,false);h.observe(60000000,false);h.sample(60000000,89,false);

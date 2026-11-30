@@ -36,7 +36,7 @@ subprocess.run(base+[str(app/'tests/face_feedback_test.cpp'),'-o',str(a.out/'fac
 subprocess.run([str(a.out/'face-feedback')],check=True,timeout=10)
 sources += [app/'main/face_feedback.hpp',app/'tests/face_feedback_test.cpp']
 subprocess.run(base+[str(app/'tests/battery_test.cpp'),'-fsanitize=undefined','-o',str(a.out/'battery-test')],check=True,timeout=60);subprocess.run([str(a.out/'battery-test')],check=True,timeout=15)
-sources += [app/'main/battery_history.hpp',app/'main/power_key.hpp',app/'tests/battery_test.cpp']
+sources += [app/'main/battery_history.hpp',app/'main/battery_gauge.hpp',app/'main/power_key.hpp',app/'tests/battery_test.cpp']
 subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(app/'main'),str(app/'main/calendar.cpp'),str(app/'tests/solar_geometry_test.cpp'),'-o',str(a.out/'solar-geometry-test')],check=True,timeout=60)
 subprocess.run([str(a.out/'solar-geometry-test')],check=True,timeout=10)
 sources += [app/'main/solar_geometry.hpp',app/'tests/solar_geometry_test.cpp']

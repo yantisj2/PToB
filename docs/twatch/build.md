@@ -713,7 +713,18 @@ Physical key latency, wrist behavior and endurance still require hardware checks
 ### Battery history
 
 The display owner samples AXP2101 percentage every 30 seconds independently of
-rendering or panel sleep. A PSRAM-only ring retains 1,441 minute records: the
+rendering or panel sleep. Opening Battery takes a fresh reading and refreshes
+it every five seconds. The UI owner checks battery presence, enables the
+fuel gauge and cell-voltage ADC, and reads the PMU's percentage and voltage.
+The owner checks the diagnostic channel selector in REG34[7:6] and REG36[6].
+An active override can feed every ADC slot from USB, starving the battery
+gauge. The owner clears the override, preserves the power-off sampling mode
+and waits until the next poll to use the cell conversion. It reports the
+chip's own percentage for a present cell with a valid voltage. An unavailable
+reading shows `--%`. The `battery_pmu` recovery count records confirmed ADC
+scan repairs.
+
+A PSRAM-only ring retains 1,441 minute records: the
 active minute and 24 hours of completed minutes. Allocation failure leaves the
 app usable with `History unavailable`; it does not consume internal radio/DMA RAM.
 There are no periodic flash writes. Reboot clears history and restores the 1h
@@ -732,7 +743,7 @@ shown as power presence, without claiming battery charging current or discharge
 rate. This is gauge and panel-use history, not energy or lifetime qualification.
 
 RAM-only `TWATCH_UI` Battery fields report `app` (4 = Battery), `battery_history`
-(allocation available), `battery_pct`, `battery_samples`, `battery_sample_us`,
+(allocation available), `battery_pct`, `battery_mv`, `battery_pmu` (status1 / status2 / module enable / ADC enable / gauge reset / raw percentage / recovery count), `battery_samples`, `battery_sample_us`,
 `battery_at_us`, `battery_hours`, `battery_columns`, `battery_awake_us` and
 `battery_observed_us`. The USB summary refreshes at 1 Hz on external power, including during
 panel sleep. On battery the UI continues recording gauge samples and panel-on

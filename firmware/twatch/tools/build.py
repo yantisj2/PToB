@@ -22,6 +22,10 @@ def main():
  p.add_argument('--lora-transmitter-factory',default='0000000000000000',help='Deprecated compatibility hint; does not restrict authenticated field emitters');a=p.parse_args();os.umask(0o077)
  out=a.out.resolve();sdk=a.idf.resolve()
  if out.exists() or REPO/'artifacts' not in out.parents:p.error('Fresh ignored artifacts output required')
+ version=re.search(r'^set\(PROJECT_VER "(\d+\.\d+\.\d+)"\)$', (APP/'CMakeLists.txt').read_text(), re.M)
+ if not version:raise ValueError('Missing canonical CMake application version')
+ commit=backend.git(REPO,'rev-parse','HEAD')
+ dirty=bool(backend.git(REPO,'status','--porcelain','--untracked-files=all'))
  selected_fine=a.fine_rx_profile or a.fine_rx_shadow_profile
  for q in (a.enrollment,a.device_config,a.registry,*([a.dual_clock_profile] if a.dual_clock_profile else []),*([selected_fine] if selected_fine else [])):
   if subprocess.run(['git','-C',str(REPO),'check-ignore','--quiet',str(q.resolve())]).returncode:p.error('Private input must be ignored')
@@ -50,7 +54,8 @@ def main():
  dump(local/'dual-clock-profile.json',dp)
  (local/'twatch_dual_clock_config.h').write_text(dual_header(dp))
  key=bytes.fromhex(e['psk']);(local/'r2-enrollment.h').write_text('/* source:'+source_hash+' */\nstatic const r2_group_enrollment provision={{{'+','.join(map(str,key))+'},UINT64_C(0x'+e['group_id']+'),'+str(e['key_epoch'])+'},UINT64_C(0x'+d['device_id']+'),'+json.dumps(d['label'])+',40000};\n')
- commit=backend.git(REPO,'rev-parse','HEAD');r={'schema':1,'artifact_class':'PTOB_TWATCH_RC','version':'0.1.48','receiver_metrics_contract':'FRESH_BLE_PATH_FIRST_LORA_FALLBACK_RX_RMS_V2','status':'INCOMPLETE','profile':'RC','device_id':d['device_id'],'device_config_sha256':sha(a.device_config),'source_dirty':True,'public_commit':commit,'source_sha256':source_hash,'sources':sources,'sdk_path':str(sdk),'precision':'UNQUALIFIED','installed':False,'hardware_validation':'NOT_PERFORMED','listening_percent':100,'estimated_relay':False,'clock_backend':{'mode':'LEGACY_GPTIMER20','counter_hz':20000000},'fine_capture_profile':fp,'fine_capture_contract':'TWATCH_RX17_RAW_ONLY_FINITE_DEFAULT_OFF_V1','lora_transmitter_factory':'0000000000000000','legacy_lora_transmitter_hint':a.lora_transmitter_factory,'lora_receiver_policy':'AUTHENTICATED_DYNAMIC_EMITTERS_REPLAY16_V2','lora_owner_contract':'PERSISTENT_MODE_COOKIE_REVOKE_FENCE_DRAIN200MS_V2','lora_shadow_schedule':'EARLY_SLEEP_COMPLETE_DATA_V3','ble_power_lifecycle':'RESERVED_WORKER_FAULT_CLEANUP_OFF_V3','GNSS':'SHADOW_FACE_AUTO_RX_ONLY_V1','control_contract':'BOUNDED_CONTROL_V1','radio':'SX1262_RX_ONLY','energy_policy':'CPU_DFS80_240_IRQ_LORA_USB_TILT_V3','application_max_bytes':1536000}
+ r={'schema':1,'artifact_class':'PTOB_TWATCH_RC','version':version[1],
+    'source_dirty':dirty,'public_commit':commit,'receiver_metrics_contract':'FRESH_BLE_PATH_FIRST_LORA_FALLBACK_RX_RMS_V2','status':'INCOMPLETE','profile':'RC','device_id':d['device_id'],'device_config_sha256':sha(a.device_config),'source_sha256':source_hash,'sources':sources,'sdk_path':str(sdk),'precision':'UNQUALIFIED','installed':False,'hardware_validation':'NOT_PERFORMED','listening_percent':100,'estimated_relay':False,'clock_backend':{'mode':'LEGACY_GPTIMER20','counter_hz':20000000},'fine_capture_profile':fp,'fine_capture_contract':'TWATCH_RX17_RAW_ONLY_FINITE_DEFAULT_OFF_V1','lora_transmitter_factory':'0000000000000000','legacy_lora_transmitter_hint':a.lora_transmitter_factory,'lora_receiver_policy':'AUTHENTICATED_DYNAMIC_EMITTERS_REPLAY16_V2','lora_owner_contract':'PERSISTENT_MODE_COOKIE_REVOKE_FENCE_DRAIN200MS_V2','lora_shadow_schedule':'EARLY_SLEEP_COMPLETE_DATA_V3','ble_power_lifecycle':'RESERVED_WORKER_FAULT_CLEANUP_OFF_V3','GNSS':'SHADOW_FACE_AUTO_RX_ONLY_V1','control_contract':'BOUNDED_CONTROL_V1','radio':'SX1262_RX_ONLY','energy_policy':'CPU_DFS80_240_IRQ_LORA_USB_TILT_V3','application_max_bytes':1536000}
  r['radio_fault_contract']='TWATCH_FAULT_PACKET_V2_RESTART_300S'
  r['rc7_parent_policy']='WATCH_MULTI_STREAM_STANDBY_V5'
  r['dual_radio_test_contracts']=['TWATCH_DUAL_RADIO_PPS_V1','TWATCH_COMMON_CLOCK_V1','TWATCH_GNSS_FREE_SNAPSHOT_V1']

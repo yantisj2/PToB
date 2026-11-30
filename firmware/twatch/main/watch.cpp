@@ -427,7 +427,9 @@ void battery_app(Canvas& c,const Model& m,const View& v,uint64_t now){
   std::snprintf(b,sizeof b,"%uh",scales[i]);centered(c,x+40,108,b,20,selected?Ink:Muted);
  }
  std::snprintf(b,sizeof b,m.battery>=0&&m.battery<=100?"%d%%":"--%%",m.battery);c.text(42,150,b,36,m.battery>=0?Level:Muted);
- c.text(213,163,m.battery<0?"Gauge unavailable":m.charging?"USB power":"On battery",20,Muted);
+ c.text(213,151,m.charging?"USB power":"On battery",20,Muted);
+ if(m.battery_mv>0){std::snprintf(b,sizeof b,"%d mV",int(m.battery_mv));c.text(213,175,b,20,Ink);}
+ else c.text(213,175,"Voltage --",20,Muted);
  c.text(42,201,"Battery level",20,Level);
  c.text(335,220,"100%",14,Muted);c.text(335,281,"0%",14,Muted);
  for(int y:{level_top,level_base})c.rect(left,y,plot_width,1,Rule);

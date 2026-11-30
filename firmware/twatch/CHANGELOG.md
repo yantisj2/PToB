@@ -1,6 +1,21 @@
 # T-Watch Ultra changelog
 
-## Unreleased
+## 0.1.52 — Restore the battery ADC scan
+
+- Restore the AXP2101's normal ADC scan when a diagnostic
+  override directs every conversion to one input. Discard the old conversion
+  and use the next measured cell voltage and the chip's own percentage.
+- Record the version from the application CMake file and the actual Git
+  worktree state in offline build receipts.
+
+## 0.1.51 — Direct battery readings
+
+- Restore direct AXP2101 percentage readings, show measured cell
+  voltage and refresh Battery every five seconds. Request a gauge-only reset
+  on a detected stall and keep sampling during display sleep. Experimental
+  model uploads in 0.1.49 and 0.1.50 failed physical readback and were removed.
+
+## 0.1.48 and earlier development updates
 
 - In 0.1.48, rearm the loss survey after the same direct GM recovers, while
   retaining the five-minute survey cooldown.

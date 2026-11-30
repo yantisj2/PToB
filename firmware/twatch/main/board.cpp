@@ -87,7 +87,11 @@ bool flush(const uint16_t* frame,const watch::RenderCache* cache){
  return true;
 }
 bool touch(int& x,int& y,bool* valid){if(valid)*valid=false;uint8_t reg[]={0xd0,0},buf[30]{},ack[]={0xd0,0,0xab};if(i2c_master_transmit_receive(tp,reg,2,buf,sizeof buf,10)!=ESP_OK||i2c_master_transmit(tp,ack,3,10)!=ESP_OK)return false;if(valid)*valid=true;if(buf[0]==0xab||buf[6]!=0xab||(buf[0]&15)!=6||(buf[5]&0x7f)==0||(buf[4]&0xf0))return false;x=(buf[1]<<4)|(buf[3]>>4);y=(buf[2]<<4)|(buf[3]&15);return x<watch::Width&&y<watch::Height;}
-int battery(){uint8_t b;return read(pmu,0xa4,b)&&b<=100?b:-1;}
+watch::BatteryReading battery(){
+ static watch::BatteryGauge gauge;
+ return gauge.sample([](uint8_t reg,uint8_t& value){return read(pmu,reg,value);},
+                         [](uint8_t reg,uint8_t value){return write(pmu,reg,value);});
+}
 bool power_key(bool& pressed){return watch::PowerKey::poll([](uint8_t r,uint8_t& v){return read(pmu,r,v);},[](uint8_t r,uint8_t v){return write(pmu,r,v);},pressed);}
 // AXP2101 STATUS1 bit5: valid VBUS, including a full battery or charge-only USB.
 bool usb_power(bool& present){uint8_t status;if(!read(pmu,0x00,status))return false;present=(status&0x20)!=0;return true;}

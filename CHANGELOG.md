@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-30 — T096 and T-Watch Ultra firmware source
+
+- [T096 0.15.375](firmware/t096/CHANGELOG.md) keeps LoRa reception active
+  through BLE recovery in RC mode, adds optional RC1 preference, and binds
+  each recovered map to its authenticated source proof. Read-only diagnostic
+  pages report per-channel BLE RX counts.
+- [T-Watch Ultra 0.1.52](firmware/twatch/CHANGELOG.md) restores the AXP2101
+  battery ADC scan after a diagnostic override. Battery shows the PMU's
+  reported percentage and measured cell voltage.
+
 ## 2026-11-22 — Pi 5 chrony takes UTC seconds from authenticated servers
 
 - The Pi 5 [chrony template](gateways/pi5/config/chrony.conf) now takes the UTC

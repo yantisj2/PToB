@@ -40,8 +40,9 @@ wakes it. Wrist wake is experimental and can miss a raise. The watch saves
 your face, brightness and timeout. Both radios start enabled after reboot.
 
 **Battery** shows charge and display-on time over the selected period. It
-samples every 30 seconds, including during screen sleep. Empty intervals
-indicate missing samples. The gauge reports charge as a percentage.
+refreshes the gauge percentage and measured cell voltage every five seconds
+while open. History samples every 30 seconds, including during screen sleep.
+Empty intervals indicate missing readings.
 
 **Timing history** opens at one hour. Tap either chart to cycle both through
 **Peak**, **Current** and **Mean**. BLE and LoRa use separate scales. BLE
