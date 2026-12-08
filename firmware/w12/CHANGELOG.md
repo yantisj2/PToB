@@ -1,5 +1,90 @@
 # W12 changelog
 
+## 0.2.71 — Portrait G1 interface and relay recovery
+
+Retire the old periodic train through the ordinary scope fence and bounded
+close. The terminal-withdrawal wire trial is outside this source release.
+Spaced corrections and upstream event skipping remain opt-in.
+
+On the installed 0.2.70 image C-1 reported direct-GM lock in all 24 polls
+over 120 seconds. In a separate earlier C-1 to N3-2 relay trial, 88 of 94
+polls confirmed the route and the endpoint journal counted 67 qualification
+losses. [Field observations](../../evidence/ble-relays/2026-12-08/observations.json)
+
+Unpinned relay-only clients can discover normal relays while following RC9 and try another relay after a failed precision-lock trial. The dial shows HOLD after 250 ms, short TC aliases fit the clock face, and the display caches the authenticated timezone within the current context. [Relay-only trial](../../evidence/ble-relays/2026-12-04/README.md)
+
+Rotate the OLED into a portrait clock with a fixed status strip for eight PToB
+packet lamps, downstream RC count, CPU temperature and BLE signal. The
+Precision page compares the BLE and LoRa models. LoRa RX shows fitting
+progress and packet diagnostics. A two-second hold opens the single-button
+menu for parent policy, receiver controls and power off.
+Clock pairs the RMS value with a padlock and restores the lock-duration timer.
+Five idle minutes on a locked source activate a moving analog face with only
+the packet lamps in the green strip. Source loss wakes the dashboard.
+
+### Timing and admission
+
+- During an authenticated same-parent RC7 renewal on BLE100, request a 5 ms
+  scan window every 41.875 ms and a 25 ms control connection interval. These
+  requests leave successive 62.5 ms timing events at different points in
+  the control schedule.
+
+- W12 estimated RC7 follow-ups can use a fresher parent model installed after
+  queuing and before all four programmed TX projections. The selected bytes,
+  signed grant, synchronization incarnation and 500 ms correction age limit
+  constrain the update. The TX estimate trace identifies post-queue updates.
+
+- Sample callback age and admission deadlines when the worker dequeues a JOIN,
+  relay request or discovery report. Skip RC7 payload encoding while the
+  controller still owns a pending update.
+
+- On an active RC2 or deeper W12 train, allow a new parent correction to
+  reach the worker before it freezes the next outgoing packet. Queue as soon
+  as that map arrives or the upload window opens. Expiry still withdraws
+  corrections immediately.
+
+- On W12 fine-clock receivers, save the delivered clock prediction at an
+  authenticated RC7 original. Its later correction can update the clock at
+  completion even if an intervening correction has advanced the model.
+  The receiver still checks the original capture, replay and source deadlines.
+
+- Use the protocol depth limit for the estimated transmit payload banks so RC3
+  and RC4 can start publication.
+
+- Let the existing four-frame admission wait cover a brief source permission
+  gap on an active relay train. Keep the original connection deadline.
+
+- Place new RC1 trains on a phase that leaves a legal RC2 successor.
+  Discard a retained phase 3 when a deeper relay becomes RC1.
+
+- Keep a periodic sync fenced while the matching loss callback is pending
+  after a refused termination. Its original drain deadline still applies.
+- Keep RC7 capability and downstream admission available while upstream
+  renewal is due and waiting for an eligible parent. Yield to an actual
+  upstream connection attempt.
+
+## 0.2.61 — Preserve BLE100 timing through admission refresh
+
+- Keep the live, physically corrected direct anchor and its signed source
+  deadline through an agreeing same-scope JOIN. Refresh the authentication
+  session using the new causal exchange.
+- Use the existing BLE100 supervision window for admitted RC7 trains. An
+  advancing authenticated report can keep the current receiver listening while
+  physical timing is unavailable. Clock and lease expiry still apply.
+
+## 0.2.60 — Reduce RC7 admission churn
+
+- Give a running relay a bounded chance to answer with a current correction
+  inside its existing admission window. Pace repeated PENDING requests from the
+  same parent boot. Authenticated follow-ups on the current receive owner can
+  complete a saved physical original when the carrier stamp is missing.
+
+## 0.2.59 — RC7 depth-four candidate
+
+- Extend the BLE100 relay and receiver to RC3 and RC4 with authenticated
+  lineage and phase reuse. Retain the existing TX estimate, freshness limits
+  and channel hopping. Hardware continuity and precision remain open.
+
 ## 0.2.58 — Bound the full GNSS/LoRa application again
 
 The complete GNSS/LoRa/RC9 application component uses compact Xtensa branch

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
+#include <iterator>
 namespace n30 {
 inline Model model(const v12::R2Status& s,const DisplayState& d,uint64_t now,const char* root_alias=nullptr,bool ble_parked=false){
  Model m;std::snprintf(m.unit,sizeof m.unit,"%s",d.unit_label);std::snprintf(m.parent,sizeof m.parent,"%s",d.followed_clock);
@@ -26,8 +27,9 @@ inline Model model(const v12::R2Status& s,const DisplayState& d,uint64_t now,con
  if(m.state==State::Follow){m.until_us=std::min(m.until_us,std::min(s.g1_anchor_deadline_us,s.g1_corrected_until_us));}
  m.locked=healthy&&s.following&&m.valid&&d.r2_relative_lock&&!s.g1_retained_estimate;
  if(m.valid&&s.following){
-  const bool relayed=s.rc7_bound&&s.joined_peer&&s.joined_boot&&(s.rc7_depth==1||s.rc7_depth==2);
-  m.source=relayed?(s.rc7_depth==1?Source::Rc1:Source::Rc2):s.rc7_bound?Source::None:Source::Ble;
+  constexpr Source depths[]={Source::None,Source::Rc1,Source::Rc2,Source::Rc3,Source::Rc4};
+  if(!s.rc7_bound)m.source=Source::Ble;
+  else if(s.joined_peer&&s.joined_boot&&s.rc7_depth<std::size(depths))m.source=depths[s.rc7_depth];
  }
  m.rms_ns=m.valid&&s.following?d.rms_ns:UINT32_MAX;
  // The dashboard's settled causal quality belongs to the active BLE model.

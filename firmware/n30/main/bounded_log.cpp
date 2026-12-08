@@ -120,6 +120,10 @@ void output(void*){
       if(written<=0){if(written<0){portENTER_CRITICAL(&log_mux);increment(stats.write_errors);portEXIT_CRITICAL(&log_mux);}break;}
       line_offset+=size_t(written);portENTER_CRITICAL(&log_mux);add(stats.transmitted,unsigned(written));portEXIT_CRITICAL(&log_mux);
     }
+    if(!frame_active&&line_offset==current_line.length){
+      portENTER_CRITICAL(&log_mux);const bool queued=frames.count||lines.count;portEXIT_CRITICAL(&log_mux);
+      if(!queued){ulTaskNotifyTake(pdTRUE,portMAX_DELAY);continue;}
+    }
     vTaskDelay(pdMS_TO_TICKS(1));
   }
 }
@@ -146,7 +150,9 @@ bool frame_submit(const ConsoleFrame& f){
   portENTER_CRITICAL(&log_mux);
   const bool accepted=!f.failed&&f.rows==ConsoleResponseRows+1&&now_us()<f.deadline_us&&frames.push(f);
   if(!accepted)frame_drop();
-  portEXIT_CRITICAL(&log_mux);return accepted;
+  portEXIT_CRITICAL(&log_mux);
+  if(accepted&&log_task)xTaskNotifyGive(log_task);
+  return accepted;
 }
 static bool capture_admit(uint64_t id,uint32_t duration,uint32_t maximum,bool tx=false){
   const auto now=now_us();portENTER_CRITICAL(&log_mux);
@@ -160,6 +166,15 @@ static bool capture_admit(uint64_t id,uint32_t duration,uint32_t maximum,bool tx
 }
 bool capture_begin(uint64_t id,uint32_t duration){return capture_admit(id,duration,10000);}
 bool n30_capture_tx_begin(uint64_t id,uint32_t duration){return capture_admit(id,duration,10000,true);}
+#if defined(PTOB_N30_CARRIER_TX) || defined(PTOB_N30_CARRIER_RX)
+bool n30_carrier_capture_active(){
+  const auto now=now_us();
+  portENTER_CRITICAL(&log_mux);
+  const bool active=tx_mode && stats.capture_active && now<stats.capture_deadline_us;
+  portEXIT_CRITICAL(&log_mux);
+  return active;
+}
+#endif
 N30TxCaptureStatus n30_capture_tx_status(){portENTER_CRITICAL(&log_mux);const N30TxCaptureStatus s{tx_mode,tx_filtered};portEXIT_CRITICAL(&log_mux);return s;}
 bool capture_rolling_begin(uint64_t id,uint32_t duration){return duration>=10000&&capture_admit(id,duration,600000);}
 void capture_stop(){portENTER_CRITICAL(&log_mux);stats.capture_active=false;portEXIT_CRITICAL(&log_mux);}
@@ -172,7 +187,9 @@ static int finish_log(Line& line,uint64_t begin,bool tx,uint64_t generation,uint
   else if(!(accepted=lines.push(line))){line_drop();}
   stats.peak=lines.peak;const uint64_t work=now_us()-begin;add(stats.enqueue_work_us,work);
   if(work>stats.enqueue_max_us)stats.enqueue_max_us=work>UINT32_MAX?UINT32_MAX:uint32_t(work);
-  portEXIT_CRITICAL(&log_mux);return accepted?int(line.length):0;
+  portEXIT_CRITICAL(&log_mux);
+  if(accepted&&log_task)xTaskNotifyGive(log_task);
+  return accepted?int(line.length):0;
 }
 static int filtered_log(uint64_t generation,uint64_t id){
   portENTER_CRITICAL(&log_mux);
@@ -207,10 +224,14 @@ static __attribute__((noinline)) int logv_impl(const char* format,va_list args,b
   bool truncated=wanted>=int(sizeof(line.bytes)-unsigned(prefix));
   if(tx&&!truncated){
     const char* record=line.bytes+prefix;
+#if defined(PTOB_N30_CARRIER_TX) || defined(PTOB_N30_CARRIER_RX)
+    if(std::strncmp(record,"N30_CARRIER ",12))return filtered_log(generation,id);
+#else
     constexpr char estimate[]="W12_G1_TX_EST ",path[]="W12_G1_TX_PATH ";
     if(std::strncmp(record,estimate,sizeof(estimate)-1)&&std::strncmp(record,path,sizeof(path)-1)){
       return filtered_log(generation,id);
     }
+#endif
   }
   if(!truncated){line.length=uint16_t(unsigned(prefix)+unsigned(wanted));
     // A normal record occupies one line. Embedded newlines/terminal bytes do

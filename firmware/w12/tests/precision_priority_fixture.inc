@@ -62,6 +62,86 @@ void relay_permission_gap_case(const std::string& which,uint64_t until){
   v12::parent_selection.bind(777,877,5,fake_now,true);
   v12::parent_selection.tick(fake_now,true,false);
   const auto progress=relay.progress_at,lease=relay.lease_until;
+#if (defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)) && !defined(PTOB_TWATCH)
+  if(which.starts_with("relay-pinned-")){
+    v12::parent_selection.target(777,true);
+    v12::sync_capture_epoch=7;
+    v12::Periodic heard{};heard.identity=777;heard.signal_epoch=7;heard.length=190;
+#ifdef PTOB_N30
+    heard.rssi=-60;
+#endif
+    const auto publish=[&](uint32_t publication,uint32_t epoch,bool corrupt){
+      rc7_packet p{};p.origin={501,601,2,fake_now*1000-1000000000,fake_now*1000+650000000,
+                               INT64_C(1700000000000000000),62500000,0,0};
+      p.sender=777;p.boot=877;p.train=p.epoch=5;p.publication=publication;
+      p.depth=relay.receiver.path.depth;p.slot=relay.receiver.path.node[p.depth].slot;
+      assert(!rc7_origin_sign(p.proof,&p.origin,&v12::provision.group));
+      assert(!rc7_encode(heard.bytes,&p,&relay.receiver.path,&v12::provision.group));
+      heard.at=fake_now;heard.signal_epoch=epoch;if(corrupt)heard.bytes[189]^=1;
+      assert(v12::periodic.push(heard));v12::periodic_poll(fake_now);
+    };
+#ifdef PTOB_N30_DEFERRED_FOLLOWUPS
+    if(which=="relay-pinned-repeated-bank"){
+      relay.receiver.clock.admission.publication_floor=7;
+      publish(8,7,false);
+      const auto original=heard;
+      const auto repeat=[&](uint32_t epoch,bool corrupt){
+        auto row=original;row.at=fake_now;row.signal_epoch=epoch;
+        if(corrupt)row.bytes[189]^=1;
+        assert(v12::periodic.push(row));v12::periodic_poll(fake_now);
+      };
+      // Bound observed on N3-2 between a recent corrected input and scope loss.
+      fake_now=progress+7959107;
+      repeat(6,false);repeat(7,true);
+      assert(!v12::relay_acquisition_reserved(fake_now));
+      repeat(7,false);
+      assert(relay.report.last(7)==progress && relay.progress_at==progress);
+      assert(v12::relay_acquisition_reserved(fake_now) && !v12::following(fake_now));
+      v12::active_poll(fake_now);
+      assert(v12::synced && v12::rc_bound() && relay.lease_until==lease && v12::anchor.until==until);
+      fake_now=progress+v12::BleAcquisitionPolicy::StallUs;
+      repeat(7,false);
+      assert(!v12::relay_acquisition_reserved(fake_now) && !v12::pinned_stream_listening(fake_now));
+      assert(!v12::following(fake_now));
+      return;
+    }
+#endif
+    relay.receiver.clock.admission.publication_floor=7;
+    publish(8,7,false);assert(relay.report.last(7)==progress);
+    v12::ble_acquisition_poll(fake_now);
+    fake_now=progress+16000000;
+    publish(7,7,false);publish(9,6,false);publish(10,7,true);
+    assert(relay.report.last(7)==progress&&!v12::pinned_stream_listening(fake_now));
+    publish(10,7,false);assert(relay.report.last(7)==fake_now);
+    assert(v12::pinned_stream_listening(fake_now)&&!v12::following(fake_now));
+    assert(!v12::admission_due(fake_now,false));
+    v12::ble_acquisition_poll(fake_now);
+    assert(!v12::parent_diagnostic.pending());
+    v12::active_poll(fake_now);
+    assert(v12::synced&&v12::rc_bound()&&!v12::peer.connecting&&relay.lease_until==lease&&v12::anchor.until==until);
+    if(which.ends_with("silence")){
+      fake_now+=v12::Rc7Client::PeriodicSilenceUs;
+      publish(10,7,false); // Duplicate cannot restart freshness.
+    }else if(which.ends_with("epoch")){++v12::sync_capture_epoch;}
+    else if(which=="relay-pinned-lease"){relay.lease_until=fake_now;}
+    else if(which.ends_with("replay")){v12::anchor.context_until=fake_now;}
+    else if(which.ends_with("renew")){relay.renew_at=fake_now;assert(v12::admission_due(fake_now,false));return;}
+    else if(which.ends_with("auto")){v12::parent_selection.target(0,false);}
+    else if(which.ends_with("live-lease")){
+      fake_now=progress+60000000;
+      relay.lease_until=v12::anchor.context_until=fake_now+10000000;
+      v12::anchor.uncertainty=1000;assert(v12::anchor.valid(fake_now));
+      publish(11,7,false);
+      v12::ble_acquisition_poll(fake_now);
+      assert(v12::pinned_stream_listening(fake_now)&&!v12::parent_diagnostic.pending());
+      assert(!v12::following(fake_now)&&v12::anchor.until==until);
+      fake_now=relay.lease_until;
+      relay.report.observe(fake_now,7,12);
+    }
+    assert(!v12::pinned_stream_listening(fake_now)&&!v12::following(fake_now));
+    return;
+  }
+#endif
   fake_now=until+v12::G1Anchor::RebootstrapGapUs;
   if(which.find("-unmapped-")!=std::string::npos){
 #ifdef PTOB_N30
@@ -282,7 +362,9 @@ int main(int argc,char** argv){
   reply.sender_boot=601;reply.receiver_boot=44;reply.client_nonce=77;reply.server_nonce=88;reply.sequence=2;
   reply.created_us=fake_now-age;reply.echo_us=x.proof_at;std::strcpy(reply.name,"Fixture");
   v12::Incoming row{};row.at=fake_now-age;row.incarnation=v12::peer.incarnation;
-  assert(!r2_group_join_encode(row.bytes,&reply,&v12::provision.group));assert(v12::incoming.push(row));v12::receive_join(fake_now);
+  assert(!r2_group_join_encode(row.bytes,&reply,&v12::provision.group));assert(v12::incoming.push(row));
+  // Simulate delivery while an earlier control-plane call is yielding.
+  v12::receive_join(which=="control-delayed"?row.at-1:row.at);
   assert(v12::join_accepts==(which=="control-delayed"?1u:0u));
   assert(v12::anchor.until==until&&v12::anchor.deadline()==deadline&&!v12::fault);
  }else if(which=="precision-delayed"){

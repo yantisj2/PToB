@@ -43,13 +43,13 @@ inline int g1_render_tx_estimate(char* out,unsigned capacity,const Report& r){
     " bt=%" PRIu64 "/%" PRIu64 " tx_ns=%" PRIu64 " seen20=%" PRIu64
     " map20=%" PRIu64 " map_ns=%" PRId64 " phase_ns=%" PRId64 " rate_mppb=%" PRId32 " rate_known=%u"
     " original20=%" PRIu64 " queued20=%" PRIu64 " source_ns=%" PRIu64 "/%" PRIu64
-    " age_us=%" PRIu64 " reference=%s actual=0 bound=UNKNOWN\n",
+    " age_us=%" PRIu64 " postqueue=%u reference=%s actual=0 bound=UNKNOWN\n",
     r.callback_us,g1_diag_le(r.bytes+44,8),g1_diag_le(r.bytes+52,8),g1_diag_le(r.bytes+60,8),g1_diag_le(r.bytes+68,8),g1_diag_le(r.bytes+20,4),
     g1_diag_le(r.bytes+12,4),g1_diag_le(r.bytes+16,4),g1_diag_le(r.bytes+8,4),g1_diag_le(r.bytes+4,2),unsigned(r.bytes[2]),
     g1_diag_le(r.bytes+76,8),g1_diag_le(r.bytes+84,8),g1_diag_le(r.bytes+92,8),g1_diag_le(r.bytes+100,8),
     g1_diag_le(r.bytes+32,4),g1_diag_le(r.bytes+36,4),g1_diag_le(r.bytes+108,8),g1_diag_le(r.bytes+116,8),
     g1_diag_le(r.bytes+124,8),int64_t(g1_diag_le(r.bytes+132,8)),int64_t(g1_diag_le(r.bytes+140,8)),int32_t(g1_diag_le(r.bytes+180,4)),unsigned(r.bytes[6]),
-    g1_diag_le(r.bytes+148,8),g1_diag_le(r.bytes+156,8),g1_diag_le(r.bytes+164,8),g1_diag_le(r.bytes+172,8),g1_diag_le(r.bytes+24,4),r.bytes[1]==2?"PROGRAMMED_HALF_SLOT_MEAN4":"PROGRAMMED_HALF_SLOT");
+    g1_diag_le(r.bytes+148,8),g1_diag_le(r.bytes+156,8),g1_diag_le(r.bytes+164,8),g1_diag_le(r.bytes+172,8),g1_diag_le(r.bytes+24,4),unsigned(r.bytes[7]),r.bytes[1]==2?"PROGRAMMED_HALF_SLOT_MEAN4":"PROGRAMMED_HALF_SLOT");
 }
 
 // Same tuple as W12_G1_TX_EST. V2 exposes the nominal1M ADDRESS endpoint and

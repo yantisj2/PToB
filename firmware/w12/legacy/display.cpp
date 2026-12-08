@@ -31,6 +31,10 @@ uint8_t fb[1024]{};
 uint8_t displayed_fb[1024]{};
 bool framebuffer_valid=false;
 uint32_t display_errors=0;
+constexpr uint8_t NormalContrast=0x60;
+#ifdef PTOB_W12_PORTRAIT
+int applied_contrast=-1;
+#endif
 #endif
 uint8_t indicator_mask=0xff;
 // Native landscape coordinates: the first 16 rows emit green, the remaining
@@ -174,6 +178,9 @@ const char* mesh_role(uint8_t role){
 int64_t shown_clock(const DisplayState& s){
  int64_t shown=int64_t(s.utc)*1000000;
 #ifdef R2_TZ_WIRE
+#ifdef PTOB_W12_PORTRAIT
+ if(r2_tz_valid(s.portrait_zone)){v12::local_zone(s.portrait_zone,shown,shown);return shown/1000000;}
+#endif
  if(s.timing_source!=DisplayState::Lora&&s.timing_source!=DisplayState::Rc9)
   (void)v12::clock_zone(s.tz,s.tz_until_us,s.tz_sampled_us,int64_t(s.utc)*1000000,shown);
 #endif
@@ -182,6 +189,9 @@ int64_t shown_clock(const DisplayState& s){
 [[maybe_unused]] const char* shown_zone(const DisplayState& s){
 #ifdef R2_TZ_WIRE
  int64_t shown=0;
+#ifdef PTOB_W12_PORTRAIT
+ if(r2_tz_valid(s.portrait_zone))return v12::local_zone(s.portrait_zone,int64_t(s.utc)*1000000,shown);
+#endif
  if(s.timing_source!=DisplayState::Lora&&s.timing_source!=DisplayState::Rc9)
   return v12::clock_zone(s.tz,s.tz_until_us,s.tz_sampled_us,int64_t(s.utc)*1000000,shown);
 #endif
@@ -770,10 +780,13 @@ bool display_init(){
  if(!init_i2c())return false;
  std::printf("W12_DISPLAY interface=i2c scan=FAST clock=f0 bus_hz=400000 redraw_ms=500\n");
  const uint8_t init[]={0xae,0xd5,DisplayTiming::clock(DisplayTiming::Fast),0xa8,0x3f,0xd3,0,0x40,0x8d,0x14,
-     0x20,0x02,0xa1,0xc8,0xda,0x12,0x81,0x60,0xd9,0xf1,0xdb,0x40,0xa4,0xa6,0x2e,0xaf};
+     0x20,0x02,0xa1,0xc8,0xda,0x12,0x81,NormalContrast,0xd9,0xf1,0xdb,0x40,0xa4,0xa6,0x2e,0xaf};
  for(uint8_t c:init)if(!command(c)){
   std::printf("W12_DISPLAY command=%02x failed\n",c);return false;
  }
+#ifdef PTOB_W12_PORTRAIT
+ applied_contrast=NormalContrast;
+#endif
  return true;
 }
 
@@ -878,10 +891,26 @@ void page_w12_lora(const DisplayState& s){
  }else text(2,55,s.lora_ui_phase==w12::LoRaUiPhase::Blocked||s.lora_ui_phase==w12::LoRaUiPhase::Fault?"WAIT FOR RECOVERY":"HOLD TO CHANGE RX");
 }
 #endif
+#ifdef PTOB_W12_PORTRAIT
+#include "portrait.inc"
+#endif
 void display_show(const DisplayState& s){
 #ifndef W12_DISPLAY_PREVIEW
  if(!oled)return;
+#ifdef PTOB_W12_PORTRAIT
+ const uint8_t contrast=s.saver_position>=0?NormalContrast/2:NormalContrast;
+ if(applied_contrast!=contrast){
+  const uint8_t packet[]={0,0x81,contrast};
+  if(i2c_master_transmit(oled,packet,sizeof(packet),100)!=ESP_OK){
+   applied_contrast=-1;framebuffer_valid=false;++display_errors;return;
+  }
+  applied_contrast=contrast;
+ }
 #endif
+#endif
+#ifdef PTOB_W12_PORTRAIT
+ portrait::render(s);
+#else
  std::memset(fb,0,sizeof(fb));
  header(s);
 #if defined(V12_R2_ENABLED) && V12_R2_ENABLED && V12_R2_CONFIG == 13
@@ -915,6 +944,7 @@ void display_show(const DisplayState& s){
   case display_pages::System:page_system(s);break;
   case display_pages::Gps:page_gps(s);break;
   default:if constexpr(g1_only)page_dashboard(s);else page_diagnostics(s);break;}
+#endif
 
 #ifndef W12_DISPLAY_PREVIEW
  if(!display_flush(fb,displayed_fb,framebuffer_valid,[](unsigned page,unsigned first,const uint8_t* data,unsigned n){
@@ -943,4 +973,14 @@ void display_update_indicators(bool pps,bool d1,bool d2){
  indicator_mask=next;
 }
 
+#endif
+
+#if defined(PTOB_W12_PORTRAIT) && !defined(W12_DISPLAY_PREVIEW)
+int display_packet_lamp_mask(){return oled&&framebuffer_valid?int(portrait::last_mask):-1;}
+void display_packet_lamps(uint8_t mask){
+ if(!oled)return;
+ if(!portrait::flush_lamps(mask,displayed_fb,framebuffer_valid,[](unsigned page,unsigned first,const uint8_t* bytes,unsigned count){
+  return command(uint8_t(0xb0+page))&&command(uint8_t(first&15))&&command(uint8_t(0x10+(first>>4)))&&send_data(bytes,count);
+ }))++display_errors;
+}
 #endif

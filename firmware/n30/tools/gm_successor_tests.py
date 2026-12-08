@@ -53,6 +53,10 @@ def main():
    run([out/'w12-receiver',case],'w12-'+case)
  else:
   for case in ('dual-coupled','handoff-join','handoff-clock-step','ble-off','permission-gap-parent','startup-unusable','startup-slow','startup-slow-expired','startup-slow-short','startup-slow-mac',*followups):run([out/'native',case],'native-'+case)
+  for reason in ('silence','epoch','lease','replay','renew','auto','live-lease'):
+   case='relay-pinned-'+reason;run([out/'native',case],'native-'+case)
+  run([cxx,'-std=c++20',*flags,*native_flags,'-DPTOB_N30_DEFERRED_FOLLOWUPS=1',out/'successor.cpp',*ui,*objects,'-o',out/'deferred-native'],'deferred-native-build')
+  run([out/'deferred-native','relay-pinned-repeated-bank'],'deferred-repeated-bank')
   for case in ('startup','stall','progress','busy','off','fault','absence','pin','relay-only','drain-failure'):
    run([out/'native','ble-acquisition-'+case],'native-ble-acquisition-'+case)
  (out/'receipt.json').write_text(json.dumps({'status':'PASS','checks':records,'native_source_sha256':sha(W12/'main/native_g1.cpp'),'policy_sha256':sha(W12/'main/g1_gm_successor.hpp'),'wire_revision':3,'target':'W12' if a.w12 else 'N30','hardware_access':False,'precision':'UNQUALIFIED'},indent=2)+'\n')

@@ -43,6 +43,7 @@ DMA_ATTR uint8_t tx[132]{},rx[132]{};
 mcpwm_cap_timer_handle_t cap_timer=nullptr;mcpwm_cap_channel_handle_t edge_channel=nullptr,map_channel=nullptr,current_channel=nullptr;
 TaskHandle_t task=nullptr;
 uint64_t ble_at=0,worker_published_us=0,last_map=0,map_pending=0,map_before=0,map_after=0,stop_at=0;
+uint64_t last_stack_sample_us=0;
 uint64_t hold_pending_id=0,hold_pending_us=0,hold_last_id=0;uint8_t hold_result=0;
 uint32_t cancel_serial=0,active_serial=0,core_generation=0,map_serial=0,map_expected=0,map_capture=0,request_serial=0,published_serial=0;
 uint32_t raw_capture=0,raw_generation=0,raw_serial=0;
@@ -298,8 +299,13 @@ void publish(){
  n30_rc8_snapshot_sample(&view,readable?sampled:available,available);
  // Worker-owned protocol state and hardware counters are merged outside the
  // short cross-core publication lock. Unknown uncertainty remains unknown.
+ // FreeRTOS retains the stack minimum for the task lifetime. Sampling it
+ // once a second avoids scanning the unused stack on each receive pass.
+ if(!last_stack_sample_us||available<last_stack_sample_us||available-last_stack_sample_us>=1000000){
+  hardware.stack_unused=uxTaskGetStackHighWaterMark(nullptr);last_stack_sample_us=available;
+ }
  view.requested=false;view.active=owned.enabled;view.fault=failed;view.mode=uint8_t(policy.mode());view.transition_remaining_ms=policy.remaining_ms(now());view.ble_locked=ble_lock_observed;
- view.rx_done=hardware.rx_done;view.crc_bad=hardware.crc_bad;view.malformed=hardware.malformed;view.spi_ok=hardware.spi_ok;view.spi_error=hardware.spi_error;view.invalid_capture=hardware.invalid_capture;view.capture_overflow=0;view.map_accepted=hardware.map_accepted;view.map_rejected=hardware.map_rejected;view.map_soft_refused=hardware.map_soft_refused;view.map_hard_reset=hardware.map_hard_reset;view.capture_bound_ns=hardware.capture_bound_ns;view.rssi_dbm=hardware.rssi_dbm;view.snr_quarter_db=hardware.snr_quarter_db;view.error=hardware.error;view.stage=hardware.stage;view.opcode=hardware.opcode;view.work_max_us=hardware.work_max_us;view.heartbeat_ms=uint32_t(now()/1000);view.stack_unused=uxTaskGetStackHighWaterMark(nullptr);
+ view.rx_done=hardware.rx_done;view.crc_bad=hardware.crc_bad;view.malformed=hardware.malformed;view.spi_ok=hardware.spi_ok;view.spi_error=hardware.spi_error;view.invalid_capture=hardware.invalid_capture;view.capture_overflow=0;view.map_accepted=hardware.map_accepted;view.map_rejected=hardware.map_rejected;view.map_soft_refused=hardware.map_soft_refused;view.map_hard_reset=hardware.map_hard_reset;view.capture_bound_ns=hardware.capture_bound_ns;view.rssi_dbm=hardware.rssi_dbm;view.snr_quarter_db=hardware.snr_quarter_db;view.error=hardware.error;view.stage=hardware.stage;view.opcode=hardware.opcode;view.work_max_us=hardware.work_max_us;view.heartbeat_ms=uint32_t(now()/1000);view.stack_unused=hardware.stack_unused;
  view.map_bracket_ns=hardware.map_bracket_ns;
  view.current_rc=current_failure.rc;view.current_reason=current_failure.reason;view.current_raw=current_failure.raw;view.current_prev_raw=current_failure.previous_raw;
  view.current_us=current_failure.sampled;view.current_prev_us=current_failure.previous_us;view.current_available_us=current_failure.available;view.current_epoch=current_failure.epoch;

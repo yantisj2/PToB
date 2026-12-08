@@ -10,7 +10,6 @@ static struct {bool authenticated;struct {uint64_t root_boot;uint32_t source_epo
 #define BT_DATA_MANUFACTURER_DATA 255
 struct bt_data {uint8_t type,data_len;const uint8_t *data;};
 static uint32_t k_uptime_get_32(void){return (uint32_t)(fake_now/1000);}
-static int bt_addr_le_cmp(const bt_addr_le_t *a,const bt_addr_le_t *b){return memcmp(a,b,sizeof *a);}
 #include "gm_role_under_test.h"
 static struct discovery announcement(uint64_t id,uint64_t boot,uint32_t sequence,uint64_t at){
  struct r2_role_record r={.sender=id,.root=id,.sender_boot=boot,.root_boot=boot,
@@ -21,14 +20,49 @@ static struct discovery announcement(uint64_t id,uint64_t boot,uint32_t sequence
  assert(!memcmp(d.data,wire+2,sizeof wire-2));return d;
 }
 int main(void){
+ /* A known-good relay is only a fallback when a verified GM stays in range,
+  * even in an image built with the RC1 tie-breaker. */
+ bind(true);prefer_rc1=true;sample(10,false);
+ uint64_t heard=fake_now;
+ seen(22,false,false,-65,heard);
+ struct discovery nearby=announcement(22,200,1,heard);
+ gm_role_observed(&nearby,heard);assert(!choose(heard));
+ nearby.role.received_ms=(uint32_t)(heard/1000)+1000;
+ gm_role_observed(&nearby,heard+1000000);
+ assert(!choose(heard+1000000)); /* A duplicate cannot meet the dwell. */
+ seen(22,false,false,-65,heard+1000000);
+ nearby=announcement(22,200,2,heard+1000000);
+ gm_role_observed(&nearby,fake_now);assert(choose(fake_now)==22);
+ bt_addr_le_t changed={{1}};
+ candidate_seen(&changed,22,false,false,false,-64,fake_now);
+ assert(!choose(fake_now)); /* A G1 update cannot move an authenticated hint. */
+ nearby=announcement(22,200,3,heard+2000000);nearby.address=changed;
+ gm_role_observed(&nearby,fake_now);assert(!choose(fake_now));
+ candidate_seen(&changed,22,false,false,false,-64,heard+3000000);
+ nearby=announcement(22,200,4,heard+3000000);nearby.address=changed;
+ gm_role_observed(&nearby,fake_now);assert(choose(fake_now)==22);
+ uint64_t tried=fake_now;
+ rc_gm_attempted(&gm_failover,(uint32_t)(tried/1000),false);
+ rc_stream_admission_failed(&stream_history,22,false,tried);
+ rc_stream_admission_failed(&stream_history,22,false,tried);
+ const unsigned after_s[]={59,60,61,118,119,120,121};
+ for(unsigned i=0;i<sizeof after_s/sizeof after_s[0];i++){
+  uint64_t at=tried+(uint64_t)after_s[i]*1000000;
+  candidate_seen(&changed,22,false,false,false,-30,at);
+  nearby=announcement(22,200,5+i,at);nearby.address=changed;
+  gm_role_observed(&nearby,at);assert(choose(at)==(after_s[i]>=120?22:0));
+ }
  /* A new serving GM beats a protected relay trial and its 10s collection. */
  bind(true);parent_admission=0;parent_synced=false;candidate_since=0;
  seen(22,false,false,-65,fake_now);struct discovery d=announcement(22,200,1,fake_now);
  gm_role_observed(&d,fake_now);assert(choose(fake_now)==22&&rc_gm_hint_fresh(&gm_failover,1000));
  assert(!upstream_usable&&!tracking); /* role reports grant no time */
- /* Even a healthy relay yields one direct authentication opportunity. */
- clear();parent_known=parent_relay=upstream_usable=true;routes.node[0].id=11;
- seen(22,false,false,-65,1000000);d=announcement(22,200,1,1000000);gm_role_observed(&d,1000000);assert(choose(1000000)==22);
+ /* A settled direct GM survives another serving hint and a brief output gap. */
+ bind(false);sample(10,false);assert(parent_locked&&upstream_usable);
+ seen(22,false,false,-25,fake_now);d=announcement(22,200,1,fake_now);
+ gm_role_observed(&d,fake_now);assert(!choose(fake_now));
+ upstream_usable=false;assert(!choose(fake_now));
+ parent_synced=false;assert(choose(fake_now)==22);
  /* No relays: an old HOT/non-root cooldown and failure history do not hide promotion. */
  bind(false);parent_admission=0;seen(11,false,false,-30,fake_now);candidate_nonroot(11,fake_now);
  rc_stream_admission_failed(&stream_history,11,false,fake_now);
@@ -68,6 +102,6 @@ int main(void){
  seen(11,false,false,-30,start);candidate_defer(11,start);
  seen(11,false,false,-30,start+4000000);assert(candidates[0].cooling);
  seen(11,false,false,-30,start+5000000);assert(!candidates[0].cooling);
- assert(sizeof(struct candidate)==32&&sizeof(struct rc_gm_failover)==40);
+ assert(sizeof(struct candidate)==32&&sizeof(struct rc_gm_failover)==48);
  puts("PASS signed active-GM ingress/endpoint/MAC/replay/age; immediate direct preference/protected relay/nonroot cooldown; one extra admission per60s; no timing authority; fixed RAM");
 }

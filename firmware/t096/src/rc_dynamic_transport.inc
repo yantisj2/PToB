@@ -43,7 +43,8 @@ struct lt_retired_connection {
 };
 static struct lt_retired_connection lt_retired[CONFIG_BT_MAX_CONN];
 static bool lt_retirement_error;
-static struct rc7_control lt_request, lt_incoming, lt_reply;
+/* One ACL owner exists at a time. Requests share storage across roles. */
+static struct rc7_control lt_request, lt_reply;
 static uint8_t lt_wire[RC_DYNAMIC_CONTROL_BYTES], lt_read_wire[RC_DYNAMIC_CONTROL_BYTES], lt_server_wire[RC_DYNAMIC_CONTROL_BYTES],
     gm_wire[R2_GROUP_JOIN_BYTES];
 static size_t lt_read_size;
@@ -247,6 +248,15 @@ static struct rc7_control capability(void) {
     c.publishing = downstream_ready(lt_now());
   }
   return c;
+}
+static int lt_decode_control(struct rc7_control *c, const uint8_t *wire,
+                             const struct rc7_path *scope) {
+#ifdef R2_TZ_WIRE
+  return rc7_control_decode_scoped_tz(c, wire, RC_DYNAMIC_CONTROL_BYTES, scope, &group);
+#else
+  (void)scope;
+  return rc7_control_decode(c, wire, RC_DYNAMIC_CONTROL_BYTES, &group);
+#endif
 }
 static void lt_publish_reply(const struct rc7_control *c) {
   uint8_t wire[RC_DYNAMIC_CONTROL_BYTES];
@@ -735,6 +745,8 @@ static void lt_apply_connected(struct bt_conn *conn, uint8_t error) {
     lt_reply_ready = lt_server_pending = false;
     lt_phase = LT_IDLE;
     struct rc7_control cap = capability();
+    /* Keep the offered path until the first request consumes the scope. */
+    lt_reply.path = cap.path;
     lt_publish_reply(&cap);
   } else {
     lt_handle = 0;
@@ -857,6 +869,16 @@ static void lt_apply_read(const struct rc7_control *c) {
            (unsigned long long)age_ns);
 #endif
     lt_deadline = 0;
+  } else if (lt_phase == LT_REPLY && c->type == RC7_CAPABILITY &&
+             c->sender == lt_request.target &&
+             c->sender_boot == lt_request.target_boot &&
+             c->next_challenge == lt_request.challenge && tick < lt_deadline &&
+             rc7_path_same(&c->path, &lt_request.path)) {
+    /* A relay can acknowledge the write before its owner publishes the reply.
+     * The same authenticated offer permits another read on this connection.
+     * Keep the original request timestamp and connection deadline. */
+    const uint64_t retry_ticks = UINT64_C(800000); /* 50 ms */
+    lt_next = lt_deadline - tick > retry_ticks ? tick + retry_ticks : lt_deadline;
   } else {
     ++lt_rejects;
     lt_deadline = 0;
@@ -933,7 +955,7 @@ static void lt_drain(void) {
       break;
     case LT_READ: {
       struct rc7_control c;
-      if (rc7_control_decode(&c, e.wire, RC_DYNAMIC_CONTROL_BYTES, &group)) {
+      if (lt_decode_control(&c, e.wire, &lt_request.path)) {
         ++lt_rejects;
         lt_deadline = 0;
         break;
@@ -945,16 +967,18 @@ static void lt_drain(void) {
       break;
     }
     case LT_SERVER_WRITE:
-      if (rc7_control_decode(&lt_incoming, e.wire, RC_DYNAMIC_CONTROL_BYTES, &group) ||
-          lt_incoming.type != RC7_REQUEST ||
-          lt_incoming.target != self_identity ||
-          lt_incoming.target_boot != local_boot ||
-          lt_incoming.challenge != lt_challenge || lt_server_pending ||
-          lt_reply_ready) {
+      if (!lt_server || lt_server_pending || lt_reply_ready ||
+          lt_decode_control(&lt_request, e.wire, &lt_reply.path) ||
+          lt_request.type != RC7_REQUEST ||
+          lt_request.target != self_identity ||
+          lt_request.target_boot != local_boot ||
+          lt_request.challenge != lt_challenge) {
         ++lt_rejects;
         break;
       }
       r2_ble_note_lamp(R2_LAMP_RC7,false,mono_us());
+      /* Client request timestamp and server wait ceiling belong to distinct ACL roles. */
+      lt_request_at = lt_now() + RC_ADMISSION_REPLY_WAIT_TICKS;
       lt_server_pending = true;
       break;
     default:
@@ -1114,8 +1138,14 @@ static void lt_poll(uint64_t tick, bool window) {
     }
     if (lt_server) {
       if (lt_server_pending) {
+        struct rc7_control *r = &lt_request;
+        bool have_path = make_publication_path();
+        bool same_path = have_path && rc7_path_same(&publication_path, &r->path);
+        bool ready = downstream_ready(tick);
+        if (!ready && running && same_path &&
+            rc_admission_reply_wait(tick, lt_request_at, lt_deadline))
+          return;
         lt_server_pending = false;
-        struct rc7_control *r = &lt_incoming;
         if (!rc5_demand_begin(&lt_demand, local_boot, r->sender_boot,
                               r->challenge, tick / 16) ||
             !rc5_demand_accept(&lt_demand, local_boot, r->sender_boot,
@@ -1143,11 +1173,13 @@ static void lt_poll(uint64_t tick, bool window) {
                                         .sequence = r->sequence,
                                         .lease_us = r->lease_us,
                                         .next_challenge = lt_challenge};
-        if (make_publication_path())
+        if (have_path &&
+            ((publication_path.depth <= RC7_LEGACY_DEPTH && r->path.depth <= RC7_LEGACY_DEPTH) ||
+             same_path))
           lt_reply.path = publication_path;
         struct rc5_stamp held;
-        if (!slot_state.scanning &&
-            !slot_move_pending && downstream_ready(tick) &&
+        if (!rc7_path_empty(&lt_reply.path) && !slot_state.scanning &&
+            !slot_move_pending && ready &&
             rc5_clock_capture(&local_clock, &timing, tick, &held)) {
           uint64_t spread = 1000000 + (uint64_t)held.age_us * 300 / 1000;
           if (held.ns <= UINT64_MAX - spread &&

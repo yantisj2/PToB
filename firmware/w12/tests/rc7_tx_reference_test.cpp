@@ -12,16 +12,28 @@ static G1ClockPrediction model(){return {20000000,1000000000,0,0,Origin.utc_offs
 // Full publisher/codec/matched receiver path. The synthetic receiver records
 // ADDRESS40us after programmed packet start. No RF delay or UTC claim follows.
 static void path(uint64_t self,int32_t legacy_total=0,unsigned parent_depth=0){
-  auto parent=root();if(parent_depth){parent.depth=1;parent.node[1]={50,60,1,1,1,1};}
+  auto parent=root();parent.depth=parent_depth;
+  for(uint8_t i=1;i<=parent.depth;++i)
+    parent.node[i]={uint64_t(49+i),uint64_t(59+i),1,1,i,1};
   Rc7ProvisionalPath profile{legacy_total?1u:0u,self,11,22,9,legacy_total};
   Rc7RelayEstimate publisher;const auto m=model();
   assert(publisher.input(parent,Origin,nullptr,m,20000000,1,20000100,0,self,200,Group,profile,true));
   uint8_t a[190];assert(publisher.packet(a,20400000,Group));
+  assert(a[96]==parent_depth+1);
+  tx_estimate::BankPool banks;
+  assert(banks.prepare(a,sizeof a));
+  assert(banks.pin(banks.prepared));
+  uint8_t unsupported[190];std::memcpy(unsupported,a,sizeof unsupported);
+  unsupported[96]=RC7_MAX_DEPTH+1;
+  assert(!tx_estimate::validate(unsupported,sizeof unsupported));
+  unsupported[96]=a[96];unsupported[97]=RC7_RELAY_PHASES+1;
+  assert(!tx_estimate::validate(unsupported,sizeof unsupported));
   assert(publisher.selected(a,1,12,20400000,20400800,Group));
   const auto cap=publisher.capability(self,200,7,true);Rc7Client client;
   assert(client.make_request(cap,300,400,5,1020040,false));rc7_control response{};
   assert(publisher.response(response,client.request,8,20400800));assert(client.bind(response,1020040,20400800));
   uint8_t b[190];assert(publisher.packet(b,21600000,Group));rc7_packet packet{};
+  assert(banks.prepare(b,sizeof b));
   assert(!rc7_decode(&packet,b,190,&publisher.path,&Group));
   periodic_rx::Stamp stamp{};stamp.actual=stamp.association_observed=true;stamp.epoch=1;stamp.sequence=1;
   stamp.tick20=stamp.available20=21600800;stamp.map_enclosure_ns=100;stamp.event=2;stamp.channel=13;
@@ -44,6 +56,8 @@ int main(){
   // Identity, alias and GNSS configuration never select a different conversion.
   for(uint64_t self:{100u,101u,102u,103u})for(int32_t offset:{0,47000,-47000,40000})path(self,offset);
   path(104,47000,1); // RC2 normalizes its own TX, never re-applies the RC1 profile.
+  path(105,47000,2); // RC3 must also be accepted by the native TX banks.
+  path(106,47000,3); // RC4 wraps to an existing phase with the same bytes.
 #ifndef REFERENCE_LEGACY_NEGATIVE
   Rc7TxReference::Projection p;
   for(double rate:{-50000.0,-10000.0,0.0,10000.0,50000.0})for(int64_t phase:{-50000,-1000,0,1000,50000}){
@@ -94,5 +108,5 @@ int main(){
     assert(!r.sent[0].publication);
   }
 #endif
-  std::puts("PASS shared W12 nominal1M ADDRESS reference: four identities, default/legacy totals, RC2, physical-address receiver mapping, slope, source/age/PHY refusal, wrap/overflow; RF UNKNOWN");
+  std::puts("PASS W12 TX banks and nominal1M ADDRESS reference through RC4; identity, source/age/PHY refusal, wrap/overflow; RF UNKNOWN");
 }

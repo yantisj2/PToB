@@ -14,7 +14,7 @@ struct r2_relay_status {
  uint32_t source_epoch,upstream_train,upstream_publication,train,map_generation,accepted,tx_corrections,rejected,duplicates;
  uint32_t host_notifications;
  uint64_t recovery_lost_at,recovery_until;
- bool recovery_grace_active,held_time,holdover_bound_known;
+ bool recovery_grace_active,held_time,holdover_bound_known,deep_hold;
  uint32_t capture_completed,capture_invalid,capture_overflow,flushed,cost_refusals,retries;
  uint32_t update_age_ms,source_age_ms,stale_tx;
  uint64_t start_delay_ticks,publish_ticks,discipline_gap_max_ticks;

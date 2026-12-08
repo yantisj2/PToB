@@ -20,7 +20,13 @@ int main(int argc,char** argv){
  assert(argc==2);const bool wrap=!std::strcmp(argv[1],"wrap"),stale=!std::strcmp(argv[1],"stale");
  if(wrap)fake_raw=UINT32_MAX-500;
  assert(n30_fine_backend_start(2,PTOB_N30_FINE_FACTORY,fake_now));const auto origin=first_raw32;uint64_t tick=0;
- if(stale){
+ if(!std::strcmp(argv[1],"tx-timeout")){
+  uint64_t lo=0,hi=0;uint32_t slots=0,half_us=0;
+  const auto reads=current_reads,failures=timeouts;
+  assert(!n30_fine_backend_tx_bracket(&lo,&hi,&slots,&half_us,[](uint32_t*,uint32_t*){fake_complete=false;}));
+  assert(!lo&&!hi&&!slots&&!half_us&&contained&&!active&&error==-1);
+  assert(current_reads==reads+1&&timeouts==failures+1);
+ }else if(stale){
   fake_now+=300000;fake_raw+=300000*80;fake_radio_capture[0]=origin;fake_device.int_raw.val|=1u<<27;
   assert(!n30_fine_backend_current(&tick)&&contained&&error==-26&&!active);
  }else{

@@ -15,24 +15,38 @@ bool fake_isr=false;
 #define xPortInIsrContext() fake_isr
 #define V12_R2_ENABLED 1
 uint64_t fake_now=1000;unsigned turns=0,stop_after=0;bool reader=true;
+constexpr int pdTRUE=1;
+constexpr unsigned portMAX_DELAY=UINT32_MAX;
+unsigned notifications=0,idle_waits=0;
+void (*before_idle_wait)()=nullptr;
 std::string wire;struct Stop{};
 int64_t read_clock(){return int64_t(fake_now);}
 #define FAKE_ESP_TIMER_READ read_clock
 int uart_tx_chars(int port,const char* p,uint32_t n){assert(port==0);if(!reader)return 0;wire.append(p,n);return int(n);}
 int uart_wait_tx_done(int port,unsigned timeout){assert(port==0&&timeout==0);return reader?0:-1;}
 void vTaskDelay(unsigned n){fake_now+=uint64_t(n)*1000;if(++turns>=stop_after)throw Stop{};}
+void xTaskNotifyGive(TaskHandle_t task){assert(task==reinterpret_cast<void*>(1));++notifications;}
+unsigned ulTaskNotifyTake(int clear,unsigned timeout){
+ assert(clear==pdTRUE&&timeout==portMAX_DELAY);++idle_waits;
+ if(before_idle_wait){const auto action=before_idle_wait;before_idle_wait=nullptr;action();}
+ const auto pending=notifications;notifications=0;vTaskDelay(!pending);return pending;
+}
 #include "../main/bounded_log.cpp"
 #undef xPortInIsrContext
 #include "surface_trace_actual.inc"
 int invoke_logv(const char* format,...){va_list args;va_start(args,format);const int n=v12::logv(format,args);va_end(args);return n;}
 void run(unsigned n){turns=0;stop_after=n;try{v12::output(nullptr);}catch(const Stop&){}assert(turns==n);}
-void clear(){fake_isr=false;fake_now=1000;wire.clear();reader=true;v12::stats={};v12::frames={};v12::lines={};v12::current_frame={};v12::current_line={};v12::tx_mode=false;v12::tx_filtered=0;v12::capture_generation=0;v12::live_next_us=0;}
+void clear(){fake_isr=false;fake_now=1000;wire.clear();reader=true;notifications=idle_waits=0;before_idle_wait=nullptr;v12::log_task=reinterpret_cast<void*>(1);v12::stats={};v12::frames={};v12::lines={};v12::current_frame={};v12::current_line={};v12::tx_mode=false;v12::tx_filtered=0;v12::capture_generation=0;v12::live_next_us=0;}
 void make(v12::ConsoleFrame& f,unsigned rows){
  v12::frame_begin(f,1,2,fake_now,"02:00:00:00:30:01",3,"source","build");
  for(unsigned i=0;i<rows;i++)f.format(i==9?"N30_UI profile=RC GPS=ABSENT page=0\n":"ROW_%u value=0\n",i);
 }
 int main(int argc,char** argv){
  static v12::ConsoleFrame f;
+ // Queue a priority frame between the idle check and the actual wait. Its
+ // pending notification must let the worker restart without the timeout.
+ clear();make(f,10);before_idle_wait=+[]{assert(v12::frame_submit(f));};
+ run(100);assert(wire.find("W12_V12_END")!=std::string::npos&&idle_waits>0&&notifications==0);
  clear();assert(v12::capture_begin(7,1000));
  for(unsigned i=0;i<v12::ObserverLineSlots;i++)assert(v12::logf("queue %u\n",i)>0);
  assert(v12::logf("overflow\n")==0&&v12::stats.dropped==1);
@@ -56,7 +70,8 @@ int main(int argc,char** argv){
  assert(v12::log_status().frame_drops==0);
  for(unsigned rows:{8u,9u,11u}){clear();make(f,rows);assert(!v12::frame_submit(f));run(100);assert(wire.empty()&&v12::log_status().frame_drops==1);}
  clear();make(f,10);fake_now+=1500000;assert(!v12::frame_submit(f));assert(wire.empty());
- clear();make(f,10);assert(v12::frame_submit(f));reader=false;run(1600);assert(wire.empty()&&v12::log_status().frame_drops==1);
+ clear();make(f,10);assert(v12::frame_submit(f));reader=false;run(1600);
+ assert(wire.empty()&&v12::log_status().frame_drops==1&&idle_waits>0&&idle_waits<110);
  clear();make(f,10);std::string huge(v12::ConsoleFrameBytes,'X');assert(!f.format("%s",huge.c_str()));assert(!v12::frame_submit(f));
  // Default capture output remains the original byte envelope.
  clear();assert(v12::capture_begin(9,1000));assert(v12::logf("ordinary record\n")>0);run(20);

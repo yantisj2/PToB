@@ -36,19 +36,19 @@ static void *lt_adv;static struct bt_conn *lt_conn;enum {LT_IDLE,LT_CONNECT,LT_M
 static bool parent_known;static unsigned parent_index;
 static struct {struct {uint64_t id;bool transmitter;} node[2];} routes;
 static unsigned node;
-struct rc7_control {uint64_t target,target_boot,challenge;unsigned type;};
+struct rc7_path { int unused; };
+struct rc7_control {uint64_t target,target_boot,challenge;unsigned type;struct rc7_path path;};
 enum {RC_DYNAMIC_CONTROL_BYTES=216,RC7_REQUEST=1};
-static struct rc7_control lt_incoming;
+static struct rc7_control lt_request, lt_reply;
 static uint64_t self_identity,local_boot;
-static int group;
 static unsigned join_events;
 static uint8_t gm_wire[2]; /* Only the completed JOIN header is read here. */
 void r2_ble_note_lamp(enum r2_ble_lamp kind,bool tx,uint64_t at){
  (void)kind;(void)tx;(void)at;
 }
-static int rc7_control_decode(struct rc7_control *out,const uint8_t *wire,
-                             unsigned len,const int *g){
- (void)out;(void)wire;(void)len;(void)g;assert(false);return -EINVAL;
+static int lt_decode_control(struct rc7_control *out,const uint8_t *wire,
+                             const struct rc7_path *scope){
+ (void)out;(void)wire;(void)scope;assert(false);return -EINVAL;
 }
 static void lt_apply_read(const struct rc7_control *c){(void)c;assert(false);}
 static void gm_apply(const uint8_t *wire){(void)wire;++join_events;}

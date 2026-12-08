@@ -39,6 +39,7 @@ v12::rc9::Control read9(){os_mbuf b;ble_gatt_access_ctxt c{};c.op=BLE_GATT_ACCES
 void write9(const v12::rc9::Control& q){os_mbuf b;b.bytes.resize(212);assert(v12::rc9::encode_control(b.bytes.data(),q,v12::provision.group));
  ble_gatt_access_ctxt c{};c.om=&b;assert(!v12::relay_access(33,0,&c,rc9_arg()));v12::relay_poll(fake_now,false);}
 int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
+ if(which=="client-relay-only-scan"){client_case(false,"relay-only-scan");return 0;}
  if(which=="client-terminate-ack"){client_case(false,"terminate-ack");return 0;}
  if(which=="client-cache-fence"){client_case(false,"cache-fence");return 0;}
  if(which=="client-pending-relay-return"){client_case(false,"pending-relay-return");return 0;}
@@ -49,6 +50,28 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
  }
  const auto* mac=v12::native_device_binding()->factory;assert(v12::r2_init(44,mac)&&v12::r2_host_init()&&v12::r2_host_sync());
  step(8);assert(v12::client.running);
+#ifdef PTOB_N30_RC9_SERVER
+ if(which=="rc7-acquisition-budget"){
+  auto& rc=v12::rc_client;
+  rc.receiver.path.depth=1;rc.receiver.path.source_epoch=2;
+  rc.receiver.path.node[0]={501,601,3,2,0,0};
+  rc.receiver.path.node[1]={777,877,5,5,1,1};
+  rc.receiver.clock.bound=true;rc.utc_known=true;
+  rc.lease_until=fake_now+60000000;rc.progress_at=fake_now;
+  v12::joined_peer=v12::sync_identity=777;v12::joined_boot=877;
+  v12::member=v12::synced=true;v12::sync_handle=9;v12::sync_capture_epoch=7;
+  v12::anchor={true,501,601,1700000000000000,fake_now,fake_now,2,1,500,fake_now+10000000};
+  v12::parent_selection.bind(777,877,5,fake_now,true);
+  rc.report.observe(fake_now,7,1);
+  fixture_parent_locked=false;radio_live();
+  assert(v12::relay_acquisition_reserved(fake_now)&&!v12::anchor.live(fake_now));
+  v12::relay_poll(fake_now,false);
+  assert(!v12::fault&&v12::relay_profile==7&&!pa_active&&!ext_active[1]);
+  fake_now+=v12::Rc7Client::PeriodicSilenceUs;radio_live();v12::relay_poll(fake_now,false);
+  assert(!v12::fault&&v12::relay_profile==9&&!pa_active&&ext_active[1]);
+  return 0;
+ }
+#endif
  if(which=="rc7-placement-while-lora-live"||which=="rc7-hold-while-lora-live"||which=="rc7-discovery-while-lora-live"||
     which=="rc2-ready-wait"||which=="rc2-ready-timeout"||which=="rc2-tx-stall"){
   const bool placement=which=="rc7-placement-while-lora-live";
@@ -129,17 +152,31 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
   }
   v12::sync_terminating=true;
   v12::relay_poll(fake_now,false);
+#ifdef PTOB_N30_RC9_SERVER
+  assert(!v12::fault&&v12::relay_profile==9&&!pa_active&&ext_active[1]&&!v12::relay_slots.scanning);
+#else
   assert(!v12::fault&&v12::relay_profile==9&&pa_active&&ext_active[1]&&!v12::relay_slots.scanning);
+#endif
   puts("PASS live LoRa preserves the RC7 owner through a gap and starts RC9 after BLE acquisition loss");
   return 0;
  }
  fixture_parent_locked=false;radio_live();v12::relay_poll(fake_now,false);
  std::fprintf(stderr,"state fault=%u profile=%u pa=%u adv=%u/%u selected=%u configured=%u stopping=%u api=%u rc=%d\n",v12::fault,v12::relay_profile,pa_active,ext_active[0],ext_active[1],v12::rc9_server_selected(fake_now),v12::relay_configured,v12::relay_stopping,unsigned(v12::first_error_api),v12::first_error_rc);
- assert(!v12::fault&&v12::relay_profile==9&&pa_active&&ext_active[0]&&ext_active[1]&&!v12::periodic_tx::tx_installed);
- assert(!v12::relay_flags(fake_now*20));v12::rc9::Time p;assert(v12::rc9::decode_time(p,pa_wire.data(),190,v12::provision.group)&&p.valid);
- assert(p.link_rms_ns==123&&p.root_boot==102&&p.emitter_boot==101&&p.edge_us==rc9_radio.edge_us&&p.until_us==rc9_radio.until_us);
- assert(p.utc_us==rc9_radio.utc_us&&!p.created_ns&&!p.expires_ns);
- const auto physical_until=p.until_us;
+ assert(!v12::fault&&v12::relay_profile==9&&ext_active[1]&&!v12::periodic_tx::tx_installed);
+ assert(!v12::relay_flags(fake_now*20));
+#ifdef PTOB_N30_RC9_SERVER
+ assert(!pa_active&&!ext_active[0]&&!v12::rc9_publication);
+ if(which=="idle-fallback"){
+  for(unsigned i=0;i<20;++i){
+   fake_now+=250000;radio_live();v12::relay_poll(fake_now,false);
+   assert(!v12::fault&&!pa_active&&!ext_active[0]&&ext_active[1]&&!v12::rc9_publication);
+  }
+  return 0;
+ }
+#else
+ assert(pa_active&&ext_active[0]);
+#endif
+ v12::rc9::Time p;
  if(which=="speculative"){
   v12::relay_poll(fake_now,true);assert(ext_active[1]&&v12::rc9_server_flags()==15&&!v12::fault);
   v12::relay_poll(fake_now,true,true);assert(!ext_active[1]&&v12::rc9_server_flags()==7&&!v12::fault);
@@ -166,17 +203,25 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
   server_disconnect();server_slow=false;fixture_parent_locked=true;
   v12::relay_poll(fake_now,false);
   assert(!v12::fault&&v12::relay_profile==7&&!v12::relay_stopping&&v12::relay_configured);
- }else if(which=="race"){
-  snapshot_race=true;fake_now+=300000;v12::relay_poll(fake_now,false);
-  assert(v12::rc9::decode_time(p,pa_wire.data(),190,v12::provision.group)&&p.valid&&p.sampled_us>=rc9_radio.sampled_us);
  }else{
   server_connect();os_mbuf old;ble_gatt_access_ctxt wrong{};wrong.op=BLE_GATT_ACCESS_OP_READ_CHR;wrong.om=&old;
   assert(v12::relay_access(33,0,&wrong,nullptr)==BLE_ATT_ERR_UNLIKELY&&old.bytes.empty());
   const auto cap=read9();v12::rc9::Client child;assert(child.make_request(cap,77,88,99,fake_now));write9(child.request);
-  const auto reply=read9();assert(child.bind(reply,fake_now));server_disconnect();v12::relay_poll(fake_now,false);
+  const auto reply=read9();assert(child.bind(reply,fake_now));
+#ifdef PTOB_N30_RC9_SERVER
+  assert(!reply.ready&&pa_active&&ext_active[0]);
+#endif
+  server_disconnect();v12::relay_poll(fake_now,false);
+  assert(v12::rc9::decode_time(p,pa_wire.data(),190,v12::provision.group)&&p.valid);
+  assert(p.link_rms_ns==123&&p.root_boot==102&&p.emitter_boot==101&&p.edge_us==rc9_radio.edge_us&&p.until_us==rc9_radio.until_us);
+  assert(p.utc_us==rc9_radio.utc_us&&!p.created_ns&&!p.expires_ns);
+  const auto physical_until=p.until_us;
   const auto lease=v12::rc9_server_demand_until();assert(lease==fake_now+v12::rc9::LeaseUs);
   assert(v12::rc9_server_clients(fake_now)==1&&v12::rc9_server_selected(fake_now));
-  if(which=="recover"){
+  if(which=="race"){
+   snapshot_race=true;fake_now+=300000;v12::relay_poll(fake_now,false);
+   assert(v12::rc9::decode_time(p,pa_wire.data(),190,v12::provision.group)&&p.valid&&p.sampled_us>=rc9_radio.sampled_us);
+  }else if(which=="recover"){
    // The request is queued before recovery but the actual worker observes a
    // qualified normal source before accepting it. Neither renewal nor a new
    // client may perpetually pin fallback after this point.

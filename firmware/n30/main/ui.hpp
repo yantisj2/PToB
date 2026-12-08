@@ -16,7 +16,11 @@ constexpr uint64_t MinimalAfterUs=900000000;
 constexpr uint64_t MenuHoldUs=2000000,MenuIdleUs=5000000;
 constexpr uint8_t NormalContrast=0x60,SaverContrast=NormalContrast/2;
 enum class State:uint8_t {Off,Search,Join,Acquire,Follow,Hold,Fault};
-enum class Source:uint8_t {None,Ble,Rc1,Rc2,LoRa,Rc9};
+enum class Source:uint8_t {None,Ble,Rc1,Rc2,LoRa,Rc9,Rc3,Rc4};
+constexpr bool ble_source(Source s){
+ return s==Source::Ble||s==Source::Rc1||s==Source::Rc2||s==Source::Rc3||s==Source::Rc4;
+}
+const char* source_name(Source source);
 enum class Action:uint8_t {None,ToggleRelayOnly,ToggleLoRa,PowerOff,ToggleBle};
 enum class MenuItem:uint8_t {Parent,Power,Ble,LoRa,Exit,Count};
 constexpr uint8_t MenuAll=(1u<<unsigned(MenuItem::Count))-1;
@@ -108,7 +112,7 @@ class BootSplash {
  static constexpr uint64_t DurationUs=1500000;
  bool active(const Model& m,uint64_t now){
   uint64_t utc=0;
-  const bool ble=m.source==Source::Ble||m.source==Source::Rc1||m.source==Source::Rc2;
+  const bool ble=ble_source(m.source);
   if((ble&&m.locked&&m.state==State::Follow&&time(m,now,utc)&&precision_current(m,now)&&m.precision.locked&&m.precision.rms_ns<1000)||
      (shown_&&(now<shown_at_||now-shown_at_>=DurationUs)))finished_=true;
   return !finished_;

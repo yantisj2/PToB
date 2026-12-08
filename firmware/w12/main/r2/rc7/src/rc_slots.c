@@ -104,14 +104,27 @@ bool rc_slots_finish(struct rc_slots *s, uint64_t now, uint32_t random) {
     }
   }
   uint8_t free[3], count = 0;
-  /* Prefer slots leaving extension headroom. When those are occupied, a
-   * free terminal slot can still serve receiver-only downstream clients. */
-  for (unsigned tier = 0; tier < 2 && !count; tier++)
-    for (uint8_t slot = s->parent_slot + 1; slot <= s->max_slot; slot++)
-      if ((tier == 0 ? slot <= s->preferred_max_slot
-                     : slot > s->preferred_max_slot) &&
-          s->hits[slot - 1] < 2 && (!s->rescan || slot != s->old_slot))
-        free[count++] = slot;
+  /* A locator is an occupancy hint. RC1 must leave an extendable phase for
+   * RC2. If both are heard, use the weaker observed contender as with deep
+   * phase reuse. The existing RF placement and timing gates still apply. */
+  bool reuse = s->cyclic || s->preferred_max_slot < s->max_slot;
+  int16_t best = 128;
+  for (uint8_t step = 1; step < 4; ++step) {
+    uint8_t slot = (s->parent_slot + step) % 4;
+    if (!slot || slot > s->max_slot || slot > s->preferred_max_slot ||
+        (!s->cyclic && slot <= s->parent_slot) ||
+        (s->rescan && slot == s->old_slot))
+      continue;
+    int16_t strength = s->hits[slot - 1] < 2 ? -128 : s->rssi[slot - 1];
+    if (!reuse && strength != -128)
+      continue;
+    if (strength < best) {
+      count = 0;
+      best = strength;
+    }
+    if (strength == best)
+      free[count++] = slot;
+  }
   if (!count) {
     ++s->busy;
     s->target = s->old_slot;

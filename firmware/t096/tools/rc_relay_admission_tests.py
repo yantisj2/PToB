@@ -33,14 +33,17 @@ cmd=[os.environ.get('CC','clang'),'-std=c11','-Wall','-Wextra','-Werror',
      '-Wno-default-const-init-var-unsafe','-fsanitize=address,undefined',
      '-fno-sanitize-recover=all','-I'+str(out),'-I'+str(app/'include'),
      '-I'+str(app/'protocol'),'-I'+str(tiny/'include'),*map(str,sources),'-o',str(out/'test')]
+tz_cmd=[cmd[0],'-DR2_TZ_WIRE=1',*cmd[1:-1],str(out/'tz-test')]
 passed=False
 try:
     with (out/'test.log').open('x') as log:
         subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
         subprocess.run([str(out/'test')],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=10)
+        subprocess.run(tz_cmd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
+        subprocess.run([str(out/'tz-test')],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=10)
     passed=True
 finally:
-    (out/'receipt.json').write_text(json.dumps(dict(passed=passed,hardware=False,command=cmd,
+    (out/'receipt.json').write_text(json.dumps(dict(passed=passed,hardware=False,command=cmd,tz_command=tz_cmd,
         sources={str(f):hashlib.sha256(f.read_bytes()).hexdigest()
                  for f in [service,transport,Path(__file__).resolve(),*sources]}),indent=2)+'\n')
 print('PASS actual relay admission/path refusal under ASan/UBSan')

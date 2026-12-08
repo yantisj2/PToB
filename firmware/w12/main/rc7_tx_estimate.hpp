@@ -1,6 +1,9 @@
 #pragma once
 #include <cstdint>
 #include "periodic_tx_selected_model.hpp"
+extern "C" {
+#include "r2/rc7/include/rc_boundary.h"
+}
 
 // Explicitly untested lab estimates. No function in this file produces an
 // actual RF timestamp, measured channel, precision bound or source authority.
@@ -12,10 +15,13 @@ inline uint32_t le32(const uint8_t* p){return uint32_t(p[0])|(uint32_t(p[1])<<8)
 inline uint64_t le64(const uint8_t* p){return le32(p)|(uint64_t(le32(p+4))<<32);}
 inline bool validate(const uint8_t* p,unsigned n){
   if(!p||n!=190||p[0]!=189||p[1]!=255||p[2]!=255||p[3]!=255||
-     p[4]!='R'||p[5]!='C'||p[6]!=7||p[7]>2||p[172]!=5||p[173]||
+     p[4]!='R'||p[172]!=5||p[173]||
      !le32(p+8)||!le64(p+12)||!le64(p+20)||!le32(p+28)||
-     !le64(p+88)||p[96]>2||p[97]>3||!le64(p+98)||
+     !le64(p+88)||p[96]>RC7_MAX_DEPTH||p[97]>RC7_RELAY_PHASES||!le64(p+98)||
      !le32(p+106)||!le32(p+110)||!le32(p+114))return false;
+  const bool timing=p[5]=='C' && p[6]==7 && p[7]<=2;
+  const bool withdrawal=p[5]=='W' && p[6]==1 && p[7] && p[7]<=p[96];
+  if(!timing && !withdrawal)return false;
   // Native relay owns cryptographic/path/source checks. This parser only
   // recognizes the exact immutable wire7/profile5 bytes prepared by that owner.
   return true;

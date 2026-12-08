@@ -12,7 +12,7 @@ def function(name):
  start=m.start();end=m.end();depth=1
  while depth:depth+=(text[end]=='{')-(text[end]=='}');end+=1
  return text[start:end]
-(out/'rc_transport_publication_under_test.h').write_text('\n'.join(function(n)for n in ['make_publication_path','precision_synced_at','precision_synced','publish']))
+(out/'rc_transport_publication_under_test.h').write_text('\n'.join(function(n)for n in ['make_publication_path','precision_synced_at','precision_synced','publish','prepare_start']))
 tiny=a.deps.resolve()/'modules/crypto/tinycrypt/lib'
 units=[app/'tests/rc_transport_hold_test.c',app/'src/rc_boundary.c',app/'protocol/rc_dynamic.c',app/'protocol/group_auth.c',*[tiny/'source'/n for n in ['hmac.c','sha256.c','utils.c']]]
 cmd=[os.environ.get('CC','clang'),'-std=c11','-Wall','-Wextra','-Werror','-Wno-default-const-init-var-unsafe','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(out),'-I'+str(app/'include'),'-I'+str(app/'protocol'),'-I'+str(tiny/'include'),*map(str,units),'-o',str(out/'test')]

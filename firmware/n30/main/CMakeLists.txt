@@ -13,6 +13,10 @@ if(V12_R2_PROFILE)
     set(g1_crypto "$ENV{IDF_PATH}/components/bt/host/nimble/nimble/ext/tinycrypt")
     list(APPEND r2_sources "${w12}/main/g1_hmac.c" "${g1_crypto}/src/sha256.c" "${g1_crypto}/src/utils.c")
     list(APPEND r2_sources "${w12}/main/r2/rc7/protocol/rc_dynamic.c" "${w12}/main/r2/rc7/src/rc_boundary.c" "${w12}/main/r2/rc7/src/rc_slots.c" "${w12}/main/rc9/rc9.cpp")
+    # Keep the full revision 9 control codec in the fixed N30 application slot.
+    set_source_files_properties("${w12}/main/r2/rc7/protocol/rc_dynamic.c"
+      "${w12}/main/r2/rc7/src/rc_boundary.c" "${w12}/main/r2/rc7/src/rc_slots.c"
+      PROPERTIES COMPILE_OPTIONS "-Os")
     if(PTOB_GM_SUCCESSOR)
       list(APPEND r2_sources "${w12}/main/gm7/gm7_codec.c")
       set_source_files_properties("${w12}/main/gm7/gm7_codec.c" PROPERTIES COMPILE_OPTIONS "-Os")
@@ -98,6 +102,16 @@ if(V12_R2_PROFILE)
       message(FATAL_ERROR "Estimated RC7 server requires reviewed10-activity controller budget")
     endif()
     target_compile_definitions(${COMPONENT_LIB} PRIVATE V12_R2_RC7_TX_ESTIMATE_LAB=1 PTOB_N30_RC9_SERVER=1)
+    if(PTOB_N30_CARRIER_TRACE STREQUAL "tx")
+      target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_N30_CARRIER_TX=1)
+    elseif(PTOB_N30_CARRIER_TRACE STREQUAL "rx")
+      target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_N30_CARRIER_RX=1)
+    elseif(NOT PTOB_N30_CARRIER_TRACE STREQUAL "off")
+      message(FATAL_ERROR "Invalid N30 carrier trace direction")
+    endif()
+    if(PTOB_N30_DEFERRED_FOLLOWUPS)
+      target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_N30_DEFERRED_FOLLOWUPS=1)
+    endif()
   endif()
   if(V12_R2_TX_SHADOW)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE V12_R2_TX_SHADOW=1)
@@ -131,11 +145,22 @@ configure_file("${PTOB_LORA_HEADER}" "${CMAKE_CURRENT_BINARY_DIR}/n30_lora_confi
 # Keep independent CURRENT/wrap guards in the original application slot.
 # No wire, acceptance, buffer, owner-drain or error checks are removed.
 set_source_files_properties("native_lora.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
-set_source_files_properties("lora_core.c" "lora_thermal.c" PROPERTIES COMPILE_OPTIONS "-Oz")
-set_source_files_properties("bounded_log.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
-set_source_files_properties("display.cpp" "ui_model.cpp" "lora_diagnostics.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
-# N30-only build choice; W12 keeps its existing supervisor compilation.
-set_source_files_properties("${w12}/main/fault_watchdog.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
+set_source_files_properties("lora_core.c" "lora_thermal.c"
+  "${w12}/../t096/protocol/lora_passive.c" "${w12}/../t096/src/lora_passive_core.c" PROPERTIES COMPILE_OPTIONS "-Oz")
+set_source_files_properties("${w12}/main/shared/public_codec.c" "${w12}/main/shared/p256_canonical.c"
+  "${w12}/main/g1_hmac.c" "${g1_crypto}/src/sha256.c" "${w12}/main/public_crypto.cpp" "${w12}/main/direct_auth.cpp"
+  "${w12}/main/r2/rc7/protocol/rc_dynamic.c" "${w12}/main/r2/rc7/src/rc_boundary.c"
+  "${w12}/main/r2/rc7/src/rc_slots.c" "lora_counter.c"
+  "native_main.cpp" "window_diagnostics.cpp" "timing_diagnostics.cpp"
+  "${w12}/main/native_direct.cpp" "${w12}/main/native_diagnostic_tx.cpp"
+  "${w12}/main/r2/r2-g1/group_auth.c" "${w12}/main/r2/r2-g1/group_precision.c"
+  "${w12}/main/r2/r2-g1/precision_codec.c" "${w12}/main/rc9/rc9.cpp" "${w12}/main/native_transport.cpp"
+  "${w12}/main/r2/r2-g1/group_join.c" "${w12}/main/r2/r2-g1/relay_codec.c"
+  "bounded_log.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
+set_source_files_properties("display.cpp" "ui_model.cpp" "lora_diagnostics.cpp" "relative_rate.cpp" "gnss_absent.cpp" "n30_power.cpp" "${w12}/main/public_receiver.cpp"
+  "${w12}/main/public_observer.cpp" "${w12}/main/native_credentials.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
+# Size-optimize the supervisor and passive HCI observer in the N30 image.
+set_source_files_properties("${w12}/main/fault_watchdog.cpp" "${w12}/main/g1_hci_trace.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
 
 # This adapter is explicitly private and bound to the reviewed SDK implementation.
 foreach(pair

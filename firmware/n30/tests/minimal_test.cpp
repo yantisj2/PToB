@@ -29,7 +29,7 @@ int main(){
   t.update(reason==3?1:1000001+n30::MinimalAfterUs,w,true,reason!=0);assert(!w.minimal);
   w={};w.saver=true;t.update(reason==3?2:2000000+n30::MinimalAfterUs,w,true,true);assert(!w.minimal);
  }
- for(auto source:{n30::Source::Ble,n30::Source::Rc1,n30::Source::Rc2,n30::Source::LoRa})for(unsigned pos=0;pos<3;pos++){
+ for(auto source:{n30::Source::Ble,n30::Source::Rc1,n30::Source::Rc2,n30::Source::Rc3,n30::Source::Rc4,n30::Source::LoRa})for(unsigned pos=0;pos<3;pos++){
   n30::View w;w.saver=w.minimal=true;w.saver_position=pos;const unsigned top=4+22*pos;
   auto m=good(1000000,10000000);m.source=source;uint8_t f[1024],on[1024],normal[1024];
   n30::render(on,m,w,1000000);assert(pixel(on,57,top+5));

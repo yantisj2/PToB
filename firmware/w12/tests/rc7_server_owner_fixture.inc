@@ -16,14 +16,15 @@ unsigned queue_advance_us=0,start_advance_us=0,stop_advance_us=0;bool queue_wron
 bool queue_drop_lock=false,start_drop_lock=false;
 int pa_stop_rc=0;bool tx_stop_denied=false;
 namespace v12::periodic_tx {
-bool tx_installed=false;std::vector<uint8_t> prepared;
+bool tx_installed=false;std::vector<uint8_t> prepared;uint8_t bank=0;
+uint8_t prepared_bank(){return bank;}
 bool start(const uint8_t*,unsigned){return false;}
 bool stop(){assert(!pa_active&&!ext_active[0]);if(tx_stop_denied)return false;tx_installed=false;return true;}
 bool pop(Record&){return false;}Stats status(){Stats s;s.installed=s.armed=tx_installed;return s;}
 bool payload_verified(const Record&){return false;}bool estimate_owner_active(){return tx_installed;}
-EstimateQueue estimate_queue(){return {2,1};}
-bool start_estimated(const uint8_t* p,unsigned n){assert(n==190&&!tx_installed);prepared.assign(p,p+n);tx_installed=true;return true;}
-bool prepare_estimated_payload(const uint8_t* p,unsigned n){assert(n==190&&tx_installed);if(queue_busy)return false;prepared.assign(p,p+n);return true;}
+EstimateQueue estimate_queue(){return queue_busy?EstimateQueue{2,1}:EstimateQueue{1,1};}
+bool start_estimated(const uint8_t* p,unsigned n){assert(!tx_installed);if(!tx_estimate::validate(p,n))return false;prepared.assign(p,p+n);bank=0;tx_installed=true;return true;}
+bool prepare_estimated_payload(const uint8_t* p,unsigned n){assert(tx_installed&&!queue_busy);if(!tx_estimate::validate(p,n))return false;prepared.assign(p,p+n);bank^=1;return true;}
 bool pop_estimated(EstimateRecord& r){if(!estimate_queued)return false;estimate_queued=false;
  r={};r.estimated=true;r.tick20=fake_now*20-800;r.channel=estimate_channel;r.observed.selected.event=++estimate_event;
  if(tx_observation_fixture){r.stage=5;r.provenance=tx_estimate::Provenance::ProgrammedHalfSlotMean4AndCsa2;
@@ -83,6 +84,45 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
  const auto* mac=v12::native_device_binding()->factory;assert(v12::r2_init(44,mac));assert(v12::r2_host_init());assert(v12::r2_host_sync());
  v12::mode=v12::R2Mode::Client;v12::relay_poll(fake_now,false);assert(discovery_configured==3&&!ext_active[1]&&!ext_active[0]&&!pa_active);
 #ifdef PTOB_W12_BLE_RECOVERY
+ if(which=="relay-receive-acquisition"){
+   fake_now=5000000;
+   constexpr uint64_t parent=11,parent_boot=22,root=33,root_boot=44;
+   auto& state=v12::rc_client.receiver;
+   state.path.source_epoch=9;state.path.depth=1;
+   state.path.node[0]={root,root_boot,1,1,0,0};
+   state.path.node[1]={parent,parent_boot,2,2,1,1};
+   state.clock.bound=true;state.clock.admission.publication_floor=10;
+   v12::rc_client.lease_until=fake_now+10000000;
+   v12::rc_client.progress_at=fake_now-2000000;
+   v12::rc_client.utc_known=true;
+   v12::anchor={true,root,root_boot,1700000000000000,fake_now-2000000,fake_now-1800000,9,1,40000};
+   v12::joined_peer=v12::sync_identity=parent;v12::joined_boot=parent_boot;
+   v12::sync_capture_epoch=7;v12::synced=true;
+   v12::parent_selection.target(parent,true);
+   rc7_packet packet{};packet.origin={root,root_boot,9,1000000000,2650000000,1700000000000000000,1000000000,0,0};
+   assert(!rc7_origin_sign(packet.proof,&packet.origin,&v12::provision.group));
+   packet.sender=parent;packet.boot=parent_boot;packet.train=packet.epoch=2;packet.depth=packet.slot=1;
+   const auto push=[&](uint32_t publication,uint32_t epoch,bool corrupt){
+     packet.publication=publication;v12::Periodic row{};
+     row.at=fake_now;row.identity=parent;row.signal_epoch=epoch;row.length=190;
+     assert(!rc7_encode(row.bytes,&packet,&state.path,&v12::provision.group));
+     if(corrupt)row.bytes[189]^=1;
+     assert(v12::periodic.push(row));v12::periodic_poll(fake_now);
+   };
+   push(10,7,false);push(11,6,false);push(11,7,true);
+   assert(!v12::relay_acquisition_reserved(fake_now));
+   push(11,7,false);
+   const auto observed=fake_now;
+   assert(v12::relay_acquisition_reserved(fake_now)&&!v12::following(fake_now));
+   assert(!v12::corrected_clock.accepted()&&v12::rc_client.progress_at==observed-2000000);
+   ++fake_now;push(11,7,false);
+   assert(v12::rc_client.report.last(7)==observed);
+   assert(v12::relay_acquisition_reserved(observed+v12::Rc7Client::PeriodicSilenceUs-1));
+   assert(!v12::relay_acquisition_reserved(observed+v12::Rc7Client::PeriodicSilenceUs));
+   v12::rc_client.lease_until=fake_now;
+   assert(!v12::relay_acquisition_reserved(fake_now)&&!v12::following(fake_now));
+   puts("PASS BLE100 RC7 acquisition observes only a fresh authenticated owner and never extends clock or lease");return 0;
+ }
  if(which=="cap-deadline-wake"){
    const auto start=fake_now;cap_set_result=0x207;
    for(unsigned n=0;n<3;++n){assert(!v12::relay_cap_update(fake_now)&&!v12::fault);fake_now+=100000;}
@@ -230,6 +270,7 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
    fake_now=1000010;rc7_path root{};root.source_epoch=9;root.node[0]={11,22,1,1,0,0};
    rc5_origin origin={11,22,9,1000000000,2650000000,1700000000000000000,1000000000,0,0};
    if(which=="queue-envelope-expiry")origin.expires=1100000000;
+   if(which=="running-admission-permission-gap")origin.expires=1050000000;
    v12::G1ClockPrediction map{fake_now*20,1000010000,0,0,origin.utc_offset};
    const uint32_t inherited=which=="queue-inherited-expiry"?100000:0;
    const v12::Rc7ProvisionalPath provisional=which=="provisional-output"?
@@ -319,7 +360,9 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
        assert(!v12::fault);
      }
      assert(v12::relay_slots.verified==2&&v12::relay_startup_checked&&pa_active);
-     if(which=="slot-startup-t4")assert(v12::relay_retained_slot==3);
+     if(which=="slot-startup-t4"){
+       assert(v12::relay_retained_slot<=2&&rc7_can_extend(&v12::relay_map.path));
+     }
      else if(which=="slot-startup-weak"||which=="slot-startup-foreign"){
        assert(v12::relay_retained_slot==initial&&v12::relay_map.path.node[1].train==first_train);
      }else assert(v12::relay_retained_slot!=initial);
@@ -364,6 +407,11 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
        assert(!v12::relay_admissions&&v12::relay_refused==1&&!v12::fault);
      }else{
        assert(!response.ready&&v12::relay_demand_live(fake_now)&&v12::relay_admissions==1);
+#ifdef PTOB_W12_PORTRAIT
+       assert(v12::packet_lamps.mask(fake_now)&(1u<<unsigned(w12::PacketLamp::JoinRx)));
+       assert(!v12::relay_children[0].shown_grant_until);
+       assert(!(v12::packet_lamps.mask(fake_now)&(1u<<unsigned(w12::PacketLamp::GrantTx))));
+#endif
        if(which=="demand-start-expiry")start_advance_us=80000;
        if(which=="demand-start-lock-loss")start_drop_lock=true;
        fake_now+=16000;v12::relay_poll(fake_now,false);
@@ -380,6 +428,11 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
          const auto train=v12::relay_map.path.node[1].train,publication=v12::relay_map.publication;
          if(which=="demand-activate"){
            response=child_request(first_child,300,80000);assert(response.ready&&first_child.bind(response,fake_now,fake_now*20));
+#ifdef PTOB_W12_PORTRAIT
+           assert(v12::packet_lamps.mask(fake_now)&(1u<<unsigned(w12::PacketLamp::JoinRx)));
+           assert(v12::packet_lamps.mask(fake_now)&(1u<<unsigned(w12::PacketLamp::GrantTx)));
+           assert(v12::relay_children[0].shown_grant_until==fake_now+80000);
+#endif
            assert(v12::relay_map.path.node[1].train==train&&v12::relay_map.publication==publication);
          }else if(which=="demand-multiple"){
            child_request(second_child,500,160000);assert(v12::relay_admissions==2);
@@ -437,6 +490,48 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
    v12::relay_data_dirty=v12::relay_cap_dirty=true;v12::relay_poll(fake_now,false);fake_now+=16000;v12::relay_poll(fake_now,false);
    assert(pa_active&&ext_active[0]&&v12::periodic_tx::tx_installed);estimate_queued=true;v12::relay_poll(fake_now,false);
    assert(v12::relay_map.ready(fake_now*20)&&v12::relay_selected==1);
+#ifdef PTOB_W12_BLE_RECOVERY
+   if(which.rfind("running-admission-",0)==0){
+     v12::Rc7Client child;server_connect();const auto cap=server_read();
+     assert(child.make_request(cap,300,400,1,fake_now,false));
+     const auto deadline=v12::relay_session.until;
+     const bool permission_gap=which=="running-admission-permission-gap";
+     if(permission_gap){
+       fake_now=origin.expires/1000;
+       assert(!v12::relay_map.live(fake_now*20));
+     }
+     v12::relay_map.sent[0]={};v12::relay_map.sent[1]={};
+     server_request(child.request);
+     assert(server_read().type==RC7_CAPABILITY&&!v12::relay_admissions);
+     assert(v12::relay_session.until==deadline&&pa_active);
+     if(which=="running-admission-recovered"||permission_gap){
+       fake_now+=62500;
+       if(permission_gap){
+         const uint64_t ns=fake_now*1000;
+         origin.issued=ns;origin.expires=ns+1650000000;origin.frame=ns/62500000*62500000;
+         map={fake_now*20,int64_t(ns),0,0,origin.utc_offset};
+         assert(v12::relay_map.input(root,origin,nullptr,map,fake_now*20,1,fake_now*20,0,
+           v12::provision.identity,44,v12::provision.group));
+         // Queue the fresh original before supplying its TX observation.
+         v12::relay_data_dirty=true;v12::relay_poll(fake_now,false);fake_now+=40;
+       }
+       estimate_queued=true;v12::relay_poll(fake_now,false);
+       v12::relay_poll(fake_now,false);
+       assert(server_read().ready&&v12::relay_admissions==1);
+     }else{
+       fake_now+=250000;v12::relay_poll(fake_now,false);
+       const auto pending=server_read();
+       assert(pending.type==RC7_RESPONSE&&!pending.ready&&v12::relay_admissions==1);
+       assert(!pending.root_hi_ns&&!pending.source_expires_ns);
+     }
+     assert(v12::relay_session.until==deadline&&pa_active);
+     assert(child.pending_backoff()==1000000&&child.pending_backoff()==2000000);
+     assert(child.pending_backoff()==4000000&&child.pending_backoff()==8000000&&child.pending_backoff()==8000000);
+     auto replacement=cap;++replacement.sender_boot;++replacement.next_challenge;
+     assert(child.make_request(replacement,300,400,2,fake_now,false)&&child.pending_backoff()==1000000);
+     puts("PASS bounded live-train admission deferral and per-peer-boot PENDING retry");return 0;
+   }
+#endif
    if(which=="tx-observation"||which=="provisional-output"){
      auto count=[](){unsigned n=0;for(const auto& q:v12::diagnostic_records)if(q.kind==23)++n;return n;};
      auto last=[]()->const v12::Report&{for(auto q=v12::diagnostic_records.rbegin();q!=v12::diagnostic_records.rend();++q)if(q->kind==23)return *q;assert(false);return v12::diagnostic_records[0];};
@@ -489,6 +584,13 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
      const auto original=v12::relay_map.original20,upstream_map=v12::relay_map.map.tick;
      const auto epoch=v12::periodic_rx::capture_epoch,train=v12::relay_map.path.node[1].train;
      const auto demand=v12::relay_demand_until(),lost_at=fake_now;
+     if(which=="hold-withdrawal"){
+       v12::changed_scope(fake_now,v12::G1Reason::PeriodicScope,false,v12::G1ParentReason::Manual);
+       assert(!v12::relay_map.valid);
+       v12::relay_close(fake_now);
+       assert(!pa_active&&!v12::fault);
+       puts("PASS manual scope retirement withdraws authority and stops the old periodic train");return 0;
+     }
      if(which=="hold-drain-deadline"){server_connect();server_slow=true;}
      if(which=="hold-queue-loss"){queue_drop_lock=true;v12::relay_data_dirty=true;}
      else fixture_parent_locked=false;
@@ -735,7 +837,17 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
    if(which=="bad-tag"){assert(v12::relay_refused==1&&v12::relay_session.handle==UINT16_MAX&&!v12::fault);}
    else {const auto response=server_read();assert(response.ready&&response.path.depth==1&&response.publication_floor);
      assert(child.bind(response,fake_now,fake_now*20));assert(v12::relay_admissions==1);
-     if(which=="upstream-yield"){v12::relay_poll(fake_now,true);assert(!ext_active[1]&&!server_connected&&pa_active&&ext_active[0]);}
+     if(which=="upstream-due"||which=="upstream-yield"){
+       const auto lease=v12::relay_demand_until();
+       if(which=="upstream-due"){
+         v12::relay_poll(fake_now,true);
+         assert(server_connected&&!v12::relay_session.terminating);
+         assert(server_read().ready&&v12::relay_demand_until()==lease);
+       }
+       v12::relay_poll(fake_now,true,true);
+       assert(!ext_active[1]&&!server_connected&&pa_active&&ext_active[0]);
+       assert(v12::relay_demand_until()==lease);
+     }
      if(which=="expired-source"){
        const auto train=v12::relay_map.path.node[1].train;fake_now+=500000;v12::relay_poll(fake_now,false);
        assert(pa_active&&ext_active[0]&&!ext_active[1]&&v12::relay_map.valid&&!v12::relay_map.ready(fake_now*20));

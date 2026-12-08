@@ -40,7 +40,15 @@ struct Rc9Status {
 Rc9Status r2_rc9_status();
 bool r2_rc9_parent(uint64_t identity); // Volatile direct RC9 parent;0 restores AUTO.
 struct R2Status {
+#ifdef PTOB_W12_PORTRAIT
+  uint64_t portrait_status_at=0,portrait_signal_at=0;
+  int8_t portrait_clients=-1;
+  uint8_t portrait_bars=0;
+#endif
 #ifdef R2_TZ_WIRE
+#ifdef PTOB_W12_PORTRAIT
+  r2_tz portrait_zone{};
+#endif
   r2_tz tz{};uint64_t tz_until_us=0;uint16_t tz_received=0,tz_conflicts=0;
 #endif
 #ifdef PTOB_N30
@@ -86,7 +94,7 @@ struct R2Status {
   uint8_t g1_listening_percent=0;bool g1_refresh_needed=false,g1_refresh_urgent=false;
   bool rc7_exclude_direct_gm=false,rc7_bound=false;uint8_t rc7_depth=0;
   bool rc7_relay_only=false,rc7_relay_only_requested=false,rc7_upstream_mode_pending=false;
-  char rc7_path_hex[179]{}; // Canonical89-byte admitted-path diagnostic, no authority.
+  char rc7_path_hex[179]{}; // Bounded admitted-path diagnostic, no timing authority.
   int16_t g1_parent_score=0,g1_parent_best=0;
   uint8_t g1_parent_entries=0,g1_parent_reason=0;
   uint16_t rc7_delivery=0;uint32_t rc7_capabilities=0,rc7_requests=0,rc7_responses=0,rc7_pending=0;
@@ -120,6 +128,14 @@ struct R2Status {
   bool g1_frequency_trained=false;
   bool g1_retained_estimate=false;uint64_t g1_estimate_observed_us=0;
   G1AdmissionPolicy g1_admission_policy{};G1ReceiveLoss g1_receive_loss{};
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+  uint32_t deep_age_expiries=0,deep_grant_expiries=0;
+  // Controller stages 1..4, uncertainty, selection reasons 2..13,
+  // then the seven CurrentSource subcauses. One count per refused selection.
+  static constexpr unsigned TxRefusalCount=24;
+  uint32_t tx_refusals[TxRefusalCount]{},tx_deferred=0;
+  uint32_t tx_selected=0,tx_refused=0,tx_projection_missing=0,tx_projection_spread=0,tx_projection_masks=0,tx_projection_range20=0;
+#endif
   G1RetainedEstimate g1_retained_clock{}; // Own scope; never the current authority.
   uint32_t g1_clock_predictions=0;uint64_t g1_clock_causal_squares=0,g1_clock_nominal_squares=0,g1_clock_causal_max_ns=0;
   uint32_t g1_clock_discontinuities=0;uint64_t g1_clock_last_discontinuity_ns=0,g1_clock_fit_tick20=0;
@@ -220,6 +236,9 @@ bool r2_set_relay_only(bool enabled);
 bool r2_parent_event(uint32_t sequence,G1ParentEvent& event);
 bool r2_parent_next(uint32_t after,G1ParentEvent& event);
 struct R2Activity {
+#ifdef PTOB_W12_PORTRAIT
+  uint8_t packet_mask=0;
+#endif
   uint32_t rx=0,tx=0;
   bool requested=false,fault=false,mode_pending=false,relay_only=false,tx_armed=false;
 };

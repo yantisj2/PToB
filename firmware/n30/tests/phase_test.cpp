@@ -51,15 +51,24 @@ int main(){
   h.update(m,v,1100000,saver);assert(v.clock_frozen&&v.saver==saver);h.draw(f,m,v,1100000);const unsigned top=saver?7+22*pos:16;
   for(unsigned y=0;y<128;y++)for(unsigned x=0;x<64;x++)if(x>=56&&x<59&&y>=top&&y<top+5)assert(!pixel(f,x,y));else if(saver||y<103||y>=116)assert(pixel(f,x,y)==pixel(old,x,y));
  }
- // Real changed-span driver: PPS page first, no duplicate writes, all-or-none
- // shadow history on failure; next frame repairs every page in either rotation.
+ // Transfer in PPS-first order. Preserve completed pages across a partial flush.
  for(bool cw:{false,true}){
-  std::array<uint8_t,1024> f{},shadow{};bool valid=false;unsigned calls=0;
+  std::array<uint8_t,1024> f{},shadow{};uint8_t valid=0;unsigned calls=0;
   auto send=[&](unsigned page,unsigned first,const uint8_t* data,unsigned size){assert(page==(cw?7-calls:calls)&&first==0&&size==128&&data==f.data()+128*page);calls++;return true;};
   assert(n30::flush_clock_first(f.data(),shadow.data(),valid,cw,send)&&valid&&calls==8);calls=0;assert(n30::flush_clock_first(f.data(),shadow.data(),valid,cw,send)&&calls==0);
   const unsigned page=cw?7:0;f[page*128+101]=42;
   assert(n30::flush_clock_first(f.data(),shadow.data(),valid,cw,[&](unsigned p,unsigned first,const uint8_t*,unsigned size){calls++;return p==page&&first==101&&size==1;}));assert(calls==1&&shadow==f);
-  f[page*128+102]=43;const auto old=shadow;assert(!n30::flush_clock_first(f.data(),shadow.data(),valid,cw,[](auto...){return false;})&&!valid&&shadow==old);
-  calls=0;assert(n30::flush_clock_first(f.data(),shadow.data(),valid,cw,send)&&calls==8&&shadow==f);
+  const unsigned later=cw?5:2;
+  f[page*128+102]=43;f[later*128+12]=17;calls=0;
+  assert(!n30::flush_clock_first(f.data(),shadow.data(),valid,cw,[&](unsigned p,unsigned,const uint8_t*,unsigned){
+   ++calls;return p!=later;
+  }));
+  assert(calls==2&&valid==uint8_t(0xff^(1u<<later))&&shadow[page*128+102]==43);
+  // A changed frame may arrive before retry. Repair the uncertain page in full.
+  f[page*128+103]=51;f[later*128+12]=0;calls=0;
+  assert(n30::flush_clock_first(f.data(),shadow.data(),valid,cw,[&](unsigned p,unsigned first,const uint8_t*,unsigned size){
+   ++calls;return (p==page&&first==103&&size==1)||(p==later&&first==0&&size==128);
+  }));
+  assert(calls==2&&valid==0xff&&shadow==f);
  }
 }

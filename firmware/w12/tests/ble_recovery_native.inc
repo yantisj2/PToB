@@ -164,10 +164,53 @@ void permission_gap_case(){
     v12::active_poll(fake_now);assert(!v12::anchor.source&&!v12::joined_peer);
     puts("PASS permission drought withdraws output immediately, retains fresh authenticated direct acquisition until bounded15s stall, then retires it");
 }
+void sync_loss_race_case(const std::string& which){
+ fake_now=100000000;
+ v12::sync_capture_epoch=7;v12::sync_handle=9;v12::synced=true;
+ v12::sync_identity=777;
+ const auto callback=reinterpret_cast<void*>(uintptr_t(v12::sync_capture_epoch));
+ ble_gap_event lost{};lost.type=BLE_GAP_EVENT_PERIODIC_SYNC_LOST;
+ lost.periodic_sync_lost.sync_handle=9;
+ sync_terminate_error=BLE_HS_HCI_ERR(0x0c);
+ v12::cancel_sync(fake_now);const auto deadline=v12::sync_drain_until;
+ pump_cleanup();
+ assert(!v12::fault&&v12::synced&&v12::sync_terminating&&v12::sync_handle==9);
+ assert(v12::sync_drain_until==deadline&&!v12::periodic_rx::armed);
+ // A delayed report or stale LOST cannot supply time or retire the owner.
+ const auto reports=v12::pa_reports;
+ ble_gap_event report{};report.type=BLE_GAP_EVENT_PERIODIC_REPORT;
+ report.periodic_report.sync_handle=9;
+ v12::gap(&report,callback);
+ v12::gap(&lost,reinterpret_cast<void*>(uintptr_t(6)));
+ assert(v12::pa_reports==reports&&v12::synced&&v12::sync_terminating);
+ if(which=="sync-loss-missing"){
+  fake_now=deadline;v12::active_poll(fake_now);
+  assert(v12::fault&&v12::synced&&v12::sync_drain_until==deadline);
+  assert(v12::first_error_api==v12::R2Api::SyncTerminate&&v12::first_fault_site==5);
+ }else if(which=="sync-loss-late"){
+  fake_now=deadline;v12::gap(&lost,callback);
+  assert(v12::fault&&!v12::synced&&v12::sync_handle==v12::None&&v12::sync_drain_until==deadline);
+  assert(v12::first_error_api==v12::R2Api::SyncTerminate&&v12::first_fault_site==5);
+ }else{
+  fake_now=deadline-1;v12::gap(&lost,callback);v12::active_poll(fake_now);
+  assert(!v12::fault&&!v12::synced&&v12::sync_handle==v12::None&&v12::scan);
+ }
+}
 int main(int argc,char** argv){
  assert(argc==2);const std::string which=argv[1];const uint8_t mac[]={2,3,4,5,6,7};
  assert(v12::r2_init(44,mac)&&v12::r2_host_init()&&v12::r2_host_sync());step(8);v12::stop_scan();
- if(which=="permission-gap-parent")permission_gap_case();
+ if(which=="warm-relay-control"){
+  v12::joined_peer=v12::sync_identity=777;v12::synced=true;
+  v12::rc_client.receiver.clock.bound=true;v12::rc_client.lease_until=fake_now+1000000;
+  ble_gap_conn_params p{};p.itvl_min=p.itvl_max=6;p.supervision_timeout=10;p.scan_itvl=32;p.scan_window=8;
+  v12::warm_relay_parameters(p,778,fake_now);assert(p.itvl_min==6&&p.scan_itvl==32);
+  v12::warm_relay_parameters(p,777,v12::rc_client.lease_until);assert(p.itvl_min==6&&p.scan_itvl==32);
+  v12::warm_relay_parameters(p,777,fake_now);
+  assert(p.itvl_min==20&&p.itvl_max==20&&p.scan_itvl==67&&p.scan_window==8);
+  assert(v12::connect_parameter_refusal(BLE_HS_HCI_ERR(0x3b),p));
+  ++p.scan_window;assert(!v12::connect_parameter_refusal(BLE_HS_HCI_ERR(0x3b),p));
+ }else if(which=="permission-gap-parent")permission_gap_case();
+ else if(which.starts_with("sync-loss-"))sync_loss_race_case(which);
  else if(which=="startup-unusable")startup_unusable_case();
  else if(which.starts_with("startup-slow"))startup_slow_case(which);
  else if(which.starts_with("pa-"))acquisition_pa_case(which);

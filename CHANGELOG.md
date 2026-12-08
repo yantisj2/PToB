@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-08 — T096, W12 and N30 stability update
+
+- T096 0.15.392 and W12 0.2.71 publish the RC7 recovery changes and the
+  depth-four compatibility work. Ordinary W12 relay retirement uses the
+  existing withdrawal path. [T096 changes](firmware/t096/CHANGELOG.md) ·
+  [W12 changes](firmware/w12/CHANGELOG.md) ·
+  [RC7 wire and phase contract](protocol/rc7-depth/README.md)
+- N30 0.2.94 reduces idle work and keeps the receive owner running through
+  discovery capacity pressure. The matched scheduler comparison missed the
+  RC1 loss-rate target. A separate receive-isolation image met the target
+  in one finite run. [N30 changes](firmware/n30/CHANGELOG.md)
+- On December 8, all three attached devices returned 24 of 24 read-only
+  polls on their installed images. C-1 and N3-2 followed the same direct GM.
+  [Selected field results](evidence/ble-relays/2026-12-08/observations.json)
+
+## 2026-12-04 — W12 and T096 four-link BLE trials
+
+Four-board crossings included a four-minute zero-expiry run and an adverse run with 62 RC3 and 42 RC4 expiries. The W12 portrait firmware adds relay-only recovery and reports the selected clock separately from packet activity. [Run results and populations](evidence/ble-relays/2026-12-04/README.md)
+
 ## 2026-11-30 — T096 and T-Watch Ultra firmware source
 
 - [T096 0.15.375](firmware/t096/CHANGELOG.md) keeps LoRa reception active

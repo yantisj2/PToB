@@ -1,0 +1,131 @@
+{
+  "license": "CC-BY-4.0",
+  "creator": "Jonathan Yantis",
+  "four_board_comparisons": [
+    {
+      "run": "AcquireCross01",
+      "input_sha256": "034dc1a20993088007baca42a7549d480055446a63325a469f844a72cbfee5d5",
+      "polls": 49,
+      "fully_attested_polls": 49,
+      "RC3": {
+        "source": "df1a89ec1cb2036b3cbf2a29a4408daaa5a71534e386cb4de8951d8364c89515",
+        "seconds": 239.569549,
+        "expiries": 0,
+        "valid_ble_polls": 49,
+        "passed_comparison": true
+      },
+      "RC4": {
+        "source": "1b9d7996893058580f24b9998b665a75cf78927f5cff54ef3553681eadcf51f9",
+        "seconds": 239.564606,
+        "expiries": 0,
+        "valid_ble_polls": 49,
+        "passed_comparison": true
+      }
+    },
+    {
+      "run": "AcquireCross02",
+      "input_sha256": "996805ea8f2bceffc0afdeebf13276f75c547cb212018ee765f08693b977a363",
+      "polls": 49,
+      "fully_attested_polls": 49,
+      "RC3": {
+        "source": "df1a89ec1cb2036b3cbf2a29a4408daaa5a71534e386cb4de8951d8364c89515",
+        "seconds": 239.405181,
+        "expiries": 1,
+        "valid_ble_polls": 49,
+        "passed_comparison": true
+      },
+      "RC4": {
+        "source": "1b9d7996893058580f24b9998b665a75cf78927f5cff54ef3553681eadcf51f9",
+        "seconds": 239.400726,
+        "expiries": 3,
+        "valid_ble_polls": 49,
+        "passed_comparison": true
+      }
+    },
+    {
+      "run": "AcquireShoulder01",
+      "input_sha256": "6f5602e1f77760ff6b491271e6e0c3a54b3c55b3deaa059f5170db18eee58bfc",
+      "polls": 61,
+      "fully_attested_polls": 60,
+      "RC3": {
+        "source": "df1a89ec1cb2036b3cbf2a29a4408daaa5a71534e386cb4de8951d8364c89515",
+        "seconds": 298.934571,
+        "expiries": 2,
+        "valid_ble_polls": 61,
+        "passed_comparison": true
+      },
+      "RC4": {
+        "source": "1b9d7996893058580f24b9998b665a75cf78927f5cff54ef3553681eadcf51f9",
+        "seconds": 298.935852,
+        "expiries": 1,
+        "valid_ble_polls": 61,
+        "passed_comparison": true
+      }
+    },
+    {
+      "run": "AcquireAdverse01",
+      "input_sha256": "3a261a4ec8863290f2b83a9484f2c8ad6b4f3a61407dbda2b4efc6d12991e40e",
+      "polls": null,
+      "RC3": null,
+      "RC4": null,
+      "outcome": "Setup assertion before measurement"
+    },
+    {
+      "run": "AcquireAdverse02",
+      "input_sha256": "2ce5608e2405b04f9681fdc304a00edf174974f29042ea44c68b77dfd96ce863",
+      "polls": null,
+      "RC3": null,
+      "RC4": null,
+      "outcome": "Corrected RC3 ingress did not qualify within acquisition window"
+    },
+    {
+      "run": "AcquireAdverse03",
+      "input_sha256": "54ca6c14f330812d24fe9d2b37690e95e3eb1c08f16569abfb9d3c4a41d8d5a8",
+      "polls": 49,
+      "fully_attested_polls": 12,
+      "RC3": {
+        "source": "df1a89ec1cb2036b3cbf2a29a4408daaa5a71534e386cb4de8951d8364c89515",
+        "seconds": 239.460266,
+        "expiries": 62,
+        "valid_ble_polls": 15,
+        "passed_comparison": false
+      },
+      "RC4": {
+        "source": "1b9d7996893058580f24b9998b665a75cf78927f5cff54ef3553681eadcf51f9",
+        "seconds": 239.344055,
+        "expiries": 42,
+        "valid_ble_polls": 14,
+        "passed_comparison": false
+      }
+    }
+  ],
+  "separate_c2_relay_only_run": {
+    "source_commit": "df2c526ff0850bb054d6ac2512735700dea7ee6e",
+    "input_frames_sha256": "ceaa043acbf01c9715c3490d793cb9bc5df218c9bec94f04467503a68d5d0861",
+    "seconds": 370.849841,
+    "clock_samples": 210,
+    "radio_samples": 631,
+    "clock_samples_by_mode": {
+      "acquiring": 21,
+      "BLE": 186,
+      "HOLD": 3
+    },
+    "qualification": {
+      "RETAINED_HOLD": 10,
+      "RAW_QUALITY": 11,
+      "READY": 187,
+      "COARSE_PERMISSION": 2
+    },
+    "counter_deltas": {
+      "GR_authenticated": 5125,
+      "GR_refused": 0,
+      "rx_matched": 4940,
+      "rx_missed": 185,
+      "rx_overflow": 0,
+      "api_errors": 0,
+      "deadline_exceeded": 0,
+      "drops": 0,
+      "peer_losses": 2
+    }
+  }
+}

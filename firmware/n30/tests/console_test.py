@@ -32,6 +32,9 @@ for ui in ('',' path=GPS upstream=AUTO',' path=BLE',' upstream=RELAY',' path=RC1
  else:raise AssertionError('Missing or invalid source/upstream accepted')
 print('PASS N30 ten-row production parser: nonce/CRC, fragmented delivery, group/GPS refusal, source/upstream and display-only command')
 
+for path in ('RC3','RC4'):
+ assert len(c.Parser(nonce,dict(m,n30_ui_revision=6)).feed(frame(ui=' path='+path+' upstream=RELAY')))==1
+
 for page in range(4):
  assert len(c.Parser(nonce,dict(m,n30_ui_revision=4)).feed(frame(ui=' path=BLE upstream=AUTO',page=page)))==1
 for revision,page in ((3,3),(4,4)):

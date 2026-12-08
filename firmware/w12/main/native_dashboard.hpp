@@ -64,6 +64,9 @@ class R2Dashboard {
 #endif
 #endif
 #ifdef R2_TZ_WIRE
+#ifdef PTOB_W12_PORTRAIT
+    state.portrait_zone=mesh.portrait_zone;
+#endif
     last_tz=mesh.tz;state.tz=mesh.tz;state.tz_until_us=mesh.tz_until_us;state.tz_sampled_us=mesh.follower_snapshot_us;
 #endif
     state.r2_relay_only=mesh.rc7_relay_only_requested;state.r2_mode_pending=mesh.rc7_upstream_mode_pending;
@@ -75,13 +78,14 @@ class R2Dashboard {
     // parent/RX mode through a valid held-clock interval; HOLD still visibly
     // withdraws fresh reception. A locator or stale/invalid clock grants no label.
     const bool relayed=usable&&mesh.rc7_bound&&mesh.joined_peer&&mesh.joined_boot&&
-      (mesh.rc7_depth==1||mesh.rc7_depth==2);
+      mesh.rc7_depth>=1&&mesh.rc7_depth<=4;
     const auto parent=relayed?mesh.joined_peer:following?mesh.root_identity:usable?mesh.g1_clock_origin:0;
     char parent_label[12];label(parent_label,sizeof parent_label,parent);
     if(relayed)std::snprintf(followed_label,sizeof followed_label,"%s RC%u",parent_label,unsigned(mesh.rc7_depth));
     else std::snprintf(followed_label,sizeof followed_label,"%s",parent_label);
     state.followed_clock=followed_label;
-    state.r2_connection=!usable?"NONE":relayed?(mesh.rc7_depth==1?"RC1":"RC2"):"BLE";
+    static constexpr const char* relay_label[]={"BLE","RC1","RC2","RC3","RC4"};
+    state.r2_connection=!usable?"NONE":relayed?relay_label[mesh.rc7_depth]:"BLE";
     label(root_label,sizeof root_label,following?mesh.root_identity:usable?mesh.g1_clock_origin:0);
     state.r2_root_clock=root_label;
     state.utc=usable?uint32_t(mesh.follower_utc_us/1000000):0;

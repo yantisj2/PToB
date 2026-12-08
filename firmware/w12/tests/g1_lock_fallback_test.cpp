@@ -98,6 +98,15 @@ int main(){
  {G1ParentSelection p;bind(p,Start);p.target(11,false);p.locked(false,Start+Minute);hints(p,Start+Minute);
   CHECK(!p.needs_alternative());CHECK(p.choose(Start+Minute)==11);
  }
+ // Relay-only excludes direct GM. A healthy packet stream can still fail
+ // its lock trial; search other relays while allowing the sole parent to renew.
+ {G1ParentSelection p;p.diagnostic(true);bind(p,Start,22,true);
+  traffic(p,Start,Start+Minute-62500,false);CHECK(!p.needs_alternative());
+  p.locked(false,Start+Minute);CHECK(p.needs_alternative());
+  hints(p,Start+Minute);CHECK(p.choose(Start+Minute)==22);
+  p.seen(33,true,-90,Start+Minute,true);CHECK(p.choose(Start+Minute)==33);
+  p.target(22,true);CHECK(!p.needs_alternative());CHECK(p.choose(Start+Minute)==22);
+ }
  // Advisory deferral consumes existing row padding, survives locator resets,
  // expires, and never becomes a clock validity or admission permission.
  {G1ParentHistory h;h.lock_failed(11,false,0);CHECK(h.lock_deferred(11,false,299999999));

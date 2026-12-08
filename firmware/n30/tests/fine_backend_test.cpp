@@ -28,9 +28,13 @@ int main(){
  assert(empty_window.active&&empty_window.current_incarnation==incarnation&&empty_window.hz==80000000);
  const auto origin=uint64_t(first_raw32);uint64_t current20=0;assert(n30_fine_backend_current(&current20)&&current20>=1000000);
  uint64_t before20=0,after20=0;uint32_t slots=0,half_us=0;
+ static unsigned clears_at_rom;
+ const auto reads_before_tx=current_reads;
  assert(n30_fine_backend_tx_bracket(&before20,&after20,&slots,&half_us,[](uint32_t* s,uint32_t* h){
+  assert(!(fake_device.int_raw.val&CurrentMask));clears_at_rom=fake_current_clears;
   advance(2);*s=0x12345;*h=13;
  }));
+ assert(clears_at_rom==fake_clears_at_trigger&&current_reads==reads_before_tx+2);
  assert(before20-current20==20&&after20-before20==60&&slots==0x12345&&half_us==13);
  assert(!n30_fine_backend_tx_bracket(&before20,&after20,&slots,&half_us,[](uint32_t* s,uint32_t* h){
   *s=0;*h=625;

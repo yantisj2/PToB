@@ -112,7 +112,7 @@ class ClockSelection {
  void select(Model& m,const n30_lora_view& l,uint64_t now,bool authorized_quality=true){
   m.lora=l;uint64_t ignored;
   bool qualified=authorized_quality&&!m.mode_pending&&m.locked&&m.state==State::Follow&&
-   (m.source==Source::Ble||m.source==Source::Rc1||m.source==Source::Rc2)&&
+   ble_source(m.source)&&
    m.ble.valid&&m.ble.following&&m.ble.root&&m.ble.boot&&m.ble.epoch&&m.precision.valid&&m.precision.scope&&
    analog_time(m,now,ignored);
   presentation_=qualified;

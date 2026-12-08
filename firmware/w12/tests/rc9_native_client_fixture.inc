@@ -15,6 +15,9 @@ void bind_relay_return(){
 }
 void client_case(bool normal_pin=false,const std::string& recovery=""){
  const auto* mac=v12::native_device_binding()->factory;assert(v12::r2_init(44,mac)&&v12::r2_host_init()&&v12::r2_host_sync());step(8);
+ if(recovery=="relay-only-scan"){
+  assert(v12::r2_set_relay_only(true));step(8);assert(v12::exclude_direct_gm);
+ }
  if(normal_pin){assert(v12::r2_gm_parent(11));step(8);}
  if(recovery=="cache-fence"){
   v12::parent_selection.authenticated(333,false,444,333,444,7,fake_now);
@@ -72,12 +75,32 @@ void client_case(bool normal_pin=false,const std::string& recovery=""){
    p.created_ns=p.event_ns-100;p.expires_ns=p.event_ns+1000000;
    assert(v12::rc9_client.receive(p,fake_now));
   };
-  if(recovery=="scan"){
+  if(recovery=="scan"||recovery=="relay-only-scan"){
    v12::active_poll(fake_now);pump_cleanup();assert(!scan_active);
    fake_now+=v12::G1GmDiscovery::IntervalUs+1;refresh();
    v12::active_poll(fake_now);pump_cleanup();
    assert(scan_active&&v12::gm_discovery.active(fake_now));
    assert(v12::rc9_client.view(fake_now).valid&&v12::rc9_client.lease_until==original_lease);
+   if(recovery=="relay-only-scan"){
+    v12::Discovery gm{};gm.props=1;gm.length=25;gm.rssi=-20;gm.address=v12::canonical(555);
+    gm.bytes[0]=24;gm.bytes[1]=255;auto* b=gm.bytes+2;b[0]='G';b[1]='1';b[2]=1;
+    r2_group_put(b+3,v12::provision.group.id,8);r2_group_put(b+11,v12::provision.group.epoch,4);r2_group_put(b+15,555,8);
+    v12::Discovery relay=d;relay.bytes[21]=RC_DYNAMIC_CAPABILITY_BYTES+1;relay.length=23+RC_DYNAMIC_CAPABILITY_BYTES;relay.sid=13;relay.rssi=-50;relay.address=v12::canonical(333);
+    std::memcpy(relay.bytes+5,v12::rc_service.value,16);
+    rc7_control offer{};offer.type=RC7_CAPABILITY;offer.sender=333;offer.sender_boot=444;offer.next_challenge=55;
+    offer.path.depth=1;offer.path.source_epoch=7;offer.path.node[0]={555,666,1,3,0,0};offer.path.node[1]={333,444,2,2,1,1};
+    offer.publishing=true;
+    assert(!rc7_capability_encode(relay.bytes+23,&offer,&v12::provision.group));
+    step(); // Update the normal worker window after the elapsed scan interval.
+    const auto until=fake_now+v12::G1GmDiscovery::WindowUs;
+    while(scan_active&&!v12::peer.connecting&&fake_now<until){
+     gm.at=relay.at=fake_now;v12::discoveries.push(gm);v12::discoveries.push(relay);
+     step(10);
+    }
+    assert(v12::peer.connecting&&v12::peer.relay&&!v12::peer.rc9&&v12::peer.identity==333);
+    assert(v12::rc9_client.view(fake_now).bound&&v12::rc9_client.lease_until==original_lease);
+    assert(!v12::anchor.source&&!v12::corrected_clock.prediction().tick);
+   }
   }else{
    if(recovery=="expired")fake_now+=12000001;
    const bool had_time=v12::rc9_client.view(fake_now).valid;

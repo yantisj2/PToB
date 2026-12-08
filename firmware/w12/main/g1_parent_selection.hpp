@@ -80,7 +80,9 @@ class G1ParentSelection {
   bool pinned()const{return target_!=0;}
   bool accepts(uint64_t id,bool relay)const{return !target_||(relay==target_relay_&&id==target_);}
   bool seeking_relay()const{return target_?target_relay_:force_relay_||cold_poor_||quality_.view.poor||needs_alternative();}
-  bool needs_alternative()const{return !target_&&!force_relay_&&trial_&&trial_failed_;}
+  bool needs_alternative()const{
+    return !target_&&trial_&&trial_failed_&&(!force_relay_||(parent_==trial_&&trial_relay_));
+  }
   bool deferred(uint64_t id,bool relay,uint64_t now)const{return history_.lock_deferred(id,relay,now);}
   bool retry_allowed(uint64_t id,bool is_relay,uint64_t now)const{
     return !failed_retry_us_||target_||force_relay_||!trial_failed_||
@@ -283,7 +285,8 @@ class G1ParentSelection {
       if(c.identity==parent_){incumbent=&c;current_points=points;}
       // A failed precision trial remains distinct from successful packet
       // delivery. Keep a current locator for renewal if no alternative exists.
-      if(!target_&&!force_relay_&&(deferred(c.identity,c.relay,now)||(trial_failed&&c.identity==trial_))){
+      if(!target_&&((!force_relay_&&deferred(c.identity,c.relay,now))||
+                   (trial_failed&&c.identity==trial_))){
         // N30 may lose the active binding while the former parent's failed
         // trial remains. Remember only its freshly observed locator for the
         // bounded retry path; no old clock, permission or binding survives.

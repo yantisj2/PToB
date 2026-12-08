@@ -78,7 +78,7 @@ def main():
     parser.add_argument('--enrollment', type=Path)
     parser.add_argument('--device-config', type=Path, required=True)
     parser.add_argument('--profile', choices=['GM', 'RC', 'DC', 'PC'], required=True)
-    parser.add_argument('--prefer-rc1', action='store_true', help='RC boot image that prefers locally discovered RC1 relays over a direct GM')
+    parser.add_argument('--prefer-rc1', action='store_true', help='Prefer locally discovered RC1 when choosing among relay parents')
     parser.add_argument('--pc-parent', help='Exact direct-GM identity, or auto for authenticated direct-GM discovery')
     parser.add_argument('--registry', type=Path, default=REPO/'registry/example.json')
     parser.add_argument('--lora-boot-tx', action='store_true', help='Explicit GM passive-slow local TX boot default; preserves mesh priority and source admission')

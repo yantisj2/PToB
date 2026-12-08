@@ -14,6 +14,7 @@ namespace fake {
 uint64_t us=1000000;std::array<int,50> gpio{};std::array<uint8_t,65536> regs{};
 unsigned writes=0,bus=0,starts=0,ends=0,core_inputs=0,high_after_cancel=0;
 unsigned lora_reference_reads=0,fine_reference_reads=0;
+unsigned stack_scans=0,stack_unused=6144;
 uint32_t epoch=0,core_gen=0,raw_offset=0xfedc0000;
 std::vector<uint8_t> ops;spi_transaction_t* pending=nullptr;
 CaptureCallback physical=nullptr,software=nullptr;void* physical_cookie=nullptr;void* software_cookie=nullptr;
@@ -29,7 +30,7 @@ void vTaskDelay(TickType_t ticks){fake::us+=uint64_t(ticks)*1000;}
 uint32_t ulTaskNotifyTake(BaseType_t,TickType_t){return 0;}
 void xTaskNotifyGive(TaskHandle_t){}
 void vTaskNotifyGiveFromISR(TaskHandle_t,BaseType_t*){}
-unsigned uxTaskGetStackHighWaterMark(TaskHandle_t){return 6144;}
+unsigned uxTaskGetStackHighWaterMark(TaskHandle_t){++fake::stack_scans;return fake::stack_unused;}
 BaseType_t xTaskCreatePinnedToCore(void(*)(void*),const char*,uint32_t stack,void*,unsigned priority,TaskHandle_t* out,int core){assert(stack==8192&&priority==1&&core==1);*out=reinterpret_cast<void*>(1);return pdPASS;}
 esp_err_t gpio_config(const gpio_config_t*){return 0;}
 esp_err_t gpio_set_level(gpio_num_t pin,int level){fake::writes++;fake::gpio[pin]=level;if(pin==12&&level&&fake::cancelled)fake::high_after_cancel++;return 0;}
@@ -97,6 +98,7 @@ void cold(){
  fake::us=1000000;fake::gpio={};fake::regs={};fake::writes=fake::bus=fake::starts=fake::ends=fake::core_inputs=fake::high_after_cancel=0;fake::ops.clear();fake::pending=nullptr;fake::physical=fake::software=nullptr;fake::physical_cookie=fake::software_cookie=nullptr;fake::capture_timer=fake::timer_running=fake::physical_enabled=fake::software_enabled=false;fake::dma_fail=fake::cancel=fake::cancelled=fake::wide_map_once=false;fake::fail_enable=fake::fail_disable=0;fake::irq=0;fake::core_gen=0;fake::packet_size=112;
  owner={};basic={};owned={};published={};hardware={};policy={};mapping={};qualified_map={};spi=cap_timer=edge_channel=map_channel=nullptr;task=nullptr;ble_at=worker_published_us=last_map=map_pending=map_before=map_after=stop_at=0;request_serial=published_serial=0;off_intent=false;cancel_serial=active_serial=core_generation=map_serial=map_expected=map_capture=raw_capture=raw_generation=raw_serial=0;capture_epoch=0;header_capture=header_generation=header_serial=0;header_until=0;header_pending=false;requested_mode=0;mode_pending=cycle_pending=ble_locked=ble_lock_observed=allowed=ble_parked=false;resources=capture_active=inflight=latched=failed=timer_enabled=timer_started=map_enabled=edge_enabled=emergency=false;capture_drops=capture_invalid=0;
  fake::gain_bad_readback=false;
+ last_stack_sample_us=0;fake::stack_scans=0;fake::stack_unused=6144;
  hold_pending_id=hold_pending_us=hold_last_id=0;hold_result=0;
  cleanup_failed=published_cleanup_fault=false;current_failure={};previous_current_raw=0;previous_current_us=0;native_error=0;current_channel=nullptr;current_enabled=false;native_clock.reset();fake::current_enabled=fake::current_fail=false;fake::allocated_channels=0;
  assert(configured_receiver());
@@ -108,6 +110,10 @@ void step(bool locked,uint64_t advance=2000){fake::us+=advance;n30_lora_control(
 #include "lora_owner_interop.inc"
 #else
 int main(){
+ cold();force_on();assert(fake::stack_scans==1&&published.stack_unused==6144);
+ fake::stack_unused=5120;for(unsigned i=0;i<499;++i)step(true);
+ assert(fake::stack_scans==1&&published.stack_unused==6144);
+ step(true);assert(fake::stack_scans==2&&published.stack_unused==5120&&owned.enabled&&!failed);
  cold();force_on();assert(v12::lora_request(false,0));const auto stopped=stop_at;const auto cancel=cancel_serial,ogen=owner.generation;fake::us+=100000;assert(v12::lora_request(false,0));assert(stop_at==stopped&&cancel_serial==cancel&&owner.generation==ogen);worker_step(true);assert(owner.drained()&&!failed);
  cold();force_on();assert(v12::lora_request(false,0));fake::us+=200000;worker_step(true);assert(failed&&!owner.drained());
  cold();force_on();assert(n30_lora_mode(n30::LoRaMode::KeepOff));worker_step(true);assert(n30_lora_mode(n30::LoRaMode::KeepOn));fake::us+=300000;worker_step(true);assert(owned.enabled&&policy.mode()==n30::LoRaMode::KeepOn&&!failed);

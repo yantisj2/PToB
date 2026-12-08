@@ -4,10 +4,20 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#define RC7_DEEP_HOLD_TICKS UINT64_C(12000000) /* RC3/RC4 local oscillator ticks at 16 MHz */
 #define RC_PHASE_START_SPIN_US 2000u
 #define RC_PHASE_START_LATE_TICKS UINT64_C(4000)
 #define RC_PHASE_FRAME_TICKS UINT64_C(1000000)
 #define RC_PHASE_RETRY_MAX_SHIFT 4u
+/* Clip the local correction lifetime to its admitted session, including
+ * when the hardware counter is close to UINT64_MAX. */
+static inline uint64_t rc_map_hold_until(uint64_t effective, uint64_t discipline,
+                                         uint64_t hold_ticks, uint64_t session_until) {
+  uint64_t start = effective < discipline ? effective : discipline;
+  if (start >= session_until || session_until - start <= hold_ticks)
+    return session_until;
+  return start + hold_ticks;
+}
 struct rc_phase_retry {
   uint64_t until;
   uint8_t shift;

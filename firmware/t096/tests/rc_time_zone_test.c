@@ -88,17 +88,17 @@ int main(void){
  parent_relay=true;coarse_tz_sequence=0;coarse_tz=(struct r2_tz_lease){0};
  upstream_path=(struct rc7_path){.source_epoch=9,.depth=0,.node={{.id=11,.boot=22,.train=1,.epoch=9}}};
  struct rc7_control cap={.sender=11,.sender_boot=22,.path=upstream_path,.next_challenge=10,.tz={2,-300}};
- relay_tz_observed(&cap,&d,100);assert(coarse_tz.value.offset_min==-300);
- cap.next_challenge=11;cap.tz.offset_min=-360;relay_tz_observed(&cap,&d,100);
+ relay_tz_observed(&cap,NULL,&d,100);assert(coarse_tz.value.offset_min==-300);
+ cap.next_challenge=11;cap.tz.offset_min=-360;relay_tz_observed(&cap,NULL,&d,100);
  assert(coarse_tz_sequence==11&&coarse_tz.value.offset_min==-360);
- cap.next_challenge=10;cap.tz.offset_min=-300;relay_tz_observed(&cap,&d,100);
+ cap.next_challenge=10;cap.tz.offset_min=-300;relay_tz_observed(&cap,NULL,&d,100);
  assert(coarse_tz.value.offset_min==-360);
- cap.next_challenge=11;relay_tz_observed(&cap,&d,100);assert(coarse_tz.value.offset_min==-360);
- cap.tz.offset_min=-360;d.received_us=200;relay_tz_observed(&cap,&d,200);
+ cap.next_challenge=11;relay_tz_observed(&cap,NULL,&d,100);assert(coarse_tz.value.offset_min==-360);
+ cap.tz.offset_min=-360;d.received_us=200;relay_tz_observed(&cap,NULL,&d,200);
  assert(coarse_tz.until_us==300200);
- cap.next_challenge=12;cap.tz=r2_tz_unknown();relay_tz_observed(&cap,&d,200);
+ cap.next_challenge=12;cap.tz=r2_tz_unknown();relay_tz_observed(&cap,NULL,&d,200);
  assert(!coarse_tz.value.id);r2_tz_renew(&coarse_tz,300,R2_TZ_RC_PERIOD_US);assert(!coarse_tz.value.id);
  cap.next_challenge=13;cap.tz=r2_tz_manual();cap.path.source_epoch=10;
- relay_tz_observed(&cap,&d,200);assert(coarse_tz_sequence==12);
+ relay_tz_observed(&cap,NULL,&d,200);assert(coarse_tz_sequence==12);
  puts("PASS actual stable scan/ingress and direct/relay TZ receipt: auth, scope, DST, replay, unknown and presence");
 }

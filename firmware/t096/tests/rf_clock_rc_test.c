@@ -1,5 +1,6 @@
 /* Copyright(c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT.
  * Production RC7 scalar publication/query bodies + actual RC5 projection. */
+#include "rc_phase_policy.h"
 #include "gm7_service_fake.h"
 #include "ble_service.h"
 #include "rf_clock.h"
@@ -20,7 +21,7 @@ K_MUTEX_DEFINE(state_lock);
 #include "rf_rc_under_test.h"
 int main(void){
  struct r2_capture at={16000000,7,R2_CAPTURE_NOW};uint64_t now=1000000;
- local_clock=(struct rc5_clock){.head=1,.count=1,.root_boot=88,.root_epoch=9,.parent_boot=99,.parent_epoch=10};
+ local_clock=(struct rc5_clock){.head=1,.count=1,.hold_ticks=RC_FIELD_HOLD_TICKS,.root_boot=88,.root_epoch=9,.parent_boot=99,.parent_epoch=10};
  struct rc5_map *m=&local_clock.map[0];*m=(struct rc5_map){.effective=15000000,.anchor_tick=14000000,.anchor_ns=UINT64_C(1000000000013),.ppb=1000,.phase_ns=123,.generation=77};
  timing=(struct rc5_state){.root_boot=88,.root_epoch=9,.parent_boot=99,.parent_epoch=10,.context_until=23000000};
  current_origin=(struct rc5_origin){.root=11,.boot=88,.epoch=9,.utc_offset=INT64_C(1700000000000000000)};

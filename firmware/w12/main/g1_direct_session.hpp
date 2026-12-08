@@ -27,6 +27,23 @@ public:
     renew_at_=now+RenewUs-random%(JitterUs+1);
     a.context_until=until_;return true;
   }
+  // A same-scope JOIN can refresh authentication while the incumbent still
+  // has a live physical correction. Keep that replay anchor and its signed
+  // source deadline when the new causal JOIN interval agrees with it.
+  bool renew(G1Anchor& current,G1Anchor joined,uint64_t now,uint32_t random){
+    if(!matches(current)||!current.same(joined)||!current.live(now)||!joined.live(now)||
+       !last_original20_||now-current.at>UINT64_MAX-current.utc||
+       now-joined.at>UINT64_MAX-joined.utc)return false;
+    const auto old_utc=current.utc+(now-current.at),new_utc=joined.utc+(now-joined.at);
+    const auto distance=old_utc>=new_utc?old_utc-new_utc:new_utc-old_utc;
+    if(distance>current.guard(now)+joined.guard(now))return false;
+    G1DirectSession replacement;
+    if(!replacement.begin(joined,joined.at,random)||joined.context_until<=current.context_until)return false;
+    replacement.last_original20_=last_original20_;
+    *this=replacement;
+    current.context_until=joined.context_until;
+    return true;
+  }
   bool due(const G1Anchor& a,uint64_t now)const {
     if(!matches(a))return a.refresh(now);
     // Absent corrected progress retains the original coarse refresh policy.

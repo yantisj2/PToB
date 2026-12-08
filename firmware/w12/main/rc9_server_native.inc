@@ -40,9 +40,16 @@ w12::Rc9SourceDecision rc9_server_source(uint64_t now){
    &&relay_demand_live(now)
 #endif
    ;
- const bool normal_relay=relay_profile==7&&relay_acquisition_current(now)&&
-   ((relay_slots.scanning&&now<relay_slots.scan_limit)||
-    holding_rc7);
+#ifdef PTOB_N30_RC9_SERVER
+ // An authenticated RC7 acquisition can still recover without a live map.
+ // Keep its existing progress budget before starting a second advertising
+ // workload. This reservation grants no time and does not delay local LoRa.
+ const bool receiving_rc7=relay_acquisition_reserved(now);
+#else
+ constexpr bool receiving_rc7=false;
+#endif
+ const bool normal_relay=relay_profile==7&&(receiving_rc7||
+   (relay_acquisition_current(now)&&((relay_slots.scanning&&now<relay_slots.scan_limit)||holding_rc7)));
 #else
  constexpr bool normal_relay=false;
 #endif
@@ -55,12 +62,26 @@ bool rc9_server_serving(uint64_t now){
  return relay_profile==9&&!relay_stopping&&relay_pa&&rc9_sent.valid&&now<rc9_sent.until_us;
 }
 bool rc9_cap_update(uint64_t now){
+#if defined(PTOB_N30_RC9_SERVER) && defined(PTOB_G1_CAP_RECOVERY)
+ if(!relay_cap_retry.ready(now)||relay_cap_blocked())return false;
+ relay_pause_cap();
+ if(relay_cap_blocked()||relay_advertising)return false;
+ if(relay_cap_retry.expired(micros()))return n30_cap_data_complete(0x207,micros(),62);
+#else
  if(relay_session.handle!=None||peer.connecting||peer.handle!=None)return false;
- relay_pause_cap();rc9::Control c;c.sender=provision.identity;c.sender_boot=boot_id;c.next_challenge=relay_challenge;
+ relay_pause_cap();
+#endif
+ rc9::Control c;c.sender=provision.identity;c.sender_boot=boot_id;c.next_challenge=relay_challenge;
  uint8_t wire[167]={2,1,6,17,7};std::memcpy(wire+5,rc9_service.value,16);wire[21]=145;wire[22]=255;
  if(!rc9::encode_control(relay_cap,c,provision.group)||!rc9::encode_capability(wire+23,c,provision.group)){fault=true;return false;}
- relay_cap_path={};auto* mb=ble_hs_mbuf_from_flat(wire,sizeof wire);if(!mb){fault=true;return false;}
- if(!relay_api(ble_gap_ext_adv_set_data(1,mb),R2Api::AdvData))return false;
+ relay_cap_path={};auto* mb=ble_hs_mbuf_from_flat(wire,sizeof wire);
+#if defined(PTOB_N30_RC9_SERVER) && defined(PTOB_G1_CAP_RECOVERY)
+ const int result=mb?ble_gap_ext_adv_set_data(1,mb):BLE_HS_ENOMEM;
+ if(!n30_cap_data_complete(result,micros(),62)||relay_cap_blocked())return false;
+#else
+ if(!mb){fault=true;return false;}
+ if(const int rc=ble_gap_ext_adv_set_data(1,mb)){error(rc,R2Api::AdvData,62);return false;}
+#endif
  relay_cap_at=now;relay_cap_dirty=false;return true;
 }
 void rc9_requests(uint64_t now){
@@ -77,6 +98,9 @@ void rc9_requests(uint64_t now){
   if(at==8)for(unsigned i=0;i<8;++i)if(!relay_children[i].id||!rc5_demand_live(&relay_children[i].demand,now)){at=i;break;}
   if(at==8||rc9_publication==UINT32_MAX){inc(relay_refused);relay_terminate(now);continue;}
   auto child=relay_children[at];if(child.id!=q.sender)child={};child.id=q.sender;
+#ifdef PTOB_W12_PORTRAIT
+    if(child.demand.peer_boot!=q.sender_boot)child.shown_grant_until=0;
+#endif
   if(!rc5_demand_begin(&child.demand,boot_id,q.sender_boot,q.challenge,now)||
      !rc5_demand_accept(&child.demand,boot_id,q.sender_boot,q.challenge,q.sequence,q.lease_us,now)){
    inc(relay_refused);relay_terminate(now);continue;
@@ -86,6 +110,10 @@ void rc9_requests(uint64_t now){
   c.lease_us=q.lease_us;c.next_challenge=relay_challenge;c.server_us=micros();c.publication_floor=rc9_publication+1;c.ready=rc9_sent.valid&&relay_pa;
   uint8_t reply[212];if(!rc9::encode_control(reply,c,provision.group)){inc(relay_refused);relay_terminate(now);continue;}
   relay_children[at]=child;std::memcpy(relay_session.reply,reply,212);relay_session.replied=true;
+#ifdef PTOB_W12_PORTRAIT
+ mark_lamp(PacketLamp::JoinRx,now);relay_session.ready_child=c.ready?at:255;
+#endif
+
   relay_data_dirty=true;inc(relay_admissions);
  }
 }
@@ -104,6 +132,35 @@ bool rc9_make_time(const Rc9LoRaView& l,uint64_t now,uint64_t utc,uint8_t wire[1
  if(!rc9::encode_time(wire,p,provision.group)){fault=true;return false;}
  rc9_sent=p;++rc9_publication;rc9_packet_at=now;return true;
 }
+bool rc9_publish(){
+ // Source withdrawal takes effect without waiting for the routine250ms update.
+ Rc9LoRaView l;rc9_lora_snapshot(l);const auto now=micros();uint64_t utc=0;
+ const bool live=rc9_lora_time(l,now,utc);
+ if(!relay_pa||relay_data_dirty||now-rc9_packet_at>=250000||live!=rc9_sent.valid){
+  uint8_t wire[190];if(!rc9_make_time(l,now,live?utc:0,wire)){fault=true;return false;}
+  auto* mb=ble_hs_mbuf_from_flat(wire,sizeof wire);
+  if(!mb){error(BLE_HS_ENOMEM,R2Api::AdvData,63);return false;}
+  if(const int rc=ble_gap_periodic_adv_set_data(0,mb)){error(rc,R2Api::AdvData,63);return false;}
+#ifdef PTOB_W12_PORTRAIT
+ if(live)timing_lamps(true,false,now);
+#endif
+
+  relay_data_dirty=false;
+ }
+ if(!relay_pa){
+#ifdef PTOB_N30_RC9_SERVER
+  if(!relay_demand_live(micros()))return true;
+#endif
+  if(!relay_api(ble_gap_periodic_adv_start(0),R2Api::AdvStart))return false;
+  relay_pa=true;
+  static const uint8_t marker[3]={2,1,6};auto* mb=ble_hs_mbuf_from_flat(marker,sizeof marker);
+  if(!mb){error(BLE_HS_ENOMEM,R2Api::AdvData,64);return false;}
+  if(const int rc=ble_gap_ext_adv_set_data(0,mb)){error(rc,R2Api::AdvData,64);return false;}
+  if(!relay_api(ble_gap_ext_adv_start(0,0,0),R2Api::AdvStart))return false;
+  relay_discovery=true;relay_cap_dirty=true;
+ }
+ return true;
+}
 void rc9_server_poll(uint64_t now,bool upstream_due){
  if(!relay_configured&&!relay_configure())return;
  relay_quarantine_poll(now);if(fault)return;
@@ -113,22 +170,17 @@ void rc9_server_poll(uint64_t now,bool upstream_due){
  if(relay_session.terminating&&now>=relay_session.drain){fault=true;return;}
  if(relay_session.handle!=None&&(now>=relay_session.until||!relay_admission_locked))relay_terminate(now);
  rc9_requests(now);if(fault)return;
- // Source withdrawal takes effect without waiting for the routine250ms update.
- Rc9LoRaView l;rc9_lora_snapshot(l);now=micros();uint64_t utc=0;
- const bool live=rc9_lora_time(l,now,utc);
- if(!relay_pa||relay_data_dirty||now-rc9_packet_at>=250000||live!=rc9_sent.valid){
-  uint8_t wire[190];if(!rc9_make_time(l,now,live?utc:0,wire)){fault=true;return;}
-  auto* mb=ble_hs_mbuf_from_flat(wire,sizeof wire);if(!mb){fault=true;return;}
-  if(!relay_api(ble_gap_periodic_adv_set_data(0,mb),R2Api::AdvData))return;
-  relay_data_dirty=false;
+#ifdef PTOB_N30_RC9_SERVER
+ // CAP stays available for the cold admission. TIME and SyncInfo start only
+ // for an authenticated child, using the child's original demand deadline.
+ if(relay_demand_live(micros())){
+  if(!rc9_publish())return;
+ }else if(relay_pa||relay_discovery){
+  relay_stop_pa();if(fault)return;
  }
- if(!relay_pa){
-  if(!relay_api(ble_gap_periodic_adv_start(0),R2Api::AdvStart))return;
-  relay_pa=true;
-  static const uint8_t marker[3]={2,1,6};auto* mb=ble_hs_mbuf_from_flat(marker,sizeof marker);if(!mb){fault=true;return;}
-  if(!relay_api(ble_gap_ext_adv_set_data(0,mb),R2Api::AdvData)||!relay_api(ble_gap_ext_adv_start(0,0,0),R2Api::AdvStart))return;
-  relay_discovery=true;relay_cap_dirty=true;
- }
+#else
+ if(!rc9_publish())return;
+#endif
  if(relay_admission_locked&&!upstream_due&&relay_session.handle==None&&!peer.connecting&&peer.handle==None){
   if(relay_cap_dirty&&!rc9_cap_update(micros()))return;
   if(!relay_advertising&&rc9_server_source(micros()).admit_rc9){

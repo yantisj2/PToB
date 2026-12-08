@@ -151,6 +151,18 @@ int main(int argc,char **argv){
  rc.precision.map_valid=false;assert(!r2_ui_analog(&rc,1000)&&!r2_ui_face_locked(&rc,1000));
  struct r2_ui_model face=m;face.face_lock_until_us=1500000;face.face_rms_ns=50;face.precision.rms_ns=50;face.precision.rms_valid=true;face.precision.locked=false;face.follower_pps_valid=false;face.local_hot_standby=false;
  strcpy(face.unit,"TC-03");strcpy(face.root_name,"TC-02");face.clock.utc_us=36642000000LL;
+ struct r2_ui_model depth=rc;
+ depth.precision.map_valid=true;depth.rc_source_held=false;depth.scope_active=true;
+ assert(r2_ui_saver_allowed(&depth,1000));
+ for(unsigned saver=0;saver<=1;++saver){
+  struct r2_ui_status depth_status={.screensaver=saver!=0};
+  const unsigned row=saver?r2_ui_saver_top(0)+3:20;
+  uint8_t rc3[7*R2_UI_WIDTH*2];
+  depth.time_relay_hops=3;r2_test_render_rgb565(framebuffer,&depth,&depth_status,1000);
+  memcpy(rc3,framebuffer+row*R2_UI_WIDTH*2,sizeof rc3);
+  depth.time_relay_hops=4;r2_test_render_rgb565(framebuffer,&depth,&depth_status,1000);
+  assert(memcmp(rc3,framebuffer+row*R2_UI_WIDTH*2,sizeof rc3));
+ }
  assert(r2_ui_face_locked(&face,1000)&&!r2_ui_analog(&face,1000));save(argv[1],"rms-face-no-gnss",&face,&s);
  /* A BLE-locked face must not fabricate the local GNSS PPS lamp. */
  uint8_t gnss_off[R2_UI_BYTES];memcpy(gnss_off,framebuffer,sizeof framebuffer);

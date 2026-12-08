@@ -1,5 +1,6 @@
 #include "rc7_relay_estimate.hpp"
 #include "rc7_relay_hold.hpp"
+#include "rc7_tx_estimate.hpp"
 #include "rc7_client.hpp"
 #include <cassert>
 #include <cstdio>
@@ -37,6 +38,80 @@ int main(){
   Rc7RelayEstimate relay;
   assert(relay.input(root,origin,nullptr,map,20000000,1,20000100,0,100,200,group));
   assert(relay.path.depth==1&&relay.path.node[1].slot==1);
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+  {
+    using Block=Rc7RelayEstimate::SourceBlock;
+    auto publisher=relay;
+    auto blocked=[&](uint64_t tick,Block expected){
+      assert(!publisher.live(tick));
+      assert(publisher.source_block(tick)==expected);
+    };
+    // Replay the local TX-to-original intervals from the two complete N3-2
+    // reports. Only the longer interval is independently sufficient for expiry.
+    const auto original=publisher.original20;
+    const auto short_sample=original+9457276;
+    const auto long_sample=original+34458488;
+    assert(publisher.live(short_sample));
+    blocked(long_sample,Block::LocalAge);
+    publisher.inherited_age_us=30000;
+    blocked(short_sample,Block::ForwardAge);
+    publisher.inherited_age_us=0;
+    publisher.origin.expires=publisher.map.relative_at(short_sample);
+    blocked(short_sample,Block::GrantExpired);
+    publisher.origin=origin;
+    publisher.origin.issued=publisher.map.relative_at(short_sample)+1;
+    blocked(short_sample,Block::BeforeGrant);
+    publisher.origin=origin;
+    blocked(original-1,Block::TickOrder);
+    assert(publisher.withdraw_time());
+    blocked(short_sample,Block::Suspended);
+    blocked(long_sample,Block::LocalAge);
+    publisher.fence();
+    blocked(short_sample,Block::NoMap);
+  }
+#endif
+  {
+    auto publisher=relay;
+    uint8_t queued[190];assert(publisher.packet(queued,20700000,group));
+    auto newer=map;newer.tick=21600000;newer.epoch=1080000000;
+    assert(publisher.input(root,origin,nullptr,newer,21500000,1,newer.tick,0,100,200,group));
+    constexpr uint64_t installed=21600100;
+    const auto select=[&](uint64_t first,uint64_t event){
+      return publisher.selected(queued,2,13,event,event+1000,group,Rc7TxReference::Ble1MPhy,first);
+    };
+    assert(select(installed+1,23000000)&&!publisher.selected_newer());
+    publisher.confirm_activation(installed);
+    assert(select(installed,23000000)&&!publisher.selected_newer()&&publisher.sent[0].age_us==150040);
+    assert(select(installed+1,23000000)&&publisher.selected_newer()&&publisher.sent[0].age_us==75040);
+    assert(select(30000100,30000200)&&publisher.selected_newer());
+    assert(!select(31500100,31500200)); // New parent original has also expired.
+    assert(publisher.input(root,origin,nullptr,newer,21500001,2,installed,0,100,200,group));
+    publisher.confirm_activation(installed+1);
+    assert(select(installed+2,23000000)&&!publisher.selected_newer()); // New sync incarnation.
+    assert(publisher.withdraw_time()&&!select(installed+2,23000000));
+  }
+  {
+    // Bank zero remains pinned while two other banks cycle beyond four uploads.
+    auto publisher=relay;
+    uint8_t pinned[190],next[190];
+    assert(publisher.packet(pinned,20400000,group));
+    tx_estimate::BankPool banks{};
+    assert(banks.prepare(pinned,sizeof pinned)&&banks.prepared==0&&banks.pin(0));
+    for(unsigned i=0;i<6;++i){
+      Rc7RelayEstimate::PreparedPublication staged;
+      assert(publisher.prepare_packet(next,staged,20401000+i,group));
+      assert(banks.prepare(next,sizeof next)&&banks.prepared!=0);
+      assert(publisher.commit_packet(staged,20401000+i,banks.prepared));
+      const auto previous=banks.current;
+      assert(banks.pin(banks.prepared));
+      if(previous!=0)banks.release(previous);
+    }
+    assert(publisher.selected(pinned,1,12,20410000,20411000,group));
+    publisher.withdraw_time();
+    assert(publisher.input(root,origin,nullptr,map,20410001,1,20410100,0,100,200,group));
+    assert(!publisher.selected(pinned,1,12,20410000,20411000,group));
+    assert(publisher.selected_reason()==Rc7RelayEstimate::SelectionReason::WithdrawnPublication);
+  }
   Rc7RelayHold hold;
   assert(!hold.update(1,false,relay.path)); // No startup permission from HOLD.
   assert(hold.update(2,true,relay.path)&&!hold.deadline());
@@ -69,8 +144,44 @@ int main(){
   assert(!relay.selected(first,1,255,20400000,20400800,group));
   assert(relay.selected(first,1,12,20400000,20400800,group));
   assert(relay.sent[0].bound==UINT32_MAX&&relay.ready(20400000));
+  assert(!relay.awaiting_parent_update(20400800)); // Direct-root queues immediately.
+  Rc7RelayEstimate second_hop;
+  assert(second_hop.input(relay.path,origin,nullptr,map,20000000,1,20000100,0,300,400,group));
+  assert(!second_hop.awaiting_parent_update(20400000));
+  uint8_t deep_packet[190];assert(second_hop.packet(deep_packet,20400000,group));
+  assert(second_hop.selected(deep_packet,1,12,20400000,20400800,group));
+  const uint64_t address=second_hop.selected_reference().address20;
+  assert(second_hop.awaiting_parent_update(address+100000));
+  assert(!second_hop.awaiting_parent_update(address+750000));
+  {
+    // N3-2 selected a 445,186 us old correction on RC3. Its source could
+    // survive the 37.5 ms host wait but would expire before the next carrier.
+    Rc7RelayEstimate edge;
+    const auto measured_age=445186u;
+    const uint32_t inherited=measured_age-second_hop.sent[0].age_us;
+    assert(edge.input(relay.path,origin,nullptr,map,20000000,1,20000100,inherited,300,400,group));
+    uint8_t bytes[190];assert(edge.packet(bytes,20300000,group));
+    assert(edge.selected(bytes,1,12,20400000,address+74879,group));
+    assert(edge.sent[0].age_us==measured_age);
+    assert(edge.ready(address+750000)&&!edge.ready(address+1250000));
+#ifdef PTOB_N30_DEFERRED_FOLLOWUPS
+    assert(!edge.awaiting_parent_update(address+74879));
+#else
+    assert(edge.awaiting_parent_update(address+74879));
+#endif
+    assert(!edge.live(address+uint64_t(500000-measured_age)*20));
+  }
+  Rc7RelayEstimate::PreparedPublication immediate{},refreshed{};
+  assert(second_hop.prepare_packet(deep_packet,immediate,address+100000,group));
+  auto updated=map;updated.tick=address+200000;
+  assert(second_hop.input(relay.path,origin,nullptr,updated,address+100000,1,updated.tick,0,300,400,group));
+  assert(!second_hop.awaiting_parent_update(updated.tick));
+  assert(second_hop.prepare_packet(deep_packet,refreshed,updated.tick,group));
+  assert(refreshed.original20>immediate.original20&&refreshed.publication==immediate.publication);
+  assert(refreshed.origin.expires==immediate.origin.expires&&rc7_path_same(&refreshed.path,&immediate.path));
+  assert(second_hop.withdraw_time()&&!second_hop.awaiting_parent_update(updated.tick));
   const auto cap=relay.capability(100,200,7,true);
-  uint8_t control[212];assert(!rc7_control_encode(control,&cap,&group));
+  uint8_t control[RC_DYNAMIC_CONTROL_BYTES];assert(!rc7_control_encode(control,&cap,&group));
   Rc7Client client;assert(client.make_request(cap,300,400,5,1020000,false));
   rc7_control response{};assert(relay.response(response,client.request,8,20400000));
   assert(response.ready&&!rc7_control_encode(control,&response,&group));
@@ -181,12 +292,24 @@ int main(){
   assert(!rc7_decode(&p,restarted,190,&idle.path,&group)&&!p.count&&p.train==train+1&&p.publication==1);
   assert(idle.selected(restarted,5,12,34400000,34400800,group)&&idle.ready(34400000));
   assert(!idle.live(44000000)); // Train retirement never rebases upstream age.
-  // RC1 may append RC2, while RC2 and a repeated identity cannot publish.
+  // Deep relay wraps to an existing phase and leaves the final client receive-only.
   Rc7RelayEstimate second_relay;
   assert(second_relay.input(relay.path,origin,relay.proof,recovered,34000000,1,34000100,1000,300,400,group));
   assert(second_relay.path.depth==2&&second_relay.path.node[2].slot==2);
+  auto returning=second_relay;
+  assert(returning.select_slot(3));
+  assert(returning.input(relay.path,origin,relay.proof,recovered,34000000,1,34000100,1000,300,400,group));
+  assert(returning.path.node[2].slot==3);
+  assert(returning.input(root,origin,nullptr,recovered,34000000,1,34000100,0,300,400,group));
+  assert(returning.path.depth==1&&rc7_can_extend(&returning.path));
+  assert(!returning.select_slot(3));
   Rc7RelayEstimate third_relay;
-  assert(!third_relay.input(second_relay.path,origin,relay.proof,recovered,34000000,1,34000100,0,500,600,group));
+  assert(third_relay.input(second_relay.path,origin,relay.proof,recovered,34000000,1,34000100,0,500,600,group));
+  assert(third_relay.path.depth==3&&third_relay.path.node[3].slot==3);
+  Rc7RelayEstimate fourth_relay, leaf;
+  assert(fourth_relay.input(third_relay.path,origin,relay.proof,recovered,34000000,1,34000100,0,700,800,group));
+  assert(fourth_relay.path.depth==4&&fourth_relay.path.node[4].slot==1);
+  assert(!leaf.input(fourth_relay.path,origin,relay.proof,recovered,34000000,1,34000100,0,900,1000,group));
   assert(!third_relay.input(relay.path,origin,relay.proof,recovered,34000000,1,34000100,0,100,600,group));
   root.node[0].boot=23;auto changed=origin;changed.boot=23;
   assert(relay.input(root,changed,nullptr,recovered,34000001,1,34000100,0,100,200,group));

@@ -1,5 +1,462 @@
 # N30 changelog
 
+## 0.2.94 — Lower idle work and bounded discovery
+
+The estimated relay keeps timing reception active during capability advertising
+capacity pressure. After the bounded retries it pauses discovery on the same
+advertiser for one second. RC9 retains the existing RC7 acquisition
+recovery window and starts periodic fallback advertising on authenticated child
+demand.
+
+The idle UART output task waits for work, packet formatting requires an
+active capture, and LoRa stack sampling runs once per second. Carrier
+tracing and detailed TX refusal collection require an explicit trace build.
+Routine reception omits the field-only RC1 loss journal.
+
+## 0.2.93 — RC1 field comparisons
+
+An instrumented receiver logged 37 qualification losses in 340.169 seconds,
+with no missing journal sequence. The matched scheduler comparison recorded
+37 losses in both windows at 6.598 and 6.535/min. Both exceeded the 2.391/min
+target. An isolated receiver image with downstream advertising disabled
+recorded one loss in 346.057 seconds and qualified in all 76 polls. The
+isolation result applies to that image and route. The subsequent direct-GM
+check reported BLE lock in all 24 polls over 120 seconds.
+[Field observations and source identities](../../evidence/ble-relays/2026-12-08/observations.json)
+
+An estimated relay can recreate its stopped capability advertiser once after
+repeated controller-capacity refusals within the original 500 ms retry budget.
+Persistent capacity exhaustion and other controller errors retain the fault path.
+
+## 0.2.92 — Distinguishable standby originals
+
+N30 deep relays refresh the signed publication number after their controller
+selects an empty standby packet. The normal correction takes priority if it
+becomes ready during the frame. The change preserves the phase layout, 62.5 ms
+cadence, signed grant deadlines, 500 ms forwarding-age limit and 750 ms RC3/RC4
+holdover. Native replay covered withdrawal, stale selections and the boundary
+at which the relay can prepare the next packet.
+
+With C-2 feeding N3-1 and N3-2, TC-04 first acquired the signed RC3 route
+486.42 s after the first poll. Across the next 244.865 s it recorded one
+holdover expiry (0.2450/min), accepted 2,711 corrections and showed a valid
+map in all 39 polls. The W12 RC3 reference is 0.6635 expiries/min.
+After restoring the selectors and reacquiring the same route, TC-04 recorded
+zero expiries in 249.816 s, accepted 2,787 corrections and showed a valid
+map in 39 of 39 polls. Acquisition took 150.09 s in the repeat. Packet
+tracing was off throughout both scoring intervals. Their combined observed
+rate was 0.1213/min (one expiry in 494.681 s).
+The 0.2.91 comparison below used a different first-hop relay.
+
+In one complete paired capture after scoring, N3-1 selected the preceding
+original's correction on 134 first carriers. N3-2 physically identified 117
+of them and also identified the corresponding original for 102. A separate
+receiver capture resolved eight adjacent pairs of distinct same-grant standby
+publications. At events 7172 and 7173, N3-2 identified publications 7064 and
+7065, then received the signed correction for event 7173 on carrier 7174
+with 243.146 ms of inherited age. This establishes delivery of a usable
+original and its first follow-up at the receiver. Neither the receiver
+association nor the internal correction age measures PPS accuracy.
+
+The repeat included four paired 10 s captures, followed by eight with TC-04
+listening alongside N3-2. N3-2 received original 9247 on channel 7. TC-04
+received N3-1's first follow-up for it on event 9248, channel 0, with the
+same publication and packet CRC as N3-1's controller record. N3-2's
+consecutive receive descriptors spanned events 9247 to 9250. Its capture
+contained no report of the intervening follow-up. This localizes that gap
+to reception or reporting downstream of N3-1's transmission. The T096
+audit also reported 57 overwritten records in the eight witness captures,
+limiting what can be determined about other events.
+
+The C-1-fed RC3 attempt had no signed exposure in 95 polls spanning
+601.78 s. During RC4 setup, neither C-2 nor N3-1 acquired C-1 in 123 polls
+over 210.44 s. TC-04 subsequently recorded no signed RC4 route in 57 polls
+over 438.39 s. An endpoint expiry rate cannot be calculated for those runs.
+C-1 was unavailable. With TC-04 serving upstream on its installed image,
+N3-2 subsequently acquired N3-1's signed depth-three path through TC-04
+and C-2. The host collector requested a route field from a counters-only
+frame and stopped before the deeper paired capture. This establishes
+acquisition only.
+
+Both field-test boards retained the 0.2.92 applications whose installed
+bytes were read back and verified. At handoff, both showed BLE timing,
+automatic parent selection, automatic LoRa policy and inactive packet
+traces. TC-04 and C-2 were back on their original profiles. The RC4 endpoint
+rate and an end-to-end 0.2.92 RC9 fallback run remain open.
+
+## 0.2.91 — Paired first-follow-up trace
+
+An opt-in N30 trace records the 190 bytes selected by the publisher's
+controller or delivered to the receiver. The ordinary 10 s TX capture
+command bounds each observation. Pairing uses the signed path and source
+epoch, publisher boot and train, publication, event, channel and packet
+bytes. A separate T096 can witness emission on sampled events.
+
+On the RC3 route through C-1, N3-1 and N3-2, TC-04 counted 31 local
+expiries and accepted 1,887 corrections in 254.63 s after signed acquisition
+(7.30 expiries/min). During four subsequent paired captures, 594 consecutive
+pairs of N3-1 transmit events had complete controller records. N3-1 selected
+the correction for the preceding original on 362 first carriers. N3-2
+physically identified 328 of those first carriers, including 293 for which
+it also identified the original. Another 22 corrections appeared only on a
+later captured carrier. For the other 210 originals no correction appeared
+in the available look-ahead of up to four events. Truncated coverage at the
+end of a capture limits that last count.
+
+N3-1 reused publication 5624 at events 7000, 7001 and 7002. N3-2
+reported the repeated bytes without an event association. It physically
+identified carriers 7003 and 7004 with signed corrections for all three
+originals. Their inherited ages were 161.862, 224.362 and 286.862 ms.
+Replaying the repeated bytes reproduced the receiver's ambiguity refusal.
+A distinct signed publication for the second event resolved the synthetic
+descriptor pair while retaining the same signed grant.
+
+With TC-04 temporarily listening to N3-1 alongside N3-2, both devices
+identified 37 sampled first carriers physically. At event 9760, TC-04
+independently received N3-1's correction for event 9759. N3-2 logged the
+same signed packet without an event association of its own. A controller
+selection alone cannot establish emission for other unobserved events.
+
+The RC4 control attempt produced no signed route in 83 polls spanning
+649.75 s. C-2 did not acquire C-1 during those polls. This attempt had
+zero post-acquisition exposure.
+
+## 0.2.90 — Repeated parent publication during recovery
+
+An opt-in N30 relay can keep receiving a recently corrected parent through
+a repeated authenticated publication on the same periodic sync. Repeated
+bytes can establish receiver activity within the existing 15 s progress
+watchdog. A repeated bank leaves the last matched correction time intact. The original
+lease, replay window, source grant and clock expiry still bound their
+respective operations.
+
+In the 0.2.89 RC3 outage, N3-2 recorded three corrected inputs between
+422.553 s and 427.998 s on its local clock, then discarded its parent at
+430.512 s. A native-owner replay with a repeated signed bank at 7.959 s
+since correction reproduced the loss of the receive reservation. The trial
+retained it and released it at 15 s. The bench samples did not identify the
+publication of every packet before the loss.
+
+With N3-1 on 0.2.89 and N3-2 on 0.2.90, TC-04 first received the signed
+RC3 route after 202.26 s. It accepted 1,837 corrections in the following
+249.68 s. All 39 polls found a valid map, but the local counter recorded
+30 expiries (7.21/min). N3-2 made 1,818 usable selections and refused
+2,135. The counters attributed 1,353 to cumulative age, 435 to standby
+publications, 169 to withdrawn publications, 135 to local age, 34 to a
+suspended map and 9 to snapshot age. It formed 648 deferred estimates
+during the same interval. A refused selection can subsequently contribute
+to a deferred estimate.
+
+In a separate short RC3 capture, one N3-1 estimate matched an N3-2
+receiver record by signed path, train, publication, event, channel and
+timestamp. Its inherited age was 210.127 ms. Another 69.172 ms elapsed
+between the N3-2 original and correction, leaving about 221 ms of the
+forwarding allowance. The capture yielded seven complete upstream estimates
+and 32 matched originals among 40 distinct receiver records read. The
+16-record receiver ring overwrote 218 entries during capture.
+
+On the RC4 route through C-1, C-2, N3-1 and N3-2, TC-04 acquired in
+223.37 s. It accepted 991 corrections and counted 96 local expiries in
+246.03 s (23.41/min). Its signed map was valid in 28/32 polls. N3-2
+accepted 1,930 corrected inputs, made 964 usable selections and refused
+2,950. Of these, 2,008 exceeded cumulative age, 493 selected standby
+publications, 248 selected withdrawn publications, 182 exceeded local age,
+15 had a suspended map, three exceeded snapshot age and one exceeded the
+snapshot grant. Its own corrected map expired 296 times, 155 on inherited
+age and 141 on the signed grant. These are separate counters from the
+TC-04 holdover score.
+
+In the trailing RC4 trace, 20/44 distinct signed corrections at N3-2 had
+exhausted the 500 ms forwarding allowance by the earliest carrier observed
+for each. Ten more had less than one 62.5 ms frame left. Eight of the 20
+would already have expired on the first possible follow-up carrier. The
+trace cannot tell whether an earlier carrier reached the receiver for the
+other 12. At N3-1 the corresponding observed counts were 9/46 exhausted
+and 7/46 with less than a frame left.
+
+A separate 45.04 s read of TC-04's transition journal covered 14 local
+expiries and 207 accepted corrections. Eight expiry records retained the
+authenticated packet count since the last discipline. In all eight, TC-04
+had received 10–12 packets from N3-2. Of the 13 expiry records with the
+last packet's correction count, 12 showed zero and one showed one.
+All 14 recovery records showed a packet carrying one or two corrections.
+The three retained timer events reported 750.435, 752.959 and 753.319 ms
+since local discipline. The reader retained 1,022 journal entries and
+missed 502. In the short simultaneous capture, none of the six retained
+upstream estimates matched the 29 corrected receiver records read at RC4.
+Individual missing carriers have no independent RF timestamp.
+
+In the final fallback check, N3-1 received fresh passive LoRa time. N3-2
+displayed RC9 with its own LoRa receiver disabled and accepted 260 updates
+over 65.27 s of observation. The server boot, emitter and original source
+matched throughout the measured interval. A final readback verified the
+normal roles, AUTO selectors and LoRa settings on the bench. Both images
+remain commissioning candidates. The BLE expiry rates exceeded the W12
+targets of 0.6635/min at RC3 and 1.3270/min at RC4.
+
+## 0.2.89 — Expiring follow-up upload trial
+
+An opt-in N30 relay queues a signed follow-up immediately when its current
+map will expire before the next nominal carrier. In an RC3 trace, N3-2
+observed a 445,186 µs old selection 3.744 ms after its estimated address.
+Offline replay deferred the upload under the previous 37.5 ms rule. Earlier
+queuing gives the controller the remaining time in the same frame. The
+original's forwarding age, signed deadlines and phase request still apply.
+
+With N3-1 on 0.2.86, TC-04 acquired RC3 in 318.91 s. Over 245.05 s
+it accepted 211 corrections and counted 11 expiries (2.69/min). The
+signed map was valid in 7/39 polls. N3-2 made 229 usable selections and
+refused 636, including 440 for cumulative age and 191 for local age.
+Following a source-permission gap, N3-2 reacquired its parent in 1.20 s.
+Across seven control samples spanning 156.38 s, it accepted 1,077 new
+corrections with zero downstream selections or refusals. TC-04 canceled
+105 sync attempts and opened zero new admission connections in that interval.
+
+On RC4 with C-2 ahead of the two N30s, the same firmware combination
+acquired the signed route in 472.41 s. TC-04 accepted 506 corrections
+and counted 106 expiries in 248.93 s (25.55/min). The map was valid in
+18/32 polls. N3-2 made 482 usable selections. Its 3,260 refusals comprised
+2,471 cumulative-age, 788 local-age and one suspended-map decision. The
+four-projection screen recorded zero failures in both scored runs.
+
+In the trailing trace, 25/42 distinct signed tuples at N3-2 exceeded 500 ms
+by their earliest physically identified carrier. Another 10 had less than
+one frame left. At N3-1, the corresponding counts were 17/48 and 7/48.
+The USB trace missed records. An optional same-parent retry did not run
+because its reader requested a publisher field from the short diagnostic
+frame. A separate readback verified the original selectors and LoRa modes.
+
+With 0.2.89 on both N30s, TC-04 recorded the following results. Exposure
+starts at the first authenticated route at the requested depth and includes
+subsequent outages on that boot.
+
+| Route | Acquisition | Exposure | Accepted corrections | Expiries | Expiries/min | Valid map polls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| RC3 | 153.04 s | 249.89 s | 1,279 | 60 | 14.41 | 38/39 |
+| RC4 | 464.80 s | 250.47 s | 709 | 107 | 25.63 | 24/32 |
+
+At RC3, cumulative age accounted for 2,054 of 2,362 refusals by N3-2.
+At RC4 it accounted for 2,900 of 3,271. Of 57 distinct signed corrections
+with an identifiable carrier at N3-2 in the RC4 trace, 19 had exhausted
+the 500 ms forwarding allowance by the earliest observed carrier and 13
+more had less than one frame left. N3-1's corresponding counts were 4
+and 5 out of 56. These are separately sampled populations. Both endpoint
+expiry rates exceeded the [W12 comparison rates](../../evidence/ble-relays/2026-12-04/observations.json).
+
+## 0.2.88 — Same-path replay renewal trial
+
+When a fresh authenticated exchange renews the same relay path after UTC
+permission expires, the opt-in relay profile dates its replay uncertainty
+at the new exchange and clears the expired UTC value. A new matched physical
+correction must establish time. Existing capture, source and lease bounds
+still apply. The regression covers a 327.2 s old anchor and exchange widths
+on both sides of the replay cutoff.
+
+N3-2 passed application readback. With N3-1 on 0.2.86, TC-04 first
+acquired RC3 after 201.37 s. It accepted 971 corrections and counted
+81 expiries in the following 248.62 s (19.55/min), with a valid signed
+map in 33/39 polls. N3-2 made 1,362 usable selections. Of 2,570 refusals,
+2,127 exceeded cumulative forwarding age and 415 exceeded local age.
+
+On the same boot and route, with relay USB polling idle, TC-04 accepted
+1,038 corrections and counted 72 expiries in 245.11 s (17.62/min). Its
+signed map was valid in 13/14 polls. N3-2 received 2,012 corrected inputs
+and recorded 2,530 refusals, including 2,061 for cumulative age. Relay
+console polling was unnecessary to reproduce the failure.
+
+With C-2 ahead of N3-1 and N3-2, TC-04 acquired RC4 after 296.46 s. It
+accepted 52 corrections and recorded 18 expiries in 251.97 s (4.29/min).
+Its signed map was valid in 3/32 polls. After a parent train change N3-2
+accepted 756 corrected inputs in 201.66 s while its downstream publisher
+made zero transmit decisions and admitted zero children. During the later
+capture, 10/13 distinct signed tuples with a physically identified carrier
+had already exceeded the 500 ms forwarding limit at their earliest observed
+carrier. The USB record is incomplete.
+
+## 0.2.87 — Relay capability advertising trial
+
+The opt-in deferred-forwarding profile updates the periodic payload immediately
+on a timing withdrawal. When
+discovery still describes the same path, publisher, challenge and timezone,
+the relay can continue advertising through the withdrawal. A receiver still
+needs a current signed response and a matched correction to use relay time.
+
+With 0.2.87 on N3-2 and 0.2.86 on N3-1, TC-04 acquired RC3 after
+131.50 s. In the next 244.45 s it accepted 1,270 corrections and counted
+61 holdover expiries (14.97/min). Its signed map was valid in 34/39 polls.
+N3-2 made 1,636 usable selections. Its 2,235 refusals included 1,519 for
+cumulative forwarding age and 576 for local original age.
+
+With C-2 between the two N30s, TC-04 accepted zero RC4 corrections in
+652.18 s. It never acquired the signed route. During the trailing capture
+N3-2 heard 22 distinct authenticated correction tuples from C-2. After
+one, two and three nominal frames, respectively, 5, 12 and all 22 would
+exceed the 500 ms forwarding limit, even at the fastest allowed clock rate.
+Three authenticated carriers had matching physical capture records. The
+logger dropped records, so this sample cannot establish total RF loss.
+
+## 0.2.86 — Main task stack reserve
+
+The N30 main task receives another 1,024 bytes of stack. On N3-1 the first
+0.2.85 status response reported a minimum free stack of 2,032 bytes, below
+the 2,048-byte installation requirement. The installer stopped before updating
+N3-2. A second identity check on the same boot confirmed the watermark.
+The diagnostic field `main_stack_free_words` reports bytes on ESP32-S3.
+
+Both N30s passed application readback and basic health on 0.2.86. The final
+installation frames reported 3,136 free stack bytes on N3-1 and 3,056 on
+N3-2. TC-04 first reported the signed RC3 route after 246.93 s. Over the
+following 250.82 s it accepted 745 corrections, recorded 28 expiries
+(6.70/min), and showed a valid signed map in 21/39 polls. N3-2 formed 143
+deferred corrections. Of its 1,285 refused selections in that interval,
+1,025 exceeded cumulative forwarding age and 226 exceeded local age.
+After a replay-context reset, N3-2 accepted 1,016 parent corrections over
+109.1 s with zero usable transmit selections. The last pre-reset observation
+showed 32.8 s left on the lease at the event. The exchange width was unobserved.
+
+On RC4 with C-2 between N3-1 and N3-2, TC-04 first showed the signed
+route after 627.16 s. In the next 250.11 s it accepted 55 corrections and
+counted 38 expiries (9.12/min), with a valid signed map in 5/32 polls.
+N3-2 formed 49 deferred corrections and made 82 usable selections during
+that interval. Of its 2,589 refusals, 1,465 were cumulative age and 1,111
+were local age. The four-projection checks recorded zero failures.
+
+## 0.2.85 — Deferred forwarding trial
+
+The opt-in fine-clock relay trial retains a queued event across cumulative-age
+withdrawal. It can form a follow-up after its parent original is verified if the
+original preceded the transmission, a trained rate preceded that original,
+and the original signed grant, physical capture window and forwarding age all
+still permit delivery. The child receives the correction in an existing wire
+field. This applies at relay depths two through four.
+
+## 0.2.84 — Selected relay reception
+
+A full-listening receiver keeps an explicitly selected relay through a physical
+correction gap while authenticated publications advance in the admitted epoch.
+A signed grant expiry still withdraws time. Silence, replay context expiry,
+lease expiry and scheduled renewal retain their existing deadlines.
+
+With N3-1 on 0.2.82 and N3-2 on 0.2.84, TC-04 acquired the C-1 → N3-1 →
+N3-2 RC3 route in 279.36 s. During 250.86 s after signed acquisition it
+accepted 1,603 corrections and reported a valid signed map in 38/39 polls.
+The local counter recorded 44 expiries (10.52/min, target 0.6635/min).
+
+With C-2 between N3-1 and N3-2 in the RC4 route, TC-04 accepted zero
+corrections in 653.91 s. N3-2 made 862 usable selections and refused 4,024.
+Of those refusals, 2,610 reached the cumulative forwarding-age limit and
+1,163 reached the local original-age limit. This run produced no
+post-acquisition expiry rate.
+
+## 0.2.83 — Transmit refusal accounting
+
+Each refused N30 controller selection increments one boot-local counter. The diagnostic status row now distinguishes controller-stage failures, packet and snapshot mismatches, and the active forwarding limit. The [counter order](../../docs/n30/build.md) is stable across polls. An offline regression replays the two complete 0.2.82 RC4 refusal reports, including the 1.723 s local-age failure and the 472.864 ms case with insufficient evidence to attribute the original refusal.
+
+On the C-1 → N3-1 → N3-2 RC3 route, N3-2 made 261 usable selections and
+976 refusals during the full attempt. Of the refusals, 527 reached the
+cumulative forwarding-age limit, 427 reached the local original-age limit,
+11 selected standby, 10 occurred during suspension, and one selected a
+withdrawn publication. TC-04 first reported the signed route after 416.59 s.
+Over the remaining 184.21 s it accepted 56 corrections and counted 11 local
+expiries (3.58/min). Its signed map was valid in 5/30 polls in that interval.
+
+With C-2 inserted before N3-2 for RC4, TC-04 never acquired the signed path
+in 652.92 s. N3-2 made zero transmit decisions. In one N3-2 receive epoch,
+225 authenticated packets arrived over 17.0 s while its corrected count
+stayed constant. The receiver subsequently rebound. This run measures an
+acquisition failure. N3-1 retained 0.2.82 in both trials.
+
+## 0.2.82 — Paired transmit-clock latch trial
+
+The N30 relay clears and checks the upper capture channel before reading the Bluetooth clock and triggers the upper latch immediately afterward. The paired routine runs in instruction RAM and updates diagnostic counters after the two captures. Each latch retains its 128-poll and 4,096-cycle guards. All four independent projections must pass the original 2 µs consistency check.
+
+### Mixed-target bench observations, 5 December 2026
+
+On the route GM → C-2 → TC-04 → N3-1 → N3-2, N3-2 retained 0.2.79 as the RC3 receiver while N3-1's transmit-clock routine changed. All counts below start at the first observation of the signed RC3 path and include subsequent outages.
+
+| N3-1 image | Exposure | N3-1 usable TX / decisions | Inconsistent four-reading sets | N3-2 corrected observations | N3-2 expiries, age / grant | RC3 displayed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.2.81 | 320.51 s | 3,174 / 5,066 | 1,400 | 2,324 | 101 / 282 | 18 / 41 polls |
+| 0.2.82 | 321.90 s | 4,081 / 5,093 | 0 | 2,623 | 77 / 277 | 17 / 42 polls |
+
+Neither run had an incomplete four-reading set at the consistency check. TC-04 had a valid RC1 map in every post-admission poll of both runs and recorded zero local holdover expiries. The edge remained on the Clock page, and its display error counter advanced by one during the second run. The relay rebooted between trials. RC3 remained intermittent in both runs.
+
+A separate path used the external C-1, TC-04, C-2 and N3-1 as successive relays. Over 553.73 s, N3-1 produced 813 usable TX estimates in 5,713 decisions, with zero incomplete or inconsistent four-reading sets. N3-2 never acquired RC4. TC-04 had a valid RC1 map in all 64 polls after route acquisition and recorded 73 local expiries over 489.88 s.
+
+A subsequent 65.00 s read of TC-04 on that route observed 66 successive signed source grants. In 20 of 1,639 polls its valid local map had passed the currently selected grant's signed deadline. These polls covered nine distinct grants and reached 217.55 ms past expiry on the board's own time model. The selected grant advanced monotonically on one boot. TC-04 constructs outgoing packets from this grant and advances it at a matched input correction. This establishes an upstream delivery gap on that route. These figures use the board's clock.
+
+### Comparison with both N30 relays on 0.2.82
+
+Both installed applications passed exact-device readback. The following runs used the 62.5 ms cadence, existing phases, 750 ms deep hold and installed TC-04 firmware. TC-04 was the endpoint for comparison with the [W12 local holdover rates](../../evidence/ble-relays/2026-12-04/observations.json).
+
+- **RC3 via C-2 → N3-1 → N3-2.** C-2 followed the GM in all 105 polls over 649.95 s. N3-1 followed C-2 in four polls. N3-2 never acquired RC2 and TC-04 accepted zero corrections. The RC3 exposure was zero.
+- **RC3 via C-1 → N3-1 → N3-2.** TC-04 acquired the signed route in 142.09 s. In the next 249.81 s it accepted 1,934 corrections and recorded 19 local expiries (4.56/min, against 0.6635/min). Its signed RC3 map was valid in 39 of 40 polls.
+- **RC4 via C-1 → N3-1 → C-2 → N3-2.** TC-04 first reported the signed RC4 route 186.90 s after the first poll. Over the next 251.10 s it accepted 675 corrections and recorded 99 local expiries (23.66/min, against 1.3270/min). The signed RC4 map was valid in 22 of 33 polls. N3-1 and N3-2 had zero incomplete or inconsistent four-reading sets across 3,976 and 3,955 transmit decisions respectively. N3-2's 835 usable selections and 3,120 refusals show that other limits still affect delivery.
+- **Display on the RC4 route.** Starting at N3-2's earlier RC3 acquisition, it accepted 1,710 corrections in 354.59 s. It counted 266 inherited-age and 219 signed-grant expiries. In the 46 polls its Clock page showed RC3 in 31, HOLD in 13 and WAIT in two. It recorded zero new display errors. LoRa was disabled on N3-2 for this BLE comparison. The observations describe the device-reported page and source.
+
+A subsequent 90 s N3-2 console capture on the RC4 route recovered 139 authenticated parent packets. Thirteen had a matching physical receive record, and three later packets carried corrections that could be associated with those originals. All three had positive inherited-age and signed-time margins at receipt. Both complete transmitter diagnostic reports recorded a refusal because the current source map was unusable. In one, the selected transmit event was already 1.723 s after the saved original. The logger dropped 3,355 records during the capture. The cause of the remaining refusals is unresolved.
+
+### LoRa and RC9 fallback
+
+The first 480 s publisher test ended during cold LoRa acquisition. N3-1 observed new authenticated metadata after 306.7 s and its first new accepted pair after 316.7 s from the initial LoRa diagnostic. At the final poll it had six pairs spanning 149.59 s, short of the 180 s needed by the delivered clock model. The warm repeat used N3-1's own LoRa input and disabled local LoRa on N3-2. Over 64.29 s, N3-2's RC9 time advanced 64.30 s and its accepted snapshot counter advanced by 256. All 11 polls showed RC9. The rejection counter also advanced by 635, without a per-reason breakdown. Receiver observations matched the serving N3-1 boot and the LoRa emitter, root and source epoch. The final readback verified the original roles and automatic selection on both N30s, C-2 and TC-04. Both N30s and C-2 reported LoRa AUTO. The capture sessions and consoles were closed. PPS and absolute UTC accuracy remain unmeasured.
+
+## 0.2.81 — Transmit estimate diagnostics
+
+The LoRa diagnostic frame also reports the BLE publisher's boot-local transmit estimates. `tx4` contains successful selections, refusals, incomplete sets of four clock projections, and complete sets whose spread exceeds the 2 µs limit. The last two counts classify stage-three refusals. In `tx4_last` the low nibble identifies successful clock brackets, the middle nibble identifies brackets wider than 20 µs, and the high nibble identifies successful programmed-time projections. The second value is the range of those successful projections in 50 ns ticks. The masks and range describe the most recent stage-three refusal. These observations carry no RF or UTC qualification.
+
+On 5 December the route from the GM through C-2, TC-04 and N3-1 placed N3-2 at RC3. N3-1 ran 0.2.81 and N3-2 ran 0.2.79. In the 320.51 s after N3-2 first reported the signed route, N3-1 selected 3,174 transmissions and refused 1,892. In 1,400 refusals all four projections were available and their range exceeded 2 µs. Zero refusals had an incomplete set at that stage. N3-2 accepted 2,324 corrections and recorded 383 map expiries (101 age, 282 grant). It showed RC3 in 18 of 41 polls and LoRa in 23, with zero new display errors. TC-04 had a valid RC1 map in all 41 polls and recorded zero local holdover expiries.
+
+## 0.2.80 — Relay upload timing trial
+
+After a successful transmit at publisher depth two or greater, a relay can receive a newer parent correction before its next transmission. The N30 now uses the W12 upload policy when the current correction will remain usable through the wait. It releases the upload on a fresh map or at 37.5 ms after the last estimated transmit address, reserving 25 ms of the existing frame for the controller upload. Startup, withdrawal and expiring corrections bypass the wait.
+
+In one mixed-image comparison on 5 December, N3-1 ran 0.2.80 and N3-2 retained 0.2.79. Over 321.13 s on the same RC3 route as the 0.2.79 crossing, N3-2 accepted 2,370 corrections and counted 336 expiries (89 age, 247 grant). It displayed RC3 in nine of 51 polls, LoRa in 41 and WAIT in one. Three new display errors were counted. TC-04 recorded 21 local holdover expiries at RC2 and was valid in 51 of 51 polls. The comparison had fewer age-limited expiries and more grant-limited expiries. The relay reboot between runs leaves the contribution of controller alignment unresolved.
+
+In a separate 599.7 s RC4 acquisition attempt through C-1, N3-1, C-2 and TC-04, N3-1 followed RC1 in 80 of 95 polls and C-2 followed RC2 in 49. TC-04 never bound RC3 and N3-2 never bound RC4. There was no RC4 expiry exposure.
+
+## 0.2.79 — Relay admission and OLED transfer recovery candidate
+
+A due upstream renewal yields an established child connection when an upstream connection is actually attempted. Child exchanges retain their original deadline. The N30 LoRa diagnostic frame adds cumulative RC3/RC4 counters for corrected-map expiry limited by inherited age (`deep_age`) or signed permission (`deep_grant`). A tie counts toward age. These counters cover the same live-to-expired worker transitions as `map_expiries`, restricted to admitted deep routes.
+
+On the Clock page, digital seconds and status keep advancing when the selected local estimate is valid during a loss of lock. The analog panel retains its last dial through the first 250 ms of HOLD.
+
+The OLED driver retains each page after its write succeeds. If a later write fails, the next frame repairs that uncertain page in full and updates changed spans on the other pages. A panel power transition invalidates all eight pages. The host regression exercises an interrupted transfer in both rotations with a different frame arriving before retry.
+
+On 5 December, both N30s ran this candidate with verified application readback. On the route from the GM through C-2, N3-1 and TC-04 to N3-2, N3-2 retained one RC3 parent and receive epoch in all 51 post-admission polls. Across 320.14 s it accepted 2,361 corrections and recorded 438 corrected-map expiries. Inherited age limited 251 and signed permission limited 187. The Clock page reported RC3 in 14 polls and LoRa in 37, with zero new display errors. TC-04, receiving RC2, counted 52 local holdover expiries and had a valid map in 48 polls. The display regression is covered by host pixel tests. The receiver did not establish sustained RC3 availability.
+
+In a forwarding trial with N3-2 publishing RC3, TC-04 accepted 84 corrected observations and counted nine local holdover expiries over the final 24.74 s after acquisition. In another ten-minute trial C-2 bound the external RC1 parent and followed it in six of 98 polls. N3-1 never acquired RC2 and the chain did not reach RC4.
+
+## 0.2.78 — Preserve captured originals and queued transmit packets
+
+N30 freezes the fitted clock prediction at physical receipt so a correction carried by an intervening packet can advance the clock without invalidating the saved original. The publisher keeps each queued packet's correction snapshot in its controller-owned bank. A deep relay can wait for a correction inside an existing admission exchange. The two-second exchange bound, phase positions, 62.5 ms cadence, signed expiry and 750 ms inherited-age limit still apply.
+
+On 5 December, N3-2 ran this image with a W12 direct receiver, N3-1 on 0.2.76 and TC-04 as successive upstream transmitters. Over 324.88 s after RC3 admission, N3-2 accepted 2,727 corrections and counted 547 transitions across its corrected-map deadline. The display reported RC3 in 25 of 58 polls, LoRa in 26, HOLD in six and WAIT in one. N3-2 retained one parent and receive epoch. TC-04 had a valid map in all 58 polls and counted zero local holdover expiries. Its counter measures time since local discipline. N30's corrected-map counter also includes the signed grant and inherited-age limits.
+
+After N3-1 also received 0.2.78, the same route produced 620 N3-2 map expiries and 2,396 accepted corrections over 416.29 s. N3-2 displayed RC3 in 10 of 72 polls, LoRa in 61 and WAIT in one. TC-04 counted 52 local holdover expiries. In a separate 90 s capture, 147 complete packets passed origin and path authentication. The UART logger dropped 3,192 records during capture. Thirteen of those packets could be joined to physical original records, and none of the saved carriers could be paired with those thirteen.
+
+A separate instrumented crossing yielded 138 packets with verified path and origin authentication. Of these, 76 had usable physical original records and 41 carriers matched an earlier captured event and channel. Median inherited age was 460.9 ms and median callback-to-callback pair latency was 62.5 ms. At the carrier callback, one pair had exhausted its inherited age budget and six had insufficient signed lifetime after the receiver's sampled guard. Both budgets were positive for the remaining 34. These are offline comparisons on the captured subset. An interleaved console row ended that run early. Uncaptured packets, worker latency and physical output accuracy remain unknown.
+
+## 0.2.77 — RC3 and RC4 bench candidate
+
+Decode and admit revision 9 relay paths, display RC3 and RC4, and allow BLE100 estimated forwarding through the fourth publisher. The receiver caps corrected-map age at 750 ms on deep inputs, subject to the earlier signed deadline.
+
+### Mixed-target bench observation, 5 December 2026
+
+The N3-2 commissioning image was built from `10cae06`. All 1,047,424 application bytes matched the readback. The protected prefix and final-sector tail matched their pre-write values. The bench used a W12 on 0.2.70, two T096s on 0.15.391 and, for the five-board path, N3-1 on its installed 0.2.76. The verified paths identified the same external GM and boot. The four phase positions repeated every 62.5 ms.
+
+| N3-2 receiver trial | First authenticated admission | Samples from admission to end | N3-2 selected source |
+|---|---:|---:|---|
+| RC3 via C-2 → TC-02 → TC-04 | 32.9 s | 146 over 321.6 s | 105 RC3, 35 HOLD, 6 WAIT |
+| RC4 via C-2 → N3-1 → TC-02 → TC-04 | 155.4 s | 134 over 442.9 s | 11 RC4, 119 LoRa, 4 WAIT |
+
+Both upstream T096s reported valid maps at every post-admission poll in both runs. N3-2 retained the same signed path and boot in each run. RC3 renewed before the run ended. RC4 renewed and remained admitted beyond the first lease deadline. Nine of the eleven RC4 display samples also met the full chain check across the separately polled boards, including three after the original deadline.
+
+Two earlier RC4 receive attempts using C-1 → C-2 as the first two relays produced no valid TC-02 map in 60 polls over 155.3 s with C-2 LoRa automatic, or in 63 polls over 162.9 s with it off. In a separate forwarding trial with C-2 as the leaf, N3-2 gained RC3 admission and displayed RC3 in 37 of 102 post-admission polls. C-2 never bound RC4 in the 329 s observation.
+
+The five-board forwarding test placed N3-2 between TC-02 and TC-04. Both N30s ran with LoRa temporarily off. N3-2 displayed RC3 in 40 of 66 post-admission polls. Its server admission counter advanced from 4 to 8 and its publication counter advanced from 0 to 1,717. TC-04 recorded zero accepted corrections and zero valid maps in 77 polls over 327.3 s. The run did not establish which transmissions TC-04 received over the air.
+
+These figures count console samples. A HOLD or WAIT sample can span more than one timing event. Event-level expiry rates, sustained availability and independently measured output PPS remain open.
+
 ## 0.2.76 — Tighten the RC2 transmit clock bracket
 
 Latch the fine counter immediately around the Bluetooth clock read under a

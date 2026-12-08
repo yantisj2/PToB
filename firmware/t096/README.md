@@ -22,7 +22,7 @@ received time and can make it available to downstream clients.
 | Profile | What it does |
 | --- | --- |
 | **GM** | GNSS-backed grandmaster. One serving **ACTIVE** nominates a preferred **HOT** successor; standbys arm locally after independent qualification and physical shadow preparation. |
-| **RC** | Receives authenticated BLE time from a GM or relay, displays it and exports it over USB. Supports the RC7 relay path; following an RC2 stream stays a leaf. |
+| **RC** | Receives authenticated BLE time from a GM or relay, displays it and exports it over USB. The [RC7 depth extension](../../protocol/rc7-depth/README.md) supports bench paths through RC4. A receiver following RC4 stays a leaf. |
 | **DC** | Dedicated GNSS-to-USB image with Bluetooth disabled and no enrollment. Includes a second GNSS serial/correction bridge. [DC guide](../../docs/t096/direct-connect.md). |
 
 The ordinary mesh image switches between **GM and RC**. DC requires a separate

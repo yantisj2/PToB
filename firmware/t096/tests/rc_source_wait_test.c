@@ -81,7 +81,7 @@ static void capability(struct rc7_path changed,uint64_t tick,bool forge){
   .next_challenge=24,.publishing=true,.path=changed},decoded;
  uint8_t wire[144];assert(!rc7_capability_encode(wire,&c,&group));if(forge)wire[50]^=1;
  if(!rc7_capability_decode(&decoded,wire,sizeof wire,&group)&&parent_path_usable(&decoded.path))
-  parent_scope_observed(&decoded,tick);
+  parent_scope_observed(&decoded,NULL,tick);
 }
 static void reply(bool ready,const struct rc7_path *next,uint64_t tick){
  fake_tick=tick;lt_request_at=tick-16;lt_phase=LT_REPLY;

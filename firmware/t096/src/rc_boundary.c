@@ -15,7 +15,9 @@ bool rc5_routes_valid(const struct rc5_routes *r){
   if(!i)continue;
   if(n->parent>=i||!r->node[n->parent].transmitter)return false;
   if(n->transmitter){
-   if(n->depth!=r->node[n->parent].depth+1||n->depth>2||!n->slot||n->slot>3||n->slot<=r->node[n->parent].slot||(slots&(1u<<n->slot)))return false;
+   const uint8_t parent=r->node[n->parent].slot;
+   if(n->depth!=r->node[n->parent].depth+1||!rc7_phase_legal(n->depth,parent,n->slot)||
+      (!r->dynamic&&(n->depth>RC7_LEGACY_DEPTH||(slots&(1u<<n->slot)))))return false;
    slots|=1u<<n->slot;
   }else if(n->slot!=255||n->depth!=r->node[n->parent].depth)return false;
  }

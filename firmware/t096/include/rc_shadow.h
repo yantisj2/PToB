@@ -16,7 +16,7 @@ struct rc_shadow_map {
 #endif
  struct rc5_map map;uint64_t lo,active,epoch,parent,parent_boot,root,root_boot,issued,source_expires;
  int64_t utc_offset;uint32_t root_epoch,parent_epoch,train,accepted;
- r2_servo_map_t normal_map;uint64_t normal_until;bool normal,lora,retired,local_hold;
+ r2_servo_map_t normal_map;union {uint64_t normal_until,field_hold_ticks;};bool normal,lora,retired,local_hold;
  uint32_t lora_delay_ns; /* Uses prior trailing padding; observation only. */
 };
 struct rc_shadow_history {struct rc_shadow_map map[RC_SHADOW_HISTORY];unsigned head,count;};
@@ -28,7 +28,7 @@ static inline enum rc_shadow_reason rc_shadow_select(const struct rc_shadow_hist
   /* The actual publication is between these two hardware reads. Do not claim
    * an ordering for a simultaneous edge, even if it could use the old map. */
   if(edge.tick>=m->lo&&edge.tick<=m->active)return RC_SHADOW_ACTIVATION_RACE;
-  if(m->active<edge.tick){*out=*m;return edge.tick<m->map.effective||(m->normal?edge.tick>=m->normal_until:edge.tick-m->map.effective>=RC_SHADOW_HOLD_TICKS)?RC_SHADOW_EXPIRED:RC_SHADOW_OK;}
+  if(m->active<edge.tick){*out=*m;return edge.tick<m->map.effective||(m->normal?edge.tick>=m->normal_until:edge.tick-m->map.effective>=(m->field_hold_ticks?m->field_hold_ticks:RC_SHADOW_HOLD_TICKS))?RC_SHADOW_EXPIRED:RC_SHADOW_OK;}
  }
  return h->count==RC_SHADOW_HISTORY?RC_SHADOW_HISTORY_MISSING:RC_SHADOW_NO_MAP;
 }

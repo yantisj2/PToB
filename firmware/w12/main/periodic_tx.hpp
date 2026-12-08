@@ -38,6 +38,9 @@ struct EstimateRecord {
   tx_estimate::ClockAnchor anchor{}; // Worker diagnostic only; never an RF capture.
   uint32_t uncertainty_ns=tx_estimate::UnknownUncertainty;
   uint8_t channel=255;
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+  uint8_t bracket_mask=0,wide_bracket_mask=0;
+#endif
   uint8_t stage=0; // 1 verify,2 bracket,3 programmed mapping,4 channel,5 estimate.
   tx_estimate::Provenance provenance=tx_estimate::Provenance::None;
   bool estimated=false;
@@ -59,6 +62,7 @@ bool prepare_estimated_payload(const uint8_t*,unsigned);
 bool pop_estimated(EstimateRecord&);
 bool estimate_owner_active();
 EstimateQueue estimate_queue();
+uint8_t prepared_bank();
 #else
 inline bool start_estimated(const uint8_t*,unsigned){return false;}
 inline bool prepare_estimated_payload(const uint8_t*,unsigned){return false;}

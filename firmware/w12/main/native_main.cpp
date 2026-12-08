@@ -60,6 +60,11 @@ extern "C" bool clock_reference_read(uint64_t*);
 #include "w12_device_profile.hpp"
 #include "display.hpp"
 #include "w12_button.hpp"
+#ifdef PTOB_W12_PORTRAIT
+#include "portrait_menu.hpp"
+#include "portrait_saver.hpp"
+#include "portrait_hold.hpp"
+#endif
 #include <cstdio>
 #include <cstring>
 #include <cinttypes>
@@ -75,6 +80,22 @@ uint64_t ui_sampled_us=0,ui_utc_us=0,ui_drawn_us=0;uint32_t ui_paint_us=0;
 uint32_t console_max_us=0,commands_rejected=0,physical_pps=0;
 char factory_text[18]{};
 uint8_t page=display_pages::Front;
+#ifdef PTOB_W12_PORTRAIT
+w12::PortraitMenu menu;
+w12::PortraitSaver saver;
+w12::PortraitHold portrait_hold;
+void saver_loss(){
+ if(saver.active()){page=display_pages::Front;last_ui=0;}
+ saver.reset();
+}
+bool ble_parked=false,shown_ble=false,shown_lora=false,shown_relay=false;
+int8_t die_c=INT8_MIN;
+#if defined(PTOB_W12_LORA_RX) && PTOB_W12_LORA_ENABLED
+constexpr bool portrait_lora=true;
+#else
+constexpr bool portrait_lora=false;
+#endif
+#endif
 bool identity=false,gps_ready=false,ui_ready=false;
 #ifdef V12_R2_ENABLED
 v12::R2Dashboard dashboard;
@@ -219,10 +240,21 @@ void pps(const gnss_pps::Observation& edge){
 #ifndef R2_TZ_WIRE
  (void)mesh;
 #endif
+#ifdef PTOB_W12_PORTRAIT
 #ifdef R2_TZ_WIRE
- response.format("W12_UI_CLOCK page=%u valid=%u UTC=%" PRIu32 " sampled_us=%" PRIu64 " UTC_us=%" PRIu64 " drawn_us=%" PRIu64 " paint_us=%" PRIu32 " next_us=%" PRIu64 " phase=UTC_SECOND lui=%u/%u tz_id=%u tz_offset=%d tz_until=%" PRIu64 " tz_rx=%u tz_conflicts=%u\n",unsigned(page),unsigned(ui_valid),ui_utc,ui_sampled_us,ui_utc_us,ui_drawn_us,ui_paint_us,ui_deadline.deadline(),ui_lora_phase,unsigned(ui_lora_utc),unsigned(mesh.tz.id),int(mesh.tz.offset_min),mesh.tz_until_us,unsigned(mesh.tz_received),unsigned(mesh.tz_conflicts));
+ response.format("W12_UI_CLOCK display_tz_id=%u display_tz_offset=%d ",unsigned(mesh.portrait_zone.id),int(mesh.portrait_zone.offset_min));
 #else
- response.format("W12_UI_CLOCK page=%u valid=%u UTC=%" PRIu32 " sampled_us=%" PRIu64 " UTC_us=%" PRIu64 " drawn_us=%" PRIu64 " paint_us=%" PRIu32 " next_us=%" PRIu64 " phase=UTC_SECOND lui=%u/%u\n",unsigned(page),unsigned(ui_valid),ui_utc,ui_sampled_us,ui_utc_us,ui_drawn_us,ui_paint_us,ui_deadline.deadline(),ui_lora_phase,unsigned(ui_lora_utc));
+ response.format("W12_UI_CLOCK ");
+#endif
+ response.format("lamp_mask=%d hold_view=%u ",display_packet_lamp_mask(),
+                 unsigned(portrait_hold.visible?2:portrait_hold.active?1:0));
+#else
+ response.format("W12_UI_CLOCK ");
+#endif
+#ifdef R2_TZ_WIRE
+ response.format("page=%u valid=%u UTC=%" PRIu32 " sampled_us=%" PRIu64 " UTC_us=%" PRIu64 " drawn_us=%" PRIu64 " paint_us=%" PRIu32 " next_us=%" PRIu64 " phase=UTC_SECOND lui=%u/%u tz_id=%u tz_offset=%d tz_until=%" PRIu64 " tz_rx=%u tz_conflicts=%u\n",unsigned(page),unsigned(ui_valid),ui_utc,ui_sampled_us,ui_utc_us,ui_drawn_us,ui_paint_us,ui_deadline.deadline(),ui_lora_phase,unsigned(ui_lora_utc),unsigned(mesh.tz.id),int(mesh.tz.offset_min),mesh.tz_until_us,unsigned(mesh.tz_received),unsigned(mesh.tz_conflicts));
+#else
+ response.format("page=%u valid=%u UTC=%" PRIu32 " sampled_us=%" PRIu64 " UTC_us=%" PRIu64 " drawn_us=%" PRIu64 " paint_us=%" PRIu32 " next_us=%" PRIu64 " phase=UTC_SECOND lui=%u/%u\n",unsigned(page),unsigned(ui_valid),ui_utc,ui_sampled_us,ui_utc_us,ui_drawn_us,ui_paint_us,ui_deadline.deadline(),ui_lora_phase,unsigned(ui_lora_utc));
 #endif
 }
 [[gnu::noinline]] void diagnostic_finish(const v12::R2Status& mesh){
@@ -585,10 +617,32 @@ void pps(const gnss_pps::Observation& edge){
    false;
 #endif
   state.precision_live=w12::synchronized_until(mesh,micros())!=0;
+#ifdef PTOB_W12_PORTRAIT
+  state.temperature_c=die_c;
+  state.menu_item=menu.item;state.menu_progress=menu.progress;state.menu_feedback=menu.feedback;
+  state.lora_supported=portrait_lora;
+  shown_ble=state.ble_rx_enabled;shown_relay=state.r2_relay_only;
+  state.ble_model_live=state.precision_live&&mesh.portrait_status_at&&now_us>=mesh.portrait_status_at&&
+      now_us-mesh.portrait_status_at<w12::SyncSnapshotMaxUs;
+  state.ble_model_utc=uint32_t(mesh.follower_utc_us/1000000);
+  state.ble_model_rms=state.ble_model_live&&mesh.g1_corrected_until_us>now_us?state.rms_ns:UINT32_MAX;
+  state.cadence_hz=uint8_t(std::min<unsigned>(mesh.precision_hz,255));
+  state.packet_mask=radio.packet_mask;
+  if(mesh.portrait_status_at&&now_us>=mesh.portrait_status_at&&now_us-mesh.portrait_status_at<w12::SyncSnapshotMaxUs){
+   state.clients=mesh.portrait_clients;
+   if(!mesh.fault&&!mesh.rc_parent.pending()&&now_us>=mesh.portrait_signal_at&&now_us-mesh.portrait_signal_at<2000000)
+    state.signal_bars=mesh.portrait_bars;
+  }
+  if(mesh.g1_retained_estimate&&mesh.g1_estimate_observed_us&&mesh_at>=mesh.g1_estimate_observed_us)
+   state.portrait_hold_s=uint32_t((mesh_at-mesh.g1_estimate_observed_us)/1000000);
+#endif
   if(state.precision_live){state.precision_rate_ppb=int32_t(std::llround(mesh.g1_clock_model.rate));}
 #ifdef PTOB_W12_LORA_RX
   w12_lora_view lv;w12_lora_snapshot(lv);uint64_t lora_utc=0;
   state.lora_mode=lv.mode;
+#ifdef PTOB_W12_PORTRAIT
+  shown_lora=state.lora_requested=lv.mode!=uint8_t(w12::LoRaMode::KeepOff);
+#endif
   const auto lora_now=micros();
   state.lora_time_valid=w12::lora_time(lv,lora_now,lora_utc);
   state.lora_ui_phase=w12::lora_ui_phase(lv,PTOB_W12_LORA_ENABLED!=0,lora_now,state.lora_time_valid,mesh.fault);
@@ -628,11 +682,47 @@ void pps(const gnss_pps::Observation& edge){
 #endif
 #endif
 #ifdef PTOB_W12_DUAL_UI
+#ifdef PTOB_W12_PORTRAIT
+  w12::PortraitSaver::Source saver_source{};
+  if(!menu.busy()&&!update_gate.latched()&&state.valid){
+   if(state.timing_source==DisplayState::Ble&&state.ble_model_live&&state.r2_relative_lock&&w12::ble_locked(mesh,micros()))
+    saver_source={w12::PortraitSaver::Ble,mesh.joined_peer,mesh.joined_boot,mesh.root_identity,mesh.root_boot,
+                 mesh.g1_relative_quality.scope_generation,mesh.source_epoch};
+#ifdef PTOB_W12_LORA_RX
+   if(state.timing_source==DisplayState::Lora&&state.lora_time_valid&&lv.model_valid)
+    saver_source={w12::PortraitSaver::LoRa,lv.emitter,lv.emitter_boot,lv.root,lv.root_boot,lv.capture_epoch,lv.source_epoch};
+#endif
+  }
+  const auto visual_now=micros();
+  uint64_t elapsed=0;
+#ifdef PTOB_W12_LORA_RX
+  if(common_ns&&common.mode_at(common_tick)==w12::ClockMode::Hold){
+   const auto start=common.until&&common_tick>=common.until?common.until:common.tick;
+   if(common_tick>=start)elapsed=(common_tick-start)/20;
+  }
+#endif
+  state.portrait_hold=state.valid&&!std::strcmp(state.role,"HOLD")&&!menu.busy()&&
+    !update_gate.latched()&&!mesh.fault&&!mesh.rx_capture.fault&&!mesh.rc7_upstream_mode_pending&&
+    !mesh.rc_parent.pending()&&(mesh.requested||state.lora_requested);
+#ifdef PTOB_W12_LORA_RX
+  if(saver.clock()==w12::PortraitSaver::LoRa&&(!lv.requested||lv.fault))state.portrait_hold=false;
+#endif
+  portrait_hold.observe(visual_now,state.portrait_hold,elapsed);
+  state.portrait_show_hold=portrait_hold.visible;
+  if(state.portrait_hold)state.portrait_hold_s=uint32_t((visual_now-portrait_hold.since)/1000000);
+  const bool was_saving=saver.active();
+  state.saver_position=was_saving&&state.portrait_hold?saver.position():saver.frame(visual_now,saver_source);
+  if(was_saving&&!saver.active())state.page=page=display_pages::Front;
+#endif
   ui_lora_phase=unsigned(state.lora_ui_phase);ui_lora_utc=state.lora_ui_phase==w12::LoRaUiPhase::Live?uint32_t(state.lora_utc_us/1000000):0;
 #endif
   ui_sampled_us=selected_at;ui_utc_us=state.valid?selected_utc:0;
   #ifdef PTOB_W12_DUAL_UI
-  if(page==display_pages::LoraRx)ui_deadline.painted(state.lora_sampled_us,state.lora_ui_phase==w12::LoRaUiPhase::Live,state.lora_utc_us);
+  if(page==display_pages::LoraRx
+#ifdef PTOB_W12_PORTRAIT
+     &&!saver.active()
+#endif
+  )ui_deadline.painted(state.lora_sampled_us,state.lora_ui_phase==w12::LoRaUiPhase::Live,state.lora_utc_us);
   else
 #endif
   ui_deadline.painted(selected_at,state.valid,selected_utc);
@@ -657,6 +747,9 @@ void pps(const gnss_pps::Observation& edge){
   ui_paint_us=uint32_t(ui_drawn_us-paint_begin);
 }
 void stop_all(){
+#ifdef PTOB_W12_PORTRAIT
+ ble_parked=false;menu.cancel();saver_loss();
+#endif
 #ifdef PTOB_W12_SYNC_WATCHDOG
   v12::fault_watchdog_sync_progress(false,0);
 #endif
@@ -698,8 +791,18 @@ void stop_all(){
 #endif
 #ifdef PTOB_W12_DUAL_UI
   else if(::siscanf(action,"ui page %" SCNu32 " %c",&duration,&extra)==1){
-   const bool ok=duration==display_pages::Front||duration==display_pages::Precision||duration==display_pages::LoraRx||(gps_ready&&duration==display_pages::Gps);
-   if(ok){page=uint8_t(duration);last_ui=0;}last_command={nonce,admitted,ok,"UI_PAGE",ok?"VOLATILE_PAGE":"UNSUPPORTED_PAGE"};
+   const bool ok=duration==display_pages::Front||duration==display_pages::Precision||
+#ifdef PTOB_W12_PORTRAIT
+       (portrait_lora&&duration==display_pages::LoraRx)||
+#else
+       duration==display_pages::LoraRx||
+#endif
+       (gps_ready&&duration==display_pages::Gps);
+   if(ok){
+#ifdef PTOB_W12_PORTRAIT
+    menu.cancel();saver.reset();
+#endif
+    page=uint8_t(duration);last_ui=0;}last_command={nonce,admitted,ok,"UI_PAGE",ok?"VOLATILE_PAGE":"UNSUPPORTED_PAGE"};
   }
 #endif
 #ifdef PTOB_W12_LORA_RX
@@ -904,12 +1007,20 @@ void stop_all(){
   const auto mesh=v12::r2_status();
 #ifdef PTOB_W12_SYNC_WATCHDOG
   #ifdef PTOB_W12_LORA_RX
+  bool lora_permit=mesh.requested;
+#ifdef PTOB_W12_PORTRAIT
+  lora_permit|=ble_parked;
+#endif
 #ifdef PTOB_RC9
-  const auto rc9=v12::r2_rc9_status();const auto source_now=micros();uint64_t rc9_utc=0;
+  const auto rc9=v12::r2_rc9_status();
+#endif
+  const auto source_now=micros();const bool ble_ready=w12::ble_locked(mesh,source_now);
+#ifdef PTOB_RC9
+  uint64_t rc9_utc=0;
   const bool rc9_current=w12::rc9_time(rc9,source_now,rc9_utc);
-  w12_lora_control(w12::ble_locked(mesh,source_now),source_now,mesh.requested&&!mesh.fault&&!update_gate.latched(),rc9.client_until_us,rc9_current?rc9.until_us:0);
+  w12_lora_control(ble_ready,source_now,lora_permit&&!mesh.fault&&!update_gate.latched(),rc9.client_until_us,rc9_current?rc9.until_us:0);
 #else
-  const auto source_now=micros();w12_lora_control(w12::ble_locked(mesh,source_now),source_now,mesh.requested&&!mesh.fault&&!update_gate.latched());
+  w12_lora_control(ble_ready,source_now,lora_permit&&!mesh.fault&&!update_gate.latched());
 #endif
   static uint64_t common_sample_us=0;
   const bool sample=source_now-common_sample_us>=20000;
@@ -924,6 +1035,13 @@ void stop_all(){
   static auto common_mode=w12::ClockMode::Unsynced;
   const auto phase=w12::lora_ui_phase(lora_time,PTOB_W12_LORA_ENABLED!=0,selection_now,w12::lora_time(lora_time,selection_now,selection_utc),mesh.fault);
   const auto mode=w12::dual_timing_segment(before).mode_at(before);
+#ifdef PTOB_W12_PORTRAIT
+  static bool previously_ready=false;
+  const bool saver_ready=saver.clock()==w12::PortraitSaver::Ble?ble_ready:
+    saver.clock()==w12::PortraitSaver::LoRa&&phase==w12::LoRaUiPhase::Live&&lora_time.model_valid;
+  if(previously_ready&&!saver_ready)last_ui=0;
+  previously_ready=saver_ready;
+#endif
   if(phase!=displayed_phase||(sample&&mode!=common_mode)){displayed_phase=phase;last_ui=0;}
   if(sample)common_mode=mode;
   auto sync_until=w12::synchronized_until(mesh,lora_time,micros());
@@ -932,6 +1050,18 @@ void stop_all(){
 #endif
   v12::fault_watchdog_sync_progress(no_time_retention.observe(mesh.requested&&!update_gate.latched(),w12::ble_boot_learned(mesh)||lora_time.metadata||lora_time.metadata_known,w12::healthy_lora_receiver(lora_time,selection_now)),sync_until);
 #else
+#ifdef PTOB_W12_PORTRAIT
+  // Match the activity-lamp poll cadence on BLE-only builds.
+  static uint64_t next_lock_check=0;
+  const auto check_now=micros();
+  if(saver.clock()==w12::PortraitSaver::Ble&&check_now>=next_lock_check){
+   next_lock_check=check_now+20000;
+   static bool previously_locked=true;
+   const bool locked=w12::ble_locked(mesh,check_now);
+   if(previously_locked&&!locked)last_ui=0;
+   previously_locked=locked;
+  }
+#endif
   v12::fault_watchdog_sync_progress(no_time_retention.observe(mesh.requested&&!update_gate.latched(),w12::ble_boot_learned(mesh),false),w12::synchronized_until(mesh,micros()));
 #endif
 #endif
@@ -992,16 +1122,60 @@ extern "C" bool IRAM_ATTR clock_reference_bt_bracket(uint64_t* before,uint64_t* 
   if(!attempted){attempted=true;temperature_sensor_config_t config=TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10,80);
     if(temperature_sensor_install(&config,&sensor)!=ESP_OK){sensor=nullptr;return;}
     if(temperature_sensor_enable(sensor)!=ESP_OK){temperature_sensor_uninstall(sensor);sensor=nullptr;return;}}
+#ifdef PTOB_W12_PORTRAIT
+  die_c=INT8_MIN;
+#endif
   if(!sensor)return;
   float celsius=0;uint64_t tick=0;
-  if(temperature_sensor_get_celsius(sensor,&celsius)==ESP_OK&&std::isfinite(celsius)&&clock_reference_read(&tick))
+  if(temperature_sensor_get_celsius(sensor,&celsius)==ESP_OK&&std::isfinite(celsius)&&clock_reference_read(&tick)){
+#ifdef PTOB_W12_PORTRAIT
+    if(celsius>=-99&&celsius<=125)die_c=int8_t(std::lround(celsius));
+#endif
     v12::r2_shadow_temperature(tick,int32_t(std::llround(double(celsius)*1000)));
+  }
 }
 #endif
 // Share identical boot failure reporting without changing retirement or RTC writes.
 [[gnu::noinline]] static void boot_fatal(const char* reason){
   v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=%s\n",reason);
 }
+#ifdef PTOB_W12_PORTRAIT
+static void portrait_button(bool pressed,uint64_t now){
+ if(pressed){
+  const bool wake=saver.active();
+  saver.reset();
+  if(wake){menu.reset(true);last_ui=0;return;} // Consume the whole wake gesture, including a long hold.
+ }
+ const auto old_item=menu.item;const auto old_progress=menu.progress;
+ const auto action=menu.update(pressed,now,portrait_lora);
+ using Action=w12::PortraitMenu::Action;
+ bool accepted=false;
+ switch(action){
+ case Action::None:break;
+ case Action::Page:
+  if(page==display_pages::Front)page=display_pages::Precision;
+  else if(page==display_pages::Precision&&portrait_lora)page=display_pages::LoraRx;
+  else if(page!=display_pages::Gps&&gps_ready)page=display_pages::Gps;
+  else page=display_pages::Front;
+  break;
+ case Action::Parent:accepted=v12::r2_set_relay_only(!shown_relay);break;
+ case Action::Ble:
+  if(shown_ble){ble_parked=true;v12::r2_stop();accepted=true;}
+  else if(v12::r2_client_start(now)){ble_parked=false;accepted=true;}
+  break;
+ case Action::LoRa:
+#ifdef PTOB_W12_LORA_RX
+  accepted=w12_lora_mode(shown_lora?w12::LoRaMode::KeepOff:w12::LoRaMode::KeepOn);
+#endif
+  break;
+ case Action::Power:
+  if(power_off.request(update_gate,now)){stop_all();v12::capture_stop();display_blank();}
+  break;
+ }
+ if(action==Action::Parent||action==Action::Ble||action==Action::LoRa)menu.feedback=accepted?"REQUESTED":"REFUSED";
+ if(action!=Action::None||old_item!=menu.item||old_progress!=menu.progress)last_ui=0;
+}
+#endif
 extern "C" void app_main(){
   uint8_t factory[6]{};esp_read_mac(factory,ESP_MAC_EFUSE_FACTORY);
   std::snprintf(factory_text,sizeof(factory_text),"%02x:%02x:%02x:%02x:%02x:%02x",
@@ -1030,7 +1204,11 @@ extern "C" void app_main(){
   gpio_config_t button{};button.pin_bit_mask=1;button.mode=GPIO_MODE_INPUT;button.pull_up_en=GPIO_PULLUP_ENABLE;
   if(gpio_config(&button)!=ESP_OK){boot_fatal("BUTTON");return;}
   if(w12::power_wake_init()!=ESP_OK){boot_fatal("POWER_WAKE");return;}
+#ifdef PTOB_W12_PORTRAIT
+  menu.reset(gpio_get_level(GPIO_NUM_0)==0);
+#else
   w12::MainButton buttons(gpio_get_level(GPIO_NUM_0)==0);
+#endif
   ui_ready=display_init();gps_ready=gnss_pps::init(clock_timer,pps);
 #ifdef V12_R2_ENABLED
   if(!v12::r2_init(session,factory)){boot_fatal("ENROLLMENT");return;}
@@ -1090,6 +1268,9 @@ extern "C" void app_main(){
       if(gps_comparison.read(shadow_dump,row)){std::printf("W12_GPS_PPS_SAVED number=%" PRIu32 " edge20=%" PRIu64 " phase_ns=%" PRId32 " model_age_us=%" PRIu32 " session=%" PRIu32 " reason=%u reference=%u following=%u permission=%u enclosure_ns=%" PRIu32 " coverage=RETAINED_LAST16_RAM_ONLY\n",row.number,row.edge20,row.phase_ns,row.age_us,row.session,unsigned(row.reason),unsigned(row.reference),unsigned(row.following),unsigned(row.permission),row.enclosure_ns);++shadow_dump;}else shadow_dump=v12::G1GpsShadow::Tail;}
     shadow_capture=capturing;
 #endif
+#ifdef PTOB_W12_PORTRAIT
+    if(!update_gate.latched())portrait_button(gpio_get_level(GPIO_NUM_0)==0,micros());
+#else
     const auto button_now=ticks();
     const auto action=buttons.update(gpio_get_level(GPIO_NUM_0)==0,button_now,page);
     if(action==w12::MainButton::Sleep&&power_off.request(update_gate,micros())){
@@ -1116,6 +1297,7 @@ extern "C" void app_main(){
       page=display_pages::next(page);
 #endif
     }
+#endif
     v12::Report row;for(unsigned budget=0;budget<8&&v12::transport_pop(row);++budget){
       if(!row.refusal&&(row.kind==1||row.kind==3))v12::public_observer_enqueue(row.bytes,row.length);
       const uint64_t begin=micros();
@@ -1171,6 +1353,9 @@ extern "C" void app_main(){
       v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=POWER_OFF rc=%d\n",rc);
     }
     bool update_ui=!last_ui||ui_deadline.due(now);
+#ifdef PTOB_W12_PORTRAIT
+    update_ui|=portrait_hold.due(now);
+#endif
 #ifdef V12_R2_ENABLED
     // Clear a revoked root/fault promptly;1s is only the routine repaint cadence.
     update_ui|=r2_authority_update_needed();
@@ -1185,10 +1370,14 @@ extern "C" void app_main(){
       if(ui_subus&&!lamps.subus)last_ui=0; // Withdraw the header on the next main pass, too.
       ui_subus=lamps.subus;ui_gps_present=lamps.gps;
       ui_gps_lamps=uint8_t(lamps.pps)|(uint8_t(lamps.rx)<<1)|(uint8_t(lamps.tx)<<2);
+#ifdef PTOB_W12_PORTRAIT
+      display_packet_lamps(radio.packet_mask);
+#else
 #ifdef PTOB_W12_DUAL_UI
       if(page!=display_pages::LoraRx)
 #endif
       display_update_indicators(lamps.pps,lamps.rx,lamps.tx);
+#endif
     }
 #endif
     clock_fault_progress();

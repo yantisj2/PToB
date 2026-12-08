@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "scope": "RC3_RC4_TZ_CONTROL_REVISION_9_SHALLOW_UNCHANGED",
+  "base_contract_sha256": "406e440e53e8bed49a57f8ae97173bffe9bb09590e585ed53628eba9b4737db8",
+  "base_source_files": {
+    "main/r2/rc7/protocol/rc_dynamic.c": "a0d99c120083e68e3919b77b7861b36778007df27d52e9464e3cb60e49995b01",
+    "main/r2/rc7/protocol/rc_dynamic.h": "7c8201288c75330ad847f2e3430a5ada423c6c097ab73cf12dee12b77057316a",
+    "main/r2/rc7/include/rc_boundary.h": "f3e5373853f755ec36525fe13dc00747cc9f6cbfc6920ae1db757ec8177ae139",
+    "main/r2/rc7/include/rc_slots.h": "7da979616d9d393e6f68e84ae08fd971a0c4e142eddf9d8301c0bacfdfc902cd",
+    "main/r2/rc7/src/rc_boundary.c": "feb6b928359745a8fe8067bcf82cd06056b2da592050ab3f7e1fcf72bf9887a4",
+    "main/r2/rc7/src/rc_slots.c": "4147579b1391c62a58278e28f2c952aaabbb117bb4728cee8eb08f6a9fc3c427"
+  },
+  "source_files": {
+    "main/r2/rc7/protocol/rc_dynamic.c": "3b7ee07f2c6c3e30d1d4017ae0f214ee79cd214cafd930dc31b425ed908af6c6",
+    "main/r2/rc7/protocol/rc_dynamic.h": "67a888ca8f2749d7f6f95c91c2a7525e5e1169f9c0925f1cea98abc04f257c34",
+    "main/r2/rc7/include/rc_boundary.h": "82ddb74d1963a439a71e9c37b2a177fdfc57e63fce74f2f301d8fa34c4859541",
+    "main/r2/rc7/include/rc_slots.h": "c4647676f0db815ca1823ccaf2408e20370ff8739ccd106a8c9565a5a655f461",
+    "main/r2/rc7/src/rc_boundary.c": "8af3e2da1905d7376a6429d695c9492768987270a9a00f888be33681b102c054",
+    "main/r2/rc7/src/rc_slots.c": "029957bcf443dd383e30f4ed61b199352cc1055d73992a21dc8a3d17a54bad41"
+  }
+}

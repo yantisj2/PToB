@@ -18,13 +18,19 @@ static struct r2_link_quality delivery;
 static struct rc7_control lt_request;
 static uint64_t self_identity=99,local_boot=88,lt_next,lt_deadline,lt_renew_at,
   lt_request_at,lt_budget_until,last_context_progress,deferred,deferral_at;
+static uint64_t now=UINT64_C(16000000);
+#ifdef R2_TZ_WIRE
+static struct r2_tz_lease coarse_tz;
+static uint64_t coarse_tz_sequence;
+static uint64_t mono_us(void){return now/16;}
+#endif
 static uint64_t parent_count0_at;
 static uint32_t lt_sequence;
 static unsigned parent_index,node,lt_phase,lt_rejects,lt_bindings,lt_attempts,
   stops,pending,admissions;
 static bool parent_known=true,faulted;
 enum {LT_CAP,LT_WRITE,LT_REPLY};
-static uint64_t lt_now(void){return UINT64_C(16000000);}
+static uint64_t lt_now(void){return now;}
 static uint64_t lt_random(void){return 7;}
 static void check(bool ok,const char *reason){(void)reason;if(!ok)faulted=true;}
 static void candidate_defer(uint64_t id,uint64_t now){deferred=id;deferral_at=now;}
@@ -36,7 +42,82 @@ static void r2_timing_event_fake(unsigned k,int r,uint64_t p,uint32_t d,uint32_t
 {(void)k;(void)r;(void)p;(void)d;(void)a;(void)b;}
 #define r2_timing_event r2_timing_event_fake
 #include "rc_relay_admission_under_test.h"
+
+static void read_signed_control(const struct rc7_control *control) {
+  const struct r2_group_config group={.id=1,.epoch=1,.psk={1}};
+  uint8_t wire[RC_DYNAMIC_CONTROL_BYTES];
+  struct rc7_control decoded;
+  assert(!rc7_control_encode(wire,control,&group));
+#ifdef R2_TZ_WIRE
+  assert(!rc7_control_decode_scoped_tz(&decoded,wire,sizeof wire,&lt_request.path,&group));
+#else
+  assert(!rc7_control_decode(&decoded,wire,sizeof wire,&group));
+#endif
+  lt_apply_read(&decoded);
+}
+
+static void check_reply_wait(struct rc7_control offer) {
+  const uint64_t started=32000000,deadline=started+32000000;
+  const unsigned rejects=lt_rejects;
+  now=started;
+  lt_bindings=0;
+  receiver=(struct rc7_receiver){0};
+  lt_deadline=deadline;
+  lt_phase=LT_CAP;
+  routes.node[parent_index].id=offer.sender;
+  read_signed_control(&offer);
+  assert(lt_phase==LT_WRITE);
+  const struct rc7_control request=lt_request;
+  lt_phase=LT_REPLY;
+  lt_request_at=now;
+  now+=160000; /* Write finished, but the W12 owner still has the reply queued. */
+  read_signed_control(&offer);
+  assert(lt_phase==LT_REPLY&&lt_next>now&&lt_next<deadline&&lt_deadline==deadline);
+  now=lt_next;
+  read_signed_control(&offer);
+  assert(lt_phase==LT_REPLY&&lt_next>now&&lt_next<deadline&&lt_deadline==deadline);
+  assert(lt_rejects==rejects&&!lt_bindings&&!timing.bound);
+  assert(lt_request_at==started&&lt_request.sequence==request.sequence&&lt_request.nonce==request.nonce);
+
+  now=lt_next;
+  const uint64_t root_hi=UINT64_C(1001000000);
+  const struct rc7_control ready={.type=RC7_RESPONSE,.ready=true,
+    .sender=request.target,.sender_boot=request.target_boot,.target=self_identity,.target_boot=local_boot,
+    .challenge=request.challenge,.next_challenge=request.challenge+1,.nonce=request.nonce,
+    .sequence=request.sequence,.lease_us=request.lease_us,.path=request.path,.publication_floor=6,
+    .root_lo_ns=UINT64_C(1000000000),.root_hi_ns=root_hi,.source_expires_ns=UINT64_C(1600000000)};
+  read_signed_control(&ready);
+  assert(lt_bindings==1&&timing.bound&&!lt_deadline&&lt_rejects==rejects);
+  assert(timing.admission.root_hi_ns>=root_hi+(now-started)*125/2);
+
+  now=deadline-1;
+  lt_deadline=deadline;
+  read_signed_control(&offer);
+  assert(lt_next==deadline&&lt_deadline==deadline&&lt_bindings==1&&lt_rejects==rejects);
+
+  now=started+160000;
+  lt_deadline=deadline;
+  ++offer.next_challenge;
+  read_signed_control(&offer);
+  assert(!lt_deadline&&!lt_next&&lt_rejects==rejects+1&&lt_bindings==1);
+
+  lt_deadline=deadline;
+  --offer.next_challenge;
+  ++offer.path.node[offer.path.depth].train;
+  read_signed_control(&offer);
+  assert(!lt_deadline&&!lt_next&&lt_rejects==rejects+2&&lt_bindings==1);
+}
+
 int main(void){
+  /* The owner can consume a write after the poll sampled its tick. Waiting
+   * never spends the reply reserve or extends the original ACL. */
+  const uint64_t wait_until=1000+RC_ADMISSION_REPLY_WAIT_TICKS;
+  assert(rc_admission_reply_wait(999,wait_until,8001000));
+  assert(rc_admission_reply_wait(4000999,wait_until,8001000));
+  assert(!rc_admission_reply_wait(4001000,wait_until,8001000));
+  assert(rc_admission_reply_wait(1000,wait_until,2401001));
+  assert(!rc_admission_reply_wait(1000,wait_until,2401000));
+  assert(!rc_admission_reply_wait(1000,wait_until,1000));
   struct rc7_control c={.type=RC7_CAPABILITY,.sender=22,.sender_boot=23,
     .next_challenge=24,.path={.source_epoch=3,.depth=1,
       .node={{.id=11,.boot=12,.train=1,.epoch=4,.role=0},
@@ -56,11 +137,21 @@ int main(void){
   c.path.depth=2;c.path.node[2]=(struct rc7_node){.id=22,.boot=23,.train=1,.epoch=4,.slot=3,.role=1};
   parent_known=true;lt_phase=LT_CAP;deferred=0;lt_apply_read(&c);
   assert(lt_phase==LT_WRITE&&lt_rejects==1&&!deferred&&parent_known);
+  struct rc7_control offer=c;
   // PENDING grants no time and is handled within the parent's bounded trial.
   c=(struct rc7_control){.type=RC7_RESPONSE,.sender=lt_request.target,
     .target=self_identity,.sender_boot=lt_request.target_boot,.target_boot=local_boot,
     .challenge=lt_request.challenge,.nonce=lt_request.nonce,.sequence=lt_request.sequence};
   lt_phase=LT_REPLY;lt_apply_read(&c);
   assert(pending==1&&!admissions&&!lt_bindings&&!timing.bound&&parent_known&&!faulted);
-  puts("PASS actual relay admission: loop rejection defers locator, depth-two parent is allowed, PENDING grants no authority");
+  check_reply_wait(offer);
+#ifdef R2_TZ_WIRE
+  offer.path.depth=4;
+  offer.path.node[3]=(struct rc7_node){.id=55,.boot=56,.train=1,.epoch=4,.slot=1,.role=1};
+  offer.path.node[4]=(struct rc7_node){.id=66,.boot=67,.train=1,.epoch=4,.slot=2,.role=1};
+  offer.sender=66;
+  offer.sender_boot=67;
+  check_reply_wait(offer);
+#endif
+  puts("PASS actual relay admission: loop refusal, PENDING, and same-offer wait for READY");
 }

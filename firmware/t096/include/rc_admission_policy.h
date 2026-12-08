@@ -32,6 +32,13 @@ static inline uint64_t rc_admission_gm_renew_ticks(void)
  * exchanges without depending on a single short READY period. */
 static inline uint64_t rc_admission_relay_renew_ticks(void)
 {return UINT64_C(180000000)*16;}
+/* Let an established publisher answer after a short source-permission gap.
+ * Four existing 62.5ms frames, with 150ms reserved on the original ACL to reply. */
+#define RC_ADMISSION_REPLY_WAIT_TICKS UINT64_C(4000000)
+static inline bool rc_admission_reply_wait(uint64_t tick,uint64_t wait_until,
+                                           uint64_t deadline){
+ return tick<wait_until&&deadline>tick&&deadline-tick>UINT64_C(2400000);
+}
 /* Warm same-parent RC7 renewal only. Reserve the original2s exchange plus1s
  * for scheduling/cleanup, without extending either deadline. The independent
  * two-start/60s and20s minimum start spacing remain the final start gate.

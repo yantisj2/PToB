@@ -384,6 +384,42 @@ bool n30_fine_backend_current(uint64_t* tick20){
  if(!ok&&production_owned&&active){if(!error)error=-26;contain();}
  portEXIT_CRITICAL(&mux);return ok;
 }
+// Pre-arm CH2 before reading the controller clock. The next peripheral write
+// after that read triggers the upper latch. Keep housekeeping outside the pair.
+[[gnu::noinline]] static bool IRAM_ATTR tx_aperture(mcpwm_dev_t* dev,uint32_t (&raw)[2],
+    uint32_t* slots,uint32_t* half_us,N30FineBleRead read){
+ struct Sample {unsigned polls=0;uint32_t cycles=0;};
+ Sample samples[2]{};
+ unsigned completed=0;
+ int failure=0;
+ for(unsigned i=0;i<2;++i){
+  auto start=esp_cpu_get_cycle_count();
+  dev->int_clr.val=CurrentMask;
+  unsigned clear=0;for(;clear<128;++clear)if(!(dev->int_raw.val&CurrentMask))break;
+  if(clear==128){samples[i].cycles=esp_cpu_get_cycle_count()-start;failure=-14;break;}
+  if(i==1){
+   const auto clear_cycles=esp_cpu_get_cycle_count()-start;
+   read(slots,half_us);
+   // Charge both register operations to this latch's original cycle budget.
+   start=esp_cpu_get_cycle_count()-clear_cycles;
+  }
+  mcpwm_ll_trigger_soft_capture(dev,2);
+  unsigned polls=0;for(;polls<128;++polls)if(dev->int_raw.val&CurrentMask)break;
+  samples[i].cycles=esp_cpu_get_cycle_count()-start;
+  if(polls==128||samples[i].cycles>4096){failure=-1;break;}
+  raw[i]=mcpwm_ll_capture_get_value(dev,2);
+  samples[i].polls=clear+polls+2;
+  ++completed;
+ }
+ dev->int_clr.val=CurrentMask;
+ for(const auto& sample:samples){
+  if(sample.cycles>cycles_max)cycles_max=sample.cycles;
+  if(sample.polls>poll_max)poll_max=sample.polls;
+ }
+ for(unsigned i=0;i<completed;++i)inc(current_reads);
+ if(failure){inc(timeouts);error=failure;}
+ return !failure;
+}
 bool n30_fine_backend_tx_bracket(uint64_t* before20,uint64_t* after20,
                                uint32_t* slots,uint32_t* half_us,N30FineBleRead read){
  if(!before20||!after20||before20==after20||!slots||!half_us||slots==half_us||!read)return false;
@@ -395,16 +431,10 @@ bool n30_fine_backend_tx_bracket(uint64_t* before20,uint64_t* after20,
  ok=dev!=nullptr;
  if(ok){
   const auto edges=pending_edges(dev);
-  uint32_t lo=0,hi=0;
-  // Both latches and the ROM read share one lock. Clock expansion and
-  // pending-edge validation run after the aperture, outside its midpoint.
-  ok=latch_raw(dev,lo,nullptr);
-  if(ok){
-   read(&observed_slots,&observed_half_us);
-   ok=latch_raw(dev,hi,nullptr);
-  }
+  uint32_t raw[2]{};
+  ok=tx_aperture(dev,raw,&observed_slots,&observed_half_us,read);
   n30::fine::Time before{},after{};
-  ok=ok&&advance_current(hi,coarse(),after)&&counter.event(incarnation,lo,before)&&
+  ok=ok&&advance_current(raw[1],coarse(),after)&&counter.event(incarnation,raw[0],before)&&
     pending_edges_valid(edges)&&receiver.coordinate(before.raw80,0,*before20)&&
     receiver.coordinate(after.raw80,0,*after20)&&*after20>=*before20;
  }

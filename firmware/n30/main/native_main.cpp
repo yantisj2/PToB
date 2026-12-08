@@ -194,7 +194,11 @@ void pps(const gnss_pps::Observation& edge){
 [[gnu::noinline]] void lora_status_frame(uint64_t nonce,uint64_t begin){
  const auto next=ticket.issue(begin);v12::frame_begin(response,nonce,next,begin,factory_text,session,V12_SOURCE_REVISION,V12_BUILD_ID);
  const auto mesh=v12::r2_status();
-  response.format("W12_R2_STATUS profile=%s enrollment_sha=%s self=3 client_capabilities=0 client_control=0 source=0 serving=0 group_id=%016" PRIx64 " key_epoch=%" PRIu32 " client_identity=%016" PRIx64 " following=%u requested=%u fault=%u pcfg=%08" PRIx32 "\n",V12_R2_PROFILE,V12_R2_ENROLLMENT_SHA,mesh.group_id,mesh.key_epoch,mesh.client_identity,unsigned(mesh.following),unsigned(mesh.requested),unsigned(mesh.fault),uint32_t(v12::rc7_provisional_config().id>>32));
+  response.format("W12_R2_STATUS profile=%s enrollment_sha=%s self=3 client_capabilities=0 client_control=0 source=0 serving=0 group_id=%016" PRIx64 " key_epoch=%" PRIu32 " client_identity=%016" PRIx64 " following=%u requested=%u fault=%u pcfg=%08" PRIx32 " corrected=%" PRIu32 " map_expiries=%" PRIu32 " deep_age=%" PRIu32 " deep_grant=%" PRIu32 " tx4=%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 " tx4_last=%03" PRIx32 "/%" PRIu32,V12_R2_PROFILE,V12_R2_ENROLLMENT_SHA,mesh.group_id,mesh.key_epoch,mesh.client_identity,unsigned(mesh.following),unsigned(mesh.requested),unsigned(mesh.fault),uint32_t(v12::rc7_provisional_config().id>>32),mesh.g1_corrected_accepted,mesh.g1_receive_loss.expiries,mesh.deep_age_expiries,mesh.deep_grant_expiries,mesh.tx_selected,mesh.tx_refused,mesh.tx_projection_missing,mesh.tx_projection_spread,mesh.tx_projection_masks,mesh.tx_projection_range20);
+  response.format(" tx_refusals=");
+  for(auto count:mesh.tx_refusals)response.format("%08" PRIx32,count);
+  response.format(" tx_deferred=%" PRIu32,mesh.tx_deferred);
+  response.format("\n");
  response.format("W12_V12_STATUS factory=%s source=%s build=%s session=%016" PRIx64 " GPS_inputs=0\n",factory_text,V12_SOURCE_REVISION,V12_BUILD_ID,session);
  if(dual_diagnostic_response)n30_display_dual_frame(response,dual_after,dual_parent_after,begin);else if(rc9_diagnostic_response)n30_rc9_diagnostics(response);else if(window_diagnostic_response)n30_window_frame(response,window_edge_response,window_after,window_late_response);else if(fine_diagnostic_response)n30_fine_frame(response,fine_after,begin);else if(timing_diagnostic_response)n30_timing_frame(response,timing_after,begin);else n30_lora_diagnostics(response);
  response.format("W12_V12_COMMAND nonce=%016" PRIx64 " action=%s accepted=%u reason=%s admitted_us=%" PRIu64 " NVS=PRESERVED\n",last_command.nonce,last_command.action,unsigned(last_command.accepted),last_command.reason,last_command.admitted_us);
@@ -899,21 +903,21 @@ extern "C" void app_main(){
 #ifdef PTOB_G1_PPS_DIAGNOSTIC
     observe_production_pps_diagnostic();
 #endif
-    gnss_pps::poll(ticks());
+    if(gps_ready)gnss_pps::poll(ticks());
     #endif
     input();
     // Physical display-worker action; the main owner calls the unchanged W12
     // mode API, which fences the old source and retains its original2s drain.
     poll_display_action();
 #ifdef V12_GPS_SHADOW_OBSERVER
-    observe_gps_actuator();
+    if(gps_ready)observe_gps_actuator();
 #else
 #if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13
-    aid_gnss_from_ble();
+    if(gps_ready)aid_gnss_from_ble();
 #endif
 #endif
 #ifdef V12_GPS_SHADOW_OBSERVER
-    gnss_pps::poll(ticks());
+    if(gps_ready)gnss_pps::poll(ticks());
     const bool capturing=v12::log_status().capture_active;
     if(capturing&&!shadow_capture){
       shadow_dump=0;const auto summary=gps_comparison.view();
@@ -930,23 +934,43 @@ extern "C" void app_main(){
     v12::Report row;for(unsigned budget=0;budget<8&&v12::transport_pop(row);++budget){
       n30_window_report(row);
       if(!row.refusal&&(row.kind==1||row.kind==3))v12::public_observer_enqueue(row.bytes,row.length);
+      if(!v12::log_status().capture_active)continue;
       const uint64_t begin=micros();
 #if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13
-      if(row.kind==5&&(!v12::log_status().capture_active||!g1_record_budget.emit(row)))continue;
+      if(row.kind==5&&!g1_record_budget.emit(row))continue;
       char diagnostic[v12::G1DiagnosticLineBytes];int rendered=0;
       if(row.kind==21&&row.length==4){
         const auto sequence=uint32_t(v12::g1_diag_le(row.bytes,4));v12::G1ParentEvent event{};
         if(v12::r2_parent_event(sequence,event))rendered=v12::g1_render_parent(diagnostic,sizeof diagnostic,event);
         else rendered=std::snprintf(diagnostic,sizeof diagnostic,"W12_G1_PARENT_MISSING seq=%" PRIu32 " reason=RAM_HISTORY_OVERRUN\n",sequence);
       }else if(row.kind==22)rendered=v12::g1_render_relay_owner(diagnostic,sizeof diagnostic,row);
+#if !defined(PTOB_N30_CARRIER_TX) && !defined(PTOB_N30_CARRIER_RX)
       else if(row.kind==23)rendered=v12::g1_render_tx_estimate(diagnostic,sizeof diagnostic,row);
       else if(row.kind==24)rendered=v12::g1_render_tx_path(diagnostic,sizeof diagnostic,row);
+#endif
       else rendered=row.kind==8?v12::g1_render_link(diagnostic,sizeof diagnostic,row):v12::g1_render_scope(diagnostic,sizeof diagnostic,row);
       if(rendered>0&&unsigned(rendered)<sizeof diagnostic){const int n=std::printf("%s",diagnostic);if(n>0)console_bytes+=unsigned(n);const auto work=micros()-begin;console_work+=work;if(work>console_max_us)console_max_us=uint32_t(work);continue;}
 #endif
       char hex[2*v12::MaxData+1];const char digits[]="0123456789abcdef";
       for(unsigned i=0;i<row.length;++i){hex[2*i]=digits[row.bytes[i]>>4];hex[2*i+1]=digits[row.bytes[i]&15];}
       hex[2*row.length]=0;
+#if defined(PTOB_N30_CARRIER_TX) || defined(PTOB_N30_CARRIER_RX)
+      if(v12::n30_carrier_capture_active()){
+#ifdef PTOB_N30_CARRIER_TX
+        constexpr unsigned kind=47;
+#else
+        constexpr unsigned kind=6;
+#endif
+        if(row.kind==kind && row.length==190 && row.actual_length==190 && !row.refusal &&
+           row.bytes[4]=='R' && row.bytes[5]=='C' && row.bytes[6]==7){
+          const auto& c=row.rx_stamp;
+          std::printf("N30_CARRIER kind=%u at=%" PRIu64 " epoch=%" PRIu32 " seq=%" PRIu32
+            " event=%u ch=%u rx=%u pdu=%s bound=UNKNOWN\n",kind,row.callback_us,c.epoch,c.sequence,
+            unsigned(c.event),unsigned(c.channel),unsigned(c.actual&&c.association_observed),hex);
+        }
+        continue;
+      }
+#endif
       const int printed=std::printf("W12_V12_CALLBACK callback_us=%" PRIu64 " kind=%u cycle=%" PRIu32
         " handle=%u sid=%u address_type=%u address_le=%02x%02x%02x%02x%02x%02x status=%u rssi=%d actual_bytes=%u retained_bytes=%u refusal=%u"
         " metadata_version=1 metadata_mask=%u props=%u legacy_event_type=%u primary_phy=%u secondary_phy=%u advertised_tx_power_dbm=%d PA_interval=%u"

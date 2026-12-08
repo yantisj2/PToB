@@ -39,6 +39,11 @@ int main(int argc,char** argv){
   mesh.joined_peer=UINT64_C(0x11111111f6791470);render("relay-new-identity-rc2");
   assert(!std::strcmp(state.followed_clock,"B791470 RC2")&&!std::strcmp(state.r2_root_clock,"TC-01"));
   mesh.joined_peer=identities[2];
+  mesh.rc7_depth=3;render("relay-tc03-rc3");
+  assert(!std::strcmp(state.followed_clock,"TC-03 RC3")&&!std::strcmp(state.r2_connection,"RC3"));
+  mesh.rc7_depth=4;assert(dashboard.needs_authority_update(mesh));render("relay-tc03-rc4");
+  assert(!std::strcmp(state.followed_clock,"TC-03 RC4")&&!std::strcmp(state.r2_connection,"RC4"));
+  mesh.rc7_depth=2;
   mesh.following=false;mesh.root_identity=0;render("relay-held-tc03-rc2");
   assert(!std::strcmp(state.role,"HOLD")&&!std::strcmp(state.followed_clock,"TC-03 RC2"));
   mesh.clock_valid=false;render("relay-expired");assert(!std::strcmp(state.followed_clock,"NONE"));

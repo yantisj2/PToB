@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "scope": "LOCAL_RC1_PHASE_PLACEMENT_NO_WIRE_CHANGE",
+  "base_contract_sha256": "61f99208d9e2e5ca19d71461af596b5555a2c302674aaa5804a4f71df9ad1d49",
+  "base_source_files": {
+    "main/r2/rc7/include/rc_slots.h": "c4647676f0db815ca1823ccaf2408e20370ff8739ccd106a8c9565a5a655f461",
+    "main/r2/rc7/src/rc_slots.c": "029957bcf443dd383e30f4ed61b199352cc1055d73992a21dc8a3d17a54bad41"
+  },
+  "source_files": {
+    "main/r2/rc7/include/rc_slots.h": "b48d3519d8b749696b370b417351224c3d39ca892d2165282a5f339d74916eff",
+    "main/r2/rc7/src/rc_slots.c": "b149a8fcbf4c74d80d30113bb8a65f0323a2d60fe0f54af5665835c601ff6309"
+  }
+}

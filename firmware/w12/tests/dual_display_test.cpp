@@ -9,6 +9,20 @@
 #include <cassert>
 #include <cstring>
 uint64_t now=1000000,last_ui=1;
+#ifdef PTOB_W12_PORTRAIT
+#include "portrait_saver.hpp"
+#include "portrait_hold.hpp"
+w12::PortraitHold portrait_hold;
+#include "lora_policy.hpp"
+#include "portrait_menu.hpp"
+#include "update_gate.hpp"
+w12::PortraitSaver saver;
+w12::PortraitMenu menu;
+v12::UpdateGate update_gate;
+uint8_t page=display_pages::Front;
+bool shown_lora=false;
+#include "actual_saver_loss.inc"
+#endif
 uint64_t micros(){return now;}
 w12_lora_view radio;
 uint64_t ticks(){return now*20;}
@@ -21,16 +35,18 @@ namespace v12 {Rc9Status child_demand;Rc9Status r2_rc9_status(){return child_dem
 #endif
 void observe(const v12::R2Status& mesh){
  const auto source_now=micros();
+ [[maybe_unused]] const bool ble_ready=w12::ble_locked(mesh,source_now);
 #include "actual_display_observer.inc"
 }
 void apply(DisplayState& state,const v12::R2Status& mesh){
  [[maybe_unused]] uint64_t selected_utc=0,selected_at=0;
 #include "actual_dual_display.inc"
+#include "actual_saver_frame.inc"
 }
 void page_deadline(DisplayState& state,uint8_t page,uint64_t selected_at,uint64_t selected_utc,w12::DisplaySecondDeadline& ui_deadline){
 #include "actual_page_deadline.inc"
 }
-int main(){
+int main([[maybe_unused]] int argc,[[maybe_unused]] char** argv){
  {DisplayState state;w12::DisplaySecondDeadline d;state.valid=true;state.lora_time_valid=true;state.lora_ui_phase=w12::LoRaUiPhase::Live;
   state.lora_sampled_us=now;state.lora_utc_us=1700000000250000;
   page_deadline(state,display_pages::LoraRx,now,1700000000900000,d);assert(d.deadline()==now+750000);
@@ -53,6 +69,27 @@ int main(){
  assert(s.lora_ui_phase==w12::LoRaUiPhase::Live&&s.lora_utc_us==radio.utc_us&&s.lora_sampled_us==now);
  assert(s.valid&&s.utc==1700000000&&!std::strcmp(s.role,"LORA"));
  const auto valid=radio;
+#ifdef PTOB_W12_PORTRAIT
+ if(argc==2&&!std::strcmp(argv[1],"saver")){
+ // Advance a live, fitted LoRa source through idle entry. Its own expiry wakes
+ // the Clock before the next scheduled full-second paint.
+ now+=300000000;radio.sampled_us=now;radio.until_us=now+12000000;
+ radio.edge_tick=radio.model_tick16=ticks()*4/5;radio.model_ns+=300000000000ULL;
+ observe(mesh);s={};apply(s,mesh);assert(s.saver_position==0&&saver.active());
+ w12::DisplaySecondDeadline deadline;page=display_pages::LoraRx;
+ page_deadline(s,page,now,1700000000900000,deadline);assert(deadline.deadline()==now+100000);
+ now+=20000;radio.until_us=now;last_ui=1;observe(mesh);
+ s={};apply(s,mesh);
+ assert(saver.active()&&s.saver_position==0&&s.portrait_hold&&!s.portrait_show_hold);
+ now+=250000;observe(mesh);s={};apply(s,mesh);
+ assert(saver.active()&&!s.portrait_show_hold&&!portrait_hold.due(now));
+ ++now;assert(portrait_hold.due(now));s={};apply(s,mesh);
+ assert(saver.active()&&s.portrait_show_hold&&!portrait_hold.due(now));
+ mesh.fault=true;observe(mesh);s={};apply(s,mesh);
+ assert(!saver.active()&&!s.portrait_hold&&page==display_pages::Front);
+ return 0;
+ }
+#endif
  radio.link_samples=2;radio.link_rms_ns=UINT32_MAX;s={};apply(s,mesh);
  assert(s.precision_lora&&s.precision_live&&s.rms_ns==UINT32_MAX&&s.lora_link_samples==2);
  for(unsigned failure=0;failure<7;++failure){

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Jonathan Yantis. Production commit/USB publication test. */
+#include "rc_phase_policy.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -60,7 +61,7 @@ static void next_map(uint64_t completed,uint32_t generation){
 }
 int main(void){
  struct r2_identity id={.silicon="1000000000000004",.boot=99};r2_usb_source_init(&id);
- local_clock.count=1;local_clock.head=1;timing.bound=true;timing.context_until=UINT64_MAX;
+ local_clock.hold_ticks=RC_FIELD_HOLD_TICKS;local_clock.count=1;local_clock.head=1;timing.bound=true;timing.context_until=UINT64_MAX;
  timing.reference.origin=(struct rc5_origin){.root=17,.boot=18,.epoch=19,.issued=1,.expires=1000000000000,.utc_offset=100000000000};
  local_clock.root_boot=timing.reference.origin.boot;local_clock.root_epoch=timing.reference.origin.epoch;
  timing.parent_boot=local_clock.parent_boot=20;timing.parent_epoch=local_clock.parent_epoch=21;

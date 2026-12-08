@@ -19,7 +19,7 @@ def parse_tx_log(line,capture_id=None):
  base.require(int(cid,16)>0 and seq<2**64 and enqueue<2**64 and length==len(payload) and 0<length<1536,'TX LOG identity/length bounds')
  base.require(capture_id is None or cid.decode()==capture_id,'TX LOG capture scope changed')
  base.require(payload.endswith(b'\n') and b'\n' not in payload[:-1] and all(32<=b<127 or b==10 for b in payload),'TX LOG normalized single line required')
- base.require(payload.startswith((b'W12_G1_TX_EST ',b'W12_G1_TX_PATH ')) and payload.endswith(b' bound=UNKNOWN\n'),'TX LOG complete selected record required')
+ base.require(payload.startswith((b'W12_G1_TX_EST ',b'W12_G1_TX_PATH ',b'N30_CARRIER ')) and payload.endswith(b' bound=UNKNOWN\n'),'TX LOG complete selected record required')
  header=line.split(b' record_crc32=',1)[0]
  base.require(zlib.crc32(b'\n'+header+b' record='+payload)==int(crc,16),'TX LOG header/payload CRC mismatch')
  return dict(capture_id=cid.decode(),log_seq=seq,enqueue_us=enqueue,record_bytes=length,record_crc32=crc.decode(),record=payload.decode().rstrip('\n'))
@@ -157,7 +157,7 @@ def validate_fine(rows):
 def timing_number(row,key,bits=32,signed=False):
  value=row.get(key,'');base.require(bool(re.fullmatch(r'-?(?:0|[1-9][0-9]*)' if signed else r'(?:0|[1-9][0-9]*)',value)),'Invalid timing number: '+key)
  n=int(value);base.require(-(2**(bits-1))<=n<2**(bits-1) if signed else 0<=n<2**bits,'Timing number range: '+key);return n
-def validate_dual(rows):
+def validate_dual(rows,max_depth):
  s=rows['N30_DUAL_STATE'];k=rows['N30_DUAL_CONTRACT']
  for key in ('schema','epoch','publication','quality_scope','refusal','remaining_us','first_reason','first_refusal','first_epoch','first_publication'):timing_number(s,key)
  for key in ('sampled_us','observed_us','since_us','max_gap_us','first_problem_us'):timing_number(s,key,64)
@@ -195,7 +195,7 @@ def validate_dual(rows):
     for prefix in ('from','to'):
      for key in ('peer','boot','root'):base.require(bool(base.HEX16.fullmatch(r.get(prefix+'_'+key,''))),'Parent event identity')
      for key in ('epoch','train'):timing_number(r,prefix+'_'+key)
-     base.require(timing_number(r,prefix+'_depth',8)<=2,'Parent path depth')
+     base.require(timing_number(r,prefix+'_depth',8)<=max_depth,'Parent path depth')
     base.require(bool(base.HEX16.fullmatch(r.get('to_root_boot',''))),'Parent root boot')
  base.require(cursor==int(k['next']) and parent==int(k['parent_next']) and lost==int(k['parent_lost']),'Dual nonconsuming cursor/loss accounting')
 
@@ -337,7 +337,7 @@ class Parser(base.Parser):
   for f in frames:
    if self.manifest.get('n30_frame_kind')=='RC9':validate_rc9(f['rows'],self.manifest.get('n30_rc9_server') is True)
    if self.manifest.get('n30_frame_kind')=='LORA':validate_lora(f['rows'],bool(self.manifest.get('lora_map_refusal_contract')))
-   if self.manifest.get('n30_frame_kind')=='DUAL':validate_dual(f['rows'])
+   if self.manifest.get('n30_frame_kind')=='DUAL':validate_dual(f['rows'],4 if self.manifest.get('n30_ui_revision',0)>=6 else 2)
    if self.manifest.get('n30_frame_kind')=='TIMING':validate_timing(f['rows'])
    if self.manifest.get('n30_frame_kind')=='FINE':
     validate_fine(f['rows'])
@@ -354,7 +354,12 @@ class Parser(base.Parser):
    base.require(ui.get('profile')=='RC' and ui.get('GPS')=='ABSENT' and ui.get('display')=='64x128' and ui.get('page') in (('0','1','2','3') if m.get('n30_ui_revision',0)>=4 else ('0','1','2') if m.get('n30_ui_revision',0)>=3 else ('0','1')),'N30 display/capability mismatch')
    base.require(status.get('GPS_inputs')=='0','N30 physical GNSS unexpectedly enabled')
    if m.get('n30_ui_revision',0)>=2 or 'path' in ui or 'upstream' in ui:
-    base.require(ui.get('path') in (('BLE','RC1','RC2','LOR','RC9','HOLD','WAIT','--') if m.get('n30_ui_revision',0)>=5 else ('BLE','RC1','RC2','LOR','HOLD','WAIT','--') if m.get('n30_ui_revision',0)>=3 else ('BLE','RC1','RC2','HOLD','WAIT','--')) and ui.get('upstream') in ('AUTO','RELAY','PENDING'),'Invalid N30 source/upstream mode')
+    revision=m.get('n30_ui_revision',0)
+    paths={'BLE','RC1','RC2','HOLD','WAIT','--'}
+    if revision>=3:paths.add('LOR')
+    if revision>=5:paths.add('RC9')
+    if revision>=6:paths.update(('RC3','RC4'))
+    base.require(ui.get('path') in paths and ui.get('upstream') in ('AUTO','RELAY','PENDING'),'Invalid N30 source/upstream mode')
   return frames
 
 def mutation_command(frame,nonce,action):

@@ -33,6 +33,7 @@ inline int fake_enable_fail=-1;inline void (*fake_enable_inject)(unsigned)=nullp
 inline unsigned fake_group=99,fake_callbacks=0,fake_edges=0,fake_current_irq=0;
 inline int64_t esp_timer_get_time(){return int64_t(fake_now);}
 inline uint32_t esp_cpu_get_cycle_count(){fake_cycles+=fake_cycle_step;return fake_cycles;}
+inline unsigned fake_current_clears=0,fake_clears_at_trigger=0;
 void fake_clear(uint32_t);
 struct WriteClear {void operator=(uint32_t x){fake_clear(x);}};
 struct FakeDevice {
@@ -43,7 +44,7 @@ struct FakeDevice {
 };
 using mcpwm_dev_t=FakeDevice;
 inline FakeDevice fake_device;
-inline void fake_clear(uint32_t x){assert(x==(1u<<29)||x==(3u<<27));if((x==(1u<<29)&&fake_clear_ok)||(x==(3u<<27)&&fake_radio_clear_ok))fake_device.int_raw.val&=~x;}
+inline void fake_clear(uint32_t x){if(x==(1u<<29))++fake_current_clears;assert(x==(1u<<29)||x==(3u<<27));if((x==(1u<<29)&&fake_clear_ok)||(x==(3u<<27)&&fake_radio_clear_ok))fake_device.int_raw.val&=~x;}
 struct FakeHal {FakeDevice* dev=&fake_device;};struct FakeGroup {int group_id=1;FakeHal hal;};
 struct mcpwm_cap_timer_t {FakeGroup* group=nullptr;int fsm=0;};
 struct mcpwm_cap_channel_t;
@@ -68,7 +69,7 @@ inline esp_err_t mcpwm_capture_timer_start(mcpwm_cap_timer_handle_t){fake_device
 inline esp_err_t mcpwm_capture_timer_stop(mcpwm_cap_timer_handle_t){if(!fake_disable_ok)return -1;fake_device.cap_timer_cfg.cap_timer_en=false;return 0;}
 inline esp_err_t mcpwm_capture_channel_enable(mcpwm_cap_channel_handle_t c){if(c->cap_chan_id==fake_enable_fail)return -1;c->fsm=1;fake_device.cap_chn_cfg[c->cap_chan_id].capn_en=true;if(fake_enable_inject)fake_enable_inject(unsigned(c->cap_chan_id));return 0;}
 inline esp_err_t mcpwm_capture_channel_disable(mcpwm_cap_channel_handle_t c){if(!fake_disable_ok)return -1;c->fsm=0;fake_device.cap_chn_cfg[c->cap_chan_id].capn_en=false;return 0;}
-inline void mcpwm_ll_trigger_soft_capture(FakeDevice* dev,int i){assert(i==2&&!fake_current_irq);++fake_now;if(!fake_stale)fake_raw+=80;if(fake_complete)dev->int_raw.val|=1u<<29;}
+inline void mcpwm_ll_trigger_soft_capture(FakeDevice* dev,int i){assert(i==2&&!fake_current_irq);fake_clears_at_trigger=fake_current_clears;++fake_now;if(!fake_stale)fake_raw+=80;if(fake_complete)dev->int_raw.val|=1u<<29;}
 inline uint32_t fake_radio_capture[2]{};
 inline void (*fake_capture_read_inject)(int)=nullptr;
 inline uint32_t mcpwm_ll_capture_get_value(FakeDevice*,int i){assert(i>=0&&i<=2);if(fake_capture_read_inject)fake_capture_read_inject(i);return i==2?fake_raw:fake_radio_capture[i];}

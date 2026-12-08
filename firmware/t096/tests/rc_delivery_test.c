@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Jonathan Yantis. Production transition snapshots only. */
+#include "rc_phase_policy.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -39,7 +40,7 @@ int main(void){
  hardware.completed=100;hardware.aborted=20;
  hardware.rx=(struct r2_radio_rx_stats){.armed=80,.completed=60,.aborted=9,.no_done=7,.no_address=6,.bad_crc=5,.malformed=4,.overflow=3,.last_arm=11,.last_complete=12,.last_abort=13,.last_arm_owner=14,.last_abort_owner=15};
  delivery_capture_baseline=(struct r2_radio_capture_stats){.completed=90,.aborted=10,.rx={.armed=70,.completed=50,.aborted=8,.no_done=6,.no_address=5,.bad_crc=4,.malformed=3,.overflow=2}};
- discipline_at=1000;sent_count=2;
+ discipline_at=1000;sent_count=2;local_clock.hold_ticks=RC_FIELD_HOLD_TICKS;
  holdover_poll(discipline_at-1);assert(!count&&!holdover_expired&&sent_count==2);
  holdover_poll(discipline_at+RC_FIELD_HOLD_TICKS-1);assert(!count);
  holdover_poll(discipline_at+RC_FIELD_HOLD_TICKS);
@@ -67,5 +68,29 @@ int main(void){
  timing=(struct rc5_state){0};last_rx=0;rx=wire_rejected=0;
  delivery_snapshot(1,0);assert(events[30].peer==0&&events[31].peer==0&&events[32].b==0);
  assert(events[33].a==13&&events[33].b==17); /* global counters survive scope clear */
+ count=0;holdover_expired=false;sent_count=2;local_clock.hold_ticks=RC7_DEEP_HOLD_TICKS;
+ holdover_poll(discipline_at+8000000);holdover_poll(discipline_at+11999999);
+ assert(!count&&!holdover_expired&&sent_count==2);
+ holdover_poll(discipline_at+12000000);
+ assert(count==19&&holdover_expiries==2&&events[0].a==750000&&!sent_count);
+ /* Compare the actual timer against the circular inter-commit gap for
+  * every twelve-frame periodic delivery pattern. Poll before a commit at
+  * the same tick, as captures() does. Prime the unserved case explicitly. */
+ for(unsigned mask=0;mask<4096;++mask){
+  unsigned first=0;
+  while(first<12 && !(mask&(1u<<first)))++first;
+  unsigned longest=0,previous=first;
+  discipline_at=1;holdover_expired=false;holdover_expiries=0;count=0;
+  for(unsigned step=1;step<=12;++step){
+   const uint64_t now=1+step*RC_PHASE_FRAME_TICKS;
+   holdover_poll(now);
+   if(mask&(1u<<((first+step)%12))){
+    const unsigned gap=first+step-previous;
+    if(gap>longest)longest=gap;
+    previous=first+step;discipline_at=now;holdover_expired=false;
+   }
+  }
+  assert(holdover_expiries==(unsigned)(!mask||longest>=12));
+ }
  puts("PASS production RC delivery snapshots: exact expiry, one transition, raw zero/max ticks, stage counters, no receiver mutation, scope/global baselines");
 }

@@ -107,6 +107,15 @@ void ui_gate(){
   mesh.requested=mesh.clock_valid=mesh.following=true;mesh.root_identity=UINT64_C(0x0000000000000001);mesh.root_boot=mesh.source_epoch=mesh.publication=1;
   mesh.model_available20=100;mesh.rms_ns=321;mesh.precision_fit=true;
   dashboard.apply(state,mesh);assert(state.rms_ns==321&&!state.hold_1us_ms);
+  mesh.rc7_bound=true;mesh.joined_peer=2;mesh.joined_boot=7;
+  for (auto depth : {3,4}) {
+    mesh.rc7_depth=depth;
+    dashboard.apply(state,mesh);
+    assert(!std::strcmp(state.r2_connection,depth==3?"RC3":"RC4"));
+    assert(!std::strcmp(state.followed_clock,depth==3?"TC-02 RC3":"TC-02 RC4"));
+    assert(!std::strcmp(state.r2_root_clock,"TC-01"));
+  }
+  mesh.rc7_bound=false;mesh.joined_peer=mesh.joined_boot=mesh.rc7_depth=0;
   mesh.hold_ms=1;mesh.hold_samples=99;dashboard.apply(state,mesh);assert(!state.hold_1us_ms);
   mesh.hold_samples=100;dashboard.apply(state,mesh);assert(state.hold_1us_ms==1&&state.hold_percentile==99);
   mesh.model_available20=0;dashboard.apply(state,mesh);assert(state.rms_ns==UINT32_MAX&&!state.hold_1us_ms);

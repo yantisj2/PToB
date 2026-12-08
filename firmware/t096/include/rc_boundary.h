@@ -21,6 +21,10 @@
 #define RC5_HISTORY 16u
 #define RC5_UNKNOWN UINT32_MAX
 #define RC5_FRAME_NS UINT64_C(62500000)
+#define RC7_PHASE_NS UINT64_C(15625000)
+#define RC7_RELAY_PHASES 3u
+#define RC7_LEGACY_DEPTH 2u
+#define RC7_MAX_DEPTH 4u
 #define RC5_SOURCE_NS UINT64_C(360000000000)
 #define RC5_CONTEXT_TICKS UINT64_C(5760000000)
 #define RC5_LEASE_US UINT32_C(360000000)
@@ -28,7 +32,18 @@
 #define RC5_MAP_SPAN_TICKS (UINT64_MAX/125) /* checked conversion domain, not a holdover gate */
 #define RC5_CLOCK_BOUND_NS 1000u
 struct rc5_node {uint64_t id;uint8_t parent,slot,depth;bool transmitter;};
-struct rc5_routes {struct rc5_node node[RC5_NODES];uint8_t count;};
+struct rc5_routes {struct rc5_node node[RC5_NODES];uint8_t count;bool dynamic;};
+static inline bool rc7_phase_legal(uint8_t depth,uint8_t parent,uint8_t phase){
+ return depth&&depth<=RC7_MAX_DEPTH&&parent<=RC7_RELAY_PHASES&&
+        phase&&phase<=RC7_RELAY_PHASES&&
+        (depth<=RC7_LEGACY_DEPTH?phase>parent:phase!=parent);
+}
+static inline uint8_t rc7_next_phase(uint8_t parent){
+ return parent%RC7_RELAY_PHASES+1;
+}
+static inline uint8_t rc7_phase_steps(uint8_t parent,uint8_t phase){
+ return (phase+RC7_RELAY_PHASES+1-parent)%(RC7_RELAY_PHASES+1);
+}
 struct rc5_origin {uint64_t root,boot;uint32_t epoch;uint64_t issued,expires;int64_t utc_offset;uint64_t frame;uint32_t hold_us,hold_ns;};
 /* Boundary-clock correction: own captured TX timestamp and immutable local
  * map generation/age. No transparent root-event residence identity. */

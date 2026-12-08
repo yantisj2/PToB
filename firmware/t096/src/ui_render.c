@@ -1004,7 +1004,7 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
 #ifdef R2_LORA
     r2_ui_lora_primary(m,now)&&lora_current(m,now)?(m->lora.display_acquiring?"ACQ":m->lora.display_held?"HOLD":"LOR"):
 #endif
-    s.native_ble_time?(s.native_time_relay_hops==1?"RC1":s.native_time_relay_hops==2?"RC2":"BLE"):"PPS",1,
+    s.native_ble_time?ble_source_label(s.native_time_relay_hops):"PPS",1,
 #ifdef R2_LORA
     r2_ui_lora_primary(m,now)&&(m->lora.display_held||m->lora.display_acquiring)?C_AMBER:
 #endif

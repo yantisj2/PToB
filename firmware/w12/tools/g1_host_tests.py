@@ -34,6 +34,19 @@ def verify_sources():
         'main/r2/rc7/protocol/rc_dynamic.c','main/r2/rc7/protocol/rc_dynamic.h'}
     for n,h in carrier['base_source_files'].items():assert expected[n]==h,n
     expected.update(carrier['source_files'])
+    depth=json.loads((APP/'contracts/rc7_depth_v1.json').read_text())
+    assert depth['schema']==1 and depth['base_contract_sha256']==sha(APP/'contracts/rc7_correction_carrier_v1.json')
+    for name, digest in depth['base_source_files'].items():
+        if name in expected:
+            assert expected[name]==digest,name
+    expected.update(depth['source_files'])
+    placement=json.loads((APP/'contracts/rc7_phase_placement_v1.json').read_text())
+    assert placement['schema']==1 and placement['scope']=='LOCAL_RC1_PHASE_PLACEMENT_NO_WIRE_CHANGE'
+    assert placement['base_contract_sha256']==sha(APP/'contracts/rc7_depth_v1.json')
+    assert set(placement['source_files'])==set(placement['base_source_files'])=={
+        'main/r2/rc7/include/rc_slots.h','main/r2/rc7/src/rc_slots.c'}
+    for name,digest in placement['base_source_files'].items():assert expected[name]==digest,name
+    expected.update(placement['source_files'])
     for n,h in expected.items():assert sha(APP/n)==h,n
     assert sha(APP/'contracts/g1_upstream_field_profile.md')==m['upstream_field_profile_sha256']
     assert m['capabilities']==m['control']==0
@@ -53,6 +66,9 @@ def main():
     # and actual compiled C decodes join/direct/relay and refuses changed tags.
     if a.selection=='full':
         run([CC,'-std=c11',*flags,APP/'tests/g1_vectors_test.c',*objects,'-o',out/'vectors'],'vectors-build')
+        run([CC,'-std=c11',*flags,'-I'+str(APP/'main/r2/rc7/protocol'),
+             APP.parent/'t096/tests/rc7_depth_test.c',*objects,'-o',out/'rc7-depth'],'rc7-depth-build')
+        run([out/'rc7-depth'],'rc7-depth')
         run([out/'vectors',src/'v14_vectors.json'],'vectors')
         run(['python3',APP/'tools/g1_vectors.py',src/'v14_vectors.json'],'independent-hmac')
     # Focused current migration checks. Historical discovery/fixture expectations
@@ -88,6 +104,7 @@ def main():
     for case in ('read','write','handle','length','closing','dead','terminating','mode'):
         run([production,'att-access-'+case],'W12-ATT-pre-gate-'+case)
     run([production,'att-submit'],'W12-GATT-inline-callback-submission-context')
+    run([production,'sync-term-after-cancel'],'W12-late-establishment-drain')
     if a.selection=='holdover':
         (out/'receipt.json').write_text(json.dumps({'status':'PASSED','scope':'ACTUAL_NATIVE_HOLD_ENTRY_SELECTION_AND_HANDOFF','tests':records,'hardware_access':False},indent=2)+'\n')
         print('PASS actual native production HOLD entry, selection and continuity')
@@ -141,6 +158,12 @@ def main():
     run([CXX,'-std=c++20',*flags,APP/'tests/c3_lora_off_test.cpp','-o',out/'C3-lora-off-tests'],'C3-LoRa-forced-off-build')
     run([out/'C3-lora-off-tests'],'C3-LoRa-no-task-no-GPIO-no-admission')
     run(['python3',APP/'tests/g1_shared_reset_test.py'],'shared-reset-owner-participation')
+    run([CXX,'-std=c++20',*flags,'-DPTOB_W12_RC1_SPACED_FOLLOWUPS=1','-I'+str(APP/'main'),APP/'tests/rc7_spaced_followups_test.cpp',*objects,'-o',out/'spaced-followups'],'spaced-followups-build')
+    run([out/'spaced-followups'],'spaced-followups-wrap-gap-withdrawal')
+    run([CXX,'-std=c++20',*flags,'-DPTOB_W12_RC1_SKIP_ONE=1','-DPTOB_W12_RC2_DEFERRED_FOLLOWUPS=1','-I'+str(APP/'main'),APP/'tests/rc7_deferred_followup_test.cpp',*objects,'-o',out/'deferred-followup'],'deferred-followup-build')
+    run([out/'deferred-followup'],'deferred-followup-causal-fences')
+    run([CXX,'-std=c++20',*flags,'-DPTOB_W12_RC1_SKIP_ONE=1','-I'+str(APP/'main'),APP/'tests/rc7_standby_timestamp_test.cpp',*objects,'-o',out/'standby-timestamp'],'standby-timestamp-build')
+    run([out/'standby-timestamp'],'standby-timestamp-causal-gates')
     for name in ('g1_rc_continuity_test','g1_startup_fixture','g1_parent_fixture','g1_lock_fallback_test','g1_gm_hold_test','rc7_relay_estimate_test','rc7_provisional_path_test','rc7_tx_reference_test','lifecycle_test','update_gate_test','fault_watchdog_test'):
         run([CXX,'-std=c++20',*flags,'-I'+str(APP/'main'),APP/'tests'/(name+'.cpp'),*objects,'-o',out/name],name+'-build')
         run([out/name],name+'-run')

@@ -15,6 +15,28 @@ void present(n30::ClockHold& hold,n30::Model& m,n30::View& v,uint64_t now,uint8_
 }
 }
 int main(){
+ {
+  n30::ClockHold hold;n30::View view;
+  auto m=good(1000000);m.source=n30::Source::Rc3;m.utc_us=59950000;
+  uint8_t before[1024],frame[1024],live[1024];present(hold,m,view,1000000,before);
+  m.locked=false;m.state=n30::State::Hold;
+  for(uint64_t dt:{uint64_t(0),uint64_t(250000),uint64_t(250001)}){
+   const auto now=1100000+dt;m.sampled_us=now;m.until_us=now+250000;
+   hold.update(m,view,now);assert(view.clock_frozen);
+   hold.draw(frame,m,view,now);n30::render(live,m,view,now);
+   assert(std::memcmp(before+24*8,frame+24*8,12*8));
+   for(unsigned y=0;y<128;++y){
+    const auto* expected=(y>=42&&y<=90&&dt<=250000)?before:live;
+    assert(!std::memcmp(frame+y*8,expected+y*8,8));
+   }
+   assert(!n30::pps_on(m,now));
+   hold.presented(m,view,now,frame);
+  }
+  m.valid=false;hold.update(m,view,1350100);assert(view.clock_frozen);
+  hold.draw(live,m,view,1350100);
+  assert(!std::memcmp(live+24*8,frame+24*8,12*8));
+  hold.update(m,view,1600000);assert(!view.clock_frozen);
+ }
  const uint64_t start=1000000,loss=start+100000;
  n30::View v;n30::ClockHold hold;auto m=good(start);
  uint8_t original[1024],frozen[1024],current[1024],failed[1024];present(hold,m,v,start,original);

@@ -65,7 +65,7 @@ bool rc5_demand_live(const struct rc5_demand *d,uint64_t now){return d->deadline
 static int bt_le_per_adv_start(void *p){assert(p);++periodic_starts;return 0;}
 static int bt_le_per_adv_stop(void *p){assert(p);++periodic_stops;return 0;}
 #include "rc_advertising_under_test.h"
-static void good(void){routes.node[0].transmitter=true;parent_known=parent_synced=fit.valid=capture_ok=tracking=true;holdover_expired=false;discipline_at=100;fake_tick=200;current_origin.root=11;current_origin.boot=timing.root_boot=12;current_origin.epoch=timing.root_epoch=3;current_origin.expires=101;timing.bound=true;timing.reference.valid=true;timing.context_until=UINT64_MAX;lt_demand.deadline=UINT64_MAX;}
+static void good(void){local_clock.hold_ticks=RC_FIELD_HOLD_TICKS;routes.node[0].transmitter=true;parent_known=parent_synced=fit.valid=capture_ok=tracking=true;holdover_expired=false;discipline_at=100;phase_rx=90;fake_tick=200;current_origin.root=11;current_origin.boot=timing.root_boot=12;current_origin.epoch=timing.root_epoch=3;current_origin.expires=101;timing.bound=true;timing.reference.valid=true;timing.context_until=UINT64_MAX;lt_demand.deadline=UINT64_MAX;}
 static void transport_hold_cases(void){
  const uint64_t first_tick=fake_tick;
  phase_admitted=true;sent_count=2;published.count=2;
@@ -78,7 +78,7 @@ static void transport_hold_cases(void){
  assert(downstream_hold.deadline==deadline);
  // Repeated owner polls used to stop/start the train on each loss. Ten
  // thousand1ms good/bad pairs retain the actual established owner, train and
- // original child lease; sub2s lock flicker never rearms the hold deadline.
+ // original child lease. Re-evaluating the same original never rearms the hold.
  const unsigned old_starts=periodic_starts,old_stops=periodic_stops;
  const struct rc5_demand original_demand=lt_demand;
  for(unsigned i=1;i<=10000;i++){
@@ -102,13 +102,14 @@ static void transport_hold_cases(void){
  // Startup remains precision-only, even when asked inside a former hold.
  assert(!start(fake_tick)&&!running&&periodic_starts==1);
  good();assert(start(fake_tick)&&running);parent_synced=false;assert(advertising_withdraw(fake_tick));
- for(unsigned i=0;i<=8;i++){
-  fake_tick=1000+(uint64_t)i*RC_TRANSPORT_OBSERVATION_TICKS;discipline_at=fake_tick;parent_synced=true;
-  assert(advertising_withdraw(fake_tick)&&running);
+ const unsigned recovered_train=train,recovered_stops=periodic_stops;
+ for(unsigned i=1;i<=35;i++){
+  fake_tick=1000+(uint64_t)i*16000000;discipline_at=fake_tick;phase_rx=fake_tick-100;parent_synced=true;
+  assert(advertising_withdraw(fake_tick)&&running&&!downstream_hold.deadline);
+  parent_synced=false;++fake_tick;assert(advertising_withdraw(fake_tick));
+  assert(downstream_hold.deadline==fake_tick+RC_TRANSPORT_HOLD_TICKS);
+  assert(train==recovered_train&&periodic_stops==recovered_stops);
  }
- assert(!downstream_hold.deadline); // Actual2s continuously observed recovery.
- parent_synced=false;assert(advertising_withdraw(++fake_tick));
- assert(downstream_hold.deadline==fake_tick+RC_TRANSPORT_HOLD_TICKS);
  // Original demand, scope and failed owner drains override transport hold.
  lt_demand.deadline=fake_tick/16;
  assert(publication_demand_poll(fake_tick)&&!running&&train==3&&!downstream_hold.armed);
@@ -123,21 +124,22 @@ static void transport_hold_cases(void){
  good();assert(start(fake_tick));observation_ok=false;before_train=train;
  assert(advertising_withdraw(fake_tick)&&!running&&train==before_train+1);observation_ok=true;
  // Checked counter reversal/overflow refuses retention, never wraps a lease.
- struct rc_transport_hold h={0};assert(!rc_transport_hold_update(&h,1,false,false));
- assert(rc_transport_hold_update(&h,2,true,true));
- assert(!rc_transport_hold_update(&h,1,true,false)&&!h.armed);
- assert(rc_transport_hold_update(&h,UINT64_MAX-1,true,true));
- assert(!rc_transport_hold_update(&h,UINT64_MAX,true,false)&&!h.armed);
- // A>250ms observation gap restarts stable recovery, not the loss deadline.
- assert(rc_transport_hold_update(&h,1,true,true));assert(rc_transport_hold_update(&h,2,true,false));
+ struct rc_transport_hold h={0};assert(!rc_transport_hold_update(&h,1,false,false,0));
+ assert(!rc_transport_hold_update(&h,2,true,true,3));
+ assert(rc_transport_hold_update(&h,2,true,true,1));
+ assert(!rc_transport_hold_update(&h,1,true,false,1)&&!h.armed);
+ assert(rc_transport_hold_update(&h,UINT64_MAX-1,true,true,1));
+ assert(!rc_transport_hold_update(&h,UINT64_MAX,true,false,1)&&!h.armed);
+ assert(rc_transport_hold_update(&h,1,true,true,1));assert(rc_transport_hold_update(&h,2,true,false,1));
  const uint64_t original=h.deadline;
- assert(rc_transport_hold_update(&h,3,true,true));
- assert(rc_transport_hold_update(&h,RC_TRANSPORT_RECOVERY_TICKS+4,true,true));
- assert(h.deadline==original&&h.recovered==RC_TRANSPORT_RECOVERY_TICKS+4);
+ assert(rc_transport_hold_update(&h,3,true,true,1)&&h.deadline==original);
+ assert(rc_transport_hold_update(&h,4,true,false,3)&&h.deadline==original);
+ assert(!rc_transport_hold_update(&h,original,true,true,original-1));
  assert(stop());running=false;train=2;periodic_starts=1;periodic_stops=1;count0_published=0;
 }
 static void refused(void){assert(!precision_synced(fake_tick));lt_advertise(fake_tick);assert(lt_advertising);unsigned n=starts;assert(!r2_uc_poll(&(struct r2_uc_clock){0},false)&&!u.advertising&&starts==n);}
 int main(void){
+ running=false;start_prepared=true;assert(stop()&&!start_prepared);
  (void)publish; // Remains referenced when running the old-withdraw negative.
  u.enabled=true;u.adv=(void*)2;good();assert(precision_synced(fake_tick));
  /* RX can complete after the loop's capture: a stale caller tick must not

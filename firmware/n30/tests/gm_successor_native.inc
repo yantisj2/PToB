@@ -144,6 +144,7 @@ int main(int argc,char** argv){
   v12::Rc7PermissionInspect::allow_lock(v12::corrected_clock);assert(v12::selection_protected(fake_now));
   const auto at=fake_now;
 #ifdef PTOB_N30
+  if(which.starts_with("relay-pinned-")){relay_permission_gap_case(which,v12::anchor.until);return 0;}
   if(which=="permission-gap-parent"){
     // Source permission expires before the next real corrected pair. Withdraw
     // output immediately, but keep bounded acquisition on the exact current

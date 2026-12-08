@@ -17,7 +17,7 @@ def main():
   with (out/(name+'.log')).open('w') as log:subprocess.run([out/name],cwd=out,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=15)
  name='fine_backend_snapshot'
  with (out/(name+'-compile.log')).open('w') as log:subprocess.run([cxx,*flags,APP/'tests'/(name+'_test.cpp'),'-o',out/name],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=40)
- for case in ('future','wrap','stale'):
+ for case in ('future','wrap','stale','tx-timeout'):
   with (out/(name+'-'+case+'.log')).open('w') as log:subprocess.run([out/name,case],cwd=out,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=15)
  name='fine_shutdown'
  with (out/(name+'-compile.log')).open('w') as log:subprocess.run([cxx,*flags,APP/'tests'/(name+'_test.cpp'),'-o',out/name],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=40)

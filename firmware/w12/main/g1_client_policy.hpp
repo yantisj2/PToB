@@ -24,6 +24,20 @@ struct G1Anchor {
     return source&&now>=at&&now<deadline()&&guard(now)<249900;
   }
   bool live(uint64_t now)const {return valid(now)&&now<until;}
+  void renew_relay(uint64_t now,uint32_t uncertainty_us,bool same,bool live_map,uint64_t mapped,bool& known){
+    bool rebase=!same||live_map;
+#ifdef PTOB_N30_DEFERRED_FOLLOWUPS
+    // A replay interval starts at the exchange. Clearing expired UTC allows
+    // its new uncertainty to be dated there without moving an old UTC sample.
+    if(!rebase&&now>=until){
+      known=false;utc=until=0;rebase=true;
+    }
+#else
+    (void)known;
+#endif
+    if(rebase){at=now;uncertainty=uncertainty_us;if(live_map)utc=mapped;}
+    else if(uncertainty_us>uncertainty)uncertainty=uncertainty_us;
+  }
   bool rebootstrap(uint64_t now)const {
     // T096 precision_step retains acquisition independently of live output.
     // A1.5s continuous permission gap requests a new causal binding; expiry

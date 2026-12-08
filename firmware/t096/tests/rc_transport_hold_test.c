@@ -21,14 +21,17 @@ static uint64_t self_identity=5,local_boot=6,fake_tick,discipline_at,publish_tic
 static uint32_t train=1,publication=1,capture_epoch=7;
 static unsigned node=1,sent_count;
 static struct rc5_correction sent[2];
+static bool start_prepared,capture_available=true,upload_fails;
+static unsigned upload_faults;
 static void *pa=(void*)1;
 struct r2_capture {uint64_t tick;};
-static bool r2_capture_now(struct r2_capture *c){c->tick=fake_tick;return true;}
+static bool r2_capture_now(struct r2_capture *c){c->tick=fake_tick;return capture_available;}
 static void holdover_poll(uint64_t t){if(t-discipline_at>=RC_FIELD_HOLD_TICKS)holdover_expired=true;}
-static void check(bool ok,const char *why){(void)why;assert(ok);}
+static void check(bool ok,const char *why){if(!ok){assert(upload_fails&&!strcmp(why,"PA data"));++upload_faults;}}
 struct bt_data {unsigned type,data_len;const uint8_t *data;};
 static int bt_le_per_adv_set_data(void *p,const struct bt_data *d,unsigned n){
  assert(p&&n==1&&d->type==255&&d->data_len==188);
+ if(upload_fails)return -1;
  wire[0]=189;wire[1]=255;memcpy(wire+2,d->data,188);return 0;
 }
 #include "rc_transport_publication_under_test.h"
@@ -105,5 +108,16 @@ int main(void){
  assert(!rc7_receive(&child,&p,until,22,2,until)&&child.clock.accepted==2);
  struct rc7_path other=publication_path;++other.node[1].train;
  assert(rc7_decode(&p,wire,sizeof wire,&other,&group));
+ // Preparation must correspond to a controller-accepted upload for this train.
+ sent_count=0;
+ assert(prepare_start()&&decode().train==train);
+ unsigned ready_publication=publication;
+ assert(prepare_start()&&publication==ready_publication);
+ ++train;capture_available=false;
+ assert(!prepare_start()&&!start_prepared);
+ capture_available=true;upload_fails=true;
+ assert(!prepare_start()&&upload_faults==1&&!start_prepared);
+ upload_fails=false;
+ assert(prepare_start()&&decode().train==train);
  puts("PASS actual PA publisher + RC7 codec/receiver: canonical count0, preserved provenance/train, precision/source/auth/hold refusal, recovery and original child deadline; no hardware");
 }

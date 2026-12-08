@@ -69,7 +69,7 @@ void r2_shadow_map(const struct rc5_clock *c,const struct rc5_state *s,uint64_t 
  if(!c->count||!epoch)return;
  k_spinlock_key_t key=k_spin_lock(&lock);
  if(!stats.enabled){k_spin_unlock(&lock,key);return;}
- struct rc_shadow_map m={.map=c->map[(c->head+3)%4],.lo=lo,.epoch=epoch,
+ struct rc_shadow_map m={.map=c->map[(c->head+3)%4],.lo=lo,.epoch=epoch,.field_hold_ticks=c->hold_ticks,
   .parent=s->routes.node[s->routes.node[s->self].parent].id,.parent_boot=s->parent_boot,
   .root=s->reference.origin.root,.root_boot=s->root_boot,.root_epoch=s->root_epoch,
   .parent_epoch=s->parent_epoch,.train=s->parent_train,.accepted=s->accepted,
@@ -109,7 +109,7 @@ static void __attribute__((noinline)) shadow_field_evaluate(struct rc_shadow_rec
    }
 #endif
    /* This RC-only frame must never exist on the normal main-thread path. */
-   struct rc5_clock c={.map={r->map.map},.count=1,.head=1,.hold_ticks=RC_SHADOW_HOLD_TICKS,
+   struct rc5_clock c={.map={r->map.map},.count=1,.head=1,.hold_ticks=0, /* rc_shadow_select checked the frozen map deadline. */
     .root_boot=r->map.root_boot,.root_epoch=r->map.root_epoch,.parent_boot=r->map.parent_boot,.parent_epoch=r->map.parent_epoch};
    struct rc5_state s={.bound=true,.root_boot=c.root_boot,.root_epoch=c.root_epoch,.parent_boot=c.parent_boot,.parent_epoch=c.parent_epoch};
    struct rc5_stamp stamp;

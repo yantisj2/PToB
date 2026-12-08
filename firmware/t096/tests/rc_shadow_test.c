@@ -18,6 +18,10 @@ int main(void){
  e.tick=90+7999999;assert(rc_shadow_select(&h,e,&out)==RC_SHADOW_OK);
  e.tick=90+8000000;assert(rc_shadow_select(&h,e,&out)==RC_SHADOW_EXPIRED);
  e.tick=90+8000001;assert(rc_shadow_select(&h,e,&out)==RC_SHADOW_EXPIRED);
+ h.map[0].field_hold_ticks=12000000;
+ assert(rc_shadow_select(&h,e,&out)==RC_SHADOW_OK);
+ e.tick=90+11999999;assert(rc_shadow_select(&h,e,&out)==RC_SHADOW_OK);
+ ++e.tick;assert(rc_shadow_select(&h,e,&out)==RC_SHADOW_EXPIRED);
  e.epoch=2;assert(rc_shadow_select(&h,e,&out)==RC_SHADOW_NO_MAP);
  h.count=RC_SHADOW_HISTORY;e.tick=1;e.epoch=1;assert(rc_shadow_select(&h,e,&out)==RC_SHADOW_HISTORY_MISSING);
  e.kind=R2_CAPTURE_NOW;assert(rc_shadow_select(&h,e,&out)==RC_SHADOW_BAD_CAPTURE);

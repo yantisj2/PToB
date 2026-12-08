@@ -40,18 +40,36 @@ void ClockHold::update(const Model& m,View& v,uint64_t now,bool saver_due){
  if(saver_){v.saver=true;v.saver_position=position_;}
 }
 void ClockHold::presented(const Model& m,const View& v,uint64_t now,const uint8_t frame[FrameBytes]){
- uint64_t utc;if(!v.help&&!v.blank&&!v.menu.open&&(v.saver||v.page==0)&&!v.clock_frozen&&(v.saver?saver_time(m,now,utc):analog_time(m,now,utc))){
+ uint64_t utc;
+ if(v.clock_frozen&&!v.saver&&time(m,now,utc)){
+  // A subsequent total loss must retain the last displayed digits. This does
+  // not rearm the original grace timer or change the source of time.
+  std::memcpy(image_,frame,FrameBytes);return;
+ }
+ if(!v.help&&!v.blank&&!v.menu.open&&(v.saver||v.page==0)&&!v.clock_frozen&&(v.saver?saver_time(m,now,utc):analog_time(m,now,utc))){
   saved_tz_=m.tz;saved_tz_until_=m.tz_until_us;saved_source_=m.source;
   saved_generation_=m.lora.generation;saved_epoch_=m.lora.capture_epoch;std::memcpy(saved_context_,m.lora.context,16);
   saved_local_=r2_tz_valid(m.tz)&&now<m.tz_until_us;
   std::memcpy(image_,frame,FrameBytes);saved_=true;losing_=false;saver_=v.saver;page_=v.page;position_=v.saver_position;
  }
 }
+const char* source_name(Source source){
+ switch(source){
+  case Source::Ble:return "BLE";
+  case Source::Rc1:return "RC1";
+  case Source::Rc2:return "RC2";
+  case Source::Rc3:return "RC3";
+  case Source::Rc4:return "RC4";
+  case Source::LoRa:return "LOR";
+  case Source::Rc9:return "RC9";
+  case Source::None:return "--";
+ }
+ return "--";
+}
 const char* source_label(const Model& m,uint64_t now){
  uint64_t utc;if((m.mode_pending&&m.source!=Source::LoRa)||!time(m,now,utc))return "WAIT";
  if(m.state==State::Hold)return "HOLD";
- switch(m.source){case Source::Ble:return "BLE";case Source::Rc1:return "RC1";case Source::Rc2:return "RC2";case Source::LoRa:return "LOR";case Source::Rc9:return "RC9";case Source::None:return "--";}
- return "--";
+ return source_name(m.source);
 }
 void rotate(uint8_t out[FrameBytes],const uint8_t in[FrameBytes],bool cw){
  std::memset(out,0,FrameBytes);

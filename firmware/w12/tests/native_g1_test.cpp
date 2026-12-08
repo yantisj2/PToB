@@ -244,6 +244,22 @@ int main(int argc,char** argv){assert(argc==2);std::string which=argv[1];
     v12::sync_capture_epoch=77;v12::sync_handle=9;v12::synced=true;v12::sync_identity=333;
     v12::sync_requested_at=fake_now;v12::sync_owner_address=v12::canonical(333);
     const auto epoch=v12::sync_capture_epoch;void* const arg=reinterpret_cast<void*>(uintptr_t(epoch));
+    if(which=="sync-term-after-cancel"){
+      v12::synced=false;v12::sync_pending=true;v12::sync_handle=v12::None;
+      v12::sync_selected_sid=12;sync_cancel_disallowed=true;
+      v12::cancel_sync(fake_now);const auto deadline=v12::sync_drain_until;
+      fake_now+=v12::G1Window::SyncCancelGrace;pump_cleanup();
+      assert(v12::sync_pending&&v12::sync_cancelled&&!cleanup_scheduled);
+      ble_gap_event established{};established.type=BLE_GAP_EVENT_PERIODIC_SYNC;
+      established.periodic_sync.adv_addr=v12::sync_owner_address;
+      established.periodic_sync.sid=12;established.periodic_sync.per_adv_ival=50;
+      established.periodic_sync.sync_handle=9;
+      v12::gap(&established,arg);
+      assert(v12::synced&&v12::sync_handle==9&&cleanup_scheduled);
+      assert(v12::sync_drain_until==deadline&&!v12::following(fake_now));
+      pump_cleanup();assert(!v12::synced&&!v12::fault&&v12::sync_handle==v12::None);
+      return 0;
+    }
     if(which=="sync-term-ledger"){
       v12::sync_terminating=true;v12::sync_drain_until=fake_now;
       v12::active_poll(fake_now);assert(v12::fault&&v12::synced&&v12::sync_handle==9);

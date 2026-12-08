@@ -71,8 +71,8 @@ int main(int argc,char** argv){
   for(bool cw:{false,true}){uint8_t native[n30::FrameBytes];n30::rotate(native,frame,cw);std::snprintf(path,sizeof path,"%s/%s-%s.bin",argv[1],sync_names[i],cw?"cw":"ccw");f=std::fopen(path,"wb");if(!f)return 3;std::fwrite(native,1,sizeof native,f);std::fclose(f);}
  }
  // New page fixtures exercise the actual renderer, not a graphic mockup.
- const char* precision_names[]={"precision-lock","precision-acquire","precision-stale","precision-legacy-rc1","precision-microseconds","precision-long-lock","precision-long-root-rc2","precision-rc1","precision-fault","precision-root-unknown","precision-rc2-pps-off","precision-lora-ble-quality","precision-lora-train","precision-lora-stale","precision-lora-expired","precision-lora-hold","precision-lora-no-meta"};
- for(unsigned i=0;i<17;++i){
+ const char* precision_names[]={"precision-lock","precision-acquire","precision-stale","precision-legacy-rc1","precision-microseconds","precision-long-lock","precision-long-root-rc2","precision-rc1","precision-fault","precision-root-unknown","precision-rc2-pps-off","precision-lora-ble-quality","precision-lora-train","precision-lora-stale","precision-lora-expired","precision-lora-hold","precision-lora-no-meta","precision-rc3","precision-rc4"};
+ for(unsigned i=0;i<sizeof(precision_names)/sizeof(precision_names[0]);++i){
   n30::Model p;p.sampled_us=p.utc_at_us=5000000000;p.until_us=p.sampled_us+250000;
   p.utc_us=10ULL*3600000000;p.valid=p.locked=true;p.state=n30::State::Follow;p.source=n30::Source::Ble;
   std::snprintf(p.root,sizeof p.root,"TC-02");
@@ -89,7 +89,8 @@ int main(int argc,char** argv){
   if(i==8){p.state=n30::State::Fault;p.valid=p.locked=q.valid=q.locked=q.lock_age_valid=q.relative_known=false;}
   if(i==9)std::snprintf(p.root,sizeof p.root,"----");
   if(i==10){q.source=n30::Source::Rc2;p.utc_us+=250000;q.relative_ppb=0;}
-  if(i>=11){
+  if(i>=17)p.source=q.source=i==17?n30::Source::Rc3:n30::Source::Rc4;
+  if(i>=11&&i<=16){
    p.source=n30::Source::LoRa;q.source=n30::Source::Ble;q.rms_ns=65;
    auto& l=p.lora;l.sampled_us=p.sampled_us;l.until_us=p.sampled_us+120000000;l.utc_us=p.utc_us;
    l.requested=l.active=l.metadata_known=l.time_valid=l.trained=l.model_valid=true;l.state=2;

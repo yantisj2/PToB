@@ -50,7 +50,9 @@ static int bt_le_per_adv_sync_create(const struct bt_le_per_adv_sync_param *p,
  return create_result;
 }
 #define R2_TIMING_SYNC_CREATE 1
+#define R2_TIMING_SYNC_CANCEL 2
 static void r2_timing_event(unsigned event,int rc,uint64_t peer,unsigned sid,unsigned timeout,unsigned unused){
+ if(event==R2_TIMING_SYNC_CANCEL)return;
  assert(event==R2_TIMING_SYNC_CREATE&&rc==create_result&&peer==routes.node[0].id&&
         sid==12&&timeout==250&&!unused);
 }
@@ -66,7 +68,7 @@ static uint64_t last_context_progress,fake_now,sync_started,sync_retry_at,cancel
 static uint64_t mono_us(void){return fake_now;}
 static bool upstream_admitted(uint64_t tick){(void)tick;return admission_live;}
 static void check(bool ok,const char *reason){(void)reason;if(!ok)faulted=true;}
-static bool sync_close_until(uint64_t until){
+static bool sync_close_fixture(uint64_t until){
  ++cancel_calls;cancel_until=until;
  if(!drain_ok)return false;
  creating=parent_synced=false;sync_started=0;sync=NULL;return true;
@@ -74,17 +76,73 @@ static bool sync_close_until(uint64_t until){
 #define RC_FIELD_HOLD_TICKS UINT64_C(8000000)
 static void lt_quiesce(bool pause){lt_paused=pause;}
 static void r2_shadow_normal_withdraw(void){}
+#define sync_close_until sync_close_fixture
 #include "rc_durability_under_test.h"
+#undef sync_close_until
+
+static bool host_has_sync;
+static uint64_t ready_at,release_at;
+static unsigned deletes,sync_cancels;
+static int first_delete_result,sync_close_error;
+static int bt_le_per_adv_sync_delete(struct bt_le_per_adv_sync *object){
+ assert(object==&fake_sync&&host_has_sync);
+ if(!deletes++&&first_delete_result)return first_delete_result;
+ host_has_sync=false;
+ return 0;
+}
+static struct bt_le_per_adv_sync *bt_le_per_adv_sync_lookup_addr(const unsigned *address,uint8_t sid){
+ assert(address==&parent&&sid==12);
+ return host_has_sync?&fake_sync:NULL;
+}
+static void sync_events(void){
+ if(ready_at&&fake_now>=ready_at){ready_at=0;creating=false;parent_synced=true;}
+ if(release_at&&fake_now>=release_at){release_at=0;host_has_sync=false;sync=NULL;parent_synced=false;}
+}
+#define K_MSEC(ms) ((ms)*1000)
+static void k_sleep(unsigned us){fake_now+=us;}
+#include "rc_sync_close_under_test.h"
+
+static void arm_close(bool established,int result,uint64_t ready_delay,uint64_t release_delay){
+ fake_now=10000;sync_started=9000;sync_sid=12;sync=&fake_sync;
+ creating=!established;parent_synced=established;host_has_sync=true;
+ ready_at=ready_delay?fake_now+ready_delay:0;
+ release_at=release_delay?fake_now+release_delay:0;
+ deletes=0;first_delete_result=result;faulted=false;sync_close_error=0;
+}
+static void sync_close_races(void){
+ arm_close(false,-EACCES,2000,0);
+ assert(sync_close_until(15000)&&deletes==2&&fake_now==12000);
+ assert(!faulted&&!host_has_sync&&!sync&&!creating&&!parent_synced);
+
+ arm_close(false,-EINVAL,2000,0);
+ assert(sync_close_until(15000)&&deletes==2&&!faulted&&!sync);
+
+ arm_close(true,-EIO,0,2000);
+ assert(sync_close_until(15000)&&deletes==1&&fake_now==12000);
+ assert(!faulted&&!host_has_sync&&!sync&&!parent_synced);
+
+ arm_close(true,-EACCES,0,0);
+ assert(!sync_close_until(15000)&&deletes==1&&fake_now==15000);
+ assert(faulted&&sync_close_error==-ETIMEDOUT&&host_has_sync&&sync==&fake_sync);
+
+ arm_close(true,-EIO,0,5000);
+ assert(!sync_close_until(15000)&&deletes==1&&fake_now==15000);
+ assert(faulted&&sync_close_error==-ETIMEDOUT&&!host_has_sync);
+
+ arm_close(true,-ENOMEM,0,0);
+ assert(!sync_close_until(15000)&&deletes==1&&fake_now==10000);
+ assert(faulted&&sync_close_error==-ENOMEM&&host_has_sync&&sync==&fake_sync);
+}
 int main(void){
  parent_ineligible=lt_acquiring=lt_paused=phase_admitted=start_prepared=awaiting_first_tx=holdover_expired=fit_rms_valid=true;
  discipline_at=phase_rx=requested=restart_at=start_delay=upstream_retry_at=123;
  rc_phase_retry_failed(&phase_retry,123);
  receiver.clock.bound=true;local_clock.count=2;sent_count=2;lt_attempts=3;current_origin.expires=100;
  memset(current_proof,1,sizeof current_proof);
- downstream_hold=(struct rc_transport_hold){.deadline=100,.recovered=50,.last=60,.armed=true};
+ downstream_hold=(struct rc_transport_hold){.deadline=100,.original=50,.last=60,.armed=true};
  parent_handoff_reset();
  assert(!phase_retry.until&&!phase_retry.shift);
- assert(!downstream_hold.armed&&!downstream_hold.deadline&&!downstream_hold.recovered&&!downstream_hold.last);
+ assert(!downstream_hold.armed&&!downstream_hold.deadline&&!downstream_hold.original&&!downstream_hold.last);
  assert(!parent_ineligible);
  assert(!lt_acquiring&&!lt_paused&&!phase_admitted&&!start_prepared&&!awaiting_first_tx&&!holdover_expired&&!fit_rms_valid);
  assert(!discipline_at&&!phase_rx&&!requested&&!restart_at&&!start_delay&&!upstream_retry_at&&!receiver.clock.bound&&!local_clock.count&&!sent_count&&!lt_attempts&&!current_origin.expires);
@@ -171,6 +229,7 @@ int main(void){
  sync_try_start(true);assert(create_calls==2);
  sync=NULL;creating=false;create_result=-EINVAL;
  sync_try_start(true);assert(create_calls==3&&faulted&&!creating&&!sync);
+ sync_close_races();
  puts("PASS actual RC handoff/rebind and PA retry: live binding keeps renewal deadline, expired binding and stalled established stream rebind, original cancellation deadline fails closed");
  return 0;
 }

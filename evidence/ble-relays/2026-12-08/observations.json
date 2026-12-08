@@ -1,0 +1,169 @@
+{
+  "attached_read_only": {
+    "all_consoles_released": true,
+    "c1": {
+      "boot_changes": 0,
+      "build_receipt_sha256": "b6839fb754563e21b01c7993b4f93cccce03beb7b4ec0778b578738503510359",
+      "direct_gm_alias": "TC-03",
+      "fault_polls": 0,
+      "field_source_commit": "27d8d92051a0562852fa62822bb8e50cd4c9c799",
+      "following_polls": 24,
+      "lock_est_polls": 24,
+      "polls": 24,
+      "version": "0.2.70"
+    },
+    "date": "2026-12-08",
+    "elapsed_seconds": 120.005,
+    "input_receipt_sha256": "885e19203ddf3a5d42c3200ef53429dca61d61c8fad054811c01bec3b253fd88",
+    "missing_responses": 0,
+    "n32": {
+      "boot_changes": 0,
+      "build_receipt_sha256": "f18bc5c5b380081b891c708205942ac3d8b680ec81b4b76eb9d209e88a83ed62",
+      "direct_gm_alias": "TC-03",
+      "fault_polls": 0,
+      "field_source_commit": "144e9ac05125a971cbd93b6c16f754315cdb6453",
+      "following_polls": 24,
+      "lock_est_polls": 24,
+      "polls": 24,
+      "version": "0.2.93"
+    },
+    "polls_scheduled": 24,
+    "tc02": {
+      "accepted_correction_delta": 716,
+      "boot_changes": 0,
+      "build_receipt_sha256": "4251ecb58f2d825e89839ceae1673c87688994769c42281ed3c89502e940b748",
+      "field_source_commit": "911be3f759ca679b1b8084fd9065ca11924814a6",
+      "holdover_expiry_delta": 0,
+      "polls": 24,
+      "retained_transport_fault_present": true,
+      "retained_transport_fault_unchanged": true,
+      "valid_follower_clock_polls": 24,
+      "version": "0.15.391"
+    }
+  },
+  "credit": "Jonathan Yantis",
+  "license": "CC-BY-4.0",
+  "limitations": [
+    "Each run is a separate population. Finite sampled status does not measure continuous timing delivery or independent UTC accuracy.",
+    "Firmware versions name field builds. The cleaned source release was checked offline.",
+    "The receive-isolation configuration suppressed downstream advertising and differs from the ordinary relay profile."
+  ],
+  "n30_matched_scheduler": {
+    "input_receipt_sha256": "498ee60849ca731e89940e37a058db2bbc54996d9cbcf0c39a1a6e423338b1ab",
+    "matched_signed_route": true,
+    "original_target_per_min": 2.3905093212023907,
+    "previous_image": {
+      "expired_first": 37,
+      "exposure_seconds": 336.474211,
+      "losses": 37,
+      "qualified_samples": 83,
+      "rate_per_min": 6.597831059331914,
+      "scored_samples": 84
+    },
+    "same_c1_build": true,
+    "scheduler_field_source_commit": "31abc085a33ce4ac21ce23f41dcf972192f41746",
+    "scheduler_image": {
+      "expired_first": 37,
+      "exposure_seconds": 339.692006,
+      "losses": 37,
+      "qualified_samples": 85,
+      "rate_per_min": 6.535331891207354,
+      "scored_samples": 85
+    },
+    "target_achieved": false
+  },
+  "n30_rc1_diagnostic_baseline": {
+    "exposure_seconds": 340.169112,
+    "input_receipt_sha256": "bcf016076b13f7067af9b9e8d6e13b3b394a90efb4f6538927615e5cc660e270",
+    "losses": 37,
+    "losses_per_min": 6.5261657266518664,
+    "missing_sequences": [],
+    "polls": 84,
+    "qualified_polls": 82,
+    "receiver_field_source_commit": "2b64cc6d3386c646289fe958c408fea079b570fb",
+    "receiver_version": "0.2.93",
+    "reported_journal_lost": 0
+  },
+  "n30_receive_isolation": {
+    "downstream_advertising": false,
+    "exposure_seconds": 346.05695,
+    "input_receipt_sha256": "f948804b828117f51f015584a6bba910a93a0d22b5e34c928a49a0f73bcb22e1",
+    "losses": 1,
+    "losses_per_min": 0.17338186677077286,
+    "missing_sequences": [],
+    "polls": 76,
+    "postscore_trace_status": [
+      "COLLECTED",
+      "COLLECTED",
+      "COLLECTED"
+    ],
+    "qualified_polls": 76,
+    "receiver_field_source_commit": "144e9ac05125a971cbd93b6c16f754315cdb6453",
+    "receiver_version": "0.2.93",
+    "reported_journal_lost": 0,
+    "status": "COMPLETED",
+    "target_losses_per_min": 2.3905093212023907,
+    "target_met_in_window": true
+  },
+  "n30_source_comparison": {
+    "control_source": {
+      "losses": 0,
+      "losses_per_min": 0.0,
+      "qualified_polls": 83,
+      "seconds": 337.379235,
+      "signed_polls": 83
+    },
+    "input_receipt_sha256": "01152d37487cff1c4391897f5951e8b127e24a5fe0759f1d9c95b39c06743b46",
+    "matched_same_receiver_and_publisher": true,
+    "previous_source": {
+      "losses": 37,
+      "losses_per_min": 6.535331891207354,
+      "qualified_polls": 85,
+      "seconds": 339.692006,
+      "signed_polls": 85
+    }
+  },
+  "record_type": "FINITE_HARDWARE_STATUS_AND_QUALIFICATION_LOSS_OBSERVATIONS",
+  "schema": 1,
+  "w12_to_n30_prior_relay": {
+    "continuous_delivery": "gaps observed",
+    "input_receipt_sha256": "04914ecbe23ff7ccee703dc938825e082592573a48cf0752f1e35d27a90b28c2",
+    "publisher_field_source_commit": "27d8d92051a0562852fa62822bb8e50cd4c9c799",
+    "publisher_version": "0.2.70",
+    "receiver_version": "0.2.92",
+    "runs": {
+      "selected": {
+        "boot_changes": {
+          "C-1": 0,
+          "N3-2": 0
+        },
+        "confirmed_route_polls": 88,
+        "display_path": {
+          "LOR": 2,
+          "RC1": 89,
+          "WAIT": 3
+        },
+        "lease_advances": 1,
+        "polls": 94,
+        "qualification_losses": 67,
+        "seconds": 336.33
+      },
+      "trial": {
+        "boot_changes": {
+          "C-1": 0,
+          "N3-2": 0
+        },
+        "confirmed_route_polls": 159,
+        "display_path": {
+          "LOR": 28,
+          "RC1": 160,
+          "WAIT": 3
+        },
+        "lease_advances": 4,
+        "polls": 191,
+        "qualification_losses": 127,
+        "seconds": 623.141
+      }
+    }
+  }
+}

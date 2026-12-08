@@ -10,6 +10,76 @@ PIN={
 def change(s,old,new,count=1):
  assert s.count(old)==count,(old,s.count(old),count)
  return s.replace(old,new)
+
+def aux_conn_rx_cleanup(source):
+ """Patch the Nordic LLL ownership edges, leaving RX reserve and scheduling intact."""
+ release = r'''#if defined(CONFIG_BT_CENTRAL)
+/* Return both nodes through the native LLL-to-ULL release path. The
+ * controller replenishes the RX FIFO and link quota when it consumes them.
+ */
+static struct node_rx_pdu *aux_conn_rx_release(struct node_rx_pdu *rx)
+{
+	struct node_rx_pdu *extra = rx->rx_ftr.extra;
+
+	rx->hdr.type = NODE_RX_TYPE_RELEASE;
+	extra->hdr.type = NODE_RX_TYPE_RELEASE;
+	ull_rx_put(rx->hdr.link, rx);
+
+	return extra;
+}
+
+/* Called only by the actual radio completion, after disable. A queued
+ * prepare abort has no ownership of the response ISR or its reservation.
+ */
+void lll_scan_aux_cancel_conn_rx(struct lll_scan *scan, struct lll_scan_aux *aux)
+{
+	struct node_rx_pdu *rx = aux->node_conn_rx;
+
+	if (!rx || rx->rx_ftr.param != scan) {
+		return;
+	}
+
+	aux->node_conn_rx = NULL;
+	if (scan->conn) {
+		scan->conn->central.initiated = 0U;
+		/* Leave a cancelled scan stopped until native teardown completes. */
+		if (!scan->conn->central.cancelled) {
+			scan->is_stop = 0U;
+		}
+	}
+
+	rx = aux_conn_rx_release(rx);
+	ull_rx_put_sched(rx->hdr.link, rx);
+}
+#endif /* CONFIG_BT_CENTRAL */
+
+'''
+ source = change(source, 'static void isr_done(void *param)\n{',
+                 release + 'static void isr_done(void *param)\n{')
+ begin = source.index('static void isr_done(void *param)\n{')
+ end = source.index('\nstatic void ', begin+1)
+ done = change(source[begin:end],
+               '\t/* Check if this aux scan is for periodic advertising train */',
+               '#if defined(CONFIG_BT_CENTRAL)\n'
+               '\tif (lll && is_lll_scan) {\n'
+               '\t\tlll_scan_aux_cancel_conn_rx((void *)lll, param);\n'
+               '\t}\n'
+               '#endif /* CONFIG_BT_CENTRAL */\n\n'
+               '\t/* Check if this aux scan is for periodic advertising train */')
+ source = source[:begin]+done+source[end:]
+ source = change(source, '\t\tlll_aux_to_use->node_conn_rx = rx;',
+                 '\t\tLL_ASSERT(!lll_aux_to_use->node_conn_rx);\n'
+                 '\t\tlll_aux_to_use->node_conn_rx = rx;')
+ source = change(source, 'if (unlikely(!trx_done)) {\n\t\tstruct node_rx_ftr *ftr;\n\n'
+                 '\t\t/* Try again with connection initiation */',
+                 'if (unlikely(!trx_done)) {\n\t\t/* Try again with connection initiation */')
+ return change(source, '\t\tftr = &(rx->rx_ftr);\n\n'
+               '\t\trx->hdr.type = NODE_RX_TYPE_RELEASE;\n'
+               '\t\tull_rx_put(rx->hdr.link, rx);\n\n'
+               '\t\trx = ftr->extra;\n'
+               '\t\trx->hdr.type = NODE_RX_TYPE_RELEASE;',
+               '\t\trx = aux_conn_rx_release(rx);')
+
 def generate(zephyr,out):
  out.mkdir(parents=True,exist_ok=True);manifest={}
  for name,digest in PIN.items():
@@ -44,12 +114,25 @@ def generate(zephyr,out):
     'static void abort_cb(struct lll_prepare_param *prepare_param, void *param)\n{\n'
     '\tuint8_t r2_scan = 0;\n\tstruct lll_scan *r2_parent = param ? ull_scan_aux_lll_parent_get(param, &r2_scan) : NULL;\n'
     '\tif (r2_scan && r2_parent && r2_parent->conn && !r2_parent->conn->central.cancelled) r2_init_diag_count(R2_INIT_ABORT);')
+   s=aux_conn_rx_cleanup(s)
    dest=out/name
    if not dest.is_file() or dest.read_text()!=s:dest.write_text(s)
    manifest[name]={'original':digest,'generated':hashlib.sha256(s.encode()).hexdigest()}
    continue
   if name=='lll_scan.c':
    s=change(s,'#include <stdint.h>','#include <stdint.h>\n#include "initiator_diag.h"')
+   s=change(s,'static void isr_done_cleanup(void *param);',
+    '#if defined(CONFIG_BT_CENTRAL) && defined(CONFIG_BT_CTLR_ADV_EXT)\n'
+    'void lll_scan_aux_cancel_conn_rx(struct lll_scan *scan, struct lll_scan_aux *aux);\n'
+    '#endif\n'
+    'static void isr_done_cleanup(void *param);')
+   s=change(s,'\t\tlll->is_aux_sched = 0U;\n\n\t\tnode_rx2 = ull_pdu_rx_alloc();',
+    '#if defined(CONFIG_BT_CENTRAL)\n'
+    '\t\tif (lll->lll_aux) {\n'
+    '\t\t\tlll_scan_aux_cancel_conn_rx(lll, lll->lll_aux);\n'
+    '\t\t}\n'
+    '#endif\n'
+    '\t\tlll->is_aux_sched = 0U;\n\n\t\tnode_rx2 = ull_pdu_rx_alloc();')
    s=change(s,'\t/* Initialize scanning state */',
     '\tif (lll->conn && !lll->conn->central.cancelled) {\n'
     '\t\tr2_init_diag_target(lll->adv_addr, lll->adv_addr_type, lll->chan);\n\t}\n'

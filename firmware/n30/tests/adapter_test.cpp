@@ -26,7 +26,12 @@ int main(){
  s.rc7_bound=true;s.rc7_delivery=950;m=n30::model(s,d,1000001);assert(m.delivery==950);
  s.joined_peer=5;s.joined_boot=6;s.rc7_depth=1;m=n30::model(s,d,1000001);assert(m.source==n30::Source::Rc1);
  s.rc7_depth=2;m=n30::model(s,d,1000001);assert(m.source==n30::Source::Rc2);
- s.rc7_depth=3;m=n30::model(s,d,1000001);assert(m.source==n30::Source::None);
+ for(auto depth:{3,4}){
+  s.rc7_depth=depth;m=n30::model(s,d,1000001);
+  assert(m.source==(depth==3?n30::Source::Rc3:n30::Source::Rc4)&&n30::ble_source(m.source));
+  assert(m.precision.source==m.source&&m.until_us==1100000);
+ }
+ s.rc7_depth=5;m=n30::model(s,d,1000001);assert(m.source==n30::Source::None);
  s.rc7_depth=1;s.joined_boot=0;m=n30::model(s,d,1000001);assert(m.source==n30::Source::None);s.joined_boot=6;
  s.rc7_relay_only_requested=true;m=n30::model(s,d,1000001);assert(m.relay_only&&m.source==n30::Source::Rc1);
  s.rc7_server_flags=16;m=n30::model(s,d,1000001);assert(m.serving);

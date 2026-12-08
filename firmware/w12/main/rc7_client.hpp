@@ -16,13 +16,28 @@ struct Rc7Client {
   uint64_t lease_until=0,renew_at=0,progress_at=0,retry_at=0,request_at=0;
   uint32_t sequence=0,capabilities=0,requests=0,responses=0,pending=0,rejected=0;
   uint32_t local_epoch=0;bool utc_known=false;
-#ifdef PTOB_N30
+#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+  uint8_t pending_streak=0;
+  uint64_t pending_backoff(){
+    const uint64_t delay=UINT64_C(1000000)<<pending_streak;
+    if(pending_streak<3)++pending_streak;
+    return delay;
+  }
+#endif
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
   static constexpr uint64_t PeriodicSilenceUs=3000000;
   struct AuthenticatedReport {
     uint64_t at=0;
     uint32_t epoch=0,publication=0;
+#ifdef PTOB_N30_DEFERRED_FOLLOWUPS
+    uint64_t last_report_at=0;
+#endif
     void observe(uint64_t received,uint32_t capture_epoch,uint32_t received_publication){
       if(epoch!=capture_epoch||received_publication>publication)*this={received,capture_epoch,received_publication};
+#ifdef PTOB_N30_DEFERRED_FOLLOWUPS
+      if(publication==received_publication && received>=at && received>last_report_at)
+        last_report_at=received;
+#endif
     }
     uint64_t last(uint32_t current_epoch)const{return epoch==current_epoch?at:0;}
   } report;
@@ -33,14 +48,19 @@ struct Rc7Client {
     return now>=renew_at||(!locked&&now>=retry_at&&
       (poor||(now>=progress_at&&now-progress_at>=2000000)));
   }
+#ifdef PTOB_TWATCH
+  static constexpr uint8_t MaxDepth=RC7_LEGACY_DEPTH;
+#else
+  static constexpr uint8_t MaxDepth=RC_DYNAMIC_MAX_DEPTH;
+#endif
   bool path_usable(const rc7_path& p,uint64_t self)const {
     if(rc7_path_empty(&p))return true;
-    if(!rc7_path_valid(&p)||!p.depth)return false;
+    if(!rc7_path_valid(&p)||!p.depth||p.depth>MaxDepth)return false;
     for(unsigned i=0;i<=p.depth;i++)if(p.node[i].id==self)return false;
     return true;
   }
   void fence(){receiver={};for(auto& c:captures)c={};local_epoch=0;utc_known=false;lease_until=renew_at=progress_at=0;
-#ifdef PTOB_N30
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
     report={};
 #endif
   }
@@ -51,6 +71,9 @@ struct Rc7Client {
     auto& h=challenges[at];
     if(h.id==cap.sender&&h.boot==cap.sender_boot&&cap.next_challenge<=h.high)return false;
     h={cap.sender,cap.sender_boot,cap.next_challenge};
+#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+    if(request.target!=cap.sender||request.target_boot!=cap.sender_boot)pending_streak=0;
+#endif
     request={};request.type=RC7_REQUEST;request.sender=self;request.target=cap.sender;
     request.sender_boot=boot;request.target_boot=cap.sender_boot;request.challenge=cap.next_challenge;
     request.nonce=nonce;request.sequence=++sequence;request.lease_us=RC_DYNAMIC_LEASE_US;request.path=cap.path;
@@ -74,7 +97,7 @@ struct Rc7Client {
     const bool same=receiver.clock.bound&&rc7_path_same(&receiver.path,&c.path);
     if(!rc7_bind(&receiver,&c.path,request.sender,false,255,&a))return false;
     if(!same){for(auto& row:captures)row={};local_epoch=0;utc_known=false;
-#ifdef PTOB_N30
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
       report={};
 #endif
     }
@@ -82,6 +105,9 @@ struct Rc7Client {
     // A renewal is admission work, never a corrected timing update. Preserve
     // the last actual stream progress so repeated renewals cannot hide a gap.
     if(!same)progress_at=now;
+#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+    pending_streak=0;
+#endif
     return true;
   }
   static bool captured(const periodic_rx::Stamp& s,uint64_t available20){

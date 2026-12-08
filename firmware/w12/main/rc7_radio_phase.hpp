@@ -39,13 +39,14 @@ class Rc7RadioPhase {
       now20-rx20_<MaxAge20&&map_source_live;
   }
   bool legal(uint8_t child_slot)const{
-    return counter_epoch_&&path_.depth<2&&child_slot>path_.node[path_.depth].slot&&child_slot<=3;
+    return counter_epoch_&&rc7_can_extend(&path_)&&
+      rc7_phase_legal(path_.depth+1,path_.node[path_.depth].slot,child_slot);
   }
   // A requested placement is diagnostic intent, never evidence of RF phase.
   bool request(uint8_t child_slot,uint64_t now20,uint64_t epoch,bool live,uint64_t& requested20)const{
     requested20=0;
     if(!legal(child_slot)||!usable(now20,epoch,live))return false;
-    const auto delta=uint64_t(child_slot-path_.node[path_.depth].slot)*Slot20;
+    const auto delta=uint64_t(rc7_phase_steps(path_.node[path_.depth].slot,child_slot))*Slot20;
     if(rx20_>UINT64_MAX-delta)return false;
     auto requested=rx20_+delta;
     if(requested<now20){

@@ -22,8 +22,7 @@ const char* state(const Model& m,bool fresh){if(!fresh)return "STALE";switch(m.s
 const char* clock_strip_source(const Model& m,bool fresh,bool valid){
  if(!fresh)return "--";
  if(valid&&m.state==State::Hold)return "HOLD";
- switch(m.source){case Source::Ble:return "BLE";case Source::Rc1:return "RC1";case Source::Rc2:return "RC2";case Source::LoRa:return "LOR";case Source::Rc9:return "RC9";case Source::None:return "--";}
- return "--";
+ return source_name(m.source);
 }
 void number(uint8_t* f,int x,int y,unsigned n){static const uint8_t mask[]={0x3f,6,0x5b,0x4f,0x66,0x6d,0x7d,7,0x7f,0x6f};const auto b=mask[n%10];if(b&1)fill(f,x+1,y,4,1);if(b&2)fill(f,x+5,y+1,1,5);if(b&4)fill(f,x+5,y+7,1,5);if(b&8)fill(f,x+1,y+12,4,1);if(b&16)fill(f,x,y+7,1,5);if(b&32)fill(f,x,y+1,1,5);if(b&64)fill(f,x+1,y+6,4,1);}
 void digital(uint8_t* f,int y,bool valid,uint64_t utc){unsigned s=unsigned(utc/1000000%86400),v[]={s/3600/10,s/3600%10,s/60%60/10,s/60%10,s%60/10,s%10};int x=7;for(unsigned i=0;i<6;i++){if(valid)number(f,x,y,v[i]);else fill(f,x+1,y+6,4,1);x+=7;if(i==1||i==3){pixel(f,x,y+4);pixel(f,x,y+8);x+=4;}}}
@@ -139,7 +138,7 @@ void precision_page(uint8_t* f,const Model& m,uint64_t now){
  char root[8];std::snprintf(root,sizeof root,"%.6s",live?m.root:"----");
  for(char* c=root;*c;c++)if(*c>='a'&&*c<='z')*c=char(*c-'a'+'A');
  if(live&&std::strlen(m.root)>6)root[5]='.';
- const char* path=lor?"TX":!live?"BLE":p.source==Source::Rc1?"RC1":p.source==Source::Rc2?"RC2":"BLE";
+ const char* path=lor?"TX":!live?"BLE":source_name(p.source);
  std::snprintf(out,sizeof out,"%s %.10s",path,lor&&fresh?m.parent:root);
  small_text(f,(64-int(std::strlen(out))*4+1)/2,25,out);
  if(lor){std::snprintf(out,sizeof out,"ROOT %.9s",fresh&&(l.metadata_cached||l.metadata_known)?m.root:"----");small_text(f,(64-int(std::strlen(out))*4+1)/2,32,out);}
@@ -309,6 +308,14 @@ void render(uint8_t f[FrameBytes],const Model& m,const View& v,uint64_t now){
 void ClockHold::draw(uint8_t frame[FrameBytes],const Model& m,const View& v,uint64_t now)const{
  render(frame,m,v,now);
  if(!v.clock_frozen||!same_zone(m,now)||!active(now)||v.page!=page_||v.saver!=saver_||v.help||v.blank||v.menu.open)return;
+ uint64_t utc;
+ if(!saver_&&time(m,now,utc)){
+  // A current displayed estimate can cross a second during a short loss of lock.
+  // Keep its digits and status live. Delay only the dial's transition into HOLD.
+  if(m.state!=State::Hold||now-loss_at_<=250000)
+   std::memcpy(frame+42*8,image_+42*8,49*8);
+  return;
+ }
  if(saver_)std::memcpy(frame,image_,FrameBytes);
  else{
   // Only RMS digits and the lock (rows103..115) remain live during grace.

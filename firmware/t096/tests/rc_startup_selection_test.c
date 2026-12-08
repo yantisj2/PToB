@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 typedef struct {uint8_t bytes[7];} bt_addr_le_t;
+static int bt_addr_le_cmp(const bt_addr_le_t *a,const bt_addr_le_t *b){return memcmp(a,b,sizeof *a);}
 static uint64_t self_identity=99,forced_parent;
 static bool exclude_direct,parent_known;
 static uint64_t fake_now;
@@ -45,6 +46,7 @@ static unsigned checks;
 
 static void clear(void) {
  memset(candidates,0,sizeof candidates);candidate_since=upstream_bad_since=0;
+ parent_search=(struct rc_search){0};
  gm_failover=(struct rc_gm_failover){0};
  parent_selected_at=parent_stage_at=0;fake_now=0;
  upstream_usable=relay_fallback=startup_admitted=startup_attempted=prefer_rc1=false;
@@ -55,7 +57,11 @@ static void clear(void) {
  timing.bound=false;timing.context_until=discipline_at=0;
 }
 static void seen(uint64_t id,bool relay,bool publishing,int8_t rssi,uint64_t now){bt_addr_le_t address={{0}};candidate_seen(&address,id,relay,publishing,relay,rssi,now);}
-static uint64_t choose(uint64_t now){struct candidate *c=candidate_choose(now,false);return c?c->id:0;}
+static uint64_t choose(uint64_t now){
+ struct candidate *c=parent_failover_candidate(now);
+ if(!c)c=candidate_choose(now);
+ return c?c->id:0;
+}
 static bool loss_due(uint64_t now){return parent_loss_due(now,now*16);}
 static void select_parent(uint64_t id,bool relay) {
  parent_selected_at=parent_stage_at=upstream_bad_since=fake_now;
@@ -119,35 +125,36 @@ int main(void) {
  seen(11,false,false,-20,1000000);
  candidate_seen(&relay_address,33,true,true,false,-15,1000000); // RC2
  seen(22,true,false,-60,1000000); // Nearby RC1, still idle.
- collect(1000000);CHECK(choose(11000000)==22);
- CHECK(rc_gm_hint_observe(&gm_failover,11,100,1,1,11000,11000,2000000,false));
- seen(11,false,false,-20,11000000);
- CHECK(!parent_failover_pending(11001000));
- select_parent(22,true);upstream_usable=true;
- CHECK(!choose(11001000)); // A signed GM hint cannot evict a healthy RC1.
+ collect(1000000);CHECK(choose(11000000)==11); // A GM outranks every relay.
+ clear();prefer_rc1=true;
+ candidate_seen(&relay_address,33,true,true,false,-15,1000000);
+ seen(22,true,false,-60,1000000);
+ collect(1000000);CHECK(choose(11000000)==22); // RC1 still wins among relays.
  bind(true);prefer_rc1=true;sample(10,false);CHECK(parent_locked);
  sample_delivery(4,true,9);
  seen(22,false,false,-40,fake_now);
- CHECK(rc_gm_hint_observe(&gm_failover,22,100,1,1,fake_now/1000,fake_now/1000,2000000,false));
+ candidates[0].serving=true; // Signed ingress checked in rc_gm_failover_test.
+ CHECK(rc_gm_hint_observe(&gm_failover,22,100,1,1,fake_now/1000,fake_now/1000,2000000,false,false));
  CHECK(!choose(fake_now)); // A short loss burst does not spend the GM attempt.
  sample_delivery(18,false,9);
- CHECK(stream_sample.low_delivery_samples==RC_STREAM_WINDOW);
  seen(22,false,false,-40,fake_now);
- CHECK(!rc_gm_hint_observe(&gm_failover,22,100,1,2,fake_now/1000,fake_now/1000,2000000,false));
+ CHECK(rc_gm_hint_observe(&gm_failover,22,100,1,2,fake_now/1000,fake_now/1000,2000000,false,false));
  CHECK(rc_gm_hint_fresh(&gm_failover,fake_now/1000));
  CHECK(!choose(fake_now)); // Low delivery alone still supplies usable time.
  sample_delivery(8,true,9);
  seen(22,false,false,-40,fake_now);
  CHECK(!choose(fake_now)); // The signed locator has expired.
- CHECK(!rc_gm_hint_observe(&gm_failover,22,100,1,3,fake_now/1000,fake_now/1000,2000000,false));
- CHECK(parent_failover_pending(fake_now)&&choose(fake_now)==22);
+ CHECK(rc_gm_hint_observe(&gm_failover,22,100,1,3,fake_now/1000,fake_now/1000,2000000,false,false));
+ CHECK(!parent_failover_candidate(fake_now)&&!choose(fake_now));
+ parent_synced=false; // An actual PA outage can use the existing urgent path.
+ CHECK(parent_failover_candidate(fake_now)&&choose(fake_now)==22);
  forced_parent=11;
- CHECK(!parent_failover_pending(fake_now)&&!choose(fake_now));
+ CHECK(!parent_failover_candidate(fake_now)&&!choose(fake_now));
  forced_parent=0;
- sample(8,false);seen(22,false,false,-40,fake_now);
- CHECK(!rc_gm_hint_observe(&gm_failover,22,100,1,4,fake_now/1000,fake_now/1000,2000000,false));
+ parent_synced=true;sample(8,false);seen(22,false,false,-40,fake_now);
+ CHECK(rc_gm_hint_observe(&gm_failover,22,100,1,4,fake_now/1000,fake_now/1000,2000000,false,false));
  CHECK(rc_gm_hint_fresh(&gm_failover,fake_now/1000));
- CHECK(!stream_sample.low_delivery_samples&&!choose(fake_now));
+ CHECK(!choose(fake_now));
  clear();prefer_rc1=true;seen(11,false,false,-20,1000000);
  collect(1000000);CHECK(choose(11000000)==11); // No RC1, use direct GM.
  // A positively authenticated non-root cannot trap direct-root search.
@@ -266,11 +273,11 @@ int main(void) {
  CHECK(!rc_admission_g1_direct(0,true));
  clear();forced_parent=11;seen(11,false,false,-60,1000000);
  seen(22,false,false,-20,1000000);seen(33,true,true,-20,1000000);
- CHECK(choose(1040000)==11);CHECK(!candidate_choose(1040001,false)->relay);
+ CHECK(choose(1040000)==11);CHECK(!candidate_choose(1040001)->relay);
  unsigned kept=0;for(unsigned i=0;i<8;i++)kept+=candidates[i].id!=0;CHECK(kept==1);
  clear();forced_parent=22;seen(11,false,false,-20,1000000);
  seen(22,true,false,-60,1000000);CHECK(choose(1040000)==22);
- CHECK(candidate_choose(1040001,false)->relay);
+ CHECK(candidate_choose(1040001)->relay);
  clear();forced_parent=44;seen(11,false,false,-20,1000000);
  seen(22,true,true,-20,1000000);CHECK(!choose(1040000));
  // An enrollment that excludes directGM still excludes it when ID is forced.

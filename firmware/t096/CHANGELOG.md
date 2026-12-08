@@ -1,6 +1,59 @@
 # T096 changelog
 
-## Unreleased
+## 0.15.392 — Relay recovery and bounded ownership
+
+- Keep the AUX buffer release fix and omit the bench-only ownership edge
+  counters. The abort fixture still verifies exact node return and reuse.
+- On the installed 0.15.391 image, TC-02's follower clock was valid in all
+  24 polls over 120 seconds. The accepted-correction count advanced by 716
+  and the holdover-expiry count stayed at zero. A retained transport-fault
+  tuple was present and unchanged throughout the read-only check.
+  [Field observations](../../evidence/ble-relays/2026-12-08/observations.json)
+
+- Record the RC3/RC4 crossing and acquisition results, including both attempts that ended before measurement. [Four-board trial](../../evidence/ble-relays/2026-12-04/README.md)
+
+- Require a successful payload upload for the current train before starting
+  periodic advertising. Stopping an idle advertiser clears its prepared state
+  so a slot change cannot reuse a packet signed for the previous train.
+
+- Use a 750 ms local correction hold on authenticated RC3 and RC4 routes.
+  Direct, RC1 and RC2 timing retain the 500 ms hold.
+
+- Preserve the active local phase and outstanding slot survey when a fresh
+  admission renews the same parent path. Reapplying an older retained slot
+  could restart the periodic train during renewal.
+
+- Pack the delivery snapshot fields more compactly within the existing image partition.
+
+- Give a running relay up to four frames to answer an admission request on
+  the same path when source permission briefly lapses. Keep the original
+  connection and signed source deadlines.
+
+- Return the two BLE AUX initiation nodes when the active exchange aborts.
+  The queued abort and periodic timing paths keep their existing ownership.
+
+- Place new RC1 trains on a phase that leaves a legal RC2 successor.
+  Prefer a phase without a detected contender, then the weaker contender.
+
+- Let automatic RC receivers roam from a relay to a consistently heard,
+  authenticated serving GM. Keep RC1 preference within the relay candidates
+  and require fresh direct admission after a handoff.
+
+- Recover BLE periodic synchronization when cancellation or termination
+  races the matching host event. Keep the original drain deadline and
+  require the exact sync owner to retire before rediscovery.
+
+- Wait for a queued relay admission reply when the same authenticated offer
+  remains readable. Keep the original request age and connection deadline.
+
+- Clear the retained relay transport loss timer on fresh, committed physical
+  timing. Repeated evaluations of one original keep its drain deadline.
+
+- Show the incoming RC3 or RC4 depth consistently on the main clock and saver.
+
+- Add RC7 receive and relay support through depth four. Deep relays can wrap
+  around to an existing phase. The cadence, RC1 and RC2 messages, and hardware
+  timestamp association are preserved. RC3 and RC4 lab validation is pending.
 
 - Bind the passive native inspector's application archive, two fault-owner audit
   objects and original report into retained bundles. Normal cleanup can then

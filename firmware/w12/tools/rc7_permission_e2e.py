@@ -16,12 +16,13 @@ NATIVE_CASES = ('rc7-lineage-root', 'rc7-lineage-boot', 'rc7-lineage-epoch', 'rc
                 'loss-recovery-preserved', 'retained-new-coarse-root', 'rc7-foreign-root-hint', 'retained-expiry', 'retained-clock-step', 'mapped-read-failure', 'mapped-finalize-failure', 'mapped-deliver-failure')
 SERVER_CASES = ('incoming-capacity', 'duplicate-active', 'tx-observation', 'provisional-output', 'warm-budget-publisher', 'lock-startup',
                 'hold-transient', 'hold-expiry', 'hold-flapping', 'hold-management',
-                'hold-lease-expiry', 'hold-scope', 'hold-stop', 'hold-drain-deadline', 'hold-queue-loss',
+                'hold-lease-expiry', 'hold-scope','hold-withdrawal', 'hold-stop', 'hold-drain-deadline', 'hold-queue-loss',
                 'slot-startup-t4', 'slot-startup-conflict', 'slot-startup-weak', 'slot-startup-foreign',
                 'demand-idle', 'demand-bad-tag', 'demand-activate', 'demand-expiry', 'demand-multiple',
                 'demand-renewal', 'demand-restart', 'demand-start-expiry', 'demand-start-lock-loss', 'demand-queue-expiry',
                 'demand-stop-failure', 'demand-hook-failure', 'demand-stop-deadline', 'demand-late-expiry',
-                'pending', 'ready', 'small-mtu', 'offset', 'bad-tag', 'upstream-yield', 'expired-source',
+                'pending', 'ready', 'running-admission-recovered', 'running-admission-pending', 'running-admission-permission-gap',
+                'small-mtu', 'offset', 'bad-tag', 'upstream-due', 'upstream-yield', 'expired-source',
                 'late-drain', 'late-connect', 'late-connect-past-deadline', 'capture-budget',
                 'queue-local-expiry', 'queue-inherited-expiry', 'queue-envelope-expiry', 'queue-invariant',
                 'context-withdraw', 'queue-trace', 'overlap-fast', 'overlap-enotconn', 'overlap-slow',
@@ -177,6 +178,7 @@ def main():
     c_sources = [src / (n + '.c') for n in ('group_auth', 'group_join', 'group_precision', 'precision_codec', 'relay_codec')]
     c_sources += [APP / 'main/r2/rc7/protocol/rc_dynamic.c', APP / 'main/r2/rc7/src/rc_boundary.c', APP / 'main/r2/rc7/src/rc_slots.c', APP / 'main/g1_hmac.c']
     c_sources += [crypto / 'src' / n for n in ('sha256.c', 'utils.c')]
+    if args.tz:inputs.append(APP / 'tests/rc7_relay_estimate_test.cpp')
     inputs += c_sources
     before = {str(p): sha(p) for p in inputs}
     receipt = {'schema': 1, 'status': 'RUNNING', 'scope': 'FOCUSED_SYNTHETIC_PERMISSION_AND_NATIVE_BOUNDARY;NOT_FULL_SUITE',
@@ -212,6 +214,19 @@ def main():
             objects.append(obj)
         run([os.environ.get('CXX',args.cc + '++'), '-std=c++20', *flags, out / 'rc7_permission_test.cpp', *objects, '-o', out / 'model'], 'model-build')
         receipt['model'] = json.loads(run([out / 'model'], 'model-run'))
+        if args.tz:
+            n30_flags = [*flags, '-DPTOB_N30=1', '-DPTOB_N30_DEFERRED_FOLLOWUPS=1', '-I' + str(APP.parent / 'n30/main')]
+            for name, source in [('n30-receiver', out / 'rc7_permission_test.cpp'),
+                                 ('n30-publisher', APP / 'tests/rc7_relay_estimate_test.cpp'),
+                                 ('n30-deferred', APP / 'tests/rc7_deferred_followup_test.cpp')]:
+                run([os.environ.get('CXX', args.cc + '++'), '-std=c++20', *n30_flags,
+                     source, *objects, '-o', out / name], name + '-build')
+                run([out / name], name + '-run')
+                receipt.setdefault('n30_depth_checks', []).append(name)
+        fine_flags = ['-DPTOB_W12_FINE_CLOCK=1', '-DPTOB_W12_BLE_RECOVERY=1']
+        run([os.environ.get('CXX', args.cc + '++'), '-std=c++20', *flags, *fine_flags,
+             out / 'rc7_permission_test.cpp', *objects, '-o', out / 'fine-model'], 'fine-model-build')
+        receipt['fine_model'] = json.loads(run([out / 'fine-model'], 'fine-model-run'))
         if not args.model_only:
             native_fixture(out)
             receipt['native'] = []
@@ -230,10 +245,10 @@ def main():
             server = out / 'server'
             server_flags = [os.environ.get('CXX',args.cc + '++'), '-std=c++20', *flags, *native_flags,
                             '-DV12_R2_G1_LISTENING_PERCENT=100', '-DV12_R2_TX_SHADOW=1',
-                            '-DV12_R2_RC7_TX_ESTIMATE_LAB=1', '-DPTOB_W12_BLE_RECOVERY=1']
+                            '-DV12_R2_RC7_TX_ESTIMATE_LAB=1', '-DPTOB_W12_BLE_RECOVERY=1', '-DPTOB_W12_PORTRAIT=1']
             run([*server_flags, out / 'server.cpp', *objects, '-o', server], 'server-build')
             receipt['server_cases'] = []
-            for case in ['cap-deadline-wake','cap-data-return-before','cap-data-return-boundary','cap-data-return-late','cap-data-return-backwards','cap-data-return-error','connect-owner-incoming','connect-owner-quarantine','connect-owner-closed','connect-owner-off','connect-owner-stop-error','cap-owner-preexisting','cap-owner-stop','cap-owner-configure','cap-owner-data','cap-owner-deadline','cap-owner-error','cap-data-recreate','cap-stale-advertising','cap-data-restart','cap-removed-close',*SERVER_CASES,*(['tz-publisher'] if args.tz else [])]:
+            for case in ['relay-receive-acquisition','cap-deadline-wake','cap-data-return-before','cap-data-return-boundary','cap-data-return-late','cap-data-return-backwards','cap-data-return-error','connect-owner-incoming','connect-owner-quarantine','connect-owner-closed','connect-owner-off','connect-owner-stop-error','cap-owner-preexisting','cap-owner-stop','cap-owner-configure','cap-owner-data','cap-owner-deadline','cap-owner-error','cap-data-recreate','cap-stale-advertising','cap-data-restart','cap-removed-close',*SERVER_CASES,*(['tz-publisher'] if args.tz else [])]:
                 run([server, case], 'server-' + case)
                 receipt['server_cases'].append(case)
             dual_server = out / 'dual-server'

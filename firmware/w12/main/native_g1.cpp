@@ -1,3 +1,6 @@
+#ifdef PTOB_W12_PORTRAIT
+#include "portrait_radio.hpp"
+#endif
 // G1 public client: one transient outgoing ACL, no control participant or source.
 // One NimBLE host-event owner. Callbacks copy fixed records; crypto runs here.
 #include "native_r2.hpp"
@@ -7,6 +10,9 @@
 #include "native_direct.hpp"
 #include "native_diagnostic_tx.hpp"
 #include "periodic_rx.hpp"
+#ifdef PTOB_N30_CARRIER_TX
+#include "tx_capture.hpp"
+#endif
 #ifdef PTOB_W12_BLE_RECOVERY
 #include "w12_ble_acquisition_recovery.hpp"
 #endif
@@ -43,11 +49,15 @@ extern "C" {
 #include "g1_direct_session.hpp"
 #ifdef R2_TZ_WIRE
 #include "g1_time_zone.hpp"
+#ifdef PTOB_W12_PORTRAIT
+#include "portrait_time_zone.hpp"
+#endif
 #endif
 #ifdef PTOB_N30
 #include "../../n30/main/adv_data_retry.hpp"
 #endif
-#ifdef PTOB_W12_BLE_RECOVERY
+#if defined(PTOB_W12_BLE_RECOVERY) || (defined(PTOB_N30) && !defined(PTOB_TWATCH) && defined(V12_R2_RC7_TX_ESTIMATE_LAB))
+#define PTOB_G1_CAP_RECOVERY 1
 #include "w12_adv_data_retry.hpp"
 #endif
 #include "g1_admission_policy.hpp"
@@ -87,6 +97,8 @@ extern "C" {
 #include "group_join.h"
 #include "group_precision.h"
 }
+extern "C" {
+}
 namespace v12 {
 namespace {
 struct r2_group_enrollment {r2_group_config group;uint64_t identity;char name[25];uint32_t map_bound_us;};
@@ -123,7 +135,7 @@ struct Periodic {uint64_t at=0,identity=0;uint8_t bytes[190]{};uint8_t length=0;
 #if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
  uint32_t signal_epoch=0;
 #endif
-#ifdef PTOB_N30
+#if defined(PTOB_N30) || defined(PTOB_W12_PORTRAIT)
  int8_t rssi=127;
 #endif
 };
@@ -144,10 +156,16 @@ void rc9_publish_status(uint64_t);
 n30::SignalStrength signal_strength;
 void signal_received(const Periodic& row,uint64_t now,uint32_t epoch){if(row.signal_epoch==epoch)signal_strength.observe(row.identity,row.signal_epoch,row.rssi,row.at,now);}
 #elif defined(PTOB_W12_BLE_RECOVERY)
+#ifdef PTOB_W12_PORTRAIT
+w12::ParentSignal portrait_signal;
+#endif
 struct AcquisitionPeer {uint64_t identity=0,at=0;uint32_t epoch=0;} acquisition_peer;
 struct DirectReport {uint64_t at=0;uint32_t epoch=0,publication=0;} direct_report;
 constexpr uint64_t W12DirectSilenceUs=3000000;
 void signal_received(const Periodic& row,uint64_t now,uint32_t epoch){
+#ifdef PTOB_W12_PORTRAIT
+ if(epoch==row.signal_epoch)portrait_signal.observe(row.identity,epoch,row.rssi,row.at,now);
+#endif
  if(epoch&&row.signal_epoch==epoch&&row.identity&&row.at&&now>=row.at&&now-row.at<w12::BleAcquisitionRecovery::PeerFreshUs)
   acquisition_peer={row.identity,row.at,epoch};
 }
@@ -167,10 +185,16 @@ G1DirectSession direct_session;
 G1CoarseHold coarse_hold;
 #ifdef R2_TZ_WIRE
 r2_tz_lease coarse_tz{};
+#ifdef PTOB_W12_PORTRAIT
+PortraitTimeZone wall_zone;
+#endif
 G1TimeZoneOrder coarse_tz_order; // Ordered within the admitted parent context.
 #endif
 G1CorrectedClock corrected_clock;
 G1AdmissionPolicy admission_policy;G1RetainedEstimate retained_estimate;G1ReceiveLoss receive_loss;
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+uint32_t deep_age_expiries=0,deep_grant_expiries=0;
+#endif
 #ifdef PTOB_N30
 using BleAcquisitionPolicy=n30::BleAcquisitionRecovery;
 #elif defined(PTOB_W12_BLE_RECOVERY)
@@ -322,6 +346,9 @@ uint64_t admission_root=0,admission_until=0; // Authenticated locator hint, neve
 uint64_t close_until=0,next_poll=0,retry_at=0,scan_retry_at=0,scan_retry_until=0;
 uint64_t sync_identity=0,sync_acquire_until=0,sync_drain_until=0;
 uint8_t sync_selected_sid=12;
+#ifdef PTOB_W12_RC1_SKIP_ONE
+uint8_t requested_sync_skip=0;
+#endif
 uint32_t sync_capture_epoch=0;
 uint64_t sync_requested_at=0,sync_owner_window_start=UINT64_MAX;uint8_t sync_phy=0,sync_clock_accuracy=255;
 ble_addr_t own_address{},sync_address{},sync_owner_address{};uint16_t sync_handle=None,observed_mtu=0;
@@ -341,6 +368,17 @@ R2Api last_api=R2Api::None,first_error_api=R2Api::None;int32_t last_api_rc=0,fir
 uint8_t first_fault_site=0;
 bool parent_scope(){return rc_bound()?sync_identity==joined_peer&&joined_peer==rc_client.receiver.path.node[rc_client.receiver.path.depth].id:anchor.root==joined_peer&&anchor.boot==joined_boot;}
 uint64_t micros(){const int64_t n=esp_timer_get_time();return n>0?uint64_t(n):0;}
+#ifdef PTOB_W12_PORTRAIT
+using w12::PacketLamp;
+w12::PacketLamps packet_lamps;
+void mark_lamp(PacketLamp lamp,uint64_t now){
+ portENTER_CRITICAL(&mux);packet_lamps.mark(lamp,now);portEXIT_CRITICAL(&mux);
+}
+void timing_lamps(bool tx,bool corrections,uint64_t now){
+ mark_lamp(tx?PacketLamp::OriginalTx:PacketLamp::OriginalRx,now);
+ if(corrections)mark_lamp(tx?PacketLamp::CorrectionTx:PacketLamp::CorrectionRx,now);
+}
+#endif
 void inc(uint32_t& n){if(n!=UINT32_MAX)++n;}
 void note(int rc,R2Api site){last_api=site;last_api_rc=rc;last_api_at=micros();}
 #ifdef PTOB_TWATCH
@@ -384,7 +422,7 @@ bool current_parent_time(uint64_t now){
   if(sync_identity&&sync_identity!=joined_peer)return false;
   if(rc_bound()){
     const auto& path=rc_client.receiver.path;
-    if(path.depth<1||path.depth>2||now>=rc_client.lease_until||
+    if(path.depth<1||path.depth>Rc7Client::MaxDepth||now>=rc_client.lease_until||
        path.node[path.depth].id!=joined_peer||path.node[path.depth].boot!=joined_boot||
        path.node[0].id!=anchor.root||path.node[0].boot!=anchor.boot||path.source_epoch!=anchor.source_epoch)return false;
   }else if(anchor.root!=joined_peer||anchor.boot!=joined_boot)return false;
@@ -420,18 +458,37 @@ bool direct_acquisition_reserved(uint64_t now){
   (void)now;return false;
 #endif
 }
+// Retain the receive owner for an explicitly selected relay while its signed
+// publications advance in the admitted epoch. Renewal remains due on schedule;
+// lease, silence and replay validity independently bound the reservation.
+bool pinned_stream_listening(uint64_t now){
+#if (defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)) && !defined(PTOB_TWATCH)
+  if(!parent_selection.pinned()||!full_listening()||!rc_bound()||
+     !parent_scope()||!parent_selection.accepts(joined_peer,true)||
+     closing||fault||parent_diagnostic.pending()||!synced||sync_handle==None||
+     sync_terminating||sync_cleanup_queued||sync_cleanup_requested||
+     !anchor.valid(now)||now>=rc_client.lease_until)return false;
+  const auto report=rc_client.report.last(sync_capture_epoch);
+  return report&&report<=now&&now-report<Rc7Client::PeriodicSilenceUs;
+#else
+  (void)now;return false;
+#endif
+}
 bool relay_acquisition_reserved(uint64_t now){
 #if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
   const auto received=parent_selection.quality().last_rx;
-#ifdef PTOB_N30
   // The controller can still deliver current authenticated RC7 payloads
   // during a timestamp association gap. Use them only to keep listening.
-  const auto observed=std::max(received,rc_client.report.last(sync_capture_epoch));
-  const auto silence=Rc7Client::PeriodicSilenceUs;
-#else
-  const auto observed=received;
-  constexpr uint64_t silence=250000;
+  auto observed=std::max(received,rc_client.report.last(sync_capture_epoch));
+#ifdef PTOB_N30_DEFERRED_FOLLOWUPS
+  // A current authenticated bank may repeat across multiple radio events.
+  // Keep receiving within the existing corrected-progress watchdog; a repeat
+  // cannot renew progress, a binding, a source grant or a clock map.
+  if(rc_client.utc_known && sync_handle!=None && !sync_cleanup_requested &&
+     rc_client.report.epoch==sync_capture_epoch)
+    observed=std::max(observed,rc_client.report.last_report_at);
 #endif
+  const auto silence=Rc7Client::PeriodicSilenceUs;
   const auto progress=rc_client.progress_at;
   // A current authenticated PA can carry standby packets during a timing
   // gap. Preserve its owner while fresh physical packets still arrive and
@@ -524,6 +581,9 @@ bool relay_slot_scanning();
 void relay_fence();void relay_close(uint64_t now,bool preserve_demand=false);bool relay_owned();bool relay_acl_available();void relay_poll(uint64_t now,bool upstream_due,bool admitting=false);
 void parent_record(G1ParentReason reason,uint64_t now);
 void begin_close(uint64_t now){if(closing)return;closing=true;
+#if defined(PTOB_W12_PORTRAIT) && defined(R2_TZ_WIRE)
+ wall_zone={};
+#endif
 #if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
  ble_acquisition_rebind=false;
 #endif
@@ -575,7 +635,7 @@ LinkContext sync_context(){
 void sync_trace(uint8_t event,uint16_t handle,int result,const LinkContext* saved=nullptr){
   const auto context=saved?*saved:sync_context();admission_trace(event,handle,result,&context);
 }
-#if !defined(PTOB_N30) && defined(PTOB_W12_BLE_RECOVERY)
+#ifdef PTOB_G1_CAP_RECOVERY
 // Real ACL ownership includes delayed completion and the original drain.
 // Discovery can resume only after the matching closure callback retires it.
 bool control_acl_owned(){return peer.connecting||peer.handle!=None||!relay_acl_available();}
@@ -707,7 +767,7 @@ void cancel_sync_worker(uint64_t now){
       }
       if(micros()>=deadline)error(BLE_HS_ETIMEOUT,R2Api::SyncTerminate,4);
     }
-#ifdef PTOB_TWATCH
+#if defined(PTOB_TWATCH) || (defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30))
     else if(rc==BLE_HS_HCI_ERR(0x0c)){
       // A stopped transmitter can make the controller lose sync before the
       // host dispatches LOST. The refusal alone proves no retirement. Give
@@ -937,10 +997,32 @@ int gap(ble_gap_event* e,void* arg){
         fault=true;
       }
 #endif
-    }else periodic_rx::scope(None);}
+    }else{
+#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30) && !defined(PTOB_TWATCH)
+      // Establishment may arrive after the pending-create cancellation worker
+      // returned. Hand this unadmitted handle back to the same bounded drain.
+      // The GAP callback only fences RX and queues work for the host.
+      if(!capture_owner&&!fault)cancel_sync(now);
+      else periodic_rx::scope(None);
+#else
+      periodic_rx::scope(None);
+#endif
+    }}
     else {periodic_rx::scope(None);sync_identity=0;retry_at=now+200000;}
     sync_quiet_return(completion_context);
-  }else if(e->type==BLE_GAP_EVENT_PERIODIC_SYNC_LOST){sync_trace(20,e->periodic_sync_lost.sync_handle,0);if(reinterpret_cast<uintptr_t>(arg)==sync_capture_epoch&&e->periodic_sync_lost.sync_handle==sync_handle){const auto completion_context=sync_context();sync_quiet_return(completion_context);sync_handle=None;synced=false;sync_terminating=false;sync_identity=0;periodic_rx::scope(None);}}
+  }else if(e->type==BLE_GAP_EVENT_PERIODIC_SYNC_LOST){
+    sync_trace(20,e->periodic_sync_lost.sync_handle,0);
+    if(reinterpret_cast<uintptr_t>(arg)==sync_capture_epoch&&e->periodic_sync_lost.sync_handle==sync_handle){
+      const auto completion_context=sync_context();sync_quiet_return(completion_context);
+#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+      // A late callback can retire the exact owner, but it cannot make its
+      // original drain timely by arriving before the next worker poll.
+      if(sync_terminating&&sync_drain_until&&now>=sync_drain_until)
+        error(BLE_HS_ETIMEOUT,R2Api::SyncTerminate,5);
+#endif
+      sync_handle=None;synced=false;sync_terminating=false;sync_identity=0;periodic_rx::scope(None);
+    }
+  }
   else if(e->type==BLE_GAP_EVENT_PERIODIC_REPORT){const auto& p=e->periodic_report;
     if(!closing&&!sync_cleanup_requested&&!sync_terminating&&synced&&p.sync_handle==sync_handle&&reinterpret_cast<uintptr_t>(arg)==sync_capture_epoch){inc(pa_reports);Report r{};r.kind=6;r.callback_us=now;r.handle=p.sync_handle;r.sid=sync_selected_sid;r.address_type=sync_owner_address.type;std::memcpy(r.address_le,sync_owner_address.val,6);r.rssi=p.rssi;r.status=p.data_status;r.actual_length=p.data_length;r.length=uint8_t(p.data_length>MaxData?MaxData:p.data_length);if(fault)r.refusal|=4;if(r.length)std::memcpy(r.bytes,p.data,r.length);
       if(p.data_status!=BLE_HCI_PERIODIC_DATA_STATUS_COMPLETE||(p.data_length!=158&&p.data_length!=190)||
@@ -956,7 +1038,7 @@ int gap(ble_gap_event* e,void* arg){
 #if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
        row.signal_epoch=sync_capture_epoch;
 #endif
-#ifdef PTOB_N30
+#if defined(PTOB_N30) || defined(PTOB_W12_PORTRAIT)
        row.rssi=p.rssi;
 #endif
        periodic.push(row);}else inc(p1_bad);
@@ -999,11 +1081,27 @@ void cooldown(uint64_t id,uint64_t now,uint64_t duration){unsigned slot=0;for(un
 // master procedure before returning this error. This is a failed admission,
 // not evidence of an accepted ACL, timing authority or a diagnosed controller.
 // Other controller errors and malformed requests retain terminal fault handling.
+#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+constexpr uint16_t RelayRenewScanInterval=67,RelayRenewScanWindow=8,RelayRenewConnectionInterval=20;
+void warm_relay_parameters(ble_gap_conn_params& p,uint64_t target,uint64_t now){
+  if(!full_listening()||!synced||sync_terminating||sync_cleanup_queued||sync_cleanup_requested||
+     !rc_bound()||!joined_peer||target!=joined_peer||target!=sync_identity||
+     now>=rc_client.lease_until)return;
+  // Consecutive 62.5 ms PA events alternate sides of this 41.875 ms scan
+  // period. The 5 ms initiator window leaves room for the fine RX association.
+  // In a connected 25 ms ACL, adjacent PA events are half an ACL period apart.
+  p.scan_itvl=RelayRenewScanInterval;p.scan_window=RelayRenewScanWindow;
+  p.itvl_min=p.itvl_max=RelayRenewConnectionInterval;
+}
+#endif
 bool connect_parameter_refusal(int rc,const ble_gap_conn_params& p){
-  return rc==BLE_HS_HCI_ERR(0x3b)&&p.scan_itvl==32&&
-    (p.scan_window==8||p.scan_window==32)&&p.itvl_min==6&&p.itvl_max==6&&
-    !p.latency&&(p.supervision_timeout==10||p.supervision_timeout==50)&&
-    !p.min_ce_len&&!p.max_ce_len;
+  bool requested=p.scan_itvl==32&&(p.scan_window==8||p.scan_window==32)&&
+    p.itvl_min==6&&p.itvl_max==6&&(p.supervision_timeout==10||p.supervision_timeout==50);
+#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+  requested|=p.scan_itvl==RelayRenewScanInterval&&p.scan_window==RelayRenewScanWindow&&
+    p.itvl_min==RelayRenewConnectionInterval&&p.itvl_max==RelayRenewConnectionInterval&&p.supervision_timeout==10;
+#endif
+  return rc==BLE_HS_HCI_ERR(0x3b)&&requested&&!p.latency&&!p.min_ce_len&&!p.max_ce_len;
 }
 void connect(const Discovery& d,uint64_t id,uint64_t now,bool relay=false,bool is_rc9=false,bool standby=false){
 #ifdef PTOB_TWATCH
@@ -1048,7 +1146,10 @@ void connect(const Discovery& d,uint64_t id,uint64_t now,bool relay=false,bool i
   // 100ms so their quiet/owner arbitration stays unchanged. Precision keeps
   // its separate capture/freshness limits and drains before control work.
   p.scan_itvl=32;p.scan_window=precision_reserved(micros())?8:32;
-  // With a current precision stream, request5ms/20ms initiation windows,
+#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+  if(relay&&!is_rc9)warm_relay_parameters(p,id,micros());
+#endif
+  // With other current precision streams, request5ms/20ms initiation windows,
   // leaving gaps for periodic reception. Cold acquisition keeps20ms/20ms.
   // Direct BLE100 initiation has4s within the original5s exchange;
   // a scanner window is not a controller priority or RF delivery guarantee.
@@ -1070,6 +1171,9 @@ void connect(const Discovery& d,uint64_t id,uint64_t now,bool relay=false,bool i
     if(!refused&&!transient(rc,R2Api::Connect)&&rc!=BLE_HS_EALREADY)error(rc,R2Api::Connect);
   }
 }
+#ifdef PTOB_W12_PORTRAIT
+W12_STACK_FRAME
+#endif
 void gatt_poll(uint64_t now){
   if(peer.handle==None)return;
   if(peer.dead||peer.terminating||now>=peer.exchange.until||(!peer.ready&&now>=peer.gatt_until)||(peer.close_at&&now>=peer.close_at)){if(!peer.terminating)failed_admission(now);terminate_peer(now);return;}
@@ -1102,6 +1206,9 @@ void gatt_poll(uint64_t now){
     if(rc){note(rc,site);if(peer.handle==h&&peer.incarnation==generation){peer.pending=false;if(rc==BLE_HS_ENOTCONN){inc(peer_losses);peer.dead=true;}else if(!transient(rc,site)){peer.dead=true;error(rc,site);}}}
   }
 }
+#ifdef PTOB_W12_PORTRAIT
+W12_STACK_FRAME
+#endif
 void send_join(uint64_t now){
   if(!peer.ready||!peer.send_kind||peer.dead||peer.terminating||now>=peer.exchange.until||!timely())return;
   if(sequence==UINT64_MAX){fault=true;return;}
@@ -1109,9 +1216,23 @@ void send_join(uint64_t now){
   uint8_t wire[R2_GROUP_JOIN_BYTES];if(r2_group_join_encode(wire,&r,&provision.group)){fault=true;return;}
   const auto h=peer.handle;const auto generation=peer.incarnation;const auto context=link_context(now);const int rc=ble_gattc_write_no_rsp_flat(h,peer.value,wire,R2_GROUP_JOIN_BYTES);
   admission_trace(5,h,rc,&context);
-  if(!rc&&peer.handle==h&&peer.incarnation==generation&&!peer.dead){sequence=r.sequence;if(kind==R2_JOIN_REQUEST)peer.exchange.request_at=now;else peer.exchange.proof_at=now;peer.send_kind=0;inc(tx);}
+  if(!rc&&peer.handle==h&&peer.incarnation==generation&&!peer.dead){sequence=r.sequence;
+#ifdef PTOB_W12_PORTRAIT
+ mark_lamp(PacketLamp::JoinTx,now);
+#endif
+ if(kind==R2_JOIN_REQUEST)peer.exchange.request_at=now;else peer.exchange.proof_at=now;peer.send_kind=0;inc(tx);}
   else if(rc){note(rc,R2Api::ControlWrite);if(rc==BLE_HS_ENOTCONN){peer.dead=true;inc(peer_losses);}else if(!transient(rc,R2Api::ControlWrite))error(rc,R2Api::ControlWrite);}
 }
+#ifdef R2_TZ_WIRE
+void remember_wall_zone(bool accepted,uint64_t root,uint64_t boot,uint32_t epoch){
+#ifdef PTOB_W12_PORTRAIT
+ if(accepted)wall_zone.remember(coarse_tz.value,provision.group.id,provision.group.epoch,
+                                joined_peer,joined_boot,root,boot,epoch);
+#else
+ (void)accepted;(void)root;(void)boot;(void)epoch;
+#endif
+}
+#endif
 void changed_scope(uint64_t now,G1Reason reason=G1Reason::PeriodicScope,bool preserve_clock=false,G1ParentReason parent_reason=G1ParentReason::SourceChange);
 void forget_leader(uint64_t now,bool keep_admission=false,G1ParentReason cause=G1ParentReason::SourceChange);
 void cancel_connect(uint64_t now);
@@ -1148,7 +1269,12 @@ void receive_rc_control(const Incoming& row,uint64_t now){
   if(peer.rc9){rc9_receive_control(row,now);return;}
 #endif
   rc7_control c{};
-  if(row.length!=RC_DYNAMIC_CONTROL_BYTES||rc7_control_decode(&c,row.bytes,row.length,&provision.group)||
+#ifdef R2_TZ_WIRE
+  const auto decoded=rc7_control_decode_scoped_tz(&c,row.bytes,row.length,&rc_client.request.path,&provision.group);
+#else
+  const auto decoded=rc7_control_decode(&c,row.bytes,row.length,&provision.group);
+#endif
+  if(row.length!=RC_DYNAMIC_CONTROL_BYTES||decoded||
      !rc_client.path_usable(c.path,provision.identity)){inc(rejected);peer.dead=true;return;}
 #ifdef PTOB_TWATCH
   if(peer.standby&&(!watch_standby_exchange(now,c.type==RC7_RESPONSE&&c.ready)||!watch_standby_rc7(c))){
@@ -1179,6 +1305,10 @@ void receive_rc_control(const Incoming& row,uint64_t now){
       // state too. Keep this ACL and request so its response can bind below.
       if(!same)forget_leader(now,true);
       if(!rc_client.bind(c,now,tick)){inc(rejected);peer.dead=true;return;}
+#ifdef PTOB_W12_PORTRAIT
+ mark_lamp(PacketLamp::GrantRx,now);
+#endif
+
 #ifdef PTOB_TWATCH
       watch_rc7_retry.accepted(c.sender);
 #endif
@@ -1193,8 +1323,7 @@ void receive_rc_control(const Incoming& row,uint64_t now){
       const auto uncertainty=uint32_t((a.root_hi_ns-a.root_lo_ns+1999)/2000);
       uint64_t mapped=0;
       const bool live_map=same&&rc_client.utc_known&&corrected_clock.deliver(tick,now,mapped);
-      if(!same||live_map){anchor.at=now;anchor.uncertainty=uncertainty;if(live_map)anchor.utc=mapped;}
-      else if(uncertainty>anchor.uncertainty)anchor.uncertainty=uncertainty;
+      anchor.renew_relay(now,uncertainty,same,live_map,mapped,rc_client.utc_known);
       // A new lease cannot rebase old UTC when its corrected map expired.
       anchor.context_until=now+c.lease_us;anchor.drift_ppm=301;
 #ifdef PTOB_GM_SUCCESSOR
@@ -1203,7 +1332,7 @@ void receive_rc_control(const Incoming& row,uint64_t now){
       corrected_clock.scope(anchor);
       joined_peer=c.sender;joined_boot=c.sender_boot;member=true;sync_address=peer.address;
 #ifdef R2_TZ_WIRE
-      (void)coarse_tz_order.observe(coarse_tz,c.tz,c.next_challenge,row.at,now,R2_TZ_RC_PERIOD_US,true);
+      remember_wall_zone(coarse_tz_order.observe(coarse_tz,c.tz,c.next_challenge,row.at,now,R2_TZ_RC_PERIOD_US,true),c.path.node[0].id,c.path.node[0].boot,c.path.source_epoch);
 #endif
       parent_selection.bind(c.sender,c.sender_boot,c.path.node[c.path.depth].epoch,now,true);
       parent_selection.authenticated(c.sender,true,c.sender_boot,c.path.node[0].id,c.path.node[0].boot,c.path.source_epoch,now);
@@ -1224,6 +1353,9 @@ void receive_rc_control(const Incoming& row,uint64_t now){
       const auto retry=watch_rc7_retry.pending(c.sender,c.sender_boot,now,incumbent);
       cooldown(peer.identity,now,retry-now);
       if(incumbent)rc_client.renew_at=std::max(rc_client.renew_at,retry);
+#elif defined(PTOB_W12_BLE_RECOVERY)
+      const auto delay=rc_client.pending_backoff();
+      cooldown(peer.identity,now,delay);rc_client.renew_at=now+delay;
 #else
       cooldown(peer.identity,now,1000000);rc_client.renew_at=now+1000000;
 #endif
@@ -1242,7 +1374,11 @@ void send_rc_request(uint64_t now){
   const auto h=peer.handle;const auto generation=peer.incarnation;
   const int rc=ble_gattc_write_flat(h,peer.value,wire,sizeof wire,rc_written,callback_arg());
   admission_trace(5,h,rc);
-  if(!rc){inc(tx);++rc_client.requests;}else if(peer.handle==h&&peer.incarnation==generation){peer.pending=false;peer.dead=true;note(rc,R2Api::ControlWrite);}
+  if(!rc){inc(tx);++rc_client.requests;
+#ifdef PTOB_W12_PORTRAIT
+ mark_lamp(PacketLamp::JoinTx,now);
+#endif
+ }else if(peer.handle==h&&peer.incarnation==generation){peer.pending=false;peer.dead=true;note(rc,R2Api::ControlWrite);}
 }
 void receive_join(uint64_t now){
 #ifdef PTOB_TWATCH
@@ -1251,6 +1387,8 @@ void receive_join(uint64_t now){
   watch_standby_samples(now);
 #endif
   Incoming row{};for(unsigned i=0;i<8&&incoming.pop(row);i++){
+  // A yielding control call can queue a callback after the poll began.
+  now=micros();
   r2_join_record r{};if(row.incarnation!=peer.incarnation||peer.handle==None||peer.dead||peer.terminating||now<row.at||now-row.at>=(full_listening()&&!peer.relay?1000000:50000)||now>=peer.exchange.until){inc(rejected);diagnostic.reason(G1Reason::JoinStale,now);continue;}
   if(peer.relay){receive_rc_control(row,now);continue;}
   if(exclude_direct_gm||row.length!=R2_GROUP_JOIN_BYTES){inc(rejected);peer.dead=true;continue;}
@@ -1265,7 +1403,11 @@ void receive_join(uint64_t now){
   if(r.kind==R2_JOIN_CHALLENGE){if((anchor.source&&joined_peer==r.sender&&joined_boot!=r.sender_boot)||
       (coarse_hold.saved.source&&coarse_hold.saved.root==r.sender&&coarse_hold.saved.boot!=r.sender_boot)){forget_leader(now,true);}peer.send_kind=R2_JOIN_PROOF;}
   else if(r.kind==R2_JOIN_ACCEPT){const auto previous_peer=joined_peer,previous_boot=joined_boot;const bool previous_member=member;
-    inc(join_accepts);inc(diagnostic.peer(r.sender).accepts);r2_group_join_remember(display,&peer.exchange,now);peer.close_at=now+2000;
+    inc(join_accepts);inc(diagnostic.peer(r.sender).accepts);
+#ifdef PTOB_W12_PORTRAIT
+ mark_lamp(PacketLamp::GrantRx,now);
+#endif
+r2_group_join_remember(display,&peer.exchange,now);peer.close_at=now+2000;
     const auto reply=g1_admission_reply(r);r2_join_time time{};
     const bool timed=
 #if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
@@ -1303,7 +1445,7 @@ void receive_join(uint64_t now){
        (anchor.root!=r.root||anchor.boot!=r.root_boot||anchor.source_epoch!=r.source_epoch||anchor.publication!=r.publication))forget_leader(now,true);
     member=true;joined_peer=r.sender;joined_boot=r.sender_boot;cooldown(r.sender,now,5000000);
 #ifdef R2_TZ_WIRE
-    (void)coarse_tz_order.bootstrap(coarse_tz,r.tz,row.at,now);
+    remember_wall_zone(coarse_tz_order.bootstrap(coarse_tz,r.tz,row.at,now),r.root,r.root_boot,r.source_epoch);
 #endif
     if(timed){
       if(r.root!=r.sender||r.root_boot!=r.sender_boot){
@@ -1333,7 +1475,7 @@ void receive_join(uint64_t now){
         // Keep every old deadline; the hint supplies no clock or permission.
         const auto& path=rc_client.receiver.path;
         const bool old_direct=!rc_bound()&&previous_peer==anchor.root&&previous_boot==anchor.boot;
-        const bool old_relay=rc_bound()&&now<rc_client.lease_until&&path.depth>=1&&path.depth<=2&&
+        const bool old_relay=rc_bound()&&now<rc_client.lease_until&&path.depth>=1&&path.depth<=Rc7Client::MaxDepth&&
           path.node[path.depth].id==previous_peer&&path.node[path.depth].boot==previous_boot&&
           path.node[0].id==anchor.root&&path.node[0].boot==anchor.boot&&path.source_epoch==anchor.source_epoch;
         if(previous_member&&anchor.valid(now)&&(old_direct||old_relay)){
@@ -1363,7 +1505,16 @@ void receive_join(uint64_t now){
       parent_selection.authenticated(r.sender,false,r.sender_boot,r.root,r.root_boot,r.source_epoch,now);
       peer.selection_accepted=true;
       Anchor next{true,r.root,r.root_boot,time.utc_us,row.at,time.until,r.source_epoch,r.publication,time.uncertainty_us};
-      if(full_listening())direct_session.begin(next,row.at,admission_random());
+      if(full_listening()){
+        const auto jitter=admission_random();
+#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30) && !defined(PTOB_TWATCH)
+        if(previous_peer==r.sender&&previous_boot==r.sender_boot&&synced&&
+           sync_identity==r.sender&&!sync_terminating&&!sync_cleanup_queued&&!sync_cleanup_requested&&
+           corrected_clock.covers(now,now)&&direct_session.renew(anchor,next,now,jitter))next=anchor;
+        else
+#endif
+          direct_session.begin(next,row.at,jitter);
+      }
       else direct_session.clear();
       // Only this newly authenticated direct-root time bootstrap shortens the
       // successful-peer cooldown. Failures, no-source membership and indirect
@@ -1397,7 +1548,18 @@ bool fresh_envelope(uint64_t created,uint64_t expires,int64_t offset,uint64_t no
     (immutable_origin||utc-(int64_t(created)+offset)<250000000)&&
     int64_t(expires)+offset>utc+int64_t(anchor.guard(now)*1000);
 }
+#if defined(PTOB_W12_PORTRAIT) && defined(R2_TZ_WIRE)
+r2_tz portrait_zone(){
+ return wall_zone.current(provision.group.id,provision.group.epoch,joined_peer,joined_boot,
+                         anchor.root,anchor.boot,anchor.source_epoch);
+}
+#endif
 void changed_scope(uint64_t now,G1Reason reason,bool preserve_clock,G1ParentReason parent_reason){
+#ifdef PTOB_W12_PORTRAIT
+ portrait_signal={};
+ portENTER_CRITICAL(&mux);packet_lamps={};portEXIT_CRITICAL(&mux);
+#endif
+
 #if !defined(PTOB_N30) && defined(PTOB_W12_BLE_RECOVERY)
   direct_report={};
 #endif
@@ -1414,6 +1576,10 @@ void changed_scope(uint64_t now,G1Reason reason,bool preserve_clock,G1ParentReas
 #endif
 #endif
 #ifdef R2_TZ_WIRE
+#ifdef PTOB_W12_PORTRAIT
+ if(parent_reason!=G1ParentReason::PermissionGap&&parent_reason!=G1ParentReason::ReplayContext&&
+    parent_reason!=G1ParentReason::ClockStep&&reason!=G1Reason::Permission)wall_zone={};
+#endif
  coarse_tz={};coarse_tz_order={};
 #endif
   if(parent_reason==G1ParentReason::ClockStep){retained_estimate.clear();}
@@ -1486,6 +1652,10 @@ unsigned periodic_poll(uint64_t now,unsigned budget=8){Periodic row{};unsigned p
     rc9::Time packet;
     if(rc9::decode_time(packet,row.bytes,row.length,provision.group)){
      if(rc9_client.receive(packet,now)){
+#ifdef PTOB_W12_PORTRAIT
+ timing_lamps(false,false,now);
+#endif
+
 #if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
       signal_received(row,now,sync_capture_epoch);
 #endif
@@ -1528,8 +1698,15 @@ unsigned periodic_poll(uint64_t now,unsigned budget=8){Periodic row{};unsigned p
     rc7_packet p{};
     if(row.length!=190||rc7_decode(&p,row.bytes,row.length,&rc_client.receiver.path,&provision.group)){inc(relay_bad);continue;}
     inc(relay_ok);
-#ifdef PTOB_N30
-    if(row.signal_epoch&&row.signal_epoch==sync_capture_epoch)
+#ifdef PTOB_W12_PORTRAIT
+ timing_lamps(false,p.count,now);
+#endif
+
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
+    if(full_listening()&&synced&&!sync_terminating&&!sync_cleanup_queued&&!sync_cleanup_requested&&
+       row.signal_epoch&&row.signal_epoch==sync_capture_epoch&&
+       p.publication>rc_client.receiver.clock.admission.publication_floor&&
+       p.publication>=rc_client.receiver.clock.publication_high)
       rc_client.report.observe(row.at,row.signal_epoch,p.publication);
 #endif
 #ifdef R2_TZ_WIRE
@@ -1554,12 +1731,26 @@ unsigned periodic_poll(uint64_t now,unsigned budget=8){Periodic row{};unsigned p
     if(p.publication>receive_state.admission.publication_floor&&p.publication>=receive_state.publication_high)
       relay_stage_origin(rc_client.receiver.path,p.origin,p.proof,row.capture,available);
 #endif
-#ifdef PTOB_N30
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
     // A report on the live PA can carry a correction even if its own RF
     // association failed. Never use a callback from a draining or old owner.
     const auto report_epoch=full_listening()&&synced&&!sync_terminating&&!sync_cleanup_queued&&
       !sync_cleanup_requested&&row.signal_epoch==sync_capture_epoch?sync_capture_epoch:0;
+#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+    if(full_listening()&&(!report_epoch||(row.capture.actual&&row.capture.epoch!=report_epoch)))continue;
+#endif
+#if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_W12_FINE_CLOCK) && defined(PTOB_W12_BLE_RECOVERY)))
+    if(report_epoch&&row.capture.epoch==report_epoch&&rc_client.utc_known&&
+       p.publication>rc_client.receiver.clock.admission.publication_floor&&
+       p.publication>=rc_client.receiver.clock.publication_high)
+      corrected_clock.freeze_rc7_prediction(row.capture,p.publication,available,now,anchor);
+#endif
+#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+    const auto* original=rc_client.receive(p,row.capture,available,
+      !row.capture.actual&&!row.capture.association_observed?report_epoch:0);
+#else
     const auto* original=rc_client.receive(p,row.capture,available,report_epoch);
+#endif
 #else
     const auto* original=rc_client.receive(p,row.capture,available);
 #endif
@@ -1582,12 +1773,12 @@ unsigned periodic_poll(uint64_t now,unsigned budget=8){Periodic row{};unsigned p
         anchor.utc=utc-(delivered-anchor.at);anchor.until=corrected_clock.until();rc_client.utc_known=true;
         rc_client.progress_at=now;window_corrected=true;corrected_clock.scope(anchor);
 #ifdef V12_R2_RC7_TX_ESTIMATE_LAB
-        const auto& ref=rc_client.receiver.clock.reference;relay_input(rc_client.receiver.path,ref.origin,ref.proof,original->stamp.tick20,original->stamp.epoch,completion,ref.age_us);
+        const auto& ref=rc_client.receiver.clock.reference;relay_input(rc_client.receiver.path,ref.origin,ref.proof,original->stamp.tick20,original->stamp.epoch,completion,ref.age_us,ref.parent_tx_ns);
 #endif
       }else{
         corrected_clock.withdraw();anchor.until=0;window_corrected=false;
 #ifdef V12_R2_RC7_TX_ESTIMATE_LAB
-        if(relay_map.withdraw_time()){relay_data_dirty=true;relay_cap_dirty=true;}
+        if(relay_map.withdraw_time())relay_timing_withdrawn();
 #endif
       }
     }
@@ -1608,7 +1799,11 @@ unsigned periodic_poll(uint64_t now,unsigned budget=8){Periodic row{};unsigned p
     if(!anchor_valid(now))continue;
     const bool same=row.identity==anchor.root&&p.boot==anchor.boot&&p.source_epoch==anchor.source_epoch&&p.train==anchor.publication;
     if(!same){if(fresh_envelope(p.created_ns,p.expires_ns,p.utc_offset_ns,now))forget_leader(now,false,G1ParentReason::PacketScope);continue;}
-    renew_permission(p.created_ns,p.expires_ns,p.utc_offset_ns,now);discipline_scope(now);
+    renew_permission(p.created_ns,p.expires_ns,p.utc_offset_ns,now);
+#ifdef PTOB_W12_PORTRAIT
+ timing_lamps(false,p.count,now);
+#endif
+discipline_scope(now);
 #ifdef V12_R2_RX_SHADOW
     uint64_t available=0;clock_reference_read(&available);
     if(discipline.authenticated_receive(p,row.capture,available,now,coarse_ns(now))){window_corrected=true;}
@@ -1642,6 +1837,10 @@ unsigned periodic_poll(uint64_t now,unsigned budget=8){Periodic row{};unsigned p
 #endif
     if(!fresh_envelope(p.origin.created_ns,p.origin.expires_ns,p.origin.utc_offset_ns,now,true)){diagnostic.reason(G1Reason::Permission,now);continue;}
     relay_train=p.route.train;
+#ifdef PTOB_W12_PORTRAIT
+ timing_lamps(false,p.count,now);
+#endif
+
     if(row.capture.actual&&row.capture.association_observed)parent_selection.delivered(p.route.train,row.capture.event,now);
     // An authenticated envelope is not a matched corrected observation.
     // Keep the original permission deadline until physical association succeeds.
@@ -1774,7 +1973,7 @@ bool window_poll(uint64_t now){
   return false;
 }
 bool admission_due(uint64_t now,bool renewal_map){
-  if(watch_relay_reserved(now))return now>=rc_client.renew_at;
+  if(watch_relay_reserved(now)||pinned_stream_listening(now))return now>=rc_client.renew_at;
   if(parent_selection.needs_alternative())return true;
   if(rc_bound())return rc_client.admission_due(now,
     !parent_selection.pinned()&&parent_selection.quality().poor,lock_protected(now));
@@ -1788,9 +1987,14 @@ void coarse_relay_observed(const Discovery& d,uint64_t now){
         const unsigned n=d.bytes[at];if(!n||at+n>=d.length)break;
         if(n==RC_DYNAMIC_CAPABILITY_BYTES+1&&d.bytes[at+1]==0xff){
           rc7_control cap{};
-          if(!rc7_capability_decode(&cap,d.bytes+at+2,RC_DYNAMIC_CAPABILITY_BYTES,&provision.group)&&
-             cap.sender==joined_peer&&cap.sender_boot==joined_boot&&rc7_path_same(&cap.path,&rc_client.receiver.path))
-            (void)coarse_tz_order.observe(coarse_tz,cap.tz,cap.next_challenge,d.at,now,R2_TZ_RC_PERIOD_US,true);
+          uint8_t digest[16]{};
+          if(!rc7_locator_decode_tz(&cap,digest,d.bytes+at+2,RC_DYNAMIC_CAPABILITY_BYTES,&provision.group)&&
+             cap.path.depth<=Rc7Client::MaxDepth&&cap.sender==joined_peer&&cap.sender_boot==joined_boot){
+            if(rc7_locator_matches(&cap,digest,&rc_client.receiver.path,&provision.group))
+              remember_wall_zone(coarse_tz_order.observe(coarse_tz,cap.tz,cap.next_challenge,d.at,now,R2_TZ_RC_PERIOD_US,true),anchor.root,anchor.boot,anchor.source_epoch);
+            else if(cap.path.depth>RC7_LEGACY_DEPTH&&now>=rc_client.retry_at)
+              rc_client.renew_at=now;
+          }
         }
         at+=n+1;
       }
@@ -1809,7 +2013,15 @@ W12_STACK_FRAME void active_poll(uint64_t now){
 #else
   constexpr bool standby_round=false;
 #endif
-  if(corrected_was_live&&!corrected_live&&corrected_clock.until()&&now>=corrected_clock.until())receive_loss.freeze(now);
+  if(corrected_was_live&&!corrected_live&&corrected_clock.until()&&now>=corrected_clock.until()){
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+    if(receive_loss.generation&&rc_bound()&&rc_client.receiver.path.depth>RC7_LEGACY_DEPTH){
+      if(corrected_clock.until()==corrected_clock.mapped_hold_until())inc(deep_age_expiries);
+      else inc(deep_grant_expiries);
+    }
+#endif
+    receive_loss.freeze(now);
+  }
   corrected_was_live=corrected_live;
   if(parent_failure.identity){parent_selection.failed(parent_failure.identity,parent_failure.relay,parent_failure.at);parent_failure={};}
   parent_selection.usable(following(now)&&corrected_clock.covers(now,now)&&!fault&&!closing,now);
@@ -1818,7 +2030,7 @@ W12_STACK_FRAME void active_poll(uint64_t now){
   // still-progressing acquisition separate from that permission. When it is
   // no longer eligible, drain and rediscover after the original gap bound.
   if(anchor.source&&anchor.until&&now>=anchor.until&&now-anchor.until>=G1Anchor::RebootstrapGapUs&&
-     !corrected_live&&!direct_acquisition_reserved(now)&&!relay_acquisition_reserved(now)&&!watch_relay_reserved(now)&&!standby_round)
+     !corrected_live&&!direct_acquisition_reserved(now)&&!relay_acquisition_reserved(now)&&!pinned_stream_listening(now)&&!watch_relay_reserved(now)&&!standby_round)
     forget_leader(now,false,G1ParentReason::PermissionGap);
   else if(anchor.source&&!anchor.valid(now))forget_leader(now,false,G1ParentReason::ReplayContext);
   if(!rc_bound()&&anchor.source&&anchor.rebootstrap(now))member=false;
@@ -1860,8 +2072,11 @@ W12_STACK_FRAME void active_poll(uint64_t now){
 #ifdef PTOB_RC9
   fallback_observation=rc9_auto_recovery(now);
 #endif
-  const bool gm_observation=gm_discovery.observe(now,((rc_bound()&&anchor.root&&
-    !parent_selection.deferred(anchor.root,false,now))||fallback_observation)&&!exclude_direct_gm&&
+  // RC9 recovery observes normal relay locators even in relay-only mode.
+  // Direct GM locators still pass through discovery_identity's policy gate.
+  const bool seek_gm=!exclude_direct_gm&&rc_bound()&&anchor.root&&
+    !parent_selection.deferred(anchor.root,false,now);
+  const bool gm_observation=gm_discovery.observe(now,(seek_gm||fallback_observation)&&
     (!preferred_relay||current_parent_time(now))&&
     !parent_selection.pinned()&&!parent_diagnostic.pending()&&!closing&&!fault);
   // Recreate the known direct train immediately inside this window. Waiting
@@ -1904,6 +2119,7 @@ W12_STACK_FRAME void active_poll(uint64_t now){
     if(!scan&&!ble_gap_disc_active())scan_retry_at=scan_retry_until=0;
   }
   Discovery d{};for(unsigned i=0;i<16&&discoveries.pop(d);i++){
+    now=micros();
     if(now<d.at||now-d.at>250000||(mode==R2Mode::Client&&G1Window::start(d.at,window_phase)!=window_start))continue;
 #ifdef PTOB_TWATCH
     watch_standby_observe(d,now);
@@ -1924,7 +2140,7 @@ W12_STACK_FRAME void active_poll(uint64_t now){
           const auto utc=anchor.utc+now-anchor.at;
           const auto age=utc>=c.sent_utc_us?utc-c.sent_utc_us:c.sent_utc_us-utc;
           if(age<3*R2_TZ_GM_PERIOD_US)
-            (void)coarse_tz_order.observe(coarse_tz,c.tz,c.sequence,d.at,now,R2_TZ_GM_PERIOD_US,false);
+            remember_wall_zone(coarse_tz_order.observe(coarse_tz,c.tz,c.sequence,d.at,now,R2_TZ_GM_PERIOD_US,false),anchor.root,anchor.boot,anchor.source_epoch);
         }
 #endif
         if(accepted&&gm_successor.due(now)){forget_leader(now,false,G1ParentReason::Successor);break;}
@@ -1944,9 +2160,17 @@ W12_STACK_FRAME void active_poll(uint64_t now){
     if(!id&&d.sid==13&&(d.props&1))for(unsigned at=0;at<d.length;){
       const unsigned n=d.bytes[at];if(!n||at+n>=d.length)break;
       if(n==RC_DYNAMIC_CAPABILITY_BYTES+1&&d.bytes[at+1]==0xff){rc7_control cap{};
-        if(!rc7_capability_decode(&cap,d.bytes+at+2,RC_DYNAMIC_CAPABILITY_BYTES,&provision.group)){
+#ifdef R2_TZ_WIRE
+        uint8_t digest[16]{};
+        const auto decoded=rc7_locator_decode_tz(&cap,digest,d.bytes+at+2,RC_DYNAMIC_CAPABILITY_BYTES,&provision.group);
+#else
+        const auto decoded=rc7_capability_decode(&cap,d.bytes+at+2,RC_DYNAMIC_CAPABILITY_BYTES,&provision.group);
+#endif
+        if(!decoded&&cap.path.depth<=Rc7Client::MaxDepth){
           relay_slot_observe(cap,d.rssi,d.at);
-          if(rc_client.path_usable(cap.path,provision.identity)&&cap.sender!=provision.identity){id=cap.sender;relay=true;relay_publishing=cap.publishing;}
+          const bool usable=cap.path.depth>RC7_LEGACY_DEPTH?cap.path.node[0].id!=provision.identity:
+            rc_client.path_usable(cap.path,provision.identity);
+          if(usable&&cap.sender!=provision.identity){id=cap.sender;relay=true;relay_publishing=cap.publishing;}
         }
         else ++rc_client.rejected;
       }at+=n+1;
@@ -2046,7 +2270,15 @@ W12_STACK_FRAME void active_poll(uint64_t now){
     // radio gap. The controller timeout grants neither timing nor a lease.
     if(selected_sid==12&&rc_bound()&&full_listening())p.sync_timeout=Rc7Client::PeriodicSilenceUs/10000;
 #elif defined(PTOB_W12_BLE_RECOVERY)
-    if(selected_sid==12&&!rc_bound()&&full_listening())p.sync_timeout=W12DirectSilenceUs/10000;
+    // Match the direct BLE100 supervision window for an admitted relay train.
+    // Signed clock/source/lease expiration and the original drain stay separate.
+    if(selected_sid==12&&full_listening())
+      p.sync_timeout=(rc_bound()?Rc7Client::PeriodicSilenceUs:W12DirectSilenceUs)/10000;
+#endif
+#ifdef PTOB_W12_RC1_SKIP_ONE
+    if(selected_sid==12&&rc_bound()&&full_listening()&&rc_client.receiver.path.depth==1&&parent_scope())
+      p.skip=1;
+    requested_sync_skip=uint8_t(p.skip);
 #endif
     sync_selected_sid=selected_sid;
     const int rc=ble_gap_periodic_adv_sync_create(&sync_address,selected_sid,&p,gap,reinterpret_cast<void*>(uintptr_t(sync_capture_epoch)));sync_trace(16,None,rc,&context);if(rc){periodic_rx::scope(None);sync_pending=false;sync_identity=0;if(!transient(rc,R2Api::SyncCreate))error(rc,R2Api::SyncCreate);}
@@ -2129,7 +2361,7 @@ void ble_acquisition_poll(uint64_t now){
   const bool due=ble_acquisition_recovery.observe(enabled,nearby,corrected_clock.accepted(),now);
   // Let an already owned bounded admission/create complete. PA reception may
   // be the stuck owner; the ordinary rebind path drains that exact handle.
-  if(!due||peer.connecting||peer.handle!=None||sync_pending||sync_cleanup_queued||sync_cleanup_requested||sync_terminating)return;
+  if(!due||pinned_stream_listening(now)||peer.connecting||peer.handle!=None||sync_pending||sync_cleanup_queued||sync_cleanup_requested||sync_terminating)return;
   portENTER_CRITICAL(&mux);
   const bool admitted=host_ready&&mode==R2Mode::Client&&client.running&&!client.stopping&&
     !fault&&!closing&&!stop_pending&&!command_pending&&!parent_diagnostic.pending()&&
@@ -2295,7 +2527,21 @@ void publish(uint64_t begin){const auto now=micros();uint64_t tick=0;
   snap.boot_client_attempted=boot_client_attempted;snap.boot_client_cancelled=boot_client_cancelled;
   snap.group_member=member;snap.group_id=provision.group.id;snap.key_epoch=provision.group.epoch;snap.client_identity=provision.identity;snap.joined_peer=joined_peer;snap.joined_boot=joined_boot;snap.join_attempts=join_attempts;snap.join_accepts=join_accepts;snap.join_rejected=rejected;snap.join_busy=join_busy;
   snap.follower_snapshot_us=now;snap.follower_received_us=anchor.at;
+#ifdef PTOB_W12_PORTRAIT
+ snap.portrait_status_at=now;snap.portrait_clients=0;
+ snap.portrait_bars=synced&&!sync_terminating&&sync_identity==joined_peer&&snap.requested&&!fault?
+     portrait_signal.bars(joined_peer,sync_capture_epoch,now):0;
+ snap.portrait_signal_at=portrait_signal.at;
+#ifdef V12_R2_RC7_TX_ESTIMATE_LAB
+ if(!relay_stopping&&relay_pa&&!closing&&!fault)
+  for(const auto& child:relay_children)if(child.id&&now<child.shown_grant_until)++snap.portrait_clients;
+#endif
+#endif
+
 #ifdef R2_TZ_WIRE
+#ifdef PTOB_W12_PORTRAIT
+  snap.portrait_zone=mode==R2Mode::Client&&!closing?portrait_zone():r2_tz_unknown();
+#endif
   snap.tz=mode==R2Mode::Client&&!fault&&!closing?r2_tz_current(&coarse_tz,now):r2_tz_unknown();snap.tz_until_us=coarse_tz.until_us;
   snap.tz_received=coarse_tz.received;snap.tz_conflicts=coarse_tz.conflicts;
 #endif
@@ -2319,6 +2565,9 @@ void publish(uint64_t begin){const auto now=micros();uint64_t tick=0;
   snap.g1_retained_estimate=retained_selected;snap.g1_estimate_observed_us=retained_estimate.observed_us;
   snap.g1_retained_clock=retained_estimate;
   snap.g1_admission_policy=admission_policy;snap.g1_receive_loss=receive_loss;
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+  snap.deep_age_expiries=deep_age_expiries;snap.deep_grant_expiries=deep_grant_expiries;
+#endif
 #ifdef PTOB_N30
   snap.n30_ble_recoveries=ble_acquisition_recovery.rebinds();
 #elif defined(PTOB_W12_BLE_RECOVERY)
@@ -2388,6 +2637,17 @@ void publish(uint64_t begin){const auto now=micros();uint64_t tick=0;
   snap.g1_parent_best=selection.best_score;snap.g1_parent_reason=selection_locked&&!gm_discovery.active(now)?6:uint8_t(selection.reason);
   snap.rc_parent=parent_diagnostic;
 #ifdef V12_R2_RC7_TX_ESTIMATE_LAB
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+#ifdef PTOB_N30_CARRIER_TX
+  std::memcpy(snap.tx_refusals,tx_refusals,sizeof(tx_refusals));
+  snap.tx_projection_missing=tx_projection_missing;snap.tx_projection_spread=tx_projection_spread;
+  snap.tx_projection_masks=tx_projection_masks;snap.tx_projection_range20=tx_projection_range20;
+#endif
+#ifdef PTOB_N30_DEFERRED_FOLLOWUPS
+  snap.tx_deferred=relay_map.deferred_count();
+#endif
+  snap.tx_selected=relay_selected;snap.tx_refused=relay_estimate_refused;
+#endif
   snap.rc7_server_flags=relay_flags(tick);snap.rc7_server_publication=relay_map.publication;snap.rc7_server_admissions=relay_admissions;
   snap.advertising=relay_advertising||relay_discovery;
 #endif
@@ -2961,6 +3221,10 @@ R2Activity r2_activity(){
   result.rx=snap.g1_adv_callbacks+snap.pa_reports;
   result.requested=snap.requested;result.fault=snap.fault;
   result.mode_pending=parent_diagnostic.pending();result.relay_only=relay_only_requested;
+#ifdef PTOB_W12_PORTRAIT
+ result.packet_mask=result.requested&&!result.fault&&!result.mode_pending?packet_lamps.mask(micros()):0;
+#endif
+
   portEXIT_CRITICAL(&mux);
 #ifdef V12_R2_RC7_TX_ESTIMATE_LAB
   const auto tx=periodic_tx::status();result.tx=tx.calls;

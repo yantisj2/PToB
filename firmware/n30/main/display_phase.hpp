@@ -44,18 +44,25 @@ class FrameCadence {
  }
 };
 // N30-specific ordering: send the native pages containing the visual PPS and
-// rightmost seconds digits first, in either portrait rotation. Like W12's
-// display_flush, commit the shadow only after every changed span succeeds.
-template<class Send> bool flush_clock_first(const uint8_t* frame,uint8_t* shadow,bool& valid,bool cw,Send send){
+// rightmost seconds digits first in either rotation. Each acknowledged page
+// remains usable after a later transfer fails.
+template<class Send> bool flush_clock_first(const uint8_t* frame,uint8_t* shadow,uint8_t& valid_pages,bool cw,Send send){
  for(unsigned i=0;i<8;++i){
   const unsigned page=cw?7-i:i;unsigned first=0,last=127;
-  if(valid){
+  const uint8_t bit=uint8_t(1u<<page);
+  if(valid_pages&bit){
    while(first<128&&frame[page*128+first]==shadow[page*128+first])++first;
    if(first==128)continue;
    while(last>first&&frame[page*128+last]==shadow[page*128+last])--last;
   }
-  if(!send(page,first,frame+128*page+first,last-first+1)){valid=false;return false;}
+  const auto* data=frame+128*page+first;
+  const unsigned size=last-first+1;
+  if(!send(page,first,data,size)){
+   // An interrupted I2C transaction can leave any prefix of this span on the panel.
+   valid_pages&=uint8_t(~bit);return false;
+  }
+  std::memcpy(shadow+128*page+first,data,size);valid_pages|=bit;
  }
- std::memcpy(shadow,frame,FrameBytes);valid=true;return true;
+ return true;
 }
 }

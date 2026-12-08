@@ -12,6 +12,10 @@ void rc9_receive_control(const Incoming& row,uint64_t now){
   const auto old=rc9_client.view(now);
   if(!old.bound||old.server!=c.sender||old.server_boot!=c.sender_boot)forget_leader(now,true);
   if(!rc9_client.bind(c,now)){inc(rejected);peer.dead=true;return;}
+#ifdef PTOB_W12_PORTRAIT
+ mark_lamp(PacketLamp::GrantRx,now);
+#endif
+
   joined_peer=c.sender;joined_boot=c.sender_boot;member=true;sync_address=peer.address;
   sync_identity=c.sender;if(!synced&&!sync_pending)sync_selected=true;
   peer.selection_accepted=true;peer.selection_reported=true;peer.close_at=now+2000;inc(join_accepts);rc9_retry_at=0;
@@ -24,6 +28,10 @@ void rc9_send_request(uint64_t now){
  peer.pending=true;peer.send_kind=0;
  const auto h=peer.handle;const auto generation=peer.incarnation;
  const int rc=ble_gattc_write_flat(h,peer.value,wire,sizeof wire,rc_written,callback_arg());
+#ifdef PTOB_W12_PORTRAIT
+ if(!rc)mark_lamp(PacketLamp::JoinTx,now);
+#endif
+
  if(!rc)inc(tx);else if(peer.handle==h&&peer.incarnation==generation){peer.pending=false;peer.dead=true;note(rc,R2Api::ControlWrite);}
  (void)now;
 }

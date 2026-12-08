@@ -12,7 +12,18 @@
 
 struct DisplayState {
 #ifdef R2_TZ_WIRE
+#ifdef PTOB_W12_PORTRAIT
+    r2_tz portrait_zone{};
+#endif
     r2_tz tz{};uint64_t tz_until_us=0,tz_sampled_us=0;
+#endif
+#ifdef PTOB_W12_PORTRAIT
+    uint8_t packet_mask=0,signal_bars=0,cadence_hz=0,menu_item=255,menu_progress=0;
+    int8_t clients=-1,temperature_c=INT8_MIN,saver_position=-1;
+    bool portrait_hold=false,portrait_show_hold=false;
+    bool lora_supported=false,lora_requested=false,ble_model_live=false;
+    uint32_t ble_model_utc=0,ble_model_rms=UINT32_MAX,portrait_hold_s=UINT32_MAX;
+    const char* menu_feedback="";
 #endif
     ptob_ui_role_t ui_role{};
     struct SourcePanel {
@@ -143,3 +154,8 @@ void display_update_indicators(bool pps,bool d1,bool d2);
 void display_sleep();
 void display_wake();
 void display_blank();
+
+#ifdef PTOB_W12_PORTRAIT
+void display_packet_lamps(uint8_t mask);
+int display_packet_lamp_mask();
+#endif

@@ -82,5 +82,25 @@ int main(){
   }
   auto overflow=a;overflow.at=UINT64_MAX-100;overflow.until=UINT64_MAX;
   assert(!session.begin(overflow,overflow.at,0));
-  puts("PASS direct-root session: actual matched maps, 4min renewal, immutable 6min expiry, legacy cadence and refusal controls");
+  assert(session.begin(a,a.at,0));
+  constexpr uint64_t at=1100000,original=at*20-1000;
+  assert(session.reanchor(a,original,at*20,at,a.utc+at-a.at,a.until,1000));
+  const auto incumbent=a;
+  auto reply=a;reply.at=at+100000;reply.utc=a.utc+100000+40000;
+  reply.until=reply.at+100000;reply.uncertainty=50000;reply.context_until=0;
+  auto wrong=reply;++wrong.publication;
+  assert(!session.renew(a,wrong,reply.at,0));
+  wrong=reply;wrong.utc+=300000;
+  assert(!session.renew(a,wrong,reply.at,0));
+  wrong=reply;wrong.until=reply.at;
+  assert(!session.renew(a,wrong,reply.at,0));
+  assert(session.matches(a)&&a.context_until==incumbent.context_until);
+  assert(session.renew(a,reply,reply.at,0));
+  assert(a.context_until==reply.at+G1DirectSession::LeaseUs&&session.matches(a));
+  assert(a.at==incumbent.at&&a.utc==incumbent.utc&&a.uncertainty==incumbent.uncertainty&&
+         a.until==incumbent.until&&a.until!=reply.until);
+  assert(!session.reanchor(a,original,reply.at*20,reply.at,a.utc+reply.at-a.at,a.until,1000));
+  assert(session.reanchor(a,reply.at*20-1000,reply.at*20,reply.at,a.utc+reply.at-a.at,a.until,1000));
+  assert(a.until==incumbent.until&&a.uncertainty==reply.uncertainty+1&&!a.live(a.until));
+  puts("PASS direct-root session: matched maps, continuous same-scope renewal, immutable source expiry, replay and refusal controls");
 }

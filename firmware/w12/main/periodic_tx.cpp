@@ -167,6 +167,7 @@ bool payload_verified(const Record& r){
 }
 #ifdef V12_R2_RC7_TX_ESTIMATE_LAB
 bool estimate_owner_active(){return installed&&estimate_mode;}
+uint8_t prepared_bank(){return expected_banks.prepared;}
 EstimateQueue estimate_queue(){
   if(xPortGetCoreID()!=0||!installed||!estimate_mode)return {};
   const auto prepared=expected_banks.prepared,current=expected_banks.current;
@@ -211,6 +212,10 @@ bool pop_estimated(EstimateRecord& out){
     anchor.half_slots=time.half_slots;anchor.half_us=time.half_us;
     (void)tx_estimate::programmed_tick(anchor,row.kind,row.before20,out.projections20[i]);
     const auto width=anchor.after-anchor.before;
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+    out.bracket_mask|=uint8_t(1u<<i);
+    if(width>400)out.wide_bracket_mask|=uint8_t(1u<<i);
+#endif
     if(width<best_width){best=anchor;best_width=width;}
   }
   if(best_width==UINT64_MAX){out.stage=2;return true;}

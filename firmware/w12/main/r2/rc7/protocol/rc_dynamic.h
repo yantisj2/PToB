@@ -22,8 +22,8 @@
 #else
 #define RC_DYNAMIC_CAPABILITY_BYTES RC_DYNAMIC_CAP_ADV_BYTES
 #endif
-#define RC_DYNAMIC_MAX_DEPTH 2u
-#define RC_DYNAMIC_PATH_NODES 3u
+#define RC_DYNAMIC_MAX_DEPTH RC7_MAX_DEPTH
+#define RC_DYNAMIC_PATH_NODES (RC_DYNAMIC_MAX_DEPTH + 1u)
 #define RC_DYNAMIC_RENEW_US UINT64_C(300000000)
 #define RC_DYNAMIC_LEASE_US UINT32_C(360000000)
 #define RC_DYNAMIC_SOURCE_NS UINT64_C(1650000000)
@@ -36,7 +36,7 @@ struct rc7_node {
 struct rc7_path {
   uint32_t source_epoch;
   uint8_t depth;
-  struct rc7_node node[3];
+  struct rc7_node node[RC_DYNAMIC_PATH_NODES];
 };
 struct rc7_control {
   struct rc7_path path;
@@ -55,6 +55,11 @@ struct rc7_packet {
   uint32_t train, publication, epoch;
   struct rc5_correction correction[2];
 };
+static inline bool rc7_can_extend(const struct rc7_path *p){
+  return p->depth < RC_DYNAMIC_MAX_DEPTH &&
+         rc7_phase_legal(p->depth + 1, p->node[p->depth].slot,
+                         rc7_next_phase(p->node[p->depth].slot));
+}
 bool rc7_path_valid(const struct rc7_path *);
 bool rc7_path_same(const struct rc7_path *, const struct rc7_path *);
 bool rc7_path_empty(const struct rc7_path *);
@@ -103,6 +108,12 @@ int rc7_capability_decode_tz(struct rc7_control *,const uint8_t *,size_t,const s
 
 int rc7_control_encode_tz(uint8_t[216],const struct rc7_control *,const struct r2_group_config *);
 int rc7_control_decode_tz(struct rc7_control *,const uint8_t *,size_t,const struct r2_group_config *);
+/* A deep locator contains only root and publisher; the digest binds the full
+ * lineage read on the existing connected capability exchange. */
+int rc7_locator_decode_tz(struct rc7_control *,uint8_t digest[16],const uint8_t *,size_t,const struct r2_group_config *);
+bool rc7_locator_matches(const struct rc7_control *,const uint8_t digest[16],const struct rc7_path *,const struct r2_group_config *);
+int rc7_control_decode_scoped_tz(struct rc7_control *,const uint8_t *,size_t,const struct rc7_path *,const struct r2_group_config *);
+
 #if defined(R2_TZ_WIRE) && !defined(RC_DYNAMIC_CODEC_IMPLEMENTATION)
 #define rc7_control_encode rc7_control_encode_tz
 #define rc7_control_decode rc7_control_decode_tz

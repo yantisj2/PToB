@@ -236,17 +236,21 @@ class G1CorrectedClock {
             const double x=double(p.local)/20000000,y=double(residual(p));sx[ch]+=x;sy[ch]+=y;++n[ch];
           }
           double xx=0,xy=0;unsigned pairs=0;
-          for(unsigned ch=0;ch<37;ch++)if(n[ch]>1)pairs+=n[ch]-1;
+          // Both passes use the same channel means. Compute each division
+          // once per channel before scoring the original points in order.
+          for(unsigned ch=0;ch<37;ch++)if(n[ch]>1){
+            pairs+=n[ch]-1;sx[ch]/=n[ch];sy[ch]/=n[ch];
+          }
           rate_pairs_=pairs;
           for(unsigned i=0;i<count_;i++){const auto& p=points_[i];const auto ch=p.channel;if(n[ch]<2)continue;
-            const double x=double(p.local)/20000000-sx[ch]/n[ch],y=double(residual(p))-sy[ch]/n[ch];xx+=x*x;xy+=x*y;
+            const double x=double(p.local)/20000000-sx[ch],y=double(residual(p))-sy[ch];xx+=x*x;xy+=x*y;
           }
           if(pairs>=8&&xx>0){const double candidate=xy/xx;
             fit_reason_=4;
             if(std::isfinite(candidate)&&std::abs(candidate)<=50000){
               double squares=0;
               for(unsigned i=0;i<count_;i++){const auto& p=points_[i];const auto ch=p.channel;if(n[ch]<2)continue;
-                const double x=double(p.local)/20000000-sx[ch]/n[ch],y=double(residual(p))-sy[ch]/n[ch];
+                const double x=double(p.local)/20000000-sx[ch],y=double(residual(p))-sy[ch];
                 const double e=y-candidate*x;squares+=e*e;
               }
               scatter_ns_=uint32_t(std::min<double>(UINT32_MAX,std::ceil(std::sqrt(squares/(pairs+1)))));
@@ -318,6 +322,7 @@ class G1CorrectedClock {
   void hold(){pending_clear();} // No permission/history renewal.
   uint32_t accepted()const{return accepted_;}uint32_t refused()const{return refused_;}
   uint64_t until()const{return until_;}
+  uint64_t mapped_hold_until()const{return mapped_hold_until_us_;}
   uint64_t original20()const{return mapped_original20_?mapped_original20_:last_original_;}
   uint32_t direct_capture_epoch()const{return local_epoch_;}
   uint32_t coarse_enclosure_ns()const{return coarse_enclosure_ns_;}
@@ -585,6 +590,22 @@ class G1CorrectedClock {
   struct Rc7Update {Rc7Kind kind=Rc7Kind::Refused;uint64_t tuple_original20=0,
     mapped_original20=0,map_tick20=0,mapped_hold_until_us=0,permission_until_us=0;
     uint32_t tuple_age_us=0;};
+#if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_W12_FINE_CLOCK) && defined(PTOB_W12_BLE_RECOVERY)))
+  void freeze_rc7_prediction(const periodic_rx::Stamp& stamp,uint32_t publication,
+                             uint64_t available20,uint64_t now,const G1Anchor& anchor){
+    if(!Rc7Client::captured(stamp,available20)||stamp.epoch!=local_epoch_||
+       !scope_.same(anchor)||!covers(now,now)||!clock_.tick||stamp.tick20<clock_.tick)return;
+    // Direct GR3 and admitted RC7 use mutually exclusive histories. Save
+    // the pre-correction prediction before this carrier can update the fit.
+    auto& saved=originals_[stamp.sequence%Pending];
+    saved={};
+    saved.local=stamp.tick20;saved.publication=publication;saved.epoch=stamp.epoch;
+    saved.event=stamp.event;saved.channel=stamp.channel;
+    saved.predicted=clock_.relative_at(stamp.tick20);
+    auto nominal=clock_;nominal.rate=0;
+    saved.nominal=nominal.relative_at(stamp.tick20);
+  }
+#endif
   Rc7Update receive_admitted_rc7(const Rc7Client& client,uint64_t available20,
       uint64_t now,const G1Anchor& anchor,const r2_group_config& group
 #ifdef PTOB_TWATCH
@@ -634,20 +655,34 @@ class G1CorrectedClock {
     const auto permission=r.origin.expires-r.parent_tx_ns;
     const auto guard=anchor.guard(now)*1000;
     const uint64_t age=uint64_t(r.age_us)+(elapsed+999)/1000;
+    uint64_t age_limit=1500000;
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+    if(path.depth>RC7_LEGACY_DEPTH)age_limit=750000;
+#endif
     if(permission<=elapsed||permission-elapsed<=stamp.map_enclosure_ns||
-       permission-elapsed-stamp.map_enclosure_ns<=guard||age>=1500000)return denied();
-    const auto age_left=1500000-age;
+       permission-elapsed-stamp.map_enclosure_ns<=guard||age>=age_limit)return denied();
+    const auto age_left=age_limit-age;
     auto remaining=std::min<uint64_t>((permission-elapsed-stamp.map_enclosure_ns-guard)/1000,age_left);
     if(!remaining||now>UINT64_MAX-remaining||now>UINT64_MAX-age_left)return denied();
-    const bool mapped=stamp.tick20>clock_.tick;
+    Original original{stamp.tick20,r.origin.issued,r.origin.expires,r.origin.frame,r.origin.utc_offset,
+      r.publication,stamp.map_enclosure_ns,stamp.epoch,r.event,r.channel,true};
+    bool mapped=stamp.tick20>clock_.tick;
+#if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_W12_FINE_CLOCK) && defined(PTOB_W12_BLE_RECOVERY)))
+    const auto& saved=originals_[stamp.sequence%Pending];
+    if(!mapped&&client.utc_known&&mapped_hold_until_us_>now&&available20>=clock_.tick&&
+       !saved.used&&saved.local==stamp.tick20&&saved.publication==r.publication&&
+       saved.epoch==stamp.epoch&&saved.event==r.event&&saved.channel==r.channel&&
+       saved.predicted>0&&saved.nominal>0){
+      original.predicted=saved.predicted;original.nominal=saved.nominal;
+      mapped=true;
+    }
+#endif
     if(!mapped){
       if(!client.utc_known||!clock_.tick||!mapped_original20_||mapped_hold_until_us_<=now)return denied();
       remaining=std::min<uint64_t>(remaining,mapped_hold_until_us_-now);
       if(!remaining)return denied();
     }
     if(mapped){
-      Original original{stamp.tick20,r.origin.issued,r.origin.expires,r.origin.frame,r.origin.utc_offset,
-        r.publication,stamp.map_enclosure_ns,stamp.epoch,r.event,r.channel,true};
 #ifdef PTOB_TWATCH
       if(!clock_.tick)clock_.rate=watch::roaming_rate(handoff,stamp.tick20,available20);
 #endif

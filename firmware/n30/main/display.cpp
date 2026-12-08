@@ -46,7 +46,7 @@ void button_wake(void*){
  if(ui_task)vTaskNotifyGiveFromISR(ui_task,&higher);
  if(higher)portYIELD_FROM_ISR();
 }
-uint8_t portrait[n30::FrameBytes],native[n30::FrameBytes],shadow[n30::FrameBytes];bool shadow_valid=false;
+uint8_t portrait[n30::FrameBytes],native[n30::FrameBytes],shadow[n30::FrameBytes];uint8_t valid_pages=0;
 uint64_t now_us(){return uint64_t(esp_timer_get_time());}
 bool command(uint8_t value){uint8_t data[]={0,value};return i2c_master_transmit(oled,data,sizeof data,10)==ESP_OK;}
 bool send_before(const uint8_t* data,size_t size,uint64_t deadline){
@@ -54,7 +54,7 @@ bool send_before(const uint8_t* data,size_t size,uint64_t deadline){
  return timeout&&i2c_master_transmit(oled,data,size,timeout)==ESP_OK&&now_us()<deadline;
 }
 bool flush(uint64_t deadline,uint8_t* written){
- return n30::flush_clock_first(native,shadow,shadow_valid,PTOB_N30_ROTATE_CW,[&](unsigned page,unsigned first,const uint8_t* data,unsigned size){
+ return n30::flush_clock_first(native,shadow,valid_pages,PTOB_N30_ROTATE_CW,[&](unsigned page,unsigned first,const uint8_t* data,unsigned size){
   const uint8_t addr[]={0,uint8_t(0xb0|page),uint8_t(first&15),uint8_t(0x10|(first>>4))};
   uint8_t packet[129];packet[0]=0x40;std::memcpy(packet+1,data,size);
   const bool ok=send_before(addr,sizeof addr,deadline)&&send_before(packet,size+1,deadline);
@@ -110,7 +110,7 @@ void worker(void*){
   if(prior.page!=view.page||prior.help!=view.help||prior.saver!=view.saver||prior.blank!=view.blank||prior.clock_frozen!=view.clock_frozen||prior.minimal!=view.minimal||prior.menu.open!=view.menu.open||prior.menu.item!=view.menu.item)force=true;
   const auto phase=n30::frame_phase(m,view,now);const auto due=force?cadence.forced_deadline(phase,now):cadence.deadline(phase,now);
   if(now>=due){
-   bool ok=true;if(off!=view.blank){ok=command(view.blank?0xae:0xaf);if(ok){off=view.blank;shadow_valid=false;}}
+   bool ok=true;if(off!=view.blank){ok=command(view.blank?0xae:0xaf);if(ok){off=view.blank;valid_pages=0;}}
    if(ok&&dim!=view.saver){ok=command(0x81)&&command(view.saver?n30::SaverContrast:n30::NormalContrast);if(ok)dim=view.saver;}
    uint8_t written=0;
    if(ok&&!view.blank){clock_hold.draw(portrait,m,view,now);n30::rotate(native,portrait,PTOB_N30_ROTATE_CW);ok=flush(now+50000,&written);if(ok)clock_hold.presented(m,view,now,portrait);}

@@ -34,7 +34,7 @@ int r2_ui_page(unsigned p){return 0;}
 void r2_ui_publish(const struct r2_ui_model *m){}
 void r2_ui_snapshot(struct r2_ui_status *s){memset(s,0xff,sizeof(*s));s->menu.lora=s->menu.open=s->button_down=s->drawn_menu=true;s->profile_target_rc=s->screensaver=s->drawn_screensaver=true;s->shadow.active=s->shadow.valid=s->shadow.approximate=true;s->drawn_time=s->drawn_coarse=s->ready=s->stopped=s->analog=s->temperature_valid=s->drawn_scope=s->drawn_ble=s->drawn_pps=s->drawn_map=true;}
 #ifdef R2_NATIVE_BLE
-static bool gm_diagnostic_reply;
+static bool gm_diagnostic_reply,deep_hold;
 #include "ble_service.h"
 #include "diagnostic.h"
 #include "radio_audit.h"
@@ -46,7 +46,7 @@ uint32_t r2_radio_service_idle_discards(void){return UINT32_MAX;}
 #include "rc_shadow.h"
 void r2_shadow_manual(bool on){(void)on;}
 bool r2_radio_audit_read(uint32_t after,struct r2_radio_audit_record *q,struct r2_radio_audit_status *s){memset(q,0xff,sizeof *q);q->disciplined=true;memset(s,0xff,sizeof *s);return true;}
-void r2_service_snapshot(struct r2_service_status *s){memset(s,0xff,sizeof(*s));s->profile_rc=s->profile_pending=s->profile_target_rc=true;s->profile_rc=!gm_diagnostic_reply;s->transport_fault.bridge_pending=s->standby_authorized=s->takeover_pending=s->field_profile=s->gm_capable=s->source_eligible=s->hot_ready=s->normal=s->configured=s->active=s->closing=s->closed=s->serving=s->follower=s->follower_clock_valid=s->peer_delivery_confirmed=s->relay_pending=true;s->precision.fit_valid=s->precision.correction_age_valid=s->precision.rms_valid=s->precision.map_valid=s->precision.locked=s->precision.authorized=true;s->relay.sync_creating=s->relay.sync_active=s->relay.phase_acquiring=s->relay.recovery_grace_active=s->relay.holdover_bound_known=s->relay.window_recovering=s->relay.held_time=s->relay.selected=s->relay.active=s->relay.map_valid=s->relay.phase_admitted=s->relay.quiet=true;}
+void r2_service_snapshot(struct r2_service_status *s){memset(s,0xff,sizeof(*s));s->profile_rc=s->profile_pending=s->profile_target_rc=true;s->profile_rc=!gm_diagnostic_reply;s->relay.deep_hold=deep_hold;s->transport_fault.bridge_pending=s->standby_authorized=s->takeover_pending=s->field_profile=s->gm_capable=s->source_eligible=s->hot_ready=s->normal=s->configured=s->active=s->closing=s->closed=s->serving=s->follower=s->follower_clock_valid=s->peer_delivery_confirmed=s->relay_pending=true;s->precision.fit_valid=s->precision.correction_age_valid=s->precision.rms_valid=s->precision.map_valid=s->precision.locked=s->precision.authorized=true;s->relay.sync_creating=s->relay.sync_active=s->relay.phase_acquiring=s->relay.recovery_grace_active=s->relay.holdover_bound_known=s->relay.window_recovering=s->relay.held_time=s->relay.selected=s->relay.active=s->relay.map_valid=s->relay.phase_admitted=s->relay.quiet=true;}
 void r2_ble_gm_diagnostics(uint32_t out[R2_GM_TRANSPORT_WORDS]){for(unsigned i=0;i<R2_GM_TRANSPORT_WORDS;i++)out[i]=UINT32_MAX;}
 void r2_radio_service_gm_diagnostics(uint32_t out[6]){for(unsigned i=0;i<6;i++)out[i]=UINT32_MAX;}
 uint32_t r2_radio_service_gnss_sequence(void){return UINT32_MAX;}
@@ -153,6 +153,9 @@ int main(void) {
  gm_diagnostic_reply=true;reply(&request,1,0);gm_diagnostic_reply=false;
  assert(strstr(captured,"\"gm_transport\":[4294967295,")&&strstr(captured,"\"gm_radio\":[4294967295,")&&strstr(captured,"R2 END ffffffff"));
  request.op=R2_ROUTE;captured[0]=0;reply(&request,1,0);
+ assert(strstr(captured,"\"experimental_hold_us\":500000"));
+ deep_hold=true;captured[0]=0;reply(&request,1,0);
+ assert(strstr(captured,"\"experimental_hold_us\":750000"));
  assert(strstr(captured,"\"unit\":\"TC-03\"")&&strstr(captured,"source_projection_revision")&&strstr(captured,"upstream_identity")&&strstr(captured,"accepted_corrections")&&strstr(captured,"R2 END ffffffff"));
  request.op=R2_PRECISION;captured[0]=0;reply(&request,1,0);assert(strstr(captured,"\"rx_capture\":[4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295]")&&strstr(captured,"\"rx_last\":[18446744073709551615,18446744073709551615,18446744073709551615]")&&strstr(captured,"absolute_utc_qualified")&&strstr(captured,"source_eligible")&&strstr(captured,"hot_ready")&&strstr(captured,"quality")&&strstr(captured,"R2 END ffffffff"));
  unsigned precision_request,precision_sequence,precision_size,precision_crc;

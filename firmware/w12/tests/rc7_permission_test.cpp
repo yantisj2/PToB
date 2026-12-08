@@ -36,7 +36,11 @@ r2_group_config group(){r2_group_config g{};for(unsigned i=0;i<32;i++)g.psk[i]=u
 G1Anchor anchor(){G1Anchor a{};a.source=true;a.root=Root;a.boot=RootBoot;a.at=1000000;
  a.source_epoch=14;a.publication=1;a.uncertainty=30000;a.context_until=361000000;a.drift_ppm=301;return a;}
 rc7_path path(){rc7_path p{};p.depth=1;p.source_epoch=14;p.node[0]={Root,RootBoot,1,3,0,0};p.node[1]={Parent,ParentBoot,2,2,1,1};return p;}
-Rc7Client bound(const r2_group_config& g){Rc7Client c;auto p=path();const auto& n=p.node[1];
+Rc7Client bound(const r2_group_config& g,unsigned depth=1){
+ Rc7Client c;auto p=path();p.depth=depth;
+ for(unsigned i=1;i<depth;++i)p.node[i]={100+i,200+i,2,2,uint8_t((i-1)%3+1),1};
+ p.node[depth]={Parent,ParentBoot,2,2,uint8_t((depth-1)%3+1),1};
+ const auto& n=p.node[depth];
  rc7_control cap{};cap.type=RC7_CAPABILITY;cap.path=p;cap.sender=n.id;cap.sender_boot=n.boot;cap.next_challenge=55;
  uint8_t w[RC_DYNAMIC_CONTROL_BYTES];rc7_control decoded{};assert(!rc7_control_encode(w,&cap,&g));assert(!rc7_control_decode(&decoded,w,RC_DYNAMIC_CONTROL_BYTES,&g));
  const auto bt=Samples[0].original20-2000000,now=bt/20;
@@ -45,7 +49,12 @@ Rc7Client bound(const r2_group_config& g){Rc7Client c;auto p=path();const auto& 
  response.sender_boot=ParentBoot;response.target_boot=44;response.next_challenge=56;response.ready=true;
  response.publication_floor=10;response.root_lo_ns=Samples[0].parent_ns-105000000;
  response.root_hi_ns=Samples[0].parent_ns-95000000;response.source_expires_ns=response.root_hi_ns+1650000000;
- assert(!rc7_control_encode(w,&response,&g));assert(!rc7_control_decode(&decoded,w,RC_DYNAMIC_CONTROL_BYTES,&g));
+ assert(!rc7_control_encode(w,&response,&g));
+#ifdef R2_TZ_WIRE
+ assert(!rc7_control_decode_scoped_tz(&decoded,w,sizeof w,&c.request.path,&g));
+#else
+ assert(!rc7_control_decode(&decoded,w,sizeof w,&g));
+#endif
  assert(c.bind(decoded,now,bt));return c;
 }
 periodic_rx::Stamp stamp(uint64_t tick,uint64_t available,uint32_t pub,uint16_t event,uint8_t channel,uint32_t epoch=5){periodic_rx::Stamp s{};
@@ -60,6 +69,7 @@ rc7_packet original_packet(const Sample& p,uint32_t pub,const r2_group_config& g
 // exercises a trust boundary; no physical radio measurement is claimed.
 void pair(Rc7Client& c,const Sample& p,uint32_t pub,const r2_group_config& g,uint32_t epoch=5){
  auto q=original_packet(p,pub,g);uint8_t wire[190];rc7_packet decoded{};
+ q.depth=c.receiver.path.depth;q.slot=c.receiver.path.node[q.depth].slot;
  auto original=stamp(p.original20,p.original20+20,pub,p.event,p.channel,epoch);original.map_enclosure_ns=p.enclosure;
  assert(!rc7_encode(wire,&q,&c.receiver.path,&g));assert(!rc7_decode(&decoded,wire,190,&c.receiver.path,&g));
  assert(!c.receive(decoded,original,original.available20));
@@ -114,7 +124,75 @@ Clock direct_clock_seed(){Clock clock;const auto& f=Samples[0];r2_relay_packet p
  return clock;
 }
 int run_model(){
+#ifdef PTOB_N30_DEFERRED_FOLLOWUPS
+ // The RC3 observer saw a 327.2 s old replay anchor and a good ~126.6 ms
+ // guard immediately before renewal. Exchange widths here are synthetic.
+ {
+   constexpr uint64_t now=435724003;
+   for(unsigned delay:{250000u,350000u,550000u}){
+     auto a=anchor();a.at=108523893;a.uncertainty=28047;a.until=now-1;
+     a.context_until=468523893;a.utc=1700000000000000;bool known=true;
+     assert(a.valid(now)&&!a.live(now));
+     const uint32_t half_width_us=(2000000ULL+1001ULL*delay+1999)/2000;
+     a.renew_relay(now,half_width_us,true,false,0,known);
+     assert(!known&&!a.utc&&!a.until&&a.at==now);
+     assert(a.valid(now)==(delay<550000)&&!a.live(now));
+   }
+   auto a=anchor();a.until=now+1;a.utc=1700000000000000;bool known=true;
+   auto old=a;a.renew_relay(now,60000,true,false,0,known);
+   assert(known&&a.utc==old.utc&&a.until==old.until&&a.at==old.at&&a.uncertainty==60000);
+   a.renew_relay(now,31000,true,true,old.utc+1234,known);
+   assert(known&&a.utc==old.utc+1234&&a.at==now&&a.uncertainty==31000&&a.until==old.until);
+ }
+#endif
+
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && defined(R2_TZ_WIRE)
+ for(unsigned depth:{1u,2u,3u,4u}){
+  const auto g=group();auto c=bound(g,depth);auto sample=Samples[0];
+  Clock clock;pair(c,sample,11,g);
+  const auto result=clock.receive_admitted_rc7(c,sample.available20,sample.now_us,anchor(),g);
+  assert(result.kind==Clock::Rc7Kind::Mapped);
+  const auto limit=depth>=3?750000u:1500000u;
+  const auto deadline=sample.original20/20+limit-sample.age_us;
+  assert(Rc7PermissionInspect::mapped_hold(clock)==deadline);
+  assert(clock.until()>sample.now_us&&clock.until()<deadline); // Earlier signed expiry wins.
+  if(depth>=3){
+   Clock fresh;auto client=bound(g,depth);
+   sample.issued=sample.parent_ns-1000000;sample.expires=sample.issued+1500000000;
+   pair(client,sample,11,g);
+   assert(fresh.receive_admitted_rc7(client,sample.available20,sample.now_us,anchor(),g).kind==Clock::Rc7Kind::Mapped);
+   assert(fresh.until()==deadline&&fresh.covers(sample.now_us,deadline-1)&&!fresh.covers(sample.now_us,deadline));
+  }
+ }
+#endif
+#if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_W12_FINE_CLOCK) && defined(PTOB_W12_BLE_RECOVERY)))
+ // Frame B carries the correction for A. By the time B's correction
+ // arrives, the newly published A map is already newer than B's RF tick.
+ Seed stream;
+ auto a=Samples[1], b=Samples[2];
+ a.original20=201600000;a.available20=203000000;a.now_us=a.available20/20;
+ a.parent_ns=8080000000;
+ b.original20=202850000;b.available20=204250000;b.now_us=b.available20/20;
+ b.parent_ns=8142500000;
+ const auto observed=stamp(b.original20,b.original20+20,15,b.event,b.channel);
+ stream.clock.freeze_rc7_prediction(observed,15,observed.available20,observed.available20/20,stream.a);
+ pair(stream.c,a,13,stream.g);
+ assert(stream.clock.receive_admitted_rc7(stream.c,a.available20,a.now_us,stream.a,stream.g).kind==Clock::Rc7Kind::Mapped);
+ assert(stream.clock.finalize(a.available20));
+ pair(stream.c,b,15,stream.g);
+ auto stopped=stream.clock;
+ stopped.hold();
+ assert(stopped.receive_admitted_rc7(stream.c,b.available20,b.now_us,stream.a,stream.g).kind==Clock::Rc7Kind::PermissionOnly);
+ const auto updated=stream.clock.receive_admitted_rc7(stream.c,b.available20,b.now_us,stream.a,stream.g);
+ assert(updated.kind==Clock::Rc7Kind::Mapped&&updated.mapped_original20==b.original20);
+ assert(stream.clock.finalize(b.available20));
+ assert(stream.clock.receive_admitted_rc7(stream.c,b.available20,b.now_us,stream.a,stream.g).kind==Clock::Rc7Kind::Refused);
+#endif
+#ifdef PTOB_N30
+ static_assert(sizeof(Clock)==2008,"N30 clock and observation storage budget");
+#elif !defined(PTOB_W12_FINE_CLOCK)
  static_assert(sizeof(Clock)==1864,"permission correction must stay in the fixed clock RAM cap");
+#endif
  correction_without_carrier_capture();
  Seed base;const auto original_hold=Rc7PermissionInspect::mapped_hold(base.clock),old_until=base.clock.until();
  const auto immutable_original=base.clock.original20();assert(Samples[1].now_us>old_until);
