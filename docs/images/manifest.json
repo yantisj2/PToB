@@ -37,6 +37,31 @@
       }
     },
     {
+      "file": "w12-clock-preview.png",
+      "source": "firmware/w12/tools/portrait_preview.py",
+      "source_revision": "adc1e3d8f4a52f8771eefe4c3ad4c02d3e592e60",
+      "source_version": "0.2.71",
+      "rendered": "2026-12-08",
+      "reproduce": "python3 -B firmware/w12/tools/portrait_preview.py --out /tmp/w12-portrait-preview",
+      "sha256": "4b1ce2012adc58121a807b4737f931418168be9287a31c85faf383ea1416ba4b",
+      "bytes": 1622,
+      "dimensions": [
+        256,
+        512
+      ],
+      "native_dimensions": [
+        64,
+        128
+      ],
+      "frame": "clock.bin",
+      "frame_sha256": "3d8789ee18b7839ab0c59327c74beb55473bcab427ce90854f498338533c82f2",
+      "transformation": "4× nearest-neighbor enlargement of the portrait framebuffer using the OLED color palette.",
+      "scope": "Production W12 relay clock renderer with synthetic host fixture values.",
+      "embedded_metadata": {
+        "Origin": "W12 production framebuffer. Synthetic host snapshots."
+      }
+    },
+    {
       "file": "ss3-health-preview.png",
       "source": "https://ptob.dev/hardware/sticks3/td-health.png",
       "sha256": "8e4e2db20006806ba84b91d2df78c6bfb3916d3ce644e7f5c8eb56b304f9cc62",

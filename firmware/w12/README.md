@@ -10,17 +10,16 @@ profile or USB timing stream.
 [Understand holdover](../../docs/w12/holdover.md) ·
 [Group setup](../../docs/GETTING_STARTED.md) · [Changelog](CHANGELOG.md)
 
-<a href="../../docs/images/w12-rc-preview.png"><img src="../../docs/images/w12-rc-preview.png" width="384" alt="Illustrative W12 OLED showing time, selected relay parent and receiver diagnostics"></a>
+<a href="../../docs/images/w12-clock-preview.png"><img src="../../docs/images/w12-clock-preview.png" width="192" alt="W12 portrait OLED showing digital time, an analog dial, relay parent, packet activity and lock status"></a>
 
-*Historical illustrative layout. The current clock footer reports sampled P99
-hold duration in seconds; the preview's older footer is not current display
-instructions. [Image provenance](../../docs/images/README.md).*
+*W12 portrait clock rendered from the firmware with illustrative values.
+[Image provenance](../../docs/images/manifest.json).*
 
 ## Capabilities and specifications
 
 | Area | Current configuration |
 | --- | --- |
-| Hardware | Meshnology W12 ESP32-S3 board; **16 MiB flash** build configuration, **128 × 64** landscape monochrome OLED. Board profiles have fixed, reviewed pin routes. |
+| Hardware | Meshnology W12 ESP32-S3 board; **16 MiB flash** build configuration and monochrome OLED with a **64 × 128** portrait layout. Board profiles have fixed, reviewed pin routes. |
 | BLE receiver | Authenticated **G1/RC7**, **BLE50** or **BLE100** listening. BLE50 is client-only; BLE100 can enable an estimated-TX relay. |
 | Fine clock | Optional continuous **80 MHz counter**, **12.5 ns ticks**, timestamps rounded to a **50 ns grid**; W12-specific capture routing and calibration. |
 | Holdover | BLE-only causal rate consensus and continuous entry/return. Local HOLD estimates do not extend authenticated source or relay permission. |
