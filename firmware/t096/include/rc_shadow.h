@@ -17,7 +17,7 @@ struct rc_shadow_map {
  struct rc5_map map;uint64_t lo,active,epoch,parent,parent_boot,root,root_boot,issued,source_expires;
  int64_t utc_offset;uint32_t root_epoch,parent_epoch,train,accepted;
  r2_servo_map_t normal_map;union {uint64_t normal_until,field_hold_ticks;};bool normal,lora,retired,local_hold;
- uint32_t lora_delay_ns; /* Uses prior trailing padding; observation only. */
+ int32_t lora_delay_ns; /* Uses prior trailing padding; observation only. */
 };
 struct rc_shadow_history {struct rc_shadow_map map[RC_SHADOW_HISTORY];unsigned head,count;};
 static inline enum rc_shadow_reason rc_shadow_select(const struct rc_shadow_history *h,struct r2_capture edge,struct rc_shadow_map *out){
@@ -42,12 +42,14 @@ struct rc_shadow_record {
 struct rc_shadow_status {uint32_t edges,drops,overwritten,disabled,duplicates;bool enabled;uint8_t request_mask;uint64_t now_tick,epoch;};
 /* A statistical population, never a clock-selection or admission key. Changes
  * split UI sessions; ordinary map refreshes/accepted counts do not. */
+enum rc_shadow_input {RC_SHADOW_INPUT_FIELD,RC_SHADOW_INPUT_BLE,RC_SHADOW_INPUT_BLE_HOLD,RC_SHADOW_INPUT_LORA};
 static inline uint8_t rc_shadow_input_kind(const struct rc_shadow_map *m){
- return m->lora?3:m->local_hold?2:m->normal?1:0;
+ return m->lora?RC_SHADOW_INPUT_LORA:m->local_hold?RC_SHADOW_INPUT_BLE_HOLD:
+   m->normal?RC_SHADOW_INPUT_BLE:RC_SHADOW_INPUT_FIELD;
 }
 struct rc_shadow_population {
  uint64_t root,root_boot,parent,parent_boot;
- uint32_t root_epoch,parent_epoch,train,lora_delay_ns;
+ uint32_t root_epoch,parent_epoch,train;int32_t lora_delay_ns;
  uint8_t input;bool valid;
 };
 static inline void rc_shadow_population_set(struct rc_shadow_population *p,const struct rc_shadow_map *m){

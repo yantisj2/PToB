@@ -17,11 +17,51 @@ static void drive_to(uint64_t end){
   step();
  }
 }
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+static uint64_t simulated_clock(uint64_t seconds,int32_t rate,bool warming){
+ return (uint64_t)(INT64_C(1800000000000000000)+(int64_t)seconds*1000000000+
+                   (int64_t)seconds*rate+(warming?(int64_t)(seconds*seconds/2):0));
+}
+static void fixed500_holdover_case(unsigned mode){
+ struct lp_rx r={.observed_deadline_us=600000000,.cached=true};
+ const int32_t rate=mode==55?-3500:3500;
+ const bool warming=mode!=52;
+ uint64_t seconds=0;
+ for(unsigned i=0;i<=10;i++){
+  seconds=10+30*i+(i==10&&mode==54?30:0);
+  uint64_t event=seconds*1000000,tick=event*16;
+  struct lp_packet follow={.kind=LP_FOLLOW,.schedule=LP_SCHEDULE,.cursor=2*i,
+                          .utc_ns=simulated_clock(seconds,rate,warming)+(i==10&&mode==53?30000:0)};
+  assert(lp_rx_sync(&r,follow.cursor,tick,7,event,event));
+  uint64_t previous=0;
+  bool continuous=r.display_valid&&!r.display_acquiring&&lp_rx_display_estimate(&r,tick,7,event,&previous);
+  assert(lp_rx_follow(&r,&follow,NULL,7,event+3000000));
+  if(r.trained){
+   assert(lp_rx_discipline(&r,tick,7,event+3000000));
+   if(continuous)assert(r.display_ns==previous);
+  }
+ }
+ assert(r.trained);
+ assert(r.adaptive_hold_selected==(mode==51||mode==55));
+ if(r.adaptive_hold_selected){
+  uint64_t future=seconds+30,prediction;
+  assert(lp_rx_estimate(&r,future*R2_CAPTURE_HZ,7,future*1000000,&prediction));
+  assert(r2_hold_abs((int64_t)prediction-(int64_t)simulated_clock(future,rate,warming))<3000);
+ }
+ assert(r.physical_deadline_us==seconds*1000000+LP_HOLD_US);
+ uint64_t prediction;
+ assert(!lp_rx_estimate(&r,(seconds+30)*R2_CAPTURE_HZ,8,seconds*1000000,&prediction));
+ assert(!lp_rx_estimate(&r,(seconds+30)*R2_CAPTURE_HZ,7,r.physical_deadline_us,&prediction));
+}
+#endif
 int main(int argc,char **argv){
  assert(argc==2);unsigned mode=(unsigned)atoi(argv[1]);
  assert(LP_SCHEDULE==8&&LP_CAP_US==90000000&&LP_DISC_BEATS==0);
  assert(LP_SYNC_OFFSET_US+LP_LAUNCH_PAD_US+lp_duration(LP_SYNC)+
         LP_FOLLOW_LATEST_US+lp_duration(LP_FOLLOW)<LP_FRAME_END_US);
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+ if(mode>=51&&mode<=55){fixed500_holdover_case(mode);return 0;}
+#endif
  if(mode==50){
   init(true);struct rc8_export m=source();m.scope.kind=RC8_SELECTED_BLE;
   m.scope.root=m.scope.parent=2;m.scope.root_boot=m.scope.parent_boot=44;
@@ -544,7 +584,7 @@ int main(int argc,char **argv){
  if(mode==8){
   assert(role.rx.trained&&role.rx.display_valid&&owner.listening);
   witness_enabled=true;r2_lora_shadow_publish();unsigned initial=witness_published;
-  assert(initial&&witness.lora&&published.choice==RC8_SELECT_LORA);
+  assert(initial&&witness.lora&&witness.lora_delay_ns==LP_FIXED_EVENT_DELAY_NS&&published.choice==RC8_SELECT_LORA);
   /* Normal RC has no GM observation feed. Even with a cached LoRa report
    * and witness, the first live BLE clock takes over immediately. */
   assert(!ble_return.qualified);

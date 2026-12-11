@@ -291,11 +291,11 @@ int main(int argc,char **argv){
   if(mode==55){
    witness_enabled=true;
    probe_calibrated(base+5000,now_us,123);report(now_us,true);r2_lora_shadow_publish();
-   assert(witness_map.lora&&witness_map.lora_delay_ns==base+5000);
+   assert(witness_map.lora&&witness_map.lora_delay_ns==(int32_t)(base+5000));
    struct r2_lora_view v;r2_lora_view(&v);assert(v.rtt_positive&&v.rtt_value_ns==5000&&v.rtt_base_count==2);
    char j[3072];assert(r2_lora_json(j,sizeof j,0)>0&&strstr(j,"\"rtt_base\":[2,51363400,1000,51368400,5000]"));
    probe_calibrated(base-328,now_us,124);report(now_us,true);r2_lora_shadow_publish();
-   r2_lora_view(&v);assert(!v.rtt_positive&&v.rtt_value_ns==1000&&witness_map.lora_delay_ns==base);
+   r2_lora_view(&v);assert(!v.rtt_positive&&v.rtt_value_ns==1000&&witness_map.lora_delay_ns==(int32_t)base);
   }
  }else assert(false);
  printf("PASS optional probe mode%d; GM/RC watch only, no normal timing authority\n",mode);return 0;

@@ -347,6 +347,16 @@ static void shadow_publish_locked(const struct r2_shadow_session_view *v){
 #endif
 }
 static uint64_t shadow_due;
+#ifdef R2_HT1
+/* Permit short interruptions between valid BLE witnesses. Raw shadow reads
+ * allow 800 ms for the GNSS association before the UI sees each record. */
+#define SHADOW_BLE_GAP_MS UINT64_C(3000)
+#define SHADOW_BLE_READ_GRACE_MS UINT64_C(1000)
+static bool shadow_ble_record_fresh(const struct rc_shadow_record *r){
+ return !r->map.local_hold||(r->edge.tick>=r->map.map.effective&&
+   r->edge.tick-r->map.map.effective<RC_SHADOW_HOLD_TICKS);
+}
+#endif
 static bool shadow_cache_startup(void){
  const struct r2_shadow_settle *s=&shadow_session.startup;
  uint32_t settling=r2_shadow_settle_ms(s);
@@ -557,9 +567,16 @@ void r2_ui_profile_flash(bool rc){unsigned key=ui_take();control_change();status
 /* Keep raw-record scratch out of the simultaneous raster/SPI stack chain. */
 static void __attribute__((noinline)) shadow_tick(const struct r2_ui_model *m,const struct r2_ui_status *s,uint64_t now,bool display_ok,
  uint32_t context,uint32_t hint,uint32_t control){
+#ifdef R2_HT1
+ bool ble_session=m->profile_rc&&shadow_session.active&&shadow_scope.valid&&shadow_scope.input!=RC_SHADOW_INPUT_LORA;
+#endif
 #ifdef R2_UI_CRITICAL
- if(shadow_session.active&&(ui_shadow_observer.context!=context||ui_shadow_observer.hint!=hint||
-    ui_shadow_observer.control!=control))r2_shadow_session_stop(&shadow_session,now);
+ if(shadow_session.active&&(ui_shadow_observer.context!=context||ui_shadow_observer.control!=control||
+    (ui_shadow_observer.hint!=hint
+#ifdef R2_HT1
+     &&!ble_session
+#endif
+    )))r2_shadow_session_stop(&shadow_session,now);
 #endif
  bool fresh=now>=m->sampled_ms&&now-m->sampled_ms<=2500;
  bool visible=shadow_page(m,s->page)&&!s->help&&s->ready&&shadow_page(m,s->drawn_page)&&display_ok&&fresh&&!m->profile_switching;
@@ -614,12 +631,19 @@ static void __attribute__((noinline)) shadow_tick(const struct r2_ui_model *m,co
    if(!r2_shadow_read(settle->cursor,&r,&st))break;
    if(r.edge.epoch!=settle->epoch){r2_shadow_session_stop(&shadow_session,now);settle->collecting=false;collecting=false;break;}
    bool usable=pps&&map_valid&&r.valid&&r.reason==RC_SHADOW_OK&&r.reference_seen&&r.reference_fix&&r.reference_pps;
+#ifdef R2_HT1
+   if(m->profile_rc)usable=usable&&shadow_ble_record_fresh(&r);
+#endif
    if(!r2_shadow_settle_observe(settle,&r,usable))continue;
    if(!shadow_cache_startup())return;
    if(r2_shadow_session_begin(&shadow_session,(uint64_t)r.arrival_us/1000,r.edge.tick,r.edge.epoch,r.sequence)){
     /* The last warmup PPS is the exact hardware start boundary. Every later
      * eligible edge is measured, irrespective of its error magnitude. */
      rc_shadow_population_set(&shadow_scope,&r.map);
+#ifdef R2_HT1
+     ble_session=m->profile_rc&&!r.map.lora;
+     if(ble_session)shadow_session.last_ble_ms=(uint64_t)r.arrival_us/1000;
+#endif
 #ifdef R2_UI_CRITICAL
      ui_shadow_observer.start_sequence=r.sequence;
      /* Private until the existing complete summary publication below. */
@@ -641,13 +665,43 @@ static void __attribute__((noinline)) shadow_tick(const struct r2_ui_model *m,co
       ||r.reference_hold
 #endif
      );
-    if(usable&&shadow_scope.valid&&!rc_shadow_population_same(&shadow_scope,&r.map)){
+#ifdef R2_HT1
+   /* The projected BLE map can outlive the fresh RF stream. Exclude those
+    * edges, and any temporary LoRa fallback, from the BLE population. */
+   if(ble_session)usable=usable&&!r.map.lora&&shadow_ble_record_fresh(&r);
+#endif
+   if(usable&&shadow_scope.valid&&!rc_shadow_population_same(&shadow_scope,&r.map)){
     r2_shadow_session_stop(&shadow_session,now);break;
    }
-    if(usable&&!shadow_scope.valid)rc_shadow_population_set(&shadow_scope,&r.map);
+   if(usable&&!shadow_scope.valid)rc_shadow_population_set(&shadow_scope,&r.map);
+#ifdef R2_HT1
+   uint64_t at=(uint64_t)r.arrival_us/1000;
+   uint32_t samples=shadow_session.samples;
+   if(ble_session&&usable){
+    usable=r.arrival_us>=0&&at>=shadow_session.last_ble_ms;
+    if(usable&&at-shadow_session.last_ble_ms>SHADOW_BLE_GAP_MS){
+     r2_shadow_session_stop(&shadow_session,now);break;
+    }
+   }
+#endif
    r2_shadow_session_sample(&shadow_session,r.sequence,r.edge.tick,r.edge.epoch,usable,r.phase_ns);
+#ifdef R2_HT1
+   if(ble_session&&shadow_session.samples!=samples)shadow_session.last_ble_ms=at;
+#endif
   }
-  if(pps&&!map_valid)shadow_session.state=R2_SHADOW_WAIT_MAP;
+  if(shadow_session.active){
+#ifdef R2_HT1
+   if(ble_session&&now>=shadow_session.last_ble_ms&&now-shadow_session.last_ble_ms>SHADOW_BLE_GAP_MS+SHADOW_BLE_READ_GRACE_MS)
+    r2_shadow_session_stop(&shadow_session,now);
+   else if(ble_session){
+#ifdef R2_UI_CRITICAL
+    ui_shadow_observer.hint=hint;
+#endif
+    if((hint&R2_UI_HINT_KNOWN)&&!(hint&R2_UI_HINT_BLE_VALID))map_valid=false;
+   }
+#endif
+   if(shadow_session.active&&pps&&!map_valid)shadow_session.state=R2_SHADOW_WAIT_MAP;
+  }
  }
  if(refresh||previous!=shadow_session.state||arm){
   struct r2_shadow_session_view v;if(!shadow_view(&v))return;

@@ -21,6 +21,9 @@ struct r2_lora_hw_event {
  int8_t snr_quarter_db;
  bool packet_status_valid;
  uint8_t length,frame[R2_LORA_HW_BYTES];
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+ uint32_t rx_done_after_header_ticks; /* Optional second DIO1 edge in the PPS time domain. */
+#endif
 #if defined(R2_LORA_PASSIVE_FAST)||defined(R2_LORA_PASSIVE_SLOW)
  /* TX DIO TxDone -> TIMER4 CAPTURE1, independent of callback service.
   * Relative to FEM timer enable, not a precision UTC/capture timestamp. */

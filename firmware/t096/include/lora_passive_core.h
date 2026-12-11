@@ -111,6 +111,9 @@ struct lp_rx {
  int32_t display_rate_ppb,display_phase_ns,phase_offset_ns;
  uint32_t model_accepted;
  bool display_valid,display_acquiring;
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+ bool adaptive_hold_selected;
+#endif
 };
 void lp_rx_clear(struct lp_rx *);
 bool lp_age_admit(const struct lp_age *,uint64_t event_ns,uint64_t now_us,uint64_t *maximum_age_us);

@@ -1,5 +1,21 @@
 # T096 changelog
 
+## 0.15.415 — Fixed500 receive timing and HT1 Shadow PPS
+
+- T096 and HT1 Fixed500 RC share the guarded short-window holdover fit.
+  Capture an optional SX1262 RxDone edge as a second witness. HeaderValid
+  continues to supply the receive clock sample.
+- HT1 accepts a receiver-specific Fixed500 event delay. The signed delay
+  and uncorrected PPS phase remain available in diagnostics.
+- In HT1 RC, keep the current BLE Shadow PPS window through brief timing
+  gaps. Count stale projections and temporary LoRa samples as skipped.
+  Loss of qualified PPS, a stream or epoch change, or a longer gap ends
+  the window.
+- [December 11 Fixed500 observations](../../evidence/lora/2026-12-11-fixed500/README.md)
+  identify the installed builds and distinguish local PPS captures from
+  compiled-servo replay. The T096 adaptive fit and second edge still await
+  on-device testing.
+
 ## 0.15.410 — HT1 and mobile receiver updates
 
 - Add Heltec Mesh Node T1 board support, a 160 × 80 landscape display, UC6580

@@ -54,7 +54,10 @@ struct r2_shadow_session {
  /* Exact 96-bit sum: UINT32_MAX samples at the accepted +/-500ms limit.
   * Three limbs avoid target-specific 128-bit arithmetic and lost tails. */
  uint64_t squares_lo;
- uint64_t entered_ms,started_ms,elapsed_ms,start_tick,epoch;
+ /* Once HT1's BLE session starts, the entry time is only a monotonic guard.
+  * Keep the latest accepted witness there for the short RF-gap deadline. */
+ union {uint64_t entered_ms,last_ble_ms;};
+ uint64_t started_ms,elapsed_ms,start_tick,epoch;
  uint32_t session,samples,skipped,missing,max_ns,cursor;
  bool entered,active,settled;
  unsigned state;

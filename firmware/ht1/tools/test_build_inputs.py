@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 
 import unittest
+from unittest.mock import patch
 
 import build
 from ht1_inputs import BOUND_MODE, FIXTURE, FIXTURE_MODE, enrollment_mode
@@ -41,6 +42,16 @@ class BuildInputs(unittest.TestCase):
             enrollment_mode(build.device_config(self.local), FIXTURE, candidate, self.emitter)
         with self.assertRaises(ValueError):
             enrollment_mode(build.device_config(sentinel), FIXTURE, offline, self.emitter)
+
+    def test_fixed500_receive_delay_reaches_shared_builder(self):
+        args = ['build.py', '--deps', 'deps', '--out', 'artifacts/test', '--profile', 'RC',
+                '--fixed500-rx', '--fixed500-rx-event-delay-ns', '-123456789']
+        with patch('sys.argv', args), patch.object(build.subprocess, 'run') as run:
+            build.main()
+        command = run.call_args.args[0]
+        self.assertIn('--lora-fixed500-experiment', command)
+        option = command.index('--lora-fixed500-event-delay-ns')
+        self.assertEqual(command[option + 1], '-123456789')
 
 
 if __name__ == '__main__':

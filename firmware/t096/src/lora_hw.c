@@ -42,6 +42,8 @@
 #define DIAGNOSTIC_CUTOFF_US 450000u
 #define BUSY_MS 30u
 #define DMA_MS 10u
+#define SX1262_IRQ_RX_DONE 0x02u
+#define SX1262_IRQ_HEADER_VALID 0x10u
 BUILD_ASSERT(EVENT_TIMER_ID != 3 && EVENT_TIMER_ID != 4);
 BUILD_ASSERT(IS_ENABLED(CONFIG_SOC_NRF52840));
 BUILD_ASSERT(!IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME));
@@ -111,6 +113,9 @@ static bool reset_asserted(void) {
 #endif
 static atomic_t running, dma_inflight, result, fault, latched, phase,
     cutoff_expired, stop_serial, launch_aborted;
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+static atomic_t rx_done_armed;
+#endif
 static struct r2_lora_hw_diag counters;
 #define wd r2_diag_scratch.lora
 static int enable_fem(bool transmit, uint32_t budget, uint64_t latest_finish,
@@ -253,6 +258,10 @@ static void dio_irq(const struct device *dev, struct gpio_callback *cb,
 #ifdef R2_HT1
   /* A compare at the same time as DIO1 can already have reset the chip. */
   if (reset_asserted()) return;
+#endif
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+  /* The second edge reuses CC4. The header snapshot remains in edge. */
+  if (atomic_get(&rx_done_armed)) return;
 #endif
   if (atomic_cas(&latched, 2, 1))
     return; /* The cutoff ISR already captured this exact pending edge. */
@@ -778,6 +787,9 @@ static int arm_edge(uint32_t gen, uint8_t new_phase) {
   else {
     generation = gen;
     atomic_clear(&latched);
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+    atomic_clear(&rx_done_armed);
+#endif
     if (new_phase == 4)
       wd.command_committed = 0;
     atomic_set(&phase, new_phase);
@@ -1151,6 +1163,17 @@ static bool physical_edge(struct r2_lora_hw_edge *out,bool receive) {
 }
 bool r2_lora_hw_tx_edge(struct r2_lora_hw_edge *out){return physical_edge(out,false);}
 bool r2_lora_hw_rx_edge(struct r2_lora_hw_edge *out){return physical_edge(out,true);}
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+/* Rearm while DIO1 is still high, then clear only HeaderValid. If RxDone
+ * races this command, DIO1 can stay high and the second edge is absent. */
+static int observe_rx_done(void) {
+  if (!edge.tick || r2_capture_lora_arm(false))
+    return 0;
+  atomic_set(&rx_done_armed, 1);
+  const uint8_t header_irq[] = {0, SX1262_IRQ_HEADER_VALID};
+  return command(0x02, header_irq, sizeof(header_irq));
+}
+#endif
 int r2_lora_hw_take(struct r2_lora_hw_event *out) {
   if (atomic_get(&fault))
     return atomic_get(&fault);
@@ -1174,6 +1197,11 @@ int r2_lora_hw_take(struct r2_lora_hw_event *out) {
   if (!rc && !status_ok(dma_rx[1]))
     rc = -EIO;
   uint8_t state = (uint8_t)atomic_get(&phase);
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+  bool observing_done = atomic_get(&rx_done_armed) != 0;
+#else
+  const bool observing_done = false;
+#endif
   if (!rc) {
     *out = (struct r2_lora_hw_event){.tick = edge.tick,
                                      .capture_epoch = edge.epoch,
@@ -1194,10 +1222,9 @@ int r2_lora_hw_take(struct r2_lora_hw_event *out) {
 #endif
       out->kind = R2_LORA_HW_TX_DONE;
       count(&counters.tx_done);
-    } else if (state == 2 && flags == 0x10) {
-      /* Do not clear the early IRQ or read/reuse FIFO. HeaderValid is only
-       * provisional until this same single-RX operation proves CRC/RxDone.
-       * A false/foreign header cannot hold the low-priority owner forever. */
+    } else if (state == 2 && (flags == SX1262_IRQ_HEADER_VALID || (observing_done && !flags))) {
+      /* HeaderValid stays provisional until this receive operation proves
+       * CRC/RxDone. A false header has the original bounded wait. */
       struct r2_capture current;
       if (edge.tick && r2_capture_now(&current) && current.epoch==edge.epoch &&
           current.tick>=edge.tick &&
@@ -1207,14 +1234,21 @@ int r2_lora_hw_take(struct r2_lora_hw_event *out) {
 #else
           DIAGNOSTIC_CUTOFF_US
 #endif
-          *R2_CAPTURE_HZ/1000000u) return 0;
-      const uint8_t standby[]={0};
-      rc=command(0x80,standby,sizeof standby);
-      if(!rc){count(&counters.crc_bad);rc=-EBADMSG;}
+          *R2_CAPTURE_HZ/1000000u) {
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+        rc = observing_done ? 0 : observe_rx_done();
+#endif
+        if (!rc) return 0;
+      } else {
+        const uint8_t standby[]={0};
+        rc=command(0x80,standby,sizeof standby);
+        if(!rc){count(&counters.crc_bad);rc=-EBADMSG;}
+      }
     } else if (state == 2 && (
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
 #ifdef R2_LORA_FIXED500_EXPERIMENT
-                flags==0x12
+                (flags==(SX1262_IRQ_HEADER_VALID|SX1262_IRQ_RX_DONE) ||
+                 (observing_done && flags==SX1262_IRQ_RX_DONE))
 #else
                 (passive_phy==R2_LORA_DTS?flags==2:flags==0x12)
 #endif
@@ -1222,6 +1256,12 @@ int r2_lora_hw_take(struct r2_lora_hw_event *out) {
                 flags==0x12
 #endif
                 )) {
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+      struct r2_capture done;
+      if (observing_done && r2_capture_lora(&done) && done.epoch == edge.epoch &&
+          done.tick > edge.tick && done.tick - edge.tick < R2_CAPTURE_HZ)
+        out->rx_done_after_header_ticks = (uint32_t)(done.tick - edge.tick);
+#endif
       rc = command(0x13, dummy, sizeof(dummy));
       if (!rc && !status_ok(dma_rx[1]))
         rc = -EIO;

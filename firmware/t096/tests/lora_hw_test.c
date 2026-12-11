@@ -79,6 +79,9 @@ static bool stop_after_token,phase_after_token,stop_at_finish_reject;
 #endif
 static unsigned stale_boundary;static bool stale_failure_ready,stop_before_terminal,stop_after_arm,fault_after_arm;
 static int pins[64],irq_flags,packet_length=80,busy_high,suppress_dma,alloc_fail,stop_at_attach,stop_at_spi;
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+static bool done_before_header_clear;
+#endif
 static uint8_t packet_rssi=162,packet_snr=246,irq_status_byte=0x22;static int irq_transport_error;
 static unsigned submissions,attach_count,detach_count;static bool route,watchdog_at_attach,missing_start,capture_seen;
 static int attach_error,arm_error;static bool busy_before_start_arm;
@@ -291,7 +294,11 @@ static int spi_transceive_cb(const struct device *d,const struct spi_config *c,c
  case 0x13:b[1]=0x22;b[2]=packet_length;b[3]=0;break;
  case 0x14:assert(n==5);b[1]=0x22;b[2]=packet_rssi;b[3]=packet_snr;b[4]=164;break;
  case 0x1e:b[2]=0x22;memcpy(b+3,payload,n-3);break;
- case 0x02:irq_flags=0;if(!stuck_dio)pins[lora_dio1]=0;break;
+ case 0x02:
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+  if(a[1]==0&&a[2]==0x10&&done_before_header_clear)irq_flags|=2;
+#endif
+  irq_flags&=~((a[1]<<8)|a[2]);if(!stuck_dio&&!irq_flags)pins[lora_dio1]=0;break;
  case 0x82:
   assert(a[1]==0&&a[2]==0&&a[3]==0&&regs[0x08ac]==0x96);
 #ifdef R2_HT1
@@ -409,6 +416,43 @@ static void inject(int flags){
  irq_flags=flags;capture_seen=true;if(atomic_get(&phase)!=2)pins[12]=0;dio_irq(&device,&dio_callback,BIT(lora_dio1));
 }
 static void closed(void){struct r2_lora_hw_ack ack;r2_lora_hw_stop_poll(&ack);assert(ack.dma_retired&&ack.radio_quiescent&&ack.fem_off&&ack.capture_released);}
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+static void fixed500_rx_done_case(int mode)
+{
+ assert(!r2_lora_hw_start(4,false));
+ assert(!r2_lora_hw_passive_configure(R2_LORA_FHSS,50));
+ assert(!r2_lora_hw_rx_rearm());
+ packet_length=24;
+ physical_tick=mock_us*16;
+ const uint64_t header=physical_tick;
+ struct r2_lora_hw_event event;
+ inject(mode==510?0x12:0x10);
+ if(mode!=510){
+  done_before_header_clear=mode==507;
+  arm_error=mode==509?-EIO:0;
+  assert(!r2_lora_hw_take(&event));
+  assert(edge.tick==header&&atomic_get(&rx_done_armed)==(mode!=509));
+  if(mode!=507&&mode!=509){
+   assert(!pins[lora_dio1]&&!r2_lora_hw_take(&event));
+   mock_us+=160000;
+   physical_tick=mock_us*16;
+   pins[lora_dio1]=1;
+   irq_flags=mode==508?0x42:2;
+   capture_seen=true;
+   dio_irq(&device,&dio_callback,BIT(lora_dio1));
+  }
+  if(mode==509){irq_flags=0x12;arm_error=0;}
+ }
+ if(mode==508){
+  assert(!r2_lora_hw_take(&event)&&counters.crc_bad==1&&!counters.rx_done);
+ }else{
+  assert(r2_lora_hw_take(&event)==1&&event.kind==R2_LORA_HW_RX_DONE&&event.tick==header);
+  assert(event.rx_done_after_header_ticks==(mode==506?2560000u:0u)&&!counters.overflow);
+ }
+ r2_lora_hw_stop_begin(mock_us+200000);
+ closed();
+}
+#endif
 #ifdef R2_HT1
 static void ht1_radio_case(int mode)
 {
@@ -467,6 +511,9 @@ static void ht1_radio_case(int mode)
 #endif
 int main(int argc,char **argv){
  assert(argc==2);int mode=atoi(argv[1]);for(unsigned i=0;i<R2_LORA_HW_BYTES;i++)payload[i]=(uint8_t)(i+11);
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+ if(mode>=506&&mode<=510){fixed500_rx_done_case(mode);return 0;}
+#endif
 #ifdef R2_HT1
  ht1_radio_case(mode);
  return 0;

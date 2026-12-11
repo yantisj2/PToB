@@ -11,7 +11,7 @@
 struct r2_shadow_settle {
  uint64_t boundary,epoch,first,last,root,root_boot,parent,parent_boot;
  uint32_t cursor,root_epoch,parent_epoch,train,seen,skipped,missing,resets;
- bool collecting,tracking,lora;uint8_t input;uint32_t lora_delay_ns;
+ bool collecting,tracking,lora;uint8_t input;int32_t lora_delay_ns;
 };
 static inline void r2_shadow_settle_add(uint32_t *n,uint32_t add){*n=add>UINT32_MAX-*n?UINT32_MAX:*n+add;}
 static inline void r2_shadow_settle_reset(struct r2_shadow_settle *s){

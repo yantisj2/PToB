@@ -267,7 +267,7 @@ static void __attribute__((noinline)) shadow_reply(const struct r2_request *r,ui
       SQ(R2_J_BOOL,"reference_hold",reference_hold),
 #endif
       SQ(R2_J_U32,"reference_reason",reference_reason),SQ(R2_J_I64,"rmc_utc_us",rmc_utc_us),SQ(R2_J_I64,"rmc_at_us",rmc_at_us),
-      SX(R2_J_I32,"applied_phase_correction_ns",correction),SX(R2_J_STRING,"input",input),SQ(R2_J_U32,"applied_lora_delay_ns",map.lora_delay_ns)
+      SX(R2_J_I32,"applied_phase_correction_ns",correction),SX(R2_J_STRING,"input",input),SQ(R2_J_I32,"applied_lora_delay_ns",map.lora_delay_ns)
     };
 #undef SQ
 #undef SS
@@ -279,6 +279,7 @@ static void __attribute__((noinline)) shadow_reply(const struct r2_request *r,ui
     r2_json_format(&j,",\"uncorrected_phase_ns\":");
     int64_t raw_phase=q.phase_ns-(q.map.lora?(int64_t)q.map.lora_delay_ns:0);
     if(raw_phase< -INT64_C(500000000))raw_phase+=INT64_C(1000000000);
+    else if(raw_phase>=INT64_C(500000000))raw_phase-=INT64_C(1000000000);
     if(q.valid)r2_json_format(&j,"%lld",(long long)raw_phase);else r2_json_format(&j,"null");
     r2_json_format(&j,",\"absolute_error_ns\":null}");int n=r2_json_result(&j);
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;

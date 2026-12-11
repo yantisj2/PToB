@@ -35,9 +35,11 @@ sources+=['include/time_zone_config.h','include/time_zone_selector.h','protocol/
  'data/time_zone_data.h','legacy_ui/draw.inc','legacy_ui/legacy.h']
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
 before={name:sha(A/name)for name in sources};steps=[]
-for label,fixture in [('state','ui_critical_state_test.c'),('pipeline','ui_critical_pipeline_test.c'),('shadow','ui_shadow_summary_test.c')]:
+for label,fixture in [('state','ui_critical_state_test.c'),('pipeline','ui_critical_pipeline_test.c'),
+                      ('shadow','ui_shadow_summary_test.c'),('ht1-shadow','ui_shadow_summary_test.c')]:
  binary=O/label
- command=flags+[str(A/'tests'/fixture),*[str(A/'src'/s)for s in ('ui_render.c','precision.c','bounded_json.c','time_zone_database.c')],'-o',str(binary)]
+ target_flags=['-DR2_HT1=1'] if label=='ht1-shadow' else []
+ command=flags+target_flags+[str(A/'tests'/fixture),*[str(A/'src'/s)for s in ('ui_render.c','precision.c','bounded_json.c','time_zone_database.c')],'-o',str(binary)]
  for phase,cmd in [('compile',command),('run',[str(binary)])]:
   (O/(label+'-'+phase+'-command.json')).write_text(json.dumps(cmd,indent=2)+'\n')
   try:result=subprocess.run(cmd,capture_output=True,text=True,timeout=60)

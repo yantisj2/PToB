@@ -8,7 +8,8 @@ editions. [RC8](../../protocol/rc8/README.md) is a separate historical protocol,
 not a compatible decoder. Implementation, installed configuration and measured
 acceptance are separate. Use the [build guide](build.md), [soak
 procedure](lora-soak.md) and [changelog](../../firmware/t096/CHANGELOG.md) for
-those scopes.
+those scopes. The [December 11 Fixed500 results](../../evidence/lora/2026-12-11-fixed500/README.md)
+record HT1 and T096 receive phase, radio-edge calibration and holdover replay.
 
 ## Goals and authority
 
@@ -419,6 +420,20 @@ Reason0 is admitted,2 context replaced,3 authenticated withdrawal,
 4 counter discontinuity,5 stopped and7 fault. Cached description and observer availability
 are independent. Preserve missing predictions, clipped errors and all physical
 intervals when assessing the complete population.
+
+Fixed500 RC builds on T096 and HT1 share the receive holdover selector.
+After training, it can use a four-pair phase and rate fit when two earlier
+one-step predictions agree. It retains the longer fit through missing pairs,
+outliers or inconsistent rates. `lora-diag.adaptive_hold_selected` identifies
+when the short fit supplies the delivered map. Both fits use authenticated
+LoRa observations and the original phase slew and expiry.
+
+`lora-diag.sync_rx_done_ticks` reports a second hardware edge for the same
+authenticated SYNC pair, measured from HeaderValid in the 16 MHz PPS capture
+domain. Zero indicates no second edge. `sync_signal` gives validity, RSSI in
+half-dBm and SNR in quarter-dB for the same SYNC. HeaderValid supplies the
+time sample. Local PPS can compare the two indicators and the delivered
+clock independently.
 
 Fixed500 accepts a fresh authenticated delivered BLE clock independently of the
 strict200ns PLL badge. Existing1us acquisition quality, delivered RMS below1us,

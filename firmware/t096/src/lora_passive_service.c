@@ -279,6 +279,15 @@ static struct lp_audit audits[1];static uint8_t audit_kind;
 static struct lp_audit audits[4];
 #define AUDIT_INDEX(kind) ((kind)-1)
 #endif
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+struct lp_sync_witness {
+ uint32_t done_ticks;
+ int16_t rssi_half_dbm;
+ int8_t snr_quarter_db;
+ bool signal_valid;
+};
+static struct lp_sync_witness pending_sync_witness,last_sync_witness;
+#endif
 struct lp_diagnostics {
  uint64_t emitter,boot;uint32_t stream,source_epoch,seed;
  uint64_t last_tick,last_ns,epoch,last_us,physical_until,meta_until,root_boot;
@@ -295,6 +304,10 @@ struct lp_diagnostics {
  uint32_t hold_short_guard,hold_long_guard;bool hold_selected;
  uint64_t model_tick,model_ns;int32_t model_phase;
  uint32_t raw_rms;uint8_t raw_samples;
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+ struct lp_sync_witness sync_witness;
+ bool adaptive_hold_selected;
+#endif
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
  uint64_t watch_tick,watch_ns,watch_us,watch_epoch;
  uint32_t watch_observed,watch_total_n,watch_total_rms,watch_max,watch_over1us;
@@ -1013,6 +1026,10 @@ static void __attribute__((noinline)) report(uint64_t now){
   d->hold_short_guard=r->hold_short_guard;d->hold_long_guard=r->hold_long_guard;d->hold_selected=r->trained&&r->hold_selected;}
  if(!transmitter){d->model_tick=role.rx.display_tick;d->model_ns=role.rx.display_ns;d->model_phase=role.rx.display_phase_ns;
  d->raw_rms=role.rx.rms_ns;d->raw_samples=role.rx.fit_count;
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+ d->sync_witness=role.rx.have_pair?last_sync_witness:(struct lp_sync_witness){0};
+ d->adaptive_hold_selected=role.rx.trained&&role.rx.adaptive_hold_selected;
+#endif
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
  d->watch_tick=role.watch.rx.last_tick;d->watch_ns=role.watch.rx.last_tx_ns;d->watch_us=role.watch.rx.last_us;d->watch_epoch=role.watch.rx.last_epoch;
  d->watch_observed=role.watch.rx.accepted;d->watch_total_n=role.watch.total_predictions;d->watch_total_rms=watch_total_rms;
@@ -1158,6 +1175,9 @@ void __attribute__((noinline)) r2_lora_shadow_publish(void){
  const struct lp_diagnostics *d=&diagnostics;
  bool valid=!(atomic_get(&flags)&(NORMAL|GM_TIME_BLOCKED))&&published.active&&published.requested&&published.choice==RC8_SELECT_LORA&&!published.fault&&d->trained&&d->epoch==at.epoch&&now<d->physical_until&&d->last_ns<=INT64_MAX;
  if(valid){m=(struct rc_shadow_map){.normal=true,.lora=true,.normal_map={.delivery=d->model_tick,.anchor=(int64_t)d->model_ns,.rate=d->rate,.valid=true},
+#ifdef R2_LORA_FIXED500_EXPERIMENT
+  .lora_delay_ns=LP_FIXED_EVENT_DELAY_NS,
+#endif
   .map={.effective=d->model_tick,.generation=d->accepted,.phase_ns=d->model_phase},.lo=at.tick,.epoch=at.epoch,.parent=d->emitter,.parent_boot=d->boot,
   .root=d->emitter,.root_boot=d->root_boot,.root_epoch=d->source_epoch,.accepted=d->accepted,.issued=d->last_ns};until=d->physical_until;}
  k_spin_unlock(&lock,key);
@@ -1736,6 +1756,10 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
   (void)lp_receiver_watch_sync(&role.watch,p.cursor,h->tick,h->capture_epoch,event,now);
 #endif
   if(lp_rx_sync(r,p.cursor,h->tick,h->capture_epoch,event,now)){
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+   pending_sync_witness=(struct lp_sync_witness){h->rx_done_after_header_ticks,h->rssi_half_dbm,
+     h->snr_quarter_db,h->packet_status_valid};
+#endif
    owner.listening=false;return tune(precision_phy(p.cursor),lp_channel(r->order,p.cursor+1),true);
   }
  }else if(p.kind==LP_FOLLOW){
@@ -1749,6 +1773,9 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
   uint64_t predicted=0;
   bool prediction=r->pending&&lp_rx_estimate(r,r->pending_tick,h->capture_epoch,r->pending_us,&predicted);
   bool accepted=lp_rx_follow(r,&p,NULL,h->capture_epoch,now);
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+  if(accepted)last_sync_witness=pending_sync_witness;
+#endif
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
   bool observed=lp_receiver_watch_follow(&role.watch,&p,h->capture_epoch,now,prediction,predicted);
   if(observed){
@@ -2356,6 +2383,11 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #undef TA
  const void *bases[]={&d,&v,&x,events,sync_stats,reads,&timing};struct r2_json j;r2_json_init(&j,out,capacity);
  r2_json_text(&j,"{");r2_json_fields(&j,first,sizeof first/sizeof first[0],bases,7);
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+ r2_json_format(&j,",\"sync_rx_done_ticks\":%u,\"sync_signal\":[%s,%d,%d],\"adaptive_hold_selected\":%s",
+  d.sync_witness.done_ticks,r2_json_bool(d.sync_witness.signal_valid),d.sync_witness.rssi_half_dbm,
+  d.sync_witness.snr_quarter_db,r2_json_bool(d.adaptive_hold_selected));
+#endif
  r2_json_format(&j,
   ",\"hold_selected\":%s,\"hold_rates\":[%d,%d,%d,%u,%d,%u],\"hold_model\":[%llu,%llu,%d,%d],\"pair_prediction\":[%s,%d,%s],\"discovery_us\":%llu,"
   RX_WATCH_JSON "\"accepted\":%u,\"rejected\":%u,\"missing\":%u,",

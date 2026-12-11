@@ -7,8 +7,23 @@ static void record_filter(struct rc_shadow_record *);
 #include "ui_critical_state_test.c"
 #undef main
 static unsigned population_change;
+#ifdef R2_HT1
+static uint32_t gap_first,gap_last;
+static bool pps_lost;
+static uint32_t shadow_hint;
+#endif
 static void record_filter(struct rc_shadow_record *r){
  r->map.normal=true;
+#ifdef R2_HT1
+ r->map.local_hold=true;
+ r->map.map.effective=r->edge.tick-1;
+ if(r->sequence>=gap_first&&r->sequence<=gap_last){
+  r->map.map.effective=r->edge.tick-RC_SHADOW_HOLD_TICKS;
+  r->phase_ns=100000;
+  if(r->sequence==gap_first+1){r->map.local_hold=false;r->map.lora=true;}
+ }
+ if(r->sequence>=30)r->map.train=population_change;
+#else
  if(r->sequence%11==0)r->phase_ns=500000000;
  if(r->sequence%17==0){r->valid=false;r->reason=RC_SHADOW_EXPIRED;}
  if(r->sequence%19==0)r->reference_fix=false;
@@ -19,6 +34,7 @@ static void record_filter(struct rc_shadow_record *r){
   case 3:r->map.local_hold=true;break;case 4:r->map.lora_delay_ns=123456789;break;
   case 5:r->map.lora=true;break;
  }
+#endif
 }
 static void begin(void){
  reset();atomic_set(&ui_critical_dirty,0);priority=9;atomic_set(&ui_worker_phase,UI_UNSAFE);
@@ -30,13 +46,43 @@ static void tick(uint64_t now){
  fake_now=now;model.sampled_ms=now;model.ble_valid_until_us=(now+1000)*1000;
  model.clock.pps_present=model.clock.fix_active=true;model.clock.pps_age_us=(int64_t)(now%1000)*1000;
  struct r2_ui_status s=status;
+#ifdef R2_HT1
+ model.profile_rc=true;model.clock.pps_present=!pps_lost;
+ shadow_tick(&model,&s,now,true,1,shadow_hint,7);
+#else
  shadow_tick(&model,&s,now,true,1,0,7);
+#endif
  /* Calls have no writable clock/model alias or discipline/export feedback. */
  assert(model.sampled_ms==now&&model.ble_valid_until_us==(now+1000)*1000);
  assert(ui_shadow_observer.published.session==status.shadow.session);
  assert(ui_shadow_observer.published.samples==status.shadow.samples);
 }
 int main(void){
+#ifdef R2_HT1
+ begin();gap_first=16;gap_last=17;shadow_hint=R2_UI_HINT_KNOWN|R2_UI_HINT_BLE_VALID;
+ for(uint64_t now=1000;now<=16000;now+=250)tick(now);
+ assert(shadow_session.active&&status.shadow.session==1);
+ uint32_t samples=status.shadow.samples;
+ shadow_hint=16|R2_UI_HINT_KNOWN;
+ for(uint64_t now=16250;now<=17750;now+=250)tick(now);
+ assert(shadow_session.active&&status.shadow.state==R2_SHADOW_WAIT_MAP&&status.shadow.samples==samples);
+ shadow_hint=32|R2_UI_HINT_KNOWN|R2_UI_HINT_BLE_VALID;
+ for(uint64_t now=18000;now<=20000;now+=250)tick(now);
+ assert(shadow_session.active&&status.shadow.session==1&&status.shadow.skipped==2);
+ assert(status.shadow.samples==samples+2&&status.shadow.rms_ns==37&&status.shadow.max_ns==37);
+ pps_lost=true;tick(20250);
+ assert(!shadow_session.active);
+ tick(21250);
+ assert(!shadow_session.active&&status.shadow.state==R2_SHADOW_WAIT_PPS);
+ pps_lost=false;
+ begin();gap_last=24;
+ for(uint64_t now=1000;now<=20000;now+=250)tick(now);
+ assert(!shadow_session.active&&status.shadow.session==1);
+ begin();gap_first=gap_last=0;population_change=2;
+ for(uint64_t now=1000;now<=31000;now+=250)tick(now);
+ assert(!shadow_session.active&&status.shadow.session==1);
+ puts("PASS HT1 keeps one BLE session through short gaps, skips stale and LoRa samples, and stops on PPS loss, sustained RF loss or train change");
+#else
  state_main();begin();population_change=0;
  for(uint64_t now=1000;now<=29000;now+=250)tick(now);
  assert(shadow_session.active&&status.shadow.valid&&status.shadow.samples);
@@ -70,4 +116,5 @@ int main(void){
   assert(restarted&&shadow_session.session==2&&shadow_session.start_tick>=UINT64_C(30)*16000000);
  }
  puts("PASS actual UI warmup/cursor/publication, exact independently reconstructed mean/RMS/tails/exclusions and5 isolated source-population turnovers");
+#endif
 }

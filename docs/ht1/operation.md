@@ -30,6 +30,12 @@ stream remains continuous. The GNSS field reports the fix independently. A
 missing edge, capture restart, or phase step withdraws hold. BLE and LoRa can
 supply the display while local GNSS acquires.
 
+In RC mode, a running BLE Shadow PPS window can span up to three seconds
+between eligible PPS samples when the same authenticated timing stream resumes.
+The window skips stale BLE projections and temporary LoRa fallback samples.
+Loss of qualified PPS, a capture epoch or timing stream change, or a longer
+BLE gap ends the window. The next window starts after its normal settle period.
+
 During BLE acquisition, the clock can show the authenticated time zone and amber
 `COARSE` time from an authenticated GM JOIN or a fresh relay original. The dial
 and PLL continue to show acquisition state.
