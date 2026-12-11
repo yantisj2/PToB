@@ -1,0 +1,170 @@
+# Build and preview HT1
+
+Copyright (c) 2026 Jonathan Yantis. MIT.
+
+Use the [T096 pinned dependencies](../t096/build.md#prerequisites-and-dependencies).
+Build both boot profiles with fresh output directories under ignored
+`artifacts/`. The shared builder applies the normal firmware retention and
+native inspection. Each build contains an ELF, application BIN and receipt
+for offline inspection. The synthetic build refuses runtime identity and uses
+an isolated fixture registry. Both synthetic and device-bound review builds
+carry the `DEVELOPMENT_NOT_FLASHABLE` status. Build a device-bound candidate for
+hardware review from a clean source snapshot. An image built from a dirty tree
+exposes diagnostic USB, but its source-integrity gate prevents display, GNSS
+and radio startup.
+
+```sh
+artifacts/deps/venv/bin/python firmware/ht1/tools/build.py \
+  --deps artifacts/deps --profile GM --out artifacts/ht1-dev-gm
+artifacts/deps/venv/bin/python firmware/ht1/tools/build.py \
+  --deps artifacts/deps --profile RC --out artifacts/ht1-dev-rc
+```
+
+The preview uses Clang with ASan/UBSan and FFmpeg with `drawtext`. On macOS it
+has been checked with Homebrew LLVM. Set `CC` to the Clang path if needed.
+
+```sh
+python3 firmware/ht1/tools/preview.py --out artifacts/ht1-preview
+```
+
+The preview tool runs the firmware renderer against synthetic clock, radio,
+role and menu states. It also checks PPS tile/full-frame pixel parity and that
+the moved saver tiles write only their reserved rectangle. It emits native
+160×80 PNGs plus enlarged watch, timing and controls boards. Add `--sample-map`
+to include the fictional minimap.
+
+## Build a local minimap
+
+Use the [HT1 minimap guide](minimap.md) to generate a private site asset or
+render the fictional README example. Add `--minimap` when building with a
+site asset.
+
+## Offline build input checks
+
+Run the exact-device input checks and the shared production radio-owner tests offline:
+
+```sh
+python3 -B firmware/ht1/tools/test_build_inputs.py
+python3 -B firmware/t096/tools/lora_hw_tests.py --out artifacts/ht1-radio-check
+```
+
+## Board basis
+
+The T096 is the closest existing PToB target because Heltec specifies the same
+nRF52840, UC6580 and SX1262. Heltec specifies an L1-tuned stock antenna. The
+receiver and board circuitry support L1/L5, but effective stock L5 reception
+is unavailable. The vendor specifies 21 ± 1 dBm for this board.
+[Heltec product and antenna FAQ](https://heltec.org/project/mesh-node-t1)
+
+| Function | HT1 wiring used in this build |
+| --- | --- |
+| GNSS | P0.04 active-low enable, P0.26 active-low reset, P0.07 TX/P0.08 RX at the MCU, P1.09 PPS |
+| White PPS LED | P0.16 active-low |
+| ST7735 | P0.12 CS, P0.22 D/C, P0.20 reset, P1.00 SCK, P0.24 MOSI, P0.13 active-low panel power, P0.15 active-low PWM backlight |
+| Front controls | P1.10 and P0.14 |
+| SX1262 | P1.11 CS, P0.02 reset, P0.29 BUSY, P0.31 DIO1, P1.13 SCK/P1.14 MOSI/P0.03 MISO. DIO2 owns RF switching. DIO3 supplies the 1.8 V TCXO. |
+
+Pin and display-mode provenance comes from
+[Heltec's schematic](https://resource.heltec.cn/download/Mesh_Node_T1/schematic/Mesh_Node_T1_V1.0.pdf),
+[Heltec's Mesh Node T1 board definition](https://github.com/HelTecAutomation/Heltec_nRF52/blob/main/variants/HT-mesh-node-t1/variant.h)
+and the [Meshtastic T1 board definition](https://github.com/meshtastic/firmware/blob/develop/variants/nrf52840/heltec_mesh_node_t1/variant.h).
+The offline link starts at 0x26000, as in the
+[vendor S140 v6 linker script](https://github.com/HelTecAutomation/Heltec_nRF52/blob/main/cores/nRF5/linker/nrf52840_s140_v6.ld).
+The shared RAM-only build retains its smaller application envelope. Confirm
+the installed bootloader and protected regions against the delivered unit.
+
+The PPS edge remains an nRF GPIOTE/PPI input to the shared capture timer.
+HT1 checks the UC6580 at 115200 baud after startup. It preserves the receiver's
+enabled L1 constellations, ensures GPS L1 is enabled and disables other bands
+for the stock antenna. It checks 1 Hz navigation and GGA/RMC/GSA output and
+enables a 1 Hz rising-edge time pulse after positioning. PPS compensation is
+retained. The UC6580 restarts only if
+its constellation mask needs correction. Each setting gets one bounded
+readback and no persistent save. The USB `clock` response reports
+`gnss_setup` as the current step, verified bit mask, and unverified bit mask.
+Bits 0–5 cover constellation mask, navigation rate, GGA, RMC, PPS and GSA.
+`gnss_receiver` gives the constellation mask and PPS flags confirmed by those
+checks. In RC, the identity-bound USB command `gnss` passively samples the
+original GGA, RMC, GSA and GSV sentences. Add `GGA`, `RMC`, `GSA` or `GSV` to
+sample one kind. Each reply returns at most one full NMEA sentence with its
+receiver UART arrival time from boot in milliseconds. The host verifies its
+checksum. The sampler issues no receiver commands and exports location only
+on this local, explicitly requested USB path.
+The `gsv` array gives the age of the strongest recent GSV sample in whole
+seconds (`-1` when absent), the satellites reported for the constellation/signal group with the
+strongest recent reception, and its peak C/N₀ in dB-Hz (`0` when unavailable).
+GSV reception diagnostics never qualify the clock.
+A void RMC withdraws UTC while the last valid GGA and physical PPS keep their
+independent freshness limits during initial acquisition. After qualification,
+a continuous positioned PPS can retain the existing GM UTC mapping and
+Shadow PPS measurement during a navigation outage. Missing pulses, changed
+capture epochs, hardware faults and inconsistent phase withdraw the retained
+timing. `pps_hold` reports that state. [Unicore UFirebird II protocol](https://en.unicorecomm.com/uploads/file/UFirebirdII%20Series%20Protocol%20Specification_EN_R1.4.pdf)
+
+LoRa timing still uses BUSY and DIO1 physical captures. HT1 uses its own
+SX1262 reset line for the independent TX timeout, since it has DIO2 RF
+switching in place of the T096 external FEM controls. A TX completion stops
+the cutoff timer and captures elapsed time in hardware. An expired cutoff
+asserts SX1262 reset without waiting for the worker. The owner checks the
+physical reset pin while GPIOTE drives it. The host tests cover RX, delayed
+TX completion, cutoff, a coincident completion, and initialization failure
+after GPIOTE has claimed reset. Confirm actual RX/TX behavior and any
+path-specific timing bias on the delivered board before relying on it as a
+reference.
+
+<a id="first-device-bound-review"></a>
+
+## Device-bound review
+
+Identify the exact unit and verify its factory ID, board revision,
+region, bootloader, protected regions and available stock recovery. A USB port,
+advertised BLE address or alias alone is insufficient. The pinned Zephyr
+nRF52840 hwinfo driver returns FICR `DEVICEID[1]` then `DEVICEID[0]`, each as
+four big-endian bytes. For example, synthetic words `0x01234567` in `DEVICEID[0]`
+and `0x89abcdef` in `DEVICEID[1]` yield `89abcdef01234567` as the build input.
+
+After exact identity is verified, build a device-bound review image with the
+local deployment registry, local trust enrollment and the deployment's existing
+LoRa transmitter ID. The builder adds HT1-1 to the registry copy in its
+artifact bundle and rejects alias or factory collisions. Trust comes from the
+enrollment file, and mesh selection is still discovered and authenticated at
+runtime. This command performs a native build and inspection only.
+
+```sh
+artifacts/deps/venv/bin/python firmware/ht1/tools/build.py \
+  --deps artifacts/deps --profile RC --out artifacts/ht1-1-rc-review \
+  --factory-id "$ht1_verified_id" --registry artifacts/local/registry.json \
+  --enrollment artifacts/local/enrollment.json \
+  --lora-transmitter-factory "$existing_lora_transmitter_id"
+```
+
+Use `--profile GM` with a fresh output path to review GM boot. The first
+installation still requires exact-device authorization, a verified recovery
+image, reviewed app-only bounds and actual post-write application and protected
+region readback. For a deployment already sending Fixed500, add `--fixed500-rx`
+to the RC build to match its receive schedule at 922.4 MHz. `--prefer-rc1`
+prefers an eligible one-hop relay within ordinary local discovery in RC.
+Start in RC with LoRa RX to check the panel and inputs, local
+PPS, fresh authenticated BLE timing, shadow PPS and LoRa RX. Exercise GM
+qualification and role transitions after those checks. Test manual LoRa TX
+as separately scoped RF work. Independent timing comparison is required for
+precision qualification.
+
+## Exact-device USB controls
+
+On macOS, use the device-bound build that matches the installed application.
+The control tool binds commands to the factory ID, source, revision and boot
+session. `enter-dfu` drains the active owners under the original firmware
+deadline and waits for the matching boot drive. `leave-dfu` issues USB eject
+and requires the expected application to answer afterward.
+The stock Heltec 0.9.0 bootloader tested on HT1-1 remounts after an eject.
+For that bootloader, the exact-device maintenance procedure can return to
+service by reapplying the already verified application-only UF2 after its
+readback. The USB control tool itself performs no flash writes.
+
+```sh
+python3 -B firmware/ht1/tools/control.py status --build "$installed_build"
+python3 -B firmware/ht1/tools/control.py gm --build "$installed_build"
+python3 -B firmware/ht1/tools/control.py enter-dfu --build "$installed_build"
+python3 -B firmware/ht1/tools/control.py leave-dfu --build "$installed_build"
+```

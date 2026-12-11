@@ -21,7 +21,11 @@ locator or authenticated current-parent PA can schedule a BLE-only rebind after
 15s without a newly matched physical correction. The worker waits for existing
 bounded admission/create work, drains the exact old owners within the original
 2s deadline, and requires fresh authentication. Successful physical progress
-resets the timer; LoRa time cannot mask it. Explicit OFF, actual faults, missing
+resets the timer. In full listening with an explicit relay selector, advancing
+authenticated publications in the admitted epoch retain the receiver through a
+correction gap until silence, lease expiry or replay context expiry. This
+reservation supplies no time and scheduled renewal remains due. LoRa time cannot reset the
+BLE progress timer. Explicit OFF, actual faults, missing
 eligible parents, RC9's independently admitted fallback and operator selection
 constraints retain their own policies. Failed drains remain faults. Capture
 records retain the recovery count without expanding the ordinary status frame.
@@ -173,7 +177,7 @@ python3 registry/test_registry.py
 
 Use fresh output directories. `--alias N3-2` generates the other reserved name.
 Previews include all four pages, separate dual RF clocks and LoRa OFF/ON/fallback/fault states, BLE/RC1/RC2 savers at all three moving positions,
-minimal header-only PPS-on/off frames at all three positions, and
+RC3 and RC4 Precision pages in both rotations, minimal header-only PPS-on/off frames at all three positions, and
 relay-only/pending main-page examples. They are native64×128 PNGs from the actual firmware renderer. Preview receipts
 record source/fixture hashes and synthetic scope. The tests cover both8192-pixel
 rotations, bounds, unavailable/fault/expired states, input/wake/idle behavior,
@@ -221,7 +225,7 @@ This changes radio policy only; UTC expiry and the180s dwell remain original.
 
 The BLE host starts before OLED reset and I2C initialization. Only the display
 worker holds the PToB splash, for1500000µs from the first successful transfer.
-Current settled BLE/RC1/RC2 lock with internal causal RMS strictly below1000ns
+Current settled direct BLE or RC1 through RC4 lock with internal causal RMS strictly below1000ns
 ends it early; stale, HOLD, unknown RMS, LoRa and functional RC9 cannot do so.
 The first normal frame uses the latest clock publication. The software deadline
 is observed by the10ms display worker; OLED transfer/scanout adds latency.
@@ -238,6 +242,55 @@ bounds and both N30/W12 selection policies. The native scheduling suite above
 includes `n30-startup-gm`, which checks actual scan cancellation and same-poll
 fresh admission without granting clock authority. These software regressions
 do not establish physical boot-to-lock time or calibrated UTC accuracy.
+
+## RC3 and RC4 bench preparation
+
+The N30 accepts the connected revision 9 capability for RC3 and RC4 after authenticating the advertised relay. The request and response bind the full path to that exchange. BLE100 estimated relay can append a publisher through RC4. A client following RC4 cannot append another hop. The existing four phase positions repeat every 62.5 ms. Deep receiver maps expire at the earlier of signed permission and 750 ms of combined inherited and local age.
+
+Run the N30 receiver and publisher fixtures with the same codec configuration as the firmware. The fixtures exercise real encode, decode, map and phase-selection code with synthetic inputs.
+
+```sh
+IDF_PATH="$IDF_PATH" python3 firmware/w12/tools/rc7_permission_e2e.py \
+  --sdk "$IDF_PATH" --tz --model-only --out artifacts/n30-deep-wire
+```
+
+For the experimental fine-clock relay, add `--deferred-followups` to
+`--estimated-relay` with the device's reviewed fine-clock profile. At RC2
+through RC4, the relay may form a correction for an earlier selected event
+after it verifies the preceding physical parent original. The 250 ms pairing
+window, 500 ms cumulative age, signed deadlines and four-projection screen
+still apply. `tx_deferred` counts newly formed estimates since boot. A formed
+estimate can expire before the next carrier or miss the child entirely.
+
+When the controller selects a committed count-zero packet at these depths,
+the relay can prepare a new publication number for the next scheduled carrier.
+It waits until 37.5 ms into the existing 62.5 ms frame so a newly verified
+correction can take priority. Distinct authenticated bytes let receivers
+distinguish successive physical originals. A count-zero publication supplies
+no correction and extends neither the grant nor the clock deadline.
+
+In the diagnostic status row, `tx_refusals` encodes 24 consecutive eight-digit hexadecimal counters in network reading order. Each refused controller decision increments one boot-local saturating counter. Read two frames from the same boot and compare their differences with the change in the second `tx4` field.
+
+To decode a measurement interval from two saved, parsed diagnostic frame objects, run the offline comparison from the repository root.
+
+```sh
+python3 firmware/n30/tools/tx_refusals.py before-frame.json after-frame.json
+```
+
+Each input contains the console parser's `begin` and `rows` objects. The decoder checks device, image and boot identity, counter saturation, monotonicity and the refusal total before reporting interval counts. For the endpoint score, use the receiver's own holdover counter and elapsed time after signed-route acquisition.
+
+| Zero-based indices | Refusal reasons in order |
+| --- | --- |
+| 0–4 | Selected bank verification, no clock bracket, four-projection check, channel selection, unexpected estimator state or uncertainty |
+| 5–10 | Event time, packet decode, publication number, missing snapshot, snapshot route, snapshot origin |
+| 11–16 | Snapshot time, snapshot age, snapshot grant, standby publication, queued publication expired, withdrawn publication |
+| 17–23 | No current map, tick order, local original age, cumulative forwarding age, before grant, expired grant, suspended map |
+
+For current-map refusals, the counter records the first applicable condition in the listed order at the worker decision. An expired age or grant remains visible after the map was suspended. The clock projection diagnostics in `tx4` further distinguish missing readings and excessive spread within index 2.
+
+For a deep comparison, record both the receiver's time source and the change in its event counters over the full post-admission interval. On N30, `map_expiries` counts transitions across the corrected-map deadline, including signed permission and inherited age. The T096 reference counter increments when the time since its last local discipline crosses the holdover limit. Divide its change by the observed minutes at that depth to compare with the W12 reference. Count sampled BLE availability separately, since a valid map at poll time can hide expiries between polls. [W12 reference observations](../../evidence/ble-relays/2026-12-04/README.md) · [N30 comparison](../../firmware/n30/CHANGELOG.md#comparison-with-both-n30-relays-on-0282)
+
+In the lab, check receipt identity, admitted depth, selected source and correction expiry separately for RC3 and RC4. Record failed acquisitions, time under observation and accepted corrections. The first mixed-target run observed a leaf renewing RC4 across its original lease. Its selected source frequently returned to LoRa. Sustained availability and independently measured PPS remain open. See the [N30 bench results](../../firmware/n30/CHANGELOG.md#mixed-target-bench-observation-5-december-2026).
 
 ## Native build
 
@@ -320,19 +373,19 @@ dispatcher verifies page control with the receiver active, unchanged radio
 state, and rejection of wrong identity/boot, replayed or expired tickets and
 commands during maintenance. This changes no W12 timing or radio source.
 
-The moving saver uses actual BLE/RC1/RC2 source labels. Its wake click consumes
+The moving saver labels direct BLE and the admitted relay depth through RC4. Its wake click consumes
 the complete gesture. The watch menu uses the same2.0s hold as every other page;
 upstream AUTO/RELAY selection changes reception policy, independently of optional
 estimated relay transmission. Offline tests cover gesture thresholds, stale
 queued actions, maintenance refusal, source expiry and saver positions.
 
-The complete clock presentation allows a nonblocking500ms grace for a brief
-quality dip. This caches display pixels only and never renews time permission.
-Main-page UTC digits and analog hands retain the same last successfully
-transferred frame; only RMS digits and the lock remain live. A brief quality dip
-retains the full screensaver frame at its actual moving position, preventing
-the previous immediate saver exit/normal-page/reentry jump. The original idle
-and30s movement clocks continue; wake/navigation overrides grace immediately.
+On the Clock page, a valid selected estimate continues driving the digital
+seconds and status when lock drops. The analog panel retains its dial through
+the first 250 ms of HOLD. If UTC becomes unavailable, the clock can retain the
+last displayed pixels for the remainder of the original 500 ms grace. The PPS
+lamp requires a live gate. The screensaver retains its current position through
+a brief loss. Its idle and 30 s movement timers continue, and navigation takes
+effect immediately.
 All six underlying-page/position combinations, exact deadline, movement-boundary
 recovery, stale input, transfer resets and pixel retention are tested offline.
 Console/live timing validity and W12/T096 code are unaffected by the pixel cache.
@@ -406,6 +459,14 @@ enters the map. Diagnostics distinguish soft refusals and hard resets.
 ISR arrival time is never used as a physical timestamp. BLE remains
 on core0 and keeps its existing model and fine calibration.
 
+The BLE controller, NimBLE host and main supervisor run on core0. The LoRa,
+display and UART output workers share core1 at priority 1. The main task
+installs the OLED I²C and UART interrupts on core0, and the display timer
+callback also runs there. UART output waits for queued work when idle and
+uses the existing bounded retries while busy. LoRa samples its FreeRTOS
+stack minimum once per second and retains its 2 ms service poll and capture
+interrupt wake.
+
 The N30 model adds an **unverified 99.328 ms engineering symbol delay** to the
 transmitter event before fitting: `(12 + 4.25 + 8) * 2^11 / 500000` seconds.
 This model does not establish the transmitter BUSY-to-RF delay, N30 board/capture
@@ -446,6 +507,14 @@ previews remain software preparation; physical reception/coexistence, RF endpoin
 delay, independent UTC/output accuracy and availability require separate tests.
 
 ## Parent acquisition and recovery
+
+On an N30 estimated relay, controller capacity error `0x207` on a paused
+RC7 or RC9 capability advertisement permits two retries at 100 ms spacing
+within the original 500 ms window. Continued controller pressure or a host
+buffer allocation failure pauses that advertiser for one second. Upstream
+reception and downstream periodic timing keep their existing owners and
+deadlines. Discovery resumes after a successful data upload. Other controller
+errors still enter the existing fault path.
 
 N30 enables a60s failed-parent admission retry gap in the shared W12 owner.
 After60s without two continuously observed seconds of raw relative lock and the
@@ -610,6 +679,51 @@ independently measured UTC/PPS/output guarantee. Physical acquisition speed,
 intermittent-GM roaming and twelve-minute no-time boundary behavior still needs hardware testing.
 
 ## Timing diagnostics
+
+### RC1 qualification loss
+
+Use the ticket-bound `rc1 read <after>` request on N30. The response uses
+`n30_frame_kind='RC1'` in `firmware/n30/tools/framed_console.py`.
+Start at cursor zero for retained history and then use `N30_RC1_STATUS.next`
+as the next cursor. Each CRC frame returns up to four rows, with the latest
+32 losses kept in RAM per boot. Pull pages until `next` reaches `losses`.
+The journal does not consume records on read. `lost` counts events that
+rolled out ahead of the requested cursor. `overwritten` is the boot total.
+Use the frame session to distinguish a reboot from a counter reset.
+
+One row counts a transition from qualified RC1 to a nonzero BLE refusal at
+main-owner cadence. The row retains the prior signed parent/root identity,
+parent boot, source epoch, capture epoch and train. `good_us` is the last
+qualified observation and `at_us` is the first refused observation.
+`owner_us` is the BLE worker's snapshot time. The full `refusal` mask can
+carry multiple simultaneous conditions. Both deadline vectors are ordered
+coarse source permission, corrected map, mapped hold, replay context and
+RC7 admission lease. A zero deadline is unavailable or withdrawn. Compare
+the recorded deadlines with `at_us` and `good_us` to identify which
+fences could have elapsed between observations.
+
+When `same_rx=1`, the receive counts describe the interval after `map_us`
+(the last finalized map, or zero for no map in that capture scope).
+`pa_since_map` counts on-owner controller callbacks when `map_us` is
+available. `reports` counts reports that reached the current RC1 decoder
+after the owner, age and window checks. Subsequent counts identify
+authenticated banks, banks with a usable physical stamp, banks carrying a
+correction, corrections matched to a saved original, permission-only
+updates, matched corrections rejected by the corrected clock, and failed
+map finalizations. A carrier can finish an earlier original even if the
+carrier itself lacks a stamp. `drops`, `missed` and `ambiguous` are
+receiver snapshot counters. When `same_rx=0`, the interval counts are
+unavailable for the prior owner. Missing callbacks alone cannot distinguish
+an upstream transmission gap from RF reception or controller reporting loss.
+
+For a comparison run, start scoring after the signed RC1 route first qualifies. Use the same configuration and a fixed wall-clock
+exposure, including time in HOLD, fallback or reacquisition. Keep loss
+edges per minute, valid RC1 polls, boots and route changes. Count map
+expiries separately. Retain gaps in journal coverage explicitly, and use
+simultaneous upstream status when the N30 reports stop. Compare the rate
+against a matched baseline.
+
+### Timing packet observer
 
 Timing diagnostics are a volatile runtime observer, OFF at boot. The existing
 factory/boot/ticket/nonce and update-maintenance checks apply to these actions:
@@ -918,6 +1032,19 @@ no historical source or receipt is rewritten.
 
 ### Targeted TX diagnostic capture
 
+Commissioning builds with `--deferred-followups` can select
+`--carrier-trace tx` on the publisher or `--carrier-trace rx` on the receiver.
+In these images the finite `capture tx 10000` command exports CRC-framed
+190-byte RC7 packets in the selected direction. The ordinary build defaults
+to `off` and retains the sampled TX estimate and path diagnostics.
+
+Join records on publisher, boot, train, epoch, event and channel, then compare
+the entire PDU. The TX record identifies the controller-selected bank. On RX,
+`rx=1` identifies a physical descriptor association. Authenticate the packet
+and grant under the admitted path before interpreting the correction fields.
+Keep unassociated reports, sequence gaps and CRC failures as missing evidence.
+A separate receiver can witness emission when the intended receiver misses.
+
 The finite N30-only `capture tx <ms>` command accepts1000–10000ms through the
 normal fresh ticket/nonce, exact factory and boot guards. It filters the complete
 formatted record to `W12_G1_TX_EST ` or `W12_G1_TX_PATH ` before enqueue. The
@@ -970,7 +1097,7 @@ The precision page retains a monochrome watch bezel, large segmented causal
 `BLE RMS` and a segmented `HH:MM:SS` lock stopwatch for BLE clocks. It is
 third (internal page 2), before LoRa on the last page (internal page 3). The top
 strip names the selected CLOCK. BLE clocks show their root alias,
-BLE/RC1/RC2 path and live display PPS.
+the admitted path through RC4 and live display PPS.
 Registry lookup uses the full root identity, independently of parent identity;
 long aliases end with a truncation dot. The monochrome frame, button gestures
 and 4 Hz display schedule remain. Hold2.0s opens the shared watch menu.
@@ -1057,7 +1184,7 @@ unusable. This is software intent/driver evidence, not a camera or panel readbac
 ### BLE signal bars
 
 Clock-page bars now use the active parent's authenticated periodic-report RSSI
-for direct GM, RC1 and RC2 paths. Previously they showed relay delivery
+for direct GM and admitted relay paths through RC4. Previously they showed relay delivery
 percentage, so direct-GM reception deliberately had no value and appeared
 empty even near a GM. Delivery diagnostics retain their original meanings.
 

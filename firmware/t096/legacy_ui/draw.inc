@@ -379,6 +379,9 @@ static bool digital_time(uint8_t *fb, const ui_snapshot_t *s) {
     uint16_t colon_color = s->acquiring_first_lock ? C_CYAN :
                            s->utc_valid ? C_GREEN :
                            s->cached_time_valid ? C_AMBER : C_DIM;
+#ifdef R2_HT1
+    if(s->native_rc_coarse)clock_color=colon_color=C_AMBER;
+#endif
     for (unsigned i = 0; i < 8u; ++i) {
         if (time[i] == ':') {
             R2_UI_BOOL_CALL(fill(fb, x + 1, y + 5, 2, 2, colon_color));
@@ -609,8 +612,7 @@ static bool rf_live(uint8_t *fb, const ui_snapshot_t *s) {
  return true;
 }
 
-static bool analog_clock(uint8_t *fb, const ui_snapshot_t *s, int cy) {
-    const int cx = 40;
+static bool analog_clock_at(uint8_t *fb, const ui_snapshot_t *s, int cx, int cy) {
     uint32_t sod = s->utc_second % 86400u;
     unsigned hour = (sod / 3600u) % 12u;
     unsigned minute = sod / 60u % 60u;
@@ -686,6 +688,10 @@ static bool analog_clock(uint8_t *fb, const ui_snapshot_t *s, int cy) {
     }
 
  return true;
+}
+
+static bool analog_clock(uint8_t *fb, const ui_snapshot_t *s, int cy) {
+    return analog_clock_at(fb, s, 40, cy);
 }
 
 static const char *native_clock_reason(const ui_snapshot_t *s) {
@@ -890,11 +896,20 @@ static bool front_clock_time(uint8_t *fb,const ui_snapshot_t *s,const char *zone
                              (s->boot_elapsed_seconds >= 360000u ? "99H+" : "WAIT") :
                          s->utc_valid ? (s->state==CLOCK_HOLDOVER ? "HOLD" : s->network_time ? "NET" : "GPS") :
                          s->cached_time_valid ? "MEM" : "WAIT";
+#ifdef R2_HT1
+    if(s->native_rc_coarse)source="COARSE";
+    /* The fixed PPS recess starts at x66 even during an unlocked view. */
+    R2_UI_BOOL_CALL(label(fb, 64-(int)strlen(source)*6, 20, source, 1,
+          s->acquiring_first_lock ? C_AMBER :
+          s->utc_valid ? (s->state==CLOCK_LOCKED ? C_GREEN : C_AMBER) :
+          s->cached_time_valid ? C_AMBER : C_DIM));
+#else
     R2_UI_BOOL_CALL(label(fb, s->native_lora_source||(s->gnss_native_health&&s->native_served_time) ? 36 : s->acquiring_first_lock ? 48 :
               s->utc_valid || s->cached_time_valid ? 46 : 48,
           20, source, 1, s->acquiring_first_lock ? C_AMBER :
                           s->utc_valid ? (s->state==CLOCK_LOCKED ? C_GREEN : C_AMBER) :
                           s->cached_time_valid ? C_AMBER : C_DIM));
+#endif
     if (s->lora_only || (s->pps_seen && s->pps_age_ms < 1500u) ||
         (!s->acquiring_first_lock && (s->utc_valid || s->cached_time_valid)))
         R2_UI_BOOL_CALL(draw_pulse(fb, s->pulse_indicator));

@@ -35,12 +35,28 @@ static inline uint64_t rc_admission_relay_renew_ticks(void)
 /* Let an established publisher answer after a short source-permission gap.
  * Four existing 62.5ms frames, with 150ms reserved on the original ACL to reply. */
 #define RC_ADMISSION_REPLY_WAIT_TICKS UINT64_C(4000000)
+#define RC_ADMISSION_EXCHANGE_TICKS UINT64_C(32000000)
+#ifdef R2_HT1
+#define RC_ADMISSION_RENEW_CONNECT_MS 12000u
+#define RC_ADMISSION_RENEW_CONNECT_TICKS (UINT64_C(16000)*RC_ADMISSION_RENEW_CONNECT_MS)
+/* The management window is independent of authority. The old binding must
+ * still be current when either stage completes. */
+static inline uint64_t rc_admission_renew_deadline(uint64_t tick,
+                                                uint64_t context_until,
+                                                uint64_t budget){
+ if(context_until<=tick||context_until-tick<=budget)return context_until;
+ return tick+budget;
+}
+#define RC_ADMISSION_RENEW_RESERVE_US (UINT64_C(1000)*RC_ADMISSION_RENEW_CONNECT_MS+UINT64_C(3000000))
+#else
+#define RC_ADMISSION_RENEW_RESERVE_US UINT64_C(3000000)
+#endif
 static inline bool rc_admission_reply_wait(uint64_t tick,uint64_t wait_until,
                                            uint64_t deadline){
  return tick<wait_until&&deadline>tick&&deadline-tick>UINT64_C(2400000);
 }
-/* Warm same-parent RC7 renewal only. Reserve the original2s exchange plus1s
- * for scheduling/cleanup, without extending either deadline. The independent
+/* Warm same-parent RC7 renewal only. Reserve its management stages and1s
+ * of scheduling margin before the original binding expires. The independent
  * two-start/60s and20s minimum start spacing remain the final start gate.
  * After expiry seek fresh authentication at the earliest allowed start; an
  * expired context never becomes usable because a retry is scheduled. */
@@ -49,8 +65,8 @@ static inline uint64_t rc_admission_relay_retry_us(uint64_t nonce,uint64_t tick,
  uint64_t delay=rc_admission_warm_retry_us(nonce);
  if(context_until<=tick)return 0;
  uint64_t remaining=(context_until-tick)/16;
- if(remaining<=UINT64_C(3000000))return 0;
- uint64_t latest=remaining-UINT64_C(3000000);
+ if(remaining<=RC_ADMISSION_RENEW_RESERVE_US)return 0;
+ uint64_t latest=remaining-RC_ADMISSION_RENEW_RESERVE_US;
  return delay<latest?delay:latest;
 }
 /* Fresh admitted count0 originals identify an unavailable relay source, not a
@@ -85,6 +101,14 @@ static inline struct rc_admission_scan rc_admission_scan(uint64_t nonce){
  return (struct rc_admission_scan){.interval=(uint16_t)(80u+nonce%81u),
   .window=(uint16_t)(16u+(nonce/81u)%17u)};
 }
+#ifdef R2_RC_PROFILE
+/* A cold relay connection has no established PA to protect. Listen more
+ * often while retaining non-continuous windows and normal cancellation. */
+static inline struct rc_admission_scan rc_admission_relay_seek_scan(uint64_t nonce){
+ return (struct rc_admission_scan){.interval=(uint16_t)(40u+nonce%25u),
+  .window=(uint16_t)(24u+(nonce/25u)%9u)};
+}
+#endif
 /* Direct GM needs the cold 7.5ms cadence for its 250ms reply-age gate.
  * A warm relay exchange runs MTU, discovery, capability read, request and
  * reply under one 2s deadline, alongside periodic RX. Use 20ms to give

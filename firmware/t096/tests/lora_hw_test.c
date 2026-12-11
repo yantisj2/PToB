@@ -25,6 +25,10 @@ union r2_diag_scratch r2_diag_scratch;
 #define NRF_TIMER_BIT_WIDTH_32 32
 #define NRF_GPIO_PIN_S0S1 0
 #define NRF_GPIO_PIN_INPUT_DISCONNECT 0
+#ifdef R2_HT1
+#define NRF_GPIO_PIN_INPUT_CONNECT 1
+#define NRF_TIMER_TASK_STOP 1
+#endif
 #define NRF_GPIO_PIN_NOPULL 0
 #define NRF_GPIOTE_POLARITY_TOGGLE 0
 #define NRF_GPIOTE_INITIAL_VALUE_LOW 0
@@ -47,7 +51,13 @@ union r2_diag_scratch r2_diag_scratch;
 #define IRQ_CONNECT(a,b,c,d,e)
 #define K_MSEC(x) (x)
 #define K_SEM_DEFINE(n,a,b) struct sem n={a}
-enum{lora_reset=16,lora_ctx=41,lora_fem_power=30,lora_busy=19,lora_dio1=21,lora_cs=5};
+#ifdef R2_HT1
+enum {lora_reset=2,lora_busy=29,lora_dio1=31,lora_cs=43};
+static bool reset_pad_high,reset_task_enabled,ht1_timer_running;
+static unsigned ht1_capture;
+#else
+enum {lora_reset=16,lora_ctx=41,lora_fem_power=30,lora_busy=19,lora_dio1=21,lora_cs=5};
+#endif
 struct device{int unused;};static struct device device;
 struct gpio_dt_spec{const struct device *port;unsigned pin,dt_flags;};
 struct gpio_callback{void (*handler)(const struct device *,struct gpio_callback *,uint32_t);};
@@ -115,39 +125,84 @@ static void k_sem_reset(struct sem *s){s->count=0;}
 static void k_sem_give(struct sem *s){s->count=1;}
 static int k_sem_take(struct sem *s,int ms){if(s->count){s->count=0;return 0;}mock_us+=(uint64_t)ms*1000;return -EAGAIN;}
 static int gpio_pin_set_dt(const struct gpio_dt_spec *p,int active){
- if(p->pin==5&&!active&&stuck_cs_release&&callback_op==0x83)return -EIO;
- if(p->pin==5&&((active&&fail_cs_assert)||(!active&&fail_cs_release&&callback_op==0x83))){
+ if(p->pin==lora_cs&&!active&&stuck_cs_release&&callback_op==0x83)return -EIO;
+ if(p->pin==lora_cs&&((active&&fail_cs_assert)||(!active&&fail_cs_release&&callback_op==0x83))){
   fail_cs_assert=fail_cs_release=false;return -EIO;
  }
- if(p->pin==5&&!active&&!pins[5]&&callback_op==0x83&&pins[16]){
+ if(p->pin==lora_cs&&!active&&!pins[lora_cs]&&callback_op==0x83&&
+#ifdef R2_HT1
+    reset_pad_high
+#else
+    pins[lora_reset]
+#endif
+    ){
   mock_us+=delay_nss_us;delay_nss_us=0;actual_commit_us=mock_us;++set_tx_commits;
  }
- pins[p->pin]=p->pin==16||p->pin==5?!active:active;return 0;
+#ifdef R2_HT1
+ if(p->pin==lora_reset){
+  assert(!reset_task_enabled);
+  reset_pad_high=!active;
+ }
+#endif
+ pins[p->pin]=p->pin==lora_reset||p->pin==lora_cs?!active:active;return 0;
 }
-static int gpio_pin_get_dt(const struct gpio_dt_spec *p){return p->pin==19?busy_high:p->pin==5?!pins[5]:pins[p->pin];}
-static int gpio_pin_configure_dt(const struct gpio_dt_spec *p,int flags){if(p->pin==5){assert(flags==GPIO_OUTPUT_INACTIVE);if(fail_cs_config)return -EIO;pins[5]=1;}return 0;}
-static int gpio_pin_interrupt_configure_dt(const struct gpio_dt_spec *p,int flags){if(p->pin==21&&flags==GPIO_INT_EDGE_TO_ACTIVE&&(stop_after_arm||fault_after_arm)){bool fault=fault_after_arm;stop_after_arm=fault_after_arm=false;if(fault)r2_lora_hw_watchdog_trip(-EIO);else r2_lora_hw_stop_begin(mock_us+200000);}if(p->pin==19&&flags==GPIO_INT_EDGE_FALLING&&init_failure==1)return -EIO;return 0;}
+static int gpio_pin_get_dt(const struct gpio_dt_spec *p){return p->pin==lora_busy?busy_high:p->pin==lora_cs?!pins[lora_cs]:pins[p->pin];}
+static int gpio_pin_configure_dt(const struct gpio_dt_spec *p,int flags){if(p->pin==lora_cs){assert(flags==GPIO_OUTPUT_INACTIVE);if(fail_cs_config)return -EIO;pins[lora_cs]=1;}return 0;}
+static int gpio_pin_interrupt_configure_dt(const struct gpio_dt_spec *p,int flags){if(p->pin==lora_dio1&&flags==GPIO_INT_EDGE_TO_ACTIVE&&(stop_after_arm||fault_after_arm)){bool fault=fault_after_arm;stop_after_arm=fault_after_arm=false;if(fault)r2_lora_hw_watchdog_trip(-EIO);else r2_lora_hw_stop_begin(mock_us+200000);}if(p->pin==lora_busy&&flags==GPIO_INT_EDGE_FALLING&&init_failure==1)return -EIO;return 0;}
 static void gpio_init_callback(struct gpio_callback *p,void(*fn)(const struct device *,struct gpio_callback *,uint32_t),unsigned mask){(void)mask;p->handler=fn;}
 static int gpio_add_callback(const struct device *d,struct gpio_callback *p){(void)d;(void)p;return 0;}
 static int nrf_gpio_pin_out_read(unsigned pin){return pins[pin];}
+#ifdef R2_HT1
+static int nrf_gpio_pin_read(unsigned pin){assert(pin==lora_reset&&reset_task_enabled);return reset_pad_high;}
+#endif
 static bool device_is_ready(const struct device *d){(void)d;return true;}
 static bool nrfx_gpiote_init_check(const nrfx_gpiote_t *g){(void)g;return true;}
 static int nrfx_gpiote_channel_alloc(const nrfx_gpiote_t *g,uint8_t *ch){(void)g;*ch=2;return alloc_fail;}
-static int nrfx_gpiote_output_configure(const nrfx_gpiote_t *g,unsigned p,const nrfx_gpiote_output_config_t *o,const nrfx_gpiote_task_config_t *t){(void)g;(void)p;(void)o;(void)t;return 0;}
-static void nrfx_gpiote_out_task_enable(const nrfx_gpiote_t *g,unsigned p){(void)g;(void)p;}
-static void nrfx_gpiote_clr_task_trigger(const nrfx_gpiote_t *g,unsigned p){(void)g;pins[p]=0;}
+static int nrfx_gpiote_output_configure(const nrfx_gpiote_t *g,unsigned p,const nrfx_gpiote_output_config_t *o,const nrfx_gpiote_task_config_t *t){
+ (void)g;(void)p;(void)o;(void)t;
+#ifdef R2_HT1
+ assert(p==lora_reset&&o->input_connect==NRF_GPIO_PIN_INPUT_CONNECT&&t->init_val==NRF_GPIOTE_INITIAL_VALUE_LOW);
+#endif
+ return 0;
+}
+static void nrfx_gpiote_out_task_enable(const nrfx_gpiote_t *g,unsigned p){
+ (void)g;(void)p;
+#ifdef R2_HT1
+ assert(p==lora_reset);reset_task_enabled=true;
+ pins[p]=1; /* Deliberately misleading GPIO OUT once GPIOTE owns the pad. */
+#endif
+}
+static void nrfx_gpiote_clr_task_trigger(const nrfx_gpiote_t *g,unsigned p){
+ (void)g;
+#ifdef R2_HT1
+ assert(reset_task_enabled&&p==lora_reset);reset_pad_high=false;
+#else
+ pins[p]=0;
+#endif
+}
 static void nrfx_gpiote_set_task_trigger(const nrfx_gpiote_t *g,unsigned p){
- (void)g;pins[p]=1;
+ (void)g;
+#ifdef R2_HT1
+ assert(reset_task_enabled&&p==lora_reset);reset_pad_high=true;
+#else
+ pins[p]=1;
+#endif
  if(expire_at_fem){expire_at_fem=false;mock_us+=last_budget+1;pins[p]=0;cutoff_irq(NRF_TIMER_EVENT_COMPARE0,NULL);}
 }
 static uint32_t nrfx_gpiote_clr_task_address_get(const nrfx_gpiote_t *g,unsigned p){(void)g;(void)p;return 0x1234;}
 static int nrfx_ppi_channel_alloc(nrf_ppi_channel_t *ch){static int n=8;*ch=n++;return *ch==9&&init_failure==2?1:0;}
 static int nrfx_ppi_channel_enable(nrf_ppi_channel_t ch){if(ch==8)cutoff_enabled=true;else done_enabled=true;return 0;}
 static int nrfx_ppi_channel_disable(nrf_ppi_channel_t ch){if(ch==8)cutoff_enabled=false;else done_enabled=false;return 0;}
-static uint32_t nrfx_gpiote_in_event_address_get(const nrfx_gpiote_t *g,unsigned pin){(void)g;assert(pin==21);return 0x5680;}
-static void nrfx_gpiote_trigger_enable(const nrfx_gpiote_t *g,unsigned pin,bool irq){(void)g;assert(pin==19&&!irq);busy_trigger=true;}
-static void nrfx_gpiote_trigger_disable(const nrfx_gpiote_t *g,unsigned pin){(void)g;assert(pin==19);busy_trigger=false;}
-static int nrfx_ppi_channel_assign(nrf_ppi_channel_t ch,uint32_t e,uint32_t t){assert((ch==8&&e==0x5678)||(ch==9&&e==0x5680));assert(t==0x1234);return ch==9&&init_failure==3?1:0;}
+static uint32_t nrfx_gpiote_in_event_address_get(const nrfx_gpiote_t *g,unsigned pin){(void)g;assert(pin==lora_dio1);return 0x5680;}
+static void nrfx_gpiote_trigger_enable(const nrfx_gpiote_t *g,unsigned pin,bool irq){(void)g;assert(pin==lora_busy&&!irq);busy_trigger=true;}
+static void nrfx_gpiote_trigger_disable(const nrfx_gpiote_t *g,unsigned pin){(void)g;assert(pin==lora_busy);busy_trigger=false;}
+static int nrfx_ppi_channel_assign(nrf_ppi_channel_t ch,uint32_t e,uint32_t t){assert((ch==8&&e==0x5678)||(ch==9&&e==0x5680));
+#ifdef R2_HT1
+ assert(t==(ch==9?0x5684:0x1234));
+#else
+ assert(t==0x1234);
+#endif
+ return ch==9&&init_failure==3?1:0;}
 static int nrfx_ppi_channel_fork_assign(nrf_ppi_channel_t ch,uint32_t t){
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
  assert(t==(ch==9?0x567c:0));
@@ -157,12 +212,35 @@ static int nrfx_ppi_channel_fork_assign(nrf_ppi_channel_t ch,uint32_t t){
  return ch==9&&init_failure==4?1:0;
 }
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
-static uint32_t nrfx_timer_task_address_get(const nrfx_timer_t *t,int task){assert(task==NRF_TIMER_TASK_CAPTURE1);return 0x567c;}
-static uint32_t nrfx_timer_capture_get(const nrfx_timer_t *t,int ch){assert(ch==1);return last_budget-10000;}
+static uint32_t nrfx_timer_task_address_get(const nrfx_timer_t *t,int task){
+ (void)t;
+#ifdef R2_HT1
+ if(task==NRF_TIMER_TASK_STOP)return 0x5684;
 #endif
-static void nrfx_timer_disable(const nrfx_timer_t *t){(void)t;}
+ assert(task==NRF_TIMER_TASK_CAPTURE1);return 0x567c;
+}
+static uint32_t nrfx_timer_capture_get(const nrfx_timer_t *t,int ch){
+ (void)t;assert(ch==1);
+#ifdef R2_HT1
+ return ht1_capture;
+#else
+ return last_budget-10000;
+#endif
+}
+#endif
+static void nrfx_timer_disable(const nrfx_timer_t *t){
+ (void)t;
+#ifdef R2_HT1
+ ht1_timer_running=false;
+#endif
+}
 static void nrfx_timer_clear(const nrfx_timer_t *t){(void)t;}
-static void nrfx_timer_enable(const nrfx_timer_t *t){(void)t;}
+static void nrfx_timer_enable(const nrfx_timer_t *t){
+ (void)t;
+#ifdef R2_HT1
+ ht1_timer_running=true;
+#endif
+}
 static void nrfx_timer_extended_compare(const nrfx_timer_t *t,int ch,unsigned us,int shorts,bool irq){
  (void)t;(void)ch;(void)shorts;(void)irq;
 #if defined(R2_LORA_FIXED500_EXPERIMENT)
@@ -186,9 +264,9 @@ static bool r2_capture_now(struct r2_capture *c){
  }
  return true;
 }
-static bool r2_capture_lora(struct r2_capture *c){assert(route);if(invalid_capture||(!capture_seen&&!pins[21]))return false;*c=(struct r2_capture){physical_tick,7,4};return true;}
+static bool r2_capture_lora(struct r2_capture *c){assert(route);if(invalid_capture||(!capture_seen&&!pins[lora_dio1]))return false;*c=(struct r2_capture){physical_tick,7,4};return true;}
 static int r2_capture_lora_arm(bool transmit){(void)transmit;capture_seen=false;return arm_error;}
-static int r2_capture_lora_attach(const struct gpio_dt_spec *p){assert(p->pin==21);route=true;++attach_count;if(stop_at_attach)r2_lora_hw_stop_begin(mock_us+200000);if(watchdog_at_attach)r2_lora_hw_watchdog_trip(-ETIMEDOUT);return attach_error;}
+static int r2_capture_lora_attach(const struct gpio_dt_spec *p){assert(p->pin==lora_dio1);route=true;++attach_count;if(stop_at_attach)r2_lora_hw_stop_begin(mock_us+200000);if(watchdog_at_attach)r2_lora_hw_watchdog_trip(-ETIMEDOUT);return attach_error;}
 static int r2_capture_lora_detach(void){route=false;++detach_count;return 0;}
 static int spi_transceive_cb(const struct device *d,const struct spi_config *c,const struct spi_buf_set *tx,const struct spi_buf_set *rx,void(*fn)(const struct device*,int,void*),void *arg){
  assert(c->frequency==8000000&&tx->count==1&&rx->count==1);
@@ -213,9 +291,26 @@ static int spi_transceive_cb(const struct device *d,const struct spi_config *c,c
  case 0x13:b[1]=0x22;b[2]=packet_length;b[3]=0;break;
  case 0x14:assert(n==5);b[1]=0x22;b[2]=packet_rssi;b[3]=packet_snr;b[4]=164;break;
  case 0x1e:b[2]=0x22;memcpy(b+3,payload,n-3);break;
- case 0x02:irq_flags=0;if(!stuck_dio)pins[21]=0;break;
- case 0x82:assert(a[1]==0&&a[2]==0&&a[3]==0);assert(regs[0x08ac]==0x96&&pins[12]&&pins[30]&&!pins[41]);break;
- case 0x8e:assert(n==3&&a[1]==18&&a[2]==2);break;
+ case 0x02:irq_flags=0;if(!stuck_dio)pins[lora_dio1]=0;break;
+ case 0x82:
+  assert(a[1]==0&&a[2]==0&&a[3]==0&&regs[0x08ac]==0x96);
+#ifdef R2_HT1
+  assert(reset_pad_high&&!ht1_timer_running);
+#else
+  assert(pins[12]&&pins[30]&&!pins[41]);
+#endif
+  break;
+ case 0x8e:
+#ifdef R2_HT1
+  assert(n==3&&a[1]==21&&a[2]==2);
+#else
+  assert(n==3&&a[1]==18&&a[2]==2);
+#endif
+  break;
+#ifdef R2_HT1
+ case 0x97:assert(a[1]==2);break; /* DIO3 TCXO at 1.8 V. */
+ case 0x9d:assert(a[1]==1);break; /* DIO2 owns the RF switch. */
+#endif
  case 0x8c:programmed_length=a[4];break;
  case 0x83:++set_tx_commands;
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
@@ -295,13 +390,13 @@ static void preempt_cutoff(void){
 static void preempt_submission(void){
  if(delay_after_settx_us){
   mock_us+=delay_after_settx_us;delay_after_settx_us=0;
-  if(done_after_delay){irq_flags=1;pins[21]=1;pins[12]=0;dio_irq(&device,&dio_callback,BIT(21));}
+  if(done_after_delay){irq_flags=1;pins[lora_dio1]=1;pins[12]=0;dio_irq(&device,&dio_callback,BIT(lora_dio1));}
  }
  if(abort_in_settx||done_in_settx){
   bool completed_tx=done_in_settx;abort_in_settx=done_in_settx=false;
   if(!pins[12])return; /* No compare/RF event before FEM is actually armed. */
   mock_us+=last_budget+1;pins[12]=0;
-  if(completed_tx){irq_flags=1;pins[21]=1;}
+  if(completed_tx){irq_flags=1;pins[lora_dio1]=1;}
   cutoff_irq(NRF_TIMER_EVENT_COMPARE0,NULL);
  }
 }
@@ -311,11 +406,71 @@ static void inject(int flags){
 #else
  if(flags&2)flags|=0x10;
 #endif
- irq_flags=flags;capture_seen=true;if(atomic_get(&phase)!=2)pins[12]=0;dio_irq(&device,&dio_callback,BIT(21));
+ irq_flags=flags;capture_seen=true;if(atomic_get(&phase)!=2)pins[12]=0;dio_irq(&device,&dio_callback,BIT(lora_dio1));
 }
 static void closed(void){struct r2_lora_hw_ack ack;r2_lora_hw_stop_poll(&ack);assert(ack.dma_retired&&ack.radio_quiescent&&ack.fem_off&&ack.capture_released);}
+#ifdef R2_HT1
+static void ht1_radio_case(int mode)
+{
+ assert(mode>=501&&mode<=505);
+ if(mode==505){
+  init_failure=2; /* Reset is already GPIOTE-owned when PPI allocation fails. */
+  assert(r2_lora_hw_start(4,false)==-ENOMEM);
+  assert(reset_task_enabled&&pins[lora_reset]&&!reset_pad_high&&!submissions&&!route);
+  closed();
+  return;
+ }
+ assert(!r2_lora_hw_start(4,false));
+ assert(reset_task_enabled&&reset_pad_high&&busy_trigger);
+ assert(!r2_lora_hw_passive_configure(R2_LORA_DTS,0));
+ struct r2_lora_hw_event event;
+ if(mode==501){
+  assert(!r2_lora_hw_rx_rearm()&&!done_enabled&&!ht1_timer_running);
+  packet_length=28;
+  inject(2);
+  assert(r2_lora_hw_take(&event)==1&&event.kind==R2_LORA_HW_RX_DONE&&event.length==28);
+ }else{
+  assert(!r2_lora_hw_tx(payload,28,5));
+  assert(set_tx_commits==1&&cutoff_enabled&&done_enabled&&ht1_timer_running&&reset_pad_high);
+  if(mode==502){
+   /* DIO1 stops TIMER4 and captures elapsed time before either IRQ runs. */
+   ht1_capture=last_budget-10000;
+   ht1_timer_running=false;
+   mock_us+=last_budget+250000;
+   pins[lora_dio1]=1;
+   irq_flags=1;
+   dio_irq(&device,&dio_callback,BIT(lora_dio1));
+   assert(r2_lora_hw_take(&event)==1&&event.kind==R2_LORA_HW_TX_DONE);
+   assert(event.end_since_enable_us==ht1_capture&&reset_pad_high);
+  }else{
+   /* TIMER4/PPI terminates RF even while both software callbacks wait. */
+   mock_us+=last_budget;
+   nrfx_gpiote_clr_task_trigger(&gpiote,lora_reset);
+   ht1_timer_running=false;
+   if(mode==504){
+    /* A coincident DIO callback cannot make an SPI read or publish the edge. */
+    pins[lora_dio1]=1;
+    irq_flags=1;
+    dio_irq(&device,&dio_callback,BIT(lora_dio1));
+    struct r2_lora_hw_edge observed;
+    assert(!atomic_get(&latched)&&!r2_lora_hw_tx_edge(&observed));
+    unsigned before=submissions;
+    assert(r2_lora_hw_take(&event)==-ETIMEDOUT&&submissions==before);
+   }else cutoff_irq(NRF_TIMER_EVENT_COMPARE0,NULL);
+   assert(atomic_get(&fault)==-ETIMEDOUT&&!counters.tx_done);
+  }
+ }
+ r2_lora_hw_stop_begin(mock_us+200000);
+ assert(!reset_pad_high&&pins[lora_reset]&&!ht1_timer_running);
+ closed();
+}
+#endif
 int main(int argc,char **argv){
  assert(argc==2);int mode=atoi(argv[1]);for(unsigned i=0;i<R2_LORA_HW_BYTES;i++)payload[i]=(uint8_t)(i+11);
+#ifdef R2_HT1
+ ht1_radio_case(mode);
+ return 0;
+#endif
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  if(mode>=386&&mode<=388){
   mock_us=UINT32_MAX-150000;

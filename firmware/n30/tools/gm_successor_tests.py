@@ -53,7 +53,7 @@ def main():
    run([out/'w12-receiver',case],'w12-'+case)
  else:
   for case in ('dual-coupled','handoff-join','handoff-clock-step','ble-off','permission-gap-parent','startup-unusable','startup-slow','startup-slow-expired','startup-slow-short','startup-slow-mac',*followups):run([out/'native',case],'native-'+case)
-  for reason in ('silence','epoch','lease','replay','renew','auto','live-lease'):
+  for reason in ('silence','epoch','lease','replay','renew','auto','live-lease','rc1-diagnostics'):
    case='relay-pinned-'+reason;run([out/'native',case],'native-'+case)
   run([cxx,'-std=c++20',*flags,*native_flags,'-DPTOB_N30_DEFERRED_FOLLOWUPS=1',out/'successor.cpp',*ui,*objects,'-o',out/'deferred-native'],'deferred-native-build')
   run([out/'deferred-native','relay-pinned-repeated-bank'],'deferred-repeated-bank')

@@ -196,6 +196,63 @@ void sync_loss_race_case(const std::string& which){
   assert(!v12::fault&&!v12::synced&&v12::sync_handle==v12::None&&v12::scan);
  }
 }
+void warm_relay_timing_case(const std::string& which){
+ const uint64_t start=fake_now,relay=777;
+ const uint64_t lease=start+(which=="warm-relay-lease-limit"?4500000:20000000);
+ v12::parent_selection.target(relay,true);
+ v12::joined_peer=v12::sync_identity=relay;
+ v12::synced=true;
+ v12::rc_client.receiver.clock.bound=true;
+ v12::rc_client.lease_until=lease;
+ auto discovery=locator(relay,-40);
+ v12::connect(discovery,relay,fake_now,true);
+ const auto until=std::min(lease,start+v12::Rc7Client::RenewConnectUs);
+ assert(v12::peer.connecting&&v12::peer.warm_renewal&&v12::peer.attempt_until==until);
+
+ fake_now=which=="warm-relay-connect-expired"?until:
+   start+(which=="warm-relay-lease-limit"?4000000:8500000);
+ ble_gap_event event{};event.type=BLE_GAP_EVENT_CONNECT;event.connect.conn_handle=25;
+ v12::gap(&event,conn_arg);
+ assert(v12::synced&&v12::rc_client.lease_until==lease);
+ if(which=="warm-relay-connect-expired"){
+   assert(v12::peer.dead);return;
+ }
+ assert(!v12::peer.dead&&v12::peer.gatt_until==std::min(lease,fake_now+v12::Rc7Client::ExchangeUs));
+
+ rc7_control cap{};cap.type=RC7_CAPABILITY;cap.sender=relay;cap.sender_boot=55;cap.next_challenge=99;
+ cap.path.source_epoch=1;cap.path.depth=1;
+ cap.path.node[0]={501,601,1,1,0,0};cap.path.node[1]={relay,55,1,1,1,1};
+ v12::rc_client.receiver.path=cap.path;
+ v12::Incoming row{};row.at=fake_now;row.incarnation=v12::peer.incarnation;row.length=RC_DYNAMIC_CONTROL_BYTES;
+ assert(!rc7_control_encode(row.bytes,&cap,&v12::provision.group));
+ v12::peer.stage=2;
+ assert(v12::incoming.push(row));
+ fake_now=which=="warm-relay-lease-limit"?lease:fake_now+300000;
+ v12::receive_join(fake_now);
+ assert(v12::rc_client.lease_until==lease&&v12::synced);
+ if(which=="warm-relay-lease-limit"){
+   assert(v12::peer.stage==2);return;
+ }
+ assert(v12::peer.stage==5&&v12::rc_client.request.target==relay);
+
+ const auto request=v12::rc_client.request;
+ v12::peer.stage=6; // The controller completed the request write.
+ rc7_control response{};response.type=RC7_RESPONSE;response.ready=true;
+ response.sender=relay;response.sender_boot=cap.sender_boot;
+ response.target=request.sender;response.target_boot=request.sender_boot;
+ response.challenge=request.challenge;response.nonce=request.nonce;response.sequence=request.sequence;
+ response.lease_us=request.lease_us;response.next_challenge=100;response.path=cap.path;
+ response.publication_floor=3;response.root_lo_ns=1000000000;
+ response.root_hi_ns=1000100000;response.source_expires_ns=2500000000;
+ row.at=fake_now+1000;
+ assert(!rc7_control_encode(row.bytes,&response,&v12::provision.group)&&v12::incoming.push(row));
+ fake_now+=300000;
+ const auto epoch=v12::sync_capture_epoch;
+ v12::receive_join(fake_now);
+ assert(v12::peer.selection_accepted&&v12::rc_client.lease_until==fake_now+response.lease_us);
+ assert(v12::synced&&v12::sync_capture_epoch==epoch&&!v12::corrected_clock.accepted());
+}
+
 int main(int argc,char** argv){
  assert(argc==2);const std::string which=argv[1];const uint8_t mac[]={2,3,4,5,6,7};
  assert(v12::r2_init(44,mac)&&v12::r2_host_init()&&v12::r2_host_sync());step(8);v12::stop_scan();
@@ -209,7 +266,8 @@ int main(int argc,char** argv){
   assert(p.itvl_min==20&&p.itvl_max==20&&p.scan_itvl==67&&p.scan_window==8);
   assert(v12::connect_parameter_refusal(BLE_HS_HCI_ERR(0x3b),p));
   ++p.scan_window;assert(!v12::connect_parameter_refusal(BLE_HS_HCI_ERR(0x3b),p));
- }else if(which=="permission-gap-parent")permission_gap_case();
+ }else if(which.starts_with("warm-relay-"))warm_relay_timing_case(which);
+ else if(which=="permission-gap-parent")permission_gap_case();
  else if(which.starts_with("sync-loss-"))sync_loss_race_case(which);
  else if(which=="startup-unusable")startup_unusable_case();
  else if(which.starts_with("startup-slow"))startup_slow_case(which);

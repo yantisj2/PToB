@@ -9,6 +9,13 @@ unknown. N30 receives RC9 on every RC profile. A BLE100 build with
 authenticated passive LoRa input while qualified normal BLE is absent.
 The publisher uses the original source deadline and withdraws time and
 admissions on loss, withdrawal or expiry. Received RC9 is a terminal source.
+N30 keeps RC7 reception during its existing authenticated acquisition recovery
+window. RC9 stops capability, SyncInfo and TIME advertising for at least
+90 seconds after qualified BLE lock is lost. The same interval applies when
+the radio starts without BLE lock. Local LoRa time remains available.
+Once RC9 is eligible, its capability advertisement allows discovery
+and admission. An authenticated child lease starts the periodic TIME and
+SyncInfo advertisements, which stop when the last demand lease expires.
 
 The selected source order is settled normal BLE, fresh direct LoRa RC8, then
 fresh RC9. RC9 never trains the normal BLE clock or inherits its fine-lock,

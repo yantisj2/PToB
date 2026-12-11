@@ -24,7 +24,7 @@ These values are not specifications or independent output accuracy.
 | --- | --- |
 | Hardware | ESP32-S3, **8 MiB flash** build configuration, **SX1262 LoRa** radio. Fixed board routes; no GNSS profile. |
 | Display | **64 × 128** portrait monochrome OLED with clockwise/counterclockwise mount selection, digital/analog clock and moving savers. |
-| BLE receiver | Authenticated **G1/RC7**. **BLE100** is standard; **BLE50** is client-only. Optional BLE100 relay uses estimated TX timing with unknown RF/UTC bounds. |
+| BLE receiver | Authenticated **G1/RC7**. **BLE100** is standard; **BLE50** is client-only. Optional BLE100 relays can extend an admitted path through RC4 with estimated TX timing and unknown RF/UTC bounds. An RC4 parent can serve a receiver only. |
 | Fine clock | Optional continuous **80 MHz counter**, **12.5 ns ticks**, delivered on a **50 ns grid**. Requires N30-specific capture routing and calibration; unconfigured builds retain the **20 MHz** backend. |
 | LoRa | Passive **wire 3 / schedule 8**, fixed **922.4 MHz**, SF11/BW500 kHz/CR4/8 with SX1262 boosted RX gain, discovering authenticated field transmitters. Independent **80 MHz MCPWM group0** HeaderValid capture/model. |
 | Functional fallback | **RC9** direct-client UTC. The BLE100 relay profile can also publish time from its own authenticated passive LoRa input. RC9 has unknown transport and precision bounds. |
@@ -118,7 +118,7 @@ wake behavior need hardware validation.
 
 The clock's signal bars describe fresh authenticated parent RSSI, independently
 of lock, and expire after **2 s** without a packet. Precision follows the actual
-**CLOCK** input. BLE/RC1/RC2 show their root/path, **BLE RMS**, relative drift
+**CLOCK** input. BLE and RC1 through RC4 show their root/path, **BLE RMS**, relative drift
 in ppb, counter/tick size and **BLE LOCK** duration. Relative BLE drift is a
 diagnostic and does not steer time.
 

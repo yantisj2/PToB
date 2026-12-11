@@ -1,5 +1,14 @@
 # N30 changelog
 
+## 0.2.95 — RC1 loss journal and RC9 recovery
+
+- Record qualified RC1 loss with the refusal mask, original deadlines, route,
+  and receive-stage counts. The read-only CRC console pages through the last
+  32 events. [RC1 diagnostics](../../docs/n30/build.md#rc1-qualification-loss)
+- Share the 90-second RC9 advertising holdoff after BLE timing becomes
+  unusable. The existing RC7 recovery window and source-expiry rules still
+  apply. [RC9 behavior](../../docs/n30/rc9.md)
+
 ## 0.2.94 — Lower idle work and bounded discovery
 
 The estimated relay keeps timing reception active during capability advertising

@@ -34,6 +34,9 @@ static uint32_t lt_sequence, lt_requests, lt_responses, lt_bindings, lt_rejects,
 static unsigned lt_cap_retries;
 static bool lt_paused, lt_acquiring, lt_advertising, lt_dead,
     lt_server, lt_server_pending, lt_reply_ready, gm_write_busy;
+#ifdef R2_HT1
+static bool lt_renew_connecting;
+#endif
 static struct rc5_demand lt_demand;
 static struct bt_le_ext_adv *lt_adv;
 static struct bt_conn *lt_conn;
@@ -107,6 +110,11 @@ static void lt_retry_after(uint64_t tick,int result,unsigned reason) {
   unsigned attempt=lt_attempts;
   bool batch=attempt>=3;
   bool warm=startup_admitted;
+#ifdef R2_RC_PROFILE
+  /* A prior direct-GM lock does not turn a fresh relay connection into a
+   * renewal. Use acquisition jitter within the same rolling start budget. */
+  if(parent_relay&&!timing.bound)warm=false;
+#endif
   const uint64_t nonce=lt_random();
   uint64_t delay=(warm&&parent_relay&&timing.bound?
       rc_admission_relay_retry_us(nonce,tick,timing.context_until):
@@ -180,7 +188,7 @@ static void lt_disconnect(unsigned reason) {
                 (!info.le.timeout||info.le.timeout>3200)))check(false,"GATT close parameters");
     bool initiating=known&&
         info.role==BT_CONN_ROLE_CENTRAL&&info.state==BT_CONN_STATE_CONNECTING;
-    /* The stock host has its own original two-second create timeout. A
+    /* The stock host has its own finite create timeout. A
      * racing cancel can return EACCES after the controller already completed
      * initiation/cancellation, before its callback reaches this owner. Keep
      * the reference and require that callback within one finite drain; never
@@ -222,6 +230,9 @@ static bool lt_reset(void) {
       lt_cap_retries = 0;
   parent_relay = lt_paused = lt_acquiring = lt_advertising = lt_dead =
       lt_server = lt_server_pending = lt_reply_ready = gm_write_busy = false;
+#ifdef R2_HT1
+  lt_renew_connecting = false;
+#endif
   lt_adv = NULL;
   lt_conn = NULL;
   lt_phase = LT_IDLE;
@@ -749,6 +760,18 @@ static void lt_apply_connected(struct bt_conn *conn, uint8_t error) {
     lt_reply.path = cap.path;
     lt_publish_reply(&cap);
   } else {
+#ifdef R2_HT1
+    if (lt_renew_connecting) {
+      lt_renew_connecting = false;
+      const uint64_t tick = lt_now();
+      if (tick >= lt_deadline) {
+        lt_disconnect(6);
+        return;
+      }
+      lt_deadline = rc_admission_renew_deadline(tick, timing.context_until,
+                                              RC_ADMISSION_EXCHANGE_TICKS);
+    }
+#endif
     lt_handle = 0;
     lt_cap_retries = 0;
     lt_phase = LT_MTU;
@@ -850,6 +873,13 @@ static void lt_apply_read(const struct rc7_control *c) {
     } else if (!c->ready && parent_path_usable(&c->path)) {
       /* Authenticated PENDING is progress, not a failed transaction. The
        * fixed parent wait still expires; repeated PENDING cannot rearm it. */
+#if defined(R2_HT1) && defined(R2_TZ_WIRE)
+      if(!timing.bound&&c->next_challenge>=coarse_tz_sequence){
+        uint64_t tz_at=mono_us();
+        if(r2_tz_observe(&coarse_tz,c->tz,tz_at,tz_at,R2_TZ_RC_PERIOD_US))
+          coarse_tz_sequence=c->next_challenge;
+      }
+#endif
       lt_attempts = 0;
       lt_budget_until = 0;
       /* PENDING carries no clock authority and needs no one-second polling.
@@ -1010,6 +1040,9 @@ static bool lt_closed_poll(uint64_t tick) {
     bt_conn_unref(lt_conn);
     lt_conn = NULL;
     gm_write_busy = lt_dead = lt_server = false;
+#ifdef R2_HT1
+    lt_renew_connecting = false;
+#endif
     lt_close_until = 0;
     lt_phase = LT_IDLE;
     lt_next = tick + 320000;
@@ -1317,7 +1350,7 @@ static void lt_poll(uint64_t tick, bool window) {
     parent_failover_attempt(startup_admitted&&!rc_admission_start_allowed(lt_start_history,tick));
     lt_start_history[0]=lt_start_history[1];lt_start_history[1]=tick;
     lt_attempt_started = mono_us();
-    lt_deadline = tick + 32000000;
+    lt_deadline = tick + RC_ADMISSION_EXCHANGE_TICKS;
     lt_phase = LT_CONNECT;
     lt_next = 0;
     struct rc5_stamp held;
@@ -1330,24 +1363,43 @@ static void lt_poll(uint64_t tick, bool window) {
      * before its earlier deferred work has run (observed controller assert).
      * A finite window uses the stock cancel-on-preemption path instead. Keep
      * advanced scheduling and every assertion; leave room for PA and UCS1.
-     * These are public GAP units (625us); the original2s attempt still applies.
+     * These are public GAP units (625us).
      */
-    struct rc_admission_scan scan=rc_admission_scan(lt_random());
-    const struct bt_conn_le_create_param *create =
-        BT_CONN_LE_CREATE_PARAM(BT_CONN_LE_OPT_NONE, scan.interval, scan.window);
+    const uint64_t scan_nonce=lt_random();
+    struct rc_admission_scan scan;
+#ifdef R2_RC_PROFILE
+    if(parent_relay&&!timing.bound&&!parent_synced)
+      scan=rc_admission_relay_seek_scan(scan_nonce);
+    else
+#endif
+      scan=rc_admission_scan(scan_nonce);
+    struct bt_conn_le_create_param create = {
+        .options = BT_CONN_LE_OPT_NONE, .interval = scan.interval, .window = scan.window};
+#ifdef R2_HT1
+    lt_renew_connecting = parent_relay && parent_synced && timing.bound &&
+                          tick < timing.context_until;
+    if (lt_renew_connecting) {
+      lt_deadline = rc_admission_renew_deadline(tick, timing.context_until,
+                                              RC_ADMISSION_RENEW_CONNECT_TICKS);
+      create.timeout = RC_ADMISSION_RENEW_CONNECT_MS / 10;
+    }
+#endif
     unsigned interval = rc_admission_interval(renewing,parent_relay);
     r2_init_diag_snapshot(&lt_radio_before);
-    int rc = bt_conn_le_create(&parent, create,
+    int rc = bt_conn_le_create(&parent, &create,
                                /* Cold admission and direct GM renewal use
                                 *7.5ms ACL events; all proof gates remain.
                                 * Renewal never quiesces periodic timing/sync.
-                                * Original2s lifetime and1s supervision remain.
+                                * Link supervision remains1s.
                                 */
                                BT_LE_CONN_PARAM(interval, interval, 0, 100),
                                &lt_conn);
     lt_record(1, rc, lt_phase);
     if (rc) {
       lt_conn = NULL;
+#ifdef R2_HT1
+      lt_renew_connecting = false;
+#endif
       lt_phase = LT_IDLE;
       lt_retry_after(tick,rc,3);
     }

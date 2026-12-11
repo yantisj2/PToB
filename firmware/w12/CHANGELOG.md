@@ -1,5 +1,13 @@
 # W12 changelog
 
+## 0.2.72 — Warm relay renewal and RC9 recovery
+
+- Separate the warm RC7 connection budget from the GATT exchange budget.
+  Both are capped by the original admission lease while periodic timing
+  continues. [Build and operation notes](../../docs/w12/build.md)
+- Hold RC9 capability and timing advertising for 90 seconds after usable
+  BLE timing is lost. [RC9 recovery](../../docs/w12/rc9.md)
+
 ## 0.2.71 — Portrait G1 interface and relay recovery
 
 Retire the old periodic train through the ordinary scope fence and bounded

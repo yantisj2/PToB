@@ -17,6 +17,15 @@ static const struct device *spi=DEVICE_DT_GET(DT_NODELABEL(spi0));
 #define PIN(name) GPIO_DT_SPEC_GET(DT_NODELABEL(name),gpios)
 static const struct gpio_dt_spec cs=PIN(tft_cs),dc=PIN(tft_dc),reset=PIN(tft_reset),light=PIN(tft_backlight),button=PIN(tft_button);
 static const struct pwm_dt_spec backlight=PWM_DT_SPEC_GET(DT_NODELABEL(ui_backlight));
+#ifdef R2_HT1
+static const struct gpio_dt_spec panel_power=PIN(vext_enable),button_aux=PIN(tft_button_aux);
+/* HT1 uses the same ST7735 red-tab viewport in both landscape orientations. */
+#define PANEL_X_OFFSET 0u
+#define PANEL_Y_OFFSET 24u
+#else
+#define PANEL_X_OFFSET 24u
+#define PANEL_Y_OFFSET 0u
+#endif
 static uint8_t brightness=UINT8_MAX;
 static const struct spi_config config={.frequency=8000000,.operation=SPI_OP_MODE_MASTER|SPI_WORD_SET(8)|SPI_TRANSFER_MSB};
 static struct spi_buf tx;
@@ -74,6 +83,12 @@ int r2_display_init(void)
  if(!rc)rc=gpio_pin_configure_dt(&reset,GPIO_OUTPUT_INACTIVE);
  if(!rc)rc=gpio_pin_configure_dt(&light,GPIO_OUTPUT_INACTIVE);
  if(!rc)rc=gpio_pin_configure_dt(&button,GPIO_INPUT|GPIO_PULL_UP);
+#ifdef R2_HT1
+ if(!rc&&!gpio_is_ready_dt(&button_aux))rc=-ENODEV;
+ if(!rc)rc=gpio_pin_configure_dt(&button_aux,GPIO_INPUT|GPIO_PULL_UP);
+ if(!rc)rc=gpio_is_ready_dt(&panel_power)?gpio_pin_set_dt(&panel_power,1):-ENODEV;
+ if(!rc)k_msleep(10);
+#endif
  if(rc)return rc;
  rc=gpio_pin_set_dt(&reset,1);if(rc)return rc;k_msleep(10);
  rc=gpio_pin_set_dt(&reset,0);if(rc)return rc;k_msleep(10);
@@ -93,7 +108,11 @@ int r2_display_init(void)
         0x2Eu,0x2Eu,0x37u,0x3Fu,0x00u,0x00u,0x02u,0x10u
     };
     const uint8_t colmod = 0x05u;
+#ifdef R2_HT1
+    const uint8_t madctl = 0x68u; /* ST7735R 160x80, MV+MX+BGR. */
+#else
     const uint8_t madctl = 0x08u;
+#endif
     const uint8_t inversion = 0x07u;
     const uint8_t power2 = 0xC5u;
     const uint8_t vcom = 0x0Eu;
@@ -125,7 +144,8 @@ int r2_display_frame(const uint8_t *fb)
  ui_region_budget_mode=false;
 #endif
  transaction_deadline=k_uptime_get()+250;
- const uint8_t col[]={0,24,0,103},row[]={0,0,0,159};
+ const uint8_t col[]={0,PANEL_X_OFFSET,0,PANEL_X_OFFSET+R2_UI_WIDTH-1};
+ const uint8_t row[]={0,PANEL_Y_OFFSET,0,PANEL_Y_OFFSET+R2_UI_HEIGHT-1};
  if(!command(0x2a,col,4)||!command(0x2b,row,4)||!command(0x2c,0,0))return -EIO;
  int rc=gpio_pin_set_dt(&cs,1);if(!rc)rc=gpio_pin_set_dt(&dc,1);
  /* Five32-row batches retain the exact RGB565 wire pixels without a second
@@ -147,8 +167,8 @@ int r2_display_region(const uint8_t *fb,unsigned x,unsigned y,unsigned w,unsigne
     h>R2_UI_HEIGHT-y||w*h>R2_UI_DMA_PIXELS||deadline>INT64_MAX)return -EINVAL;
  transaction_deadline=(int64_t)deadline;
  ui_region_budget_mode=true;
- uint8_t col[]={0,(uint8_t)(x+24),0,(uint8_t)(x+w+23)};
- uint8_t row[]={0,(uint8_t)y,0,(uint8_t)(y+h-1)};
+ uint8_t col[]={0,(uint8_t)(x+PANEL_X_OFFSET),0,(uint8_t)(x+w+PANEL_X_OFFSET-1)};
+ uint8_t row[]={0,(uint8_t)(y+PANEL_Y_OFFSET),0,(uint8_t)(y+h+PANEL_Y_OFFSET-1)};
  int rc=0;
  rc=command_status(0x2a,col,sizeof col);
  if(!rc&&checkpoint&&!checkpoint(context,R2_DISPLAY_WINDOW))rc=R2_DISPLAY_OBSOLETE;
@@ -183,7 +203,17 @@ int r2_display_region(const uint8_t *fb,unsigned x,unsigned y,unsigned w,unsigne
 /* Only called by the sole UI owner after spi_write returned and the public
  * driver completed/aborted its transfer. No application peripheral reset. */
 int r2_display_recover(void){return gpio_pin_set_dt(&cs,0);}
-int r2_display_button(void){return gpio_pin_get_dt(&button);}
+int r2_display_button(void){
+ int primary=gpio_pin_get_dt(&button);
+#ifdef R2_HT1
+ if(primary<0)return primary;
+ int auxiliary=gpio_pin_get_dt(&button_aux);
+ if(auxiliary<0)return auxiliary;
+ return primary||auxiliary;
+#else
+ return primary;
+#endif
+}
 int r2_display_brightness(uint8_t percent){
  if(percent!=50&&percent!=100)return -EINVAL;
  if(percent==brightness)return 0;
@@ -193,7 +223,11 @@ int r2_display_brightness(uint8_t percent){
  uint32_t pulse=percent==100?backlight.period-1:backlight.period*percent/100;
  int rc=pwm_set_pulse_dt(&backlight,pulse);if(!rc)brightness=percent;return rc;
 }
-int r2_display_off(void){if(!pwm_is_ready_dt(&backlight))return -ENODEV;int rc=pwm_set_pulse_dt(&backlight,0);if(!rc)brightness=0;return rc;}
+int r2_display_off(void){if(!pwm_is_ready_dt(&backlight))return -ENODEV;int rc=pwm_set_pulse_dt(&backlight,0);if(!rc)brightness=0;
+#ifdef R2_HT1
+ if(!rc)rc=gpio_pin_set_dt(&panel_power,0);
+#endif
+ return rc;}
 
 /* LFRC calibration is the existing TEMP owner. Read its completed cache only;
  * never issue another sample_fetch/HF request or take its blocking mutex. */

@@ -45,7 +45,8 @@ static bool read_boundary(void *,unsigned,bool);
  * during model, hold and calendar calculations. Priority inheritance bounds
  * thread contention; display I/O and sleeping remain outside this mutex. */
 /* Main is the sole raw/debounce/menu sampler. Only the tiny idle/stable
- * view is shared with the opportunistic renderer, under the same short mutex. */
+ * view is shared with the opportunistic renderer, under the same short mutex.
+ * While the HT1 saver is visible, the idle stamp marks entry into the saver. */
 static atomic_t input_ready,input_error;
 static uint64_t input_due,input_changed,input_last_poll,input_idle_since,input_virtual_until;
 static int input_last,input_stable;
@@ -432,18 +433,34 @@ void r2_ui_publish_owned(const struct r2_ui_model *m,uint64_t emitter,const stru
 #ifdef R2_UI_CRITICAL
   /* Wake before urgent tiles observe this publication. The background
    * worker may be busy draining urgent jobs or finishing an old strip. */
-  if(status.screensaver&&(!r2_ui_saver_allowed(&next,now)||
+  if(status.screensaver){
+   bool lost=!r2_ui_saver_allowed(&next,now)||
      revision!=model_context||projection_hint!=model_hint||next.role!=model.role||
      next.upstream_is_lora!=model.upstream_is_lora||
      ((logic_signature&~signature)&UI_SIGNATURE_LORA_TX_ACTIVE)||
-     (next.upstream_is_lora&&emitter!=model_lora_emitter))){
-   control_change();status.screensaver=false;status.screensaver_position=0;
-   status.page=0;status.help=false;input_idle_since=now;
-   atomic_set(&model_requested,1);
+     (next.upstream_is_lora&&emitter!=model_lora_emitter);
+   if(lost
+#ifdef R2_HT1
+      ||r2_ui_saver_expired(&next,now,input_idle_since)
+#endif
+     ){
+    control_change();status.screensaver=false;status.screensaver_position=0;
+    if(lost){status.page=0;status.help=false;}
+    input_idle_since=now;
+    atomic_set(&model_requested,1);
+   }
   }
 #endif
   if(switching&&!m->profile_switching&&status.menu.open)status.menu_result_until=m->sampled_ms+1500;
-  if(logic_signature!=signature||model_lora_emitter!=emitter){
+  bool visual_change=logic_signature!=signature||model_lora_emitter!=emitter;
+#if defined(R2_HT1) && defined(R2_TZ_WIRE)
+  if(next.profile_rc&&now<=UINT64_MAX/1000){
+   const uint64_t at=now*1000;
+   visual_change=visual_change||(model.tz_until_us>at)!=(next.tz_until_us>at)||
+      model.tz.id!=next.tz.id||model.tz.offset_min!=next.tz.offset_min;
+  }
+#endif
+  if(visual_change){
    if((logic_signature&2u)&&!(signature&2u)){logic_bad_at=now;logic_bad_policy=logic_revision;}
    if(logic_revision!=UINT32_MAX)++logic_revision;
 #ifdef R2_UI_CRITICAL
@@ -556,7 +573,12 @@ static void __attribute__((noinline)) shadow_tick(const struct r2_ui_model *m,co
 #endif
  bool pps=m->clock.pps_present&&m->clock.pps_age_us>=0&&m->clock.pps_age_us<R2_PPS_FRESH_US&&
    (now-m->sampled_ms)*1000<(uint64_t)(R2_PPS_FRESH_US-m->clock.pps_age_us);
+#ifdef R2_HT1
+ pps=pps&&!m->clock.input_error&&(m->clock.fix_active||m->clock.state==R2_TIME_PPS_HOLD);
+ if(shadow_session.active&&!pps)r2_shadow_session_stop(&shadow_session,now);
+#else
  if(s->page==R2_UI_PRECISION_PAGE)pps=pps&&m->clock.fix_active;
+#endif
  unsigned previous=shadow_session.state;
  bool entered=shadow_session.entered;
  bool arm=r2_shadow_session_step(&shadow_session,visible,gm,pps,now);
@@ -613,7 +635,12 @@ static void __attribute__((noinline)) shadow_tick(const struct r2_ui_model *m,co
    struct rc_shadow_record r;struct rc_shadow_status st;
    if(!r2_shadow_read(shadow_session.cursor,&r,&st))break;
    if(r.edge.epoch!=shadow_session.epoch){r2_shadow_session_stop(&shadow_session,now);break;}
-   bool usable=r.valid&&r.reason==RC_SHADOW_OK&&r.reference_seen&&r.reference_fix&&r.reference_pps;
+   bool usable=r.valid&&r.reason==RC_SHADOW_OK&&r.reference_seen&&r.reference_pps&&
+     (r.reference_fix
+#ifdef R2_HT1
+      ||r.reference_hold
+#endif
+     );
     if(usable&&shadow_scope.valid&&!rc_shadow_population_same(&shadow_scope,&r.map)){
     r2_shadow_session_stop(&shadow_session,now);break;
    }

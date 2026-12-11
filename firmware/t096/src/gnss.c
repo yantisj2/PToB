@@ -29,8 +29,17 @@ static void bridge_poll(int64_t now);
 BUILD_ASSERT(DT_PROP(DT_NODELABEL(uart0),zephyr_deferred_init));
 static const struct device *const uart=DEVICE_DT_GET(DT_NODELABEL(uart0));
 static const struct gpio_dt_spec enable=GPIO_DT_SPEC_GET(DT_NODELABEL(gnss_enable),gpios);
+#ifndef R2_HT1
 static const struct gpio_dt_spec vext=GPIO_DT_SPEC_GET(DT_NODELABEL(vext_enable),gpios);
+#endif
 static const struct gpio_dt_spec pps=GPIO_DT_SPEC_GET(DT_NODELABEL(pps),gpios);
+#ifdef R2_HT1
+#include "uc6580_setup.h"
+static const struct gpio_dt_spec pps_led=GPIO_DT_SPEC_GET(DT_NODELABEL(gnss_pps_led),gpios);
+static bool pps_led_on;
+static struct uc6580_setup setup;
+static bool setup_tx;
+#endif
 static struct gpio_callback edge_callback;
 static uint8_t rx[2][128];
 static atomic_t used[2],disabled=1,stop_requested,error,initializing;
@@ -49,7 +58,16 @@ static uint8_t aid_tx[64];static size_t aid_size;
 static atomic_t aid_tx_state; /* 0 idle,1 DMA-owned,2 done,3 aborted */
 static bool aid_abort_sent;static int64_t aid_at,aid_abort_at;
 static struct r2_gnss_aid_status aid_status;
-static char aid_reply[24];static unsigned aid_reply_len;
+#ifdef R2_HT1
+/* Shared by setup, aiding acknowledgements and the on-demand USB sample. */
+static char aid_reply[88];
+static uint32_t sample_at_ms;
+static uint8_t sample_kind;
+static bool sample_ready;
+#else
+static char aid_reply[24];
+#endif
+static unsigned aid_reply_len;
 static void aid_poll(int64_t now);
 static int aid_format(uint64_t utc){
  uint64_t seconds=utc/1000000;
@@ -63,6 +81,9 @@ static int aid_format(uint64_t utc){
 }
 void r2_gnss_aid(uint64_t utc,uint64_t at,bool valid,bool local_fix){
  int64_t now=r2_time_now_us();
+#ifdef R2_HT1
+ if(setup.step!=UC6580_DONE)return;
+#endif
 #ifdef R2_DC_PROFILE
  if(atomic_get(&bridge_state))return;
 #endif
@@ -74,6 +95,9 @@ void r2_gnss_aid(uint64_t utc,uint64_t at,bool valid,bool local_fix){
     atomic_get(&stop_requested)||atomic_get(&error)||atomic_get(&aid_tx_state)||
     (aid_status.attempts&&(now<aid_at||now-aid_at<60000000)))return;
  utc+=(uint64_t)now-at;int n=aid_format(utc);if(!n)return;
+#ifdef R2_HT1
+ sample_kind=UC6580_SAMPLE_NONE;sample_ready=false;
+#endif
  aid_size=(size_t)n;aid_at=now;aid_abort_sent=false;aid_reply_len=0;
  if(aid_status.attempts<UINT32_MAX)++aid_status.attempts;
  aid_status.utc_ms=utc/1000;aid_status.ack=1;atomic_set(&aid_tx_state,1);
@@ -81,14 +105,53 @@ void r2_gnss_aid(uint64_t utc,uint64_t at,bool valid,bool local_fix){
  if(aid_status.result){atomic_clear(&aid_tx_state);aid_status.ack=0;}
 }
 void r2_gnss_aid_status(struct r2_gnss_aid_status *out){*out=aid_status;out->busy=atomic_get(&aid_tx_state)==1;}
+#ifdef R2_HT1
+static void observe_sample(const uint8_t *data,size_t size,int64_t received)
+{
+ for(size_t i=0;i<size;i++){
+  unsigned ch=data[i];
+  if(ch=='$'){aid_reply[0]='$';aid_reply_len=1;continue;}
+  if(ch=='\r')continue;
+  if(ch=='\n'&&aid_reply_len>=7&&aid_reply[6]==','){
+   enum uc6580_sample kind=uc6580_sample_kind(aid_reply+3);
+   if(kind&&(sample_kind==kind||sample_kind==UC6580_SAMPLE_ANY)){
+    aid_reply[aid_reply_len]=0;sample_at_ms=(uint32_t)(received/1000);sample_ready=true;return;
+   }
+  }
+  /* These printable NMEA lines can be inserted into a JSON string directly. */
+  if(ch<32||ch>126||ch=='"'||ch=='\\'||aid_reply_len>=sizeof aid_reply-1)aid_reply_len=0;
+  else if(aid_reply_len)aid_reply[aid_reply_len++]=(char)ch;
+ }
+}
+
+const char *r2_gnss_sample(unsigned kind,uint32_t *received_ms)
+{
+ if(setup.step!=UC6580_DONE||atomic_get(&aid_tx_state)||aid_status.ack==1||
+    atomic_get(&disabled)||atomic_get(&stop_requested)||atomic_get(&error))return NULL;
+ if(sample_kind!=kind){sample_kind=(uint8_t)kind;sample_ready=false;aid_reply_len=0;}
+ if(!sample_ready)return NULL;
+ *received_ms=sample_at_ms;sample_ready=false;aid_reply_len=0;
+ return aid_reply;
+}
+#endif
 /* Called by the time owner after queue dequeue, never the UART ISR. Only this
  * adapter writes UART; a checksum-valid response within2s belongs to its aid. */
 void r2_gnss_observe(const uint8_t *bytes,size_t size,int64_t received){
- if(aid_status.ack!=1||received<aid_at||received-aid_at>=2000000)return;
+#ifdef R2_HT1
+ bool configuring=setup.step!=UC6580_DONE;
+ if(!configuring&&sample_kind){if(!sample_ready)observe_sample(bytes,size,received);return;}
+#else
+ const bool configuring=false;
+#endif
+ if(!configuring&&(aid_status.ack!=1||received<aid_at||received-aid_at>=2000000))return;
  for(size_t i=0;i<size;i++){
   char ch=(char)bytes[i];if(ch=='$'){aid_reply_len=0;aid_reply[aid_reply_len++]=ch;}
   else if(ch=='\r'||ch=='\n'){
    aid_reply[aid_reply_len]=0;
+#ifdef R2_HT1
+   if(configuring)uc6580_setup_observe(&setup,received,aid_reply);
+   else
+#endif
    if(!strcmp(aid_reply,"$OK*04"))aid_status.ack=2;
    else if(!strcmp(aid_reply,"$FAIL,0*1E")||!strcmp(aid_reply,"$FAIL,1*1F"))aid_status.ack=3;
    aid_reply_len=0;
@@ -98,6 +161,39 @@ void r2_gnss_observe(const uint8_t *bytes,size_t size,int64_t received){
 }
 
 int r2_gnss_input_error(void) {return (int)atomic_get(&error);}
+#ifdef R2_HT1
+void r2_gnss_setup_status(unsigned out[5])
+{
+  out[0]=setup.step;out[1]=setup.verified;out[2]=setup.failed;
+  out[3]=setup.systems;out[4]=setup.pps_flag;
+}
+bool r2_gnss_positioned_pps(void)
+{
+  return (setup.verified&(1u<<UC6580_PPS))&&setup.pps_flag==1;
+}
+static void setup_poll(int64_t now)
+{
+  if(!uart_ready||atomic_get(&initializing)||atomic_get(&disabled)||
+#ifdef R2_GM7_NATIVE
+     atomic_get(&rx_recovering)||
+#endif
+     atomic_get(&stop_requested)||atomic_get(&error)||atomic_get(&aid_tx_state))return;
+  size_t size=uc6580_setup_next(&setup,now,(char *)aid_tx,sizeof aid_tx);
+  if(!size)return;
+  aid_size=size;aid_at=now;aid_abort_sent=false;setup_tx=true;
+  atomic_set(&aid_tx_state,1);
+  if(uart_tx(uart,aid_tx,aid_size,100000)){
+    setup_tx=false;
+    atomic_clear(&aid_tx_state);
+  }
+}
+void r2_gnss_pps_led_set(bool on)
+{
+  if(on&&(atomic_get(&stop_requested)||atomic_get(&error)))on=false;
+  if(pps_led_on!=on&&!gpio_pin_set_dt(&pps_led,on))pps_led_on=on;
+}
+bool r2_gnss_pps_led_active(void){return pps_led_on;}
+#endif
 #ifdef R2_GM7_NATIVE
 uint32_t r2_gnss_rx_rearms(void){return rx_rearms;}
 #endif
@@ -193,9 +289,16 @@ static void uart_event(const struct device *dev,struct uart_event *event,void *u
 static void aid_poll(int64_t now){
  int state=atomic_get(&aid_tx_state);
  if(state==2||state==3){
+#ifdef R2_HT1
+  if(setup_tx)setup_tx=false;
+  else {
+#endif
   uint32_t *count=state==2?&aid_status.completed:&aid_status.aborted;
   if(*count<UINT32_MAX)++*count;
   if(state==3)aid_status.result=-ECANCELED;
+#ifdef R2_HT1
+  }
+#endif
   atomic_clear(&aid_tx_state);state=0;
  }
  if(state==1&&(atomic_get(&stop_requested)||now<aid_at||now-aid_at>=100000)&&!aid_abort_sent){
@@ -211,8 +314,10 @@ static void power_off(void)
   /* GNSS owns ENABLE. VEXT remains on while the independent display runs. */
   /* Only after UART_RX_DISABLED AND every DMA buffer release. */
   fail(gpio_pin_set_dt(&enable,0));
+#ifndef R2_HT1
   rail_kept=r2_ui_close_result()!=0;
   if(!rail_kept)fail(gpio_pin_set_dt(&vext,0));
+#endif
   closed=true;
 }
 #ifdef R2_DC_PROFILE
@@ -236,12 +341,18 @@ int r2_gnss_start(void)
   if(opened)return -EALREADY;
   opened=true;closed=false;atomic_clear(&stop_requested);atomic_clear(&error);
   if(device_is_ready(uart)){fail(-EALREADY);closed=true;atomic_set(&stop_requested,1);return -EALREADY;}
-  if(!gpio_is_ready_dt(&enable)||!gpio_is_ready_dt(&vext)||!gpio_is_ready_dt(&pps)) {fail(-ENODEV);closed=true;atomic_set(&stop_requested,1);return -ENODEV;}
+  if(!gpio_is_ready_dt(&enable)||!gpio_is_ready_dt(&pps)
+#ifndef R2_HT1
+     ||!gpio_is_ready_dt(&vext)
+#endif
+    ) {fail(-ENODEV);closed=true;atomic_set(&stop_requested,1);return -ENODEV;}
   int rc=gpio_pin_configure_dt(&pps,GPIO_INPUT);
   if(!rc){gpio_init_callback(&edge_callback,edge,BIT(pps.pin));rc=gpio_add_callback(pps.port,&edge_callback);if(!rc)callback_added=true;}
   if(!rc)rc=gpio_pin_interrupt_configure_dt(&pps,GPIO_INT_EDGE_TO_ACTIVE);
   if(!rc)(void)r2_capture_start(&pps,r2_time_now_us()); /* Failure leaves coarse GPS available. */
+#ifndef R2_HT1
   if(!rc)rc=gpio_pin_set_dt(&vext,1);
+#endif
   if(rc){fail(rc);r2_gnss_stop();return rc;}
   power_ready=r2_time_now_us()+10000;powering=true;return 0;
 }
@@ -289,6 +400,9 @@ static void initialize_uart(void *a,void *b,void *c)
 void r2_gnss_poll(int64_t now)
 {
   aid_poll(now);
+#ifdef R2_HT1
+  setup_poll(now);
+#endif
 #ifdef R2_DC_PROFILE
   bridge_poll(now);
 #endif
@@ -313,6 +427,10 @@ void r2_gnss_poll(int64_t now)
   if(!powering||now<power_ready)return;
   powering=false;int rc=gpio_pin_set_dt(&enable,1);
   if(rc){fail(rc);r2_gnss_stop();return;}
+#ifdef R2_HT1
+  /* Heltec specifies one second before issuing commands to the receiver. */
+  setup.next_at=now+1000000;
+#endif
   startup_deadline=now+500000;atomic_set(&initializing,1);
   k_thread_create(&gnss_thread,gnss_stack,K_THREAD_STACK_SIZEOF(gnss_stack),initialize_uart,
     NULL,NULL,NULL,9,0,K_NO_WAIT);
@@ -320,6 +438,9 @@ void r2_gnss_poll(int64_t now)
 }
 void r2_gnss_stop(void)
 {
+#ifdef R2_HT1
+  r2_gnss_pps_led_set(false);
+#endif
   if(atomic_set(&stop_requested,1))return;
 #ifdef R2_DC_PROFILE
   r2_dc_gnss_stop();

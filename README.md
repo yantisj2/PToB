@@ -40,6 +40,7 @@ Start with the target matching your hardware:
 | Target | Current role | Start here |
 | --- | --- | --- |
 | Heltec T096 | GM/RC mesh clock or separate DC GNSS/USB image | [T096 README](firmware/t096/README.md) |
+| Heltec Mesh Node T1 | PToB Time Card with GNSS grandmaster, BLE relay and landscape display | [Time Card README](firmware/ht1/README.md) |
 | Meshnology W12 | Receiver; optional experimental relay with estimated transmit timing | [W12 README](firmware/w12/README.md) |
 | M5Stack StickS3 (SS3) | Receiver and experimental relay with estimated transmit timing | [SS3 README](firmware/ss3/README.md) |
 | Meshnology N30 | BLE RC with passive LoRa timing fallback and portrait OLED | [N30 README](firmware/n30/README.md) |
@@ -74,6 +75,10 @@ provisioning. The [T096 provisioning design](docs/t096/provisioning-design.md)
 describes the proposed future storage/API; it is not implemented firmware.
 
 ## See the clocks
+
+[<img src="docs/ht1/images/grandmaster.png" width="320" alt="PToB Time Card in Grandmaster mode">](firmware/ht1/README.md)
+
+[PToB Time Card · HT1](firmware/ht1/README.md)
 
 | T096 · relay clock | W12 · relay clock | StickS3 · network health | N30 · BLE + LoRa clock | T-Watch · Shadow PPS |
 | :---: | :---: | :---: | :---: | :---: |

@@ -9,6 +9,8 @@ namespace v12 {
 // floor(4*t/5) cannot overflow and loses <62.5ns; it is not a calibration.
 inline uint64_t rc7_tick16(uint64_t t){return t/5*4+(t%5)*4/5;}
 struct Rc7Client {
+  static constexpr uint64_t ExchangeUs=2000000,RenewConnectUs=12000000;
+  static constexpr uint64_t RenewReserveUs=RenewConnectUs+ExchangeUs+1000000;
   struct Capture {periodic_rx::Stamp stamp{};uint32_t publication=0;};
   struct Challenge {uint64_t id=0,boot=0,high=0;};
   rc7_receiver receiver{};rc7_control request{};
@@ -43,7 +45,7 @@ struct Rc7Client {
   } report;
 #endif
   bool admission_due(uint64_t now,bool poor,bool locked)const {
-    // Five-minute renewal is distinct from recovery. Delivery hysteresis
+    // Scheduled renewal is distinct from recovery. Delivery hysteresis
     // alone must not reconnect a still-locked clock every cooldown interval.
     return now>=renew_at||(!locked&&now>=retry_at&&
       (poor||(now>=progress_at&&now-progress_at>=2000000)));
@@ -83,7 +85,7 @@ struct Rc7Client {
     return c.type==RC7_RESPONSE&&c.sender==request.target&&c.target==request.sender&&
       c.sender_boot==request.target_boot&&c.target_boot==request.sender_boot&&
       c.challenge==request.challenge&&c.nonce==request.nonce&&c.sequence==request.sequence&&
-      c.lease_us<=request.lease_us&&now>=request_at&&now-request_at<2000000&&path_usable(c.path,request.sender);
+      c.lease_us<=request.lease_us&&now>=request_at&&now-request_at<ExchangeUs&&path_usable(c.path,request.sender);
   }
   bool bind(const rc7_control& c,uint64_t now,uint64_t actual20){
     if(!c.ready||!response_matches(c,now)||!actual20||rc7_path_empty(&c.path))return false;
@@ -101,7 +103,14 @@ struct Rc7Client {
       report={};
 #endif
     }
-    lease_until=now+c.lease_us;renew_at=now+RC_DYNAMIC_RENEW_US;
+    lease_until=now+c.lease_us;
+#if defined(V12_R2_RC7_TX_ESTIMATE_LAB) && defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+    // A W12 publisher needs time for more than two upstream attempts before an
+    // expiring binding takes its downstream train out of service.
+    renew_at=now+c.lease_us/2;
+#else
+    renew_at=now+RC_DYNAMIC_RENEW_US;
+#endif
     // A renewal is admission work, never a corrected timing update. Preserve
     // the last actual stream progress so repeated renewals cannot hide a gap.
     if(!same)progress_at=now;

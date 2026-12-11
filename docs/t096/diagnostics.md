@@ -65,6 +65,8 @@ invents a CPU exception frame:
   NO_SYNC is a recovery request, so its cause remains UNKNOWN.
 - USB_OBSERVATION records the prior boot’s sampled USB state without assigning
   a reset cause. It can consume a journal slot after an ordinary reset.
+  HT1 keeps these routine observations in RAM. A genuine USB watchdog fault
+  can still be written to the HT1 crash journal at startup.
 - BARE_HARDWARE_RESET observes the new boot and raw watchdog/CPU-lockup flags.
   Prior fault boot, source, PC and software cause remain UNKNOWN. Mixed flags
   stay ambiguous. Recognized UF2 maintenance does not create this observation.

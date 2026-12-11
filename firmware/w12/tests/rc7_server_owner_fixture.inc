@@ -837,6 +837,10 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
    if(which=="bad-tag"){assert(v12::relay_refused==1&&v12::relay_session.handle==UINT16_MAX&&!v12::fault);}
    else {const auto response=server_read();assert(response.ready&&response.path.depth==1&&response.publication_floor);
      assert(child.bind(response,fake_now,fake_now*20));assert(v12::relay_admissions==1);
+     assert(child.lease_until==fake_now+response.lease_us);
+     assert(child.renew_at==fake_now+response.lease_us/2);
+     assert(!child.admission_due(child.renew_at-1,false,true));
+     assert(child.admission_due(child.renew_at,false,true));
      if(which=="upstream-due"||which=="upstream-yield"){
        const auto lease=v12::relay_demand_until();
        if(which=="upstream-due"){

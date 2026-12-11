@@ -12,7 +12,12 @@
 #include <stdbool.h>
 #include "ui_framebuffer.h"
 #include "ui_menu.h"
+#ifdef R2_HT1
+#define R2_UI_IDLE_MS UINT64_C(600000)
+#define HT1_UI_SAVER_DURATION_MS UINT64_C(1800000)
+#else
 #define R2_UI_IDLE_MS UINT64_C(300000)
+#endif
 /* UI-local high bit; the low three GM7 known bits remain duration validity. */
 #define R2_UI_GM7_OWNER_FAULT 0x80u
 #define R2_UI_SAVER_MOVE_MS UINT64_C(30000)
@@ -90,9 +95,19 @@ struct r2_ui_model {
  bool rc_serving_clients; /* Display-only actual downstream service, never GM authority. */
  /* Presentation label ownership; uses existing tail padding on native GM/RC. */
  bool upstream_is_lora;
+#ifdef R2_HT1
+ uint8_t gnss_dimension; /* Receiver GSA, never used for time qualification. */
+#endif
+#ifdef R2_HT1_MINIMAP
+ struct r2_position map_position; /* Local GNSS, display only. */
+#endif
 };
 #if defined(CONFIG_ARM) && defined(R2_GM7_NATIVE) && defined(R2_LORA) && defined(R2_TZ_WIRE)
+#ifdef R2_HT1_MINIMAP
+_Static_assert(sizeof(struct r2_ui_model)==752,"Bounded HT1 UI position snapshot");
+#else
 _Static_assert(sizeof(struct r2_ui_model)==728,"UI label tag must use existing padding");
+#endif
 _Static_assert(offsetof(struct r2_ui_model,upstream_is_lora)==726,"Native label padding offset");
 #endif
 #ifdef R2_TZ_WIRE
@@ -105,6 +120,9 @@ enum {R2_UI_TZ_NETWORK=1,R2_UI_TZ_LORA=2,R2_UI_TZ_LOCAL=3,R2_UI_TZ_SOURCE_MASK=3
 struct r2_ui_sync_display {int64_t utc_us;uint64_t at_ms,loss_ms;};
 /* Monotonic seconds plus one; zero means unavailable. Presentation only. */
 struct r2_ui_holds {uint32_t pps_since,hot_since,active_since;};
+#ifdef R2_HT1
+void r2_ui_ht1_rf_scope(uint32_t context,uint32_t control);
+#endif
 /* Selected/drawn pages are bounded by R2_UI_PAGES before storage. */
 _Static_assert(R2_UI_PAGES<=UINT8_MAX,"UI page indices must fit their stored type");
 struct r2_ui_status {
@@ -125,6 +143,9 @@ void r2_ui_select_ble_time(struct r2_ui_model *m,uint64_t utc,uint64_t sampled_u
 bool r2_ui_ble_current(const struct r2_ui_model *m,uint64_t now_ms);
 bool r2_ui_face_locked(const struct r2_ui_model *,uint64_t now_ms);
 bool r2_ui_saver_allowed(const struct r2_ui_model *,uint64_t now_ms);
+#ifdef R2_HT1
+bool r2_ui_saver_expired(const struct r2_ui_model *,uint64_t now_ms,uint64_t since_ms);
+#endif
 bool r2_ui_analog(const struct r2_ui_model *m,uint64_t now);
 bool r2_ui_display_time(const struct r2_ui_model *,uint64_t now_ms,int64_t *utc_us,bool *coarse);
 #ifdef R2_TZ_WIRE

@@ -2,7 +2,7 @@
 """Sanitized production RC retirement functions; no hardware access."""
 import argparse,hashlib,json,re,subprocess
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);p.add_argument('--ht1',action='store_true');a=p.parse_args()
 app=Path(__file__).resolve().parents[1];source=app/'src/rc_dynamic_transport.inc';s=source.read_text();out=a.out.resolve();out.mkdir(exist_ok=False)
 def function(name):
  m=re.search(r'^static [^\n]*\b'+name+r'\(',s,re.M);assert m,name
@@ -14,6 +14,7 @@ service=(app/'src/rc_dynamic_service.c').read_text();m=service.index('static voi
 functions=['lt_retry_after','lt_disconnect','lt_closed_poll','lt_apply_connected','lt_retry_cap_error','lt_drain','lt_retired_find','lt_retired_take','lt_retire_events','lt_close','lt_reset']
 (out/'rc_connection_lifecycle_under_test.h').write_text(service[m:e]+'\n'+s[start:end]+'\n'+'\n'.join(function(n) for n in functions)+'\n')
 flags=[(__import__('os').environ.get('CC') or __import__('shutil').which('clang')),'-std=c11','-Wall','-Wextra','-Werror','-Wno-unused-function','-Wno-unused-variable','-Wno-default-const-init-var-unsafe','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(out),'-I'+str(app/'include')]
+if a.ht1:flags.append('-DR2_HT1=1')
 passed=False
 try:
  with (out/'test.log').open('x') as log:

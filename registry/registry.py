@@ -30,7 +30,7 @@ def load(path):
         # Deliberately narrower than protocol names: portable embedded display text.
         if not isinstance(entry['alias'], str) or not re.fullmatch('[A-Za-z0-9 _.-]{1,24}', entry['alias']) or not entry['alias'].strip():
             raise ValueError('Alias must be 1-24 printable ASCII display characters')
-        if entry['target'] not in ('t096','w12','ss3','macos','n30','corese','twatch'):
+        if entry['target'] not in ('t096','w12','ss3','macos','n30','corese','twatch','ht1'):
             raise ValueError('Unknown target family')
         if 'uuid' in entry:
             value = str(uuid.UUID(entry['uuid']))
@@ -43,7 +43,26 @@ def load(path):
 def header(data):
     lines = ['/* Generated display metadata; never membership or authority. */',
              '#include <stdint.h>', '#include <stddef.h>',
-             'static inline const char *ptob_registry_name(uint64_t id) {', ' switch (id) {']
-    for identity, entry in sorted(data['devices'].items()):
-        lines.append(' case UINT64_C(0x' + identity + '): return ' + json.dumps(entry['alias']) + ';')
-    return '\n'.join(lines + [' default: return NULL;', ' }', '}', ''])
+             'static inline const char *ptob_registry_name(uint64_t id) {']
+    entries = sorted(data['devices'].items())
+    if entries:
+        offsets = []
+        aliases = []
+        offset = 0
+        for _, entry in entries:
+            alias = entry['alias']
+            offsets.append(str(offset))
+            aliases.append(json.dumps(alias)[:-1] + '\\0"')
+            offset += len(alias) + 1
+        lines += [' static const uint64_t ids[] = {']
+        lines += ['  UINT64_C(0x' + identity + '),' for identity, _ in entries]
+        offset_type = 'uint8_t' if offset <= 256 else 'uint16_t' if offset <= 65536 else 'uint32_t'
+        lines += [' };', ' static const ' + offset_type + ' offsets[] = {' + ', '.join(offsets) + '};',
+                  ' static const char aliases[] =']
+        lines += ['  ' + alias for alias in aliases]
+        lines[-1] += ';'
+        lines += [' for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i)',
+                  '  if (ids[i] == id) return aliases + offsets[i];']
+    else:
+        lines += [' (void)id;']
+    return '\n'.join(lines + [' return NULL;', '}', ''])

@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "core.h"
+#ifdef R2_HT1
+#include "uc6580_setup.h"
+#endif
 #include "ui_pages.h"
 #ifdef R2_NATIVE_BLE
 #include "radio_capture.h"
@@ -70,6 +73,15 @@ int r2_parse(const char *line, struct r2_request *out)
 #endif
   else if (!strcmp(parts[5],"route")) out->op = R2_ROUTE;
   else if (!strcmp(parts[5],"clock")) out->op = R2_CLOCK;
+#ifdef R2_HT1
+  else if (!strcmp(parts[5],"gnss")) {
+    if (count==6) out->nonce=UC6580_SAMPLE_ANY;
+    else if(count==7&&strlen(parts[6])==3)out->nonce=uc6580_sample_kind(parts[6]);
+    if(!out->nonce)return -EINVAL;
+    out->op=R2_GNSS_SAMPLE;
+    return 0;
+  }
+#endif
   else if (!strcmp(parts[5],"trace")) out->op = R2_TRACE;
 #ifdef R2_LORA
   else if (!strcmp(parts[5],"lora")) out->op = R2_LORA_CONTROL;

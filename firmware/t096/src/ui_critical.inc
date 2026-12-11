@@ -1,5 +1,15 @@
 /* Copyright(c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT.
  * Included by the sole UI owner; static/nonreentrant, no IRQ/timer owner. */
+#ifdef R2_HT1
+#include "ui_ht1_layout.h"
+#define UI_BAND_ROWS HT1_BAND_ROWS
+#define UI_LAMP_AXIS lamp_x
+#define UI_LAMP_POSITION(s) ht1_pulse_x((s).screensaver,(s).screensaver_position)
+#else
+#define UI_BAND_ROWS 16u
+#define UI_LAMP_AXIS lamp_y
+#define UI_LAMP_POSITION(s) ((s).screensaver?r2_ui_saver_top((s).screensaver_position)+2:19)
+#endif
 enum {UI_TIME=1,UI_PULSE=2,UI_LOSS=4,UI_CLEAR=8};
 static struct {
  uint64_t edge_at,second_at;
@@ -19,7 +29,7 @@ static struct {
 #endif
  } background;
  struct {uint32_t tags[4];uint16_t remaining;} loss;
- uint8_t lamp_y;bool lamp_lit;
+ uint8_t UI_LAMP_AXIS;bool lamp_lit;
 } ui_partial_state;
 static void add_n(uint32_t *v,uint32_t n){*v=UINT32_MAX-*v<n?UINT32_MAX:*v+n;}
 static void __attribute__((noinline)) max_ms(uint32_t *v,uint64_t age){if(age>*v)*v=age>UINT32_MAX?UINT32_MAX:(uint32_t)age;}
@@ -125,6 +135,9 @@ static void critical_observe(uint64_t now){
  bool analog=r2_ui_face_locked(&model,now)||
   r2_ui_sync_display_time(&status.sync_display,&model,now,&utc);
  bool second_changed=!ui_partial_state.seen||changed||valid!=ui_partial_state.valid||second!=ui_partial_state.second;
+#ifdef R2_HT1
+ second_changed=second_changed||logic_revision!=ui_partial_state.policy;
+#endif
  if(!valid&&ui_partial_state.second_pending){add(&v->seconds[3]);ui_partial_state.second_pending=false;}
  if(time_visible&&valid&&ui_partial_state.seen&&!changed&&ui_partial_state.valid&&second!=ui_partial_state.second){
   if(ui_partial_state.second_pending)add(&v->seconds[2]);
@@ -146,8 +159,8 @@ static void critical_observe(uint64_t now){
  }else atomic_set(&ui_critical_dirty,0);
  /* Erase a physically lit old lamp before moving or hiding its region. The
   * erased old population is a cancellation, never a new eligible off event. */
- unsigned lamp_y=status.screensaver?r2_ui_saver_top(status.screensaver_position)+2:19;
- if(ui_partial_state.lamp_lit&&(!visible||ui_partial_state.lamp_y!=lamp_y)&&
+ unsigned lamp_position=UI_LAMP_POSITION(status);
+ if(ui_partial_state.lamp_lit&&(!visible||ui_partial_state.UI_LAMP_AXIS!=lamp_position)&&
     !(atomic_get(&ui_critical_dirty)&UI_CLEAR))request_tile(UI_CLEAR);
  ui_partial_state.context=model_context;ui_partial_state.hint=model_hint;ui_partial_state.control=control_serial;
  ui_partial_state.policy=logic_revision;ui_partial_state.page=status.page;ui_partial_state.population=pop;
@@ -333,7 +346,7 @@ static void job_result(struct ui_job *j,int rc,bool final){
   * Retain a conservative old-lamp erase obligation without fabricating ACK. */
  if(!j->background&&j->submit_ms&&(j->tile==R2_UI_TILE_TIME||j->tile==R2_UI_TILE_PPS)&&
     (j->view.pulse||(!rc&&current&&final))){
-  ui_partial_state.lamp_y=j->s->screensaver?r2_ui_saver_top(j->s->screensaver_position)+2:19;
+  ui_partial_state.UI_LAMP_AXIS=UI_LAMP_POSITION(*j->s);
   ui_partial_state.lamp_lit=j->view.pulse;
  }
  if(rc){
@@ -397,6 +410,28 @@ static int region_piece(struct ui_job *j,unsigned x,unsigned y,unsigned w,unsign
 /* Window setup is bounded per independent strip. Critical rectangles are
  * excluded from cached background/loss strips, including their setup wakes. */
 static int draw_band(struct ui_job *j,unsigned y,bool final){
+#ifdef R2_HT1
+ unsigned height=UI_BAND_ROWS;
+ if(j->tile==R2_UI_TILE_LOSS){
+  unsigned x=j->s->screensaver?ht1_saver_x(j->s->screensaver_position):83;
+  return region_piece(j,x,y,74,height,final);
+ }
+ bool clock=!j->s->help&&!j->s->menu.open&&!j->s->screensaver&&j->s->page==0;
+ if(clock&&y>=HT1_TIME_Y&&y<HT1_TIME_Y+HT1_TIME_H)
+  return region_piece(j,HT1_TIME_W,y,R2_UI_WIDTH-HT1_TIME_W,height,final);
+ if(j->s->screensaver){
+  unsigned x=ht1_pulse_x(true,j->s->screensaver_position),top=HT1_SAVER_PULSE_Y;
+  if(y<top+9&&y+height>top){
+   unsigned lo=y>top?y:top,hi=y+height<top+9?y+height:top+9;
+   int rc=region_piece(j,0,y,R2_UI_WIDTH,lo-y,false);
+   if(!rc)rc=region_piece(j,0,lo,x,hi-lo,false);
+   if(!rc)rc=region_piece(j,x+9,lo,R2_UI_WIDTH-x-9,hi-lo,final&&hi==y+height);
+   if(!rc)rc=region_piece(j,0,hi,R2_UI_WIDTH,y+height-hi,final);
+   return rc;
+  }
+ }
+ return region_piece(j,0,y,R2_UI_WIDTH,height,final);
+#else
  if(!j->s->help&&!j->s->menu.open&&!j->s->screensaver&&j->s->page==0&&y>=16&&y<48)return 0;
  if(j->s->screensaver){
   unsigned lamp=r2_ui_saver_top(j->s->screensaver_position)+2;
@@ -410,6 +445,7 @@ static int draw_band(struct ui_job *j,unsigned y,bool final){
   }
  }
  return region_piece(j,0,y,80,16,final);
+#endif
 }
 static void save_tags(uint32_t tags[4],const struct ui_job *j){
  tags[0]=j->context;tags[1]=j->hint;tags[2]=j->control;tags[3]=j->policy;
@@ -522,18 +558,37 @@ static void worker(void *a,void *b,void *c){
     if(job.tile==R2_UI_TILE_LOSS){
      if(!ui_partial_state.loss.remaining||!same_tags(ui_partial_state.loss.tags,&job)){
       save_tags(ui_partial_state.loss.tags,&job);ui_partial_state.loss.remaining=1023;
+#ifdef R2_HT1
+      ui_partial_state.loss.remaining&=~((1u<<(HT1_DIAL_Y/UI_BAND_ROWS))-1u);
+#else
       if(!s.screensaver)ui_partial_state.loss.remaining&=~6u;
+#endif
      }
-     unsigned heading=(s.screensaver?r2_ui_saver_top(s.screensaver_position)+23:62)/16;
+#ifdef R2_HT1
+     unsigned heading=24/UI_BAND_ROWS;
+#else
+     unsigned heading=(s.screensaver?r2_ui_saver_top(s.screensaver_position)+23:62)/UI_BAND_ROWS;
+#endif
      unsigned band=next_band(ui_partial_state.loss.remaining,1u<<heading);
      bool final=(ui_partial_state.loss.remaining&~(1u<<band))==0;
-     result=draw_band(&job,band*16,final);
+     result=draw_band(&job,band*UI_BAND_ROWS,final);
      if(!result&&job_current(&job))ui_partial_state.loss.remaining&=~(1u<<band);
     }else{
-     unsigned y=job.tile==R2_UI_TILE_CLEAR?ui_partial_state.lamp_y:
+#ifdef R2_HT1
+     if(job.tile==R2_UI_TILE_TIME)
+      result=region_piece(&job,0,HT1_TIME_Y,HT1_TIME_W,HT1_TIME_H,true);
+     else {
+      unsigned x=job.tile==R2_UI_TILE_CLEAR?ui_partial_state.UI_LAMP_AXIS:UI_LAMP_POSITION(s);
+      /* Old coordinates identify their original display population on a move. */
+      bool saver=job.tile==R2_UI_TILE_CLEAR?x!=HT1_PULSE_X:s.screensaver;
+      result=region_piece(&job,x,ht1_pulse_y(saver),9,9,true);
+     }
+#else
+     unsigned y=job.tile==R2_UI_TILE_CLEAR?ui_partial_state.UI_LAMP_AXIS:
       job.tile==R2_UI_TILE_TIME?16:s.screensaver?r2_ui_saver_top(s.screensaver_position)+2:19;
      result=region_piece(&job,job.tile==R2_UI_TILE_TIME?0:66,y,
       job.tile==R2_UI_TILE_TIME?80:9,job.tile==R2_UI_TILE_TIME?32:9,true);
+#endif
    }
    frame_returned=true;draw_failed=draw_error(result);
    if(draw_error(result))rc=result;
@@ -569,7 +624,12 @@ static void worker(void *a,void *b,void *c){
     key=ui_take();
     if(job_current(&job)&&input_idle_since==idle){
      control_change();status.screensaver=true;
-     if(enter){saver_since=now;saver_period=0;status.screensaver_position=0;}
+     if(enter){
+      saver_since=now;saver_period=0;status.screensaver_position=0;
+#ifdef R2_HT1
+      input_idle_since=now;
+#endif
+     }
      else {saver_period=period;status.screensaver_position=r2_ui_saver_next(status.screensaver_position,random);}
      atomic_set(&model_requested,1);
     }
@@ -591,6 +651,10 @@ static void worker(void *a,void *b,void *c){
    m.temperature_valid=!r2_display_temperature(&m.temperature_qc);
    if(!optional_enter())continue;
    r2_ui_zone_cache_update(&ui_partial_state.zone,&m,now);
+#ifdef R2_HT1
+   if(s.page==1&&!s.help&&!s.screensaver&&!s.menu.open&&!m.profile_switching)
+    r2_ui_ht1_rf_scope(job.context,job.control);
+#endif
     job.background=true;job.render_ms=now;
    if(!r2_ui_render_try(framebuffer,&m,&s,now,raster_check,&job))continue;
     if(!optional_enter())continue;
@@ -613,16 +677,20 @@ static void worker(void *a,void *b,void *c){
     if(!time)ui_partial_state.background.zone_flags&=~R2_UI_TZ_LOCAL_VALID;
 #endif
     ui_partial_state.background.remaining=1023;ui_partial_state.background.face=0;
+#ifdef R2_HT1
+    unsigned top=HT1_DIAL_Y;
+#else
     if(!s.help&&!s.menu.open&&!s.screensaver&&s.page==0)ui_partial_state.background.remaining&=~6u;
     unsigned top=s.screensaver?r2_ui_saver_top(s.screensaver_position)+15:54;
+#endif
     if(!s.help&&!s.menu.open&&(s.page==0||s.screensaver))
-     for(unsigned y=top;y<top+62;y++)ui_partial_state.background.face|=1u<<(y/16);
+     for(unsigned y=top;y<top+62;y++)ui_partial_state.background.face|=1u<<(y/UI_BAND_ROWS);
    }
    if(ui_partial_state.background.remaining){
     job.background=true;job.render_ms=ui_partial_state.background.render_ms;
     job.deadline=k_uptime_get()+100;
     unsigned band=next_band(ui_partial_state.background.remaining,ui_partial_state.background.face&1023u);
-    int result=draw_band(&job,band*16,true);frame_returned=true;
+    int result=draw_band(&job,band*UI_BAND_ROWS,true);frame_returned=true;
     draw_failed=draw_error(result);if(draw_failed)rc=result;
     uint64_t end=k_uptime_get();
     /* No optional ACK can be current while background work is obsolete.

@@ -7,8 +7,14 @@ enum {UI_LORA_SYNC_NONE,UI_LORA_SYNC_META,UI_LORA_SYNC_PAIR,UI_LORA_SYNC_TRAIN,
       UI_LORA_SYNC_GAP,UI_LORA_SYNC_OFF,UI_LORA_SYNC_FAULT,UI_LORA_SYNC_WAIT,UI_LORA_SYNC_STALE};
 #include "ptob_ui_role.h"
 
+#ifdef R2_HT1
+#include "ui_framebuffer.h"
+#define UI_WIDTH R2_UI_WIDTH
+#define UI_HEIGHT R2_UI_HEIGHT
+#else
 #define UI_WIDTH 80u
 #define UI_HEIGHT 160u
+#endif
 #ifndef UI_FRAME_BYTES
 #define UI_FRAME_BYTES (UI_WIDTH * UI_HEIGHT * 2u)
 #endif
@@ -48,6 +54,9 @@ typedef struct {
     bool field_relay_known,field_relay_requested,field_relay_ready;
     bool mesh_profile,mesh_available,mesh_fresh,mesh_utc,mesh_metric_valid,mesh_rssi_valid,mesh_original_rf;
     bool native_served_time; /* Current functional coarse time; never precision lock. */
+#ifdef R2_HT1
+    bool native_rc_coarse;
+#endif
     bool native_analog_eligible; /* Functional serving GM or fresh authenticated BLE follower. */
     char native_rms[16];
     bool native_rms_valid, native_pll_locked;

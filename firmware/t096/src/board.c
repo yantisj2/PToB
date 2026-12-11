@@ -12,7 +12,13 @@
 #include <zephyr/init.h>
 #include <zephyr/sys/reboot.h>
 static int safe_result=-EAGAIN;
-static uint8_t serial[23]="TC-00-0000000000000000";
+#ifdef R2_HT1
+#define UNBOUND_LABEL "HT1--"
+BUILD_ASSERT(PTOB_DEVICE_OFFLINE == 0 || PTOB_DEVICE_OFFLINE == 1);
+#else
+#define UNBOUND_LABEL "TC-00"
+#endif
+static uint8_t serial[23]=UNBOUND_LABEL "-0000000000000000";
 uint8_t *usb_update_sn_string_descriptor(void) { return serial; }
 static int safe_pins(void)
 {
@@ -21,9 +27,14 @@ static int safe_pins(void)
     {GPIO_DT_SPEC_GET(DT_NODELABEL(vext_enable),gpios),GPIO_OUTPUT_INACTIVE},
     {GPIO_DT_SPEC_GET(DT_NODELABEL(lora_cs),gpios),GPIO_OUTPUT_INACTIVE},
     {GPIO_DT_SPEC_GET(DT_NODELABEL(lora_reset),gpios),GPIO_OUTPUT_ACTIVE},
+#ifdef R2_HT1
+    {GPIO_DT_SPEC_GET(DT_NODELABEL(gnss_reset),gpios),GPIO_OUTPUT_INACTIVE},
+    {GPIO_DT_SPEC_GET(DT_NODELABEL(gnss_pps_led),gpios),GPIO_OUTPUT_INACTIVE},
+#else
     {GPIO_DT_SPEC_GET(DT_NODELABEL(lora_csd),gpios),GPIO_OUTPUT_INACTIVE},
     {GPIO_DT_SPEC_GET(DT_NODELABEL(lora_ctx),gpios),GPIO_OUTPUT_INACTIVE},
     {GPIO_DT_SPEC_GET(DT_NODELABEL(lora_fem_power),gpios),GPIO_OUTPUT_INACTIVE},
+#endif
     {GPIO_DT_SPEC_GET(DT_NODELABEL(tft_backlight),gpios),GPIO_OUTPUT_INACTIVE},
   };
   for (size_t i=0;i<ARRAY_SIZE(pins);i++) {
@@ -38,10 +49,15 @@ SYS_INIT(safe_pins,PRE_KERNEL_1,41);
 int r2_board_safe(void) { return safe_result; }
 void r2_identify(struct r2_identity *id)
 {
-  memset(id,0,sizeof(*id)); strcpy(id->unit,"TC-00"); id->battery=-1;
+  memset(id,0,sizeof(*id)); strcpy(id->unit,UNBOUND_LABEL); id->battery=-1;
   uint8_t silicon[8];
   if (hwinfo_get_device_id(silicon,sizeof(silicon)) != sizeof(silicon)) { id->result=-ENODEV; return; }
   for (unsigned i=0;i<8;i++) snprintf(id->silicon+2*i,3,"%02x",silicon[i]);
+#if defined(R2_HT1) && PTOB_DEVICE_OFFLINE
+  /* The renderer/build fixture has no hardware or group authority. */
+  id->result=-EACCES;
+  return;
+#endif
   if (strcmp(id->silicon,PTOB_DEVICE_ID)) { id->result=-EACCES; return; }
   strcpy(id->unit,PTOB_DEVICE_LABEL); id->battery=PTOB_DEVICE_BATTERY;
   memcpy(serial,id->unit,5);

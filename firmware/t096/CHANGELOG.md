@@ -1,5 +1,16 @@
 # T096 changelog
 
+## 0.15.410 — HT1 and mobile receiver updates
+
+- Add Heltec Mesh Node T1 board support, a 160 × 80 landscape display, UC6580
+  navigation setup, a local PPS LED, and an optional build-time minimap. The
+  clock face prefers BLE reception bars and falls back to fresh LoRa RSSI.
+- Apply the mobile RC search policy to both targets. Prefer freshly observed
+  eligible parents after sustained timing loss and retain the current trial
+  when no alternative qualifies.
+- HT1 splits same-parent renewal into connection and authenticated exchange
+  windows. Both remain bounded by the existing lease.
+
 ## 0.15.392 — Relay recovery and bounded ownership
 
 - Keep the AUX buffer release fix and omit the bench-only ownership edge

@@ -15,7 +15,10 @@ import sys
 APP = Path(__file__).resolve().parents[1]
 REPO = APP.parents[1]
 sys.path.insert(0, str(REPO/'registry'))
+sys.path.insert(0, str(APP/'tools'))
 from registry import load as load_registry, header as registry_header
+import ht1_inputs
+import ht1_map_asset
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -30,7 +33,7 @@ def source_files():
     return sorted(p for p in APP.rglob('*') if p.is_file() and
                   '__pycache__' not in p.parts and p.suffix != '.pyc')
 
-def lora_binding(value, profile, registry):
+def lora_binding(value, profile, registry, target="t096"):
     """Explicit configuration grants TX; display aliases never grant it."""
     if value is None:
         return '0000000000000000'
@@ -39,8 +42,9 @@ def lora_binding(value, profile, registry):
     if not re.fullmatch('[0-9a-f]{16}', value) or not int(value, 16):
         raise ValueError('LoRa transmitter requires a canonical nonzero 64-bit factory ID')
     entry = registry['devices'].get(value)
-    if entry is None or entry['target'] != 't096':
-        raise ValueError('Configured LoRa transmitter must have explicit T096 factory metadata')
+    allowed_targets = ('ht1', 't096') if target == 'ht1' else ('t096',)
+    if entry is None or entry['target'] not in allowed_targets:
+        raise ValueError('Configured LoRa transmitter must have explicit board metadata')
     return value
 
 def private_binding(enrollment_sha, transmitter):
@@ -73,6 +77,8 @@ def time_zone_config(mode, zone, offset, gm7):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--target', choices=['t096', 'ht1'], default='t096')
+    parser.add_argument('--ht1-minimap', type=Path, help='Offline HT1 map asset')
     parser.add_argument('--deps', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--enrollment', type=Path)
@@ -100,6 +106,21 @@ def main():
     parser.add_argument('--tz-id', type=int, help='Explicit public zone ID for a manual mode')
     parser.add_argument('--tz-offset-min', type=int, help='Manual effective minutes east of UTC')
     args = parser.parse_args()
+    ht1 = args.target == 'ht1'
+    map_asset = None
+    if args.ht1_minimap:
+        if not ht1:
+            parser.error('A minimap asset requires the HT1 target')
+        try:
+            map_asset = args.ht1_minimap.read_bytes()
+            map_header = ht1_map_asset.header(map_asset)
+        except (OSError, ValueError, TypeError) as error:
+            parser.error(str(error))
+    if ht1 and (not args.development or args.profile not in ('GM', 'RC') or
+                not args.lora_passive_slow or not args.lora_boot_rx or
+                args.lora_bw_experiment or (args.lora_fixed500_experiment and args.profile != 'RC') or
+                args.legacy_gm_regression):
+        parser.error('HT1 requires a GM/RC development build with LoRa RX boot; Fixed500 requires RC')
     os.umask(0o077)
     deps, out = args.deps.resolve(), args.out.resolve()
     if out.exists() or REPO / 'artifacts' not in out.parents:
@@ -148,9 +169,10 @@ def main():
         parser.error('DC has no group enrollment; omit --enrollment')
     if not dc and not args.enrollment:
         parser.error('GM/RC/PC require --enrollment')
-    for path in [p for p in [args.enrollment, args.device_config] if p]:
+    local_inputs = [args.enrollment, args.device_config] + ([args.registry] if ht1 else [])
+    for path in [p for p in local_inputs if p]:
         if subprocess.run(['git','-C',str(REPO),'check-ignore','--quiet',str(path.resolve())]).returncode:
-            parser.error('Local enrollment/device inputs must be ignored by Git')
+            parser.error('Local enrollment, device and HT1 registry inputs must be ignored by Git')
     lock = json.loads((APP/'dependencies.lock.json').read_text())
     def check_deps():
         for dependency in [lock['zephyr'], *lock['modules']]:
@@ -169,7 +191,7 @@ def main():
     registry = load_registry(args.registry)
     if args.lora_boot_rx and (not args.lora_passive_slow or args.profile not in ('GM','RC') or args.lora_bw_experiment or args.lora_tx_diagnostic):
         raise ValueError('RX boot override requires ordinary passive slow GM/RC')
-    transmitter = lora_binding(args.lora_transmitter_factory, args.profile, registry)
+    transmitter = lora_binding(args.lora_transmitter_factory, args.profile, registry, args.target)
     backup = lora_binding(args.lora_backup_transmitter_factory, args.profile, registry)
     if int(backup,16):raise ValueError('RAM profile has one designated emitter; automatic backup TX disabled')
     if int(backup,16) and backup==transmitter:
@@ -187,15 +209,16 @@ def main():
         parser.error('PC parent must differ from the device identity')
     if not (re.fullmatch('[0-9a-f]{16}',identity) and int(identity,16) and
             re.fullmatch('[A-Za-z0-9_-]{5}',label) and type(battery) is int and battery in (-1,0,1)
-            and device['board']=='heltec_t096_ht_n5262g'):
+            and device['board']==(ht1_inputs.BOARD if ht1 else 'heltec_t096_ht_n5262g')):
         raise ValueError('Invalid explicit supported board/device configuration')
+    ht1_mode = ht1_inputs.enrollment_mode(device, enrollment, registry, transmitter) if ht1 else None
     out.mkdir(parents=True); (out/'target').mkdir()
     source = {str(p.relative_to(APP)):sha(p) for p in source_files()}
     source_hash = hashlib.sha256(json.dumps(source,sort_keys=True,separators=(',',':')).encode()).hexdigest()
     version=re.search(r'^project\(ptob_t096 VERSION ([0-9]+\.[0-9]+\.[0-9]+)\)',
                       (APP/'CMakeLists.txt').read_text(),re.M)
     if not version:raise ValueError('Missing canonical CMake application version')
-    receipt = {'schema':1,'artifact_class':'PTOB_T096_DC1' if dc else 'PTOB_T096_PC1' if pc else 'PTOB_T096_RC7','version':version[1],
+    receipt = {'schema':1,'artifact_class':'PTOB_HT1_GMRC' if ht1 else 'PTOB_T096_DC1' if dc else 'PTOB_T096_PC1' if pc else 'PTOB_T096_RC7','version':version[1],
                'status':'INCOMPLETE','public_commit':git(REPO,'rev-parse','HEAD'),
                'child_commit':git(REPO,'rev-parse','HEAD'),'source_dirty':dirty,'sources':source,'source_sha256':source_hash,
                'profile':args.profile,'gm7_native':args.gm7,'legacy_gm_regression':args.legacy_gm_regression,'controller_diagnostics':args.controller_diagnostics,'usb_source_stream':True,'dependencies':lock,
@@ -212,12 +235,20 @@ def main():
                'runtime_state':'RAM_ONLY','passive_wire_version':3,
                'secondary_lora_class':'RAM_FIXED500_30_360' if args.lora_fixed500_experiment else ('RAM_BW_SWEEP_30' if args.lora_passive_slow else 'RAM_BW_AB_4_12') if args.lora_bw_experiment else 'RAM_DIAG_4_12' if args.lora_tx_diagnostic else 'RAM_30_120_300' if args.lora_passive_slow else 'RAM_LAB_4_12' if args.lora_passive_fast else 'RC8' if int(transmitter,16) else 'DISABLED',
                'lora_passive_fast':args.lora_passive_fast}
+    if ht1:
+        receipt.update(application='target/zephyr/zephyr.bin', board='ht1',
+                       enrollment_mode=ht1_mode, flash_layout='PENDING_DELIVERED_BOARD')
+    if map_asset is not None:
+        receipt['ht1_minimap_sha256'] = hashlib.sha256(map_asset).hexdigest()
+        (out/'ht1_minimap.json').write_bytes(map_asset)
+        (out/'target/ht1_map_data.h').write_text(map_header)
     if args.gm7:receipt['rc_check_site_encoding']='RC_CHECK_LINE12_EIO_V1'
     receipt['usb_awake_control'] = args.usb_awake_control
     receipt['rc1_preferred'] = args.prefer_rc1
     receipt['usb_power_policy'] = 'PHY_AWAKE_DIAGNOSTIC_BUS_SUSPEND_PRESERVED' if args.usb_awake_control else 'NORMAL_SUSPEND'
     receipt['time_zone'] = tz
-    receipt['lora_rx_gain'] = 'SX1262_BOOSTED_08AC_96_READBACK_KCT8103L_RX_LNA_V1'
+    receipt['lora_rx_gain'] = ('SX1262_BOOSTED_08AC_96_READBACK_DIO2_RF_SWITCH' if ht1 else
+                               'SX1262_BOOSTED_08AC_96_READBACK_KCT8103L_RX_LNA_V1')
     if args.lora_bw_experiment:
         receipt['bandwidth_experiment'] = dict(schedule=7 if args.lora_passive_slow else 5,arm_us=600000000 if args.lora_passive_slow else 240000000,one_arm_per_boot=True,common_grid_phase_us=400000,
             default_on=False,precision_sf=7,precision_bandwidth_hz=[41667,500000],
@@ -299,8 +330,12 @@ def main():
     if tz:
         with secret.open('a') as stream:
             stream.write('/* time-zone-config-sha256: '+hashlib.sha256(json.dumps(tz,sort_keys=True).encode()).hexdigest()+' */\n')
+    if map_asset is not None:
+        with secret.open('a') as stream:
+            stream.write(f"/* ht1-minimap-sha256: {receipt['ht1_minimap_sha256']} */\n")
     (out/'target/ptob_device.h').write_text('#define PTOB_DEVICE_ID "'+identity+'"\n'
-        '#define PTOB_DEVICE_LABEL "'+label+'"\n#define PTOB_DEVICE_BATTERY '+str(battery)+'\n')
+        '#define PTOB_DEVICE_LABEL "'+label+'"\n#define PTOB_DEVICE_BATTERY '+str(battery)+'\n'+
+        (f'#define PTOB_DEVICE_OFFLINE {int(ht1_mode == ht1_inputs.FIXTURE_MODE)}\n' if ht1 else ''))
     env=os.environ.copy()
     for name in ['CFLAGS','CXXFLAGS','CPPFLAGS','LDFLAGS','ZEPHYR_EXTRA_MODULES','EXTRA_CONF_FILE','DTC_OVERLAY_FILE']:
         env.pop(name,None)
@@ -310,7 +345,7 @@ def main():
     def run(command, name):
         with (out/name).open('w') as f:
             subprocess.run(command,env=env,cwd=REPO,stdout=f,stderr=subprocess.STDOUT,check=True,timeout=600)
-    command=['cmake','-GNinja','-S',str(APP),'-B',str(out/'target'),'-DBOARD=t096_r2',
+    command=['cmake','-GNinja','-S',str(APP),'-B',str(out/'target'),'-DBOARD='+('ht1' if ht1 else 't096_r2'),
              '-DUSER_CACHE_DIR='+str(out/'cache'),'-DCMAKE_EXPORT_COMPILE_COMMANDS=ON','-DR2_ENROLLMENT_HEADER='+str(secret),
              '-DR2_SOURCE_SHA='+source_hash,'-DR2_CHILD_COMMIT='+receipt['public_commit'],
              '-DR2_GM7_NATIVE='+('ON' if args.gm7 else 'OFF'),
@@ -319,6 +354,7 @@ def main():
              '-DR2_USB_AWAKE_CONTROL='+('ON' if args.usb_awake_control else 'OFF'),
              '-DR2_RC1_PREFERRED='+('ON' if args.prefer_rc1 else 'OFF'),
              '-DR2_SOURCE_DIRTY='+str(int(dirty)),
+             *(['-DR2_HT1_MINIMAP=ON'] if map_asset is not None else []),
              '-DR2_IMAGE_PROFILE='+args.profile,
              '-DR2_LORA_PASSIVE_FAST='+('ON' if args.lora_passive_fast else 'OFF'),
              '-DR2_LORA_TX_DIAGNOSTIC='+('ON' if args.lora_tx_diagnostic else 'OFF'),
@@ -334,7 +370,7 @@ def main():
              '-DR2_LORA_BOOT_TX='+('ON' if args.lora_boot_tx else 'OFF'),
              '-DZEPHYR_MODULES='+';'.join(str(deps/p['path']) for p in lock['modules']),
              *(['-DR2_DC_PROFILE=ON','-DCONF_FILE='+str(APP/'dc.conf'),'-DDTC_OVERLAY_FILE='+str(APP/'dc.overlay')] if dc else
-               [*(['-DR2_PC_PROFILE=ON'] if pc else ['-DDTC_OVERLAY_FILE='+str(APP/('lora_passive.overlay' if (args.lora_passive_fast or args.lora_passive_slow) else 'lora.overlay'))]),*(['-DR2_PC_AUTO_PARENT=ON'] if pc_auto else []),'-DEXTRA_CONF_FILE='+';'.join(str(APP/p) for p in ['rc_dynamic.conf','rc_unicast.conf','watchdog.conf','rc_hf_synth.conf']+([] if pc else ['lora.conf']+(['lora_passive.conf'] if (args.lora_passive_fast or args.lora_passive_slow) else [])))])]
+               [*(['-DR2_PC_PROFILE=ON'] if pc else ['-DDTC_OVERLAY_FILE='+str(APP/('lora_passive.overlay' if (args.lora_passive_fast or args.lora_passive_slow) else 'lora.overlay'))]),*(['-DR2_PC_AUTO_PARENT=ON'] if pc_auto else []),'-DEXTRA_CONF_FILE='+';'.join(str(APP/p) for p in ['rc_dynamic.conf','rc_unicast.conf','watchdog.conf','rc_hf_synth.conf']+([] if pc else ['lora.conf']+(['lora_passive.conf'] if (args.lora_passive_fast or args.lora_passive_slow) else [])+(['boards/heltec/ht1/usb.conf'] if ht1 else [])))])]
     try:
         run(command,'configure.log');run(['ninja','-C',str(out/'target')],'build.log')
         check_deps()
@@ -357,7 +393,8 @@ def main():
         binding=hashlib.sha256((source_hash+':'+private_hash+':'+sha(target/'.config')).encode()).hexdigest()
         if '#define R2_WATCHDOG_BINDING "'+binding+'"' not in (out/'target/build_identity.h').read_text():
             raise ValueError('Watchdog binding mismatch')
-        run([sys.executable,str(APP/'tools/uf2.py'),'pack',str(target/'zephyr.bin'),str(out/'t096.uf2'),'--address','0x26000'],'uf2.log')
+        if not ht1:
+            run([sys.executable,str(APP/'tools/uf2.py'),'pack',str(target/'zephyr.bin'),str(out/'t096.uf2'),'--address','0x26000'],'uf2.log')
         receipt['watchdog_binding_sha256']=binding
         if args.gm7:
             # Exact native preprocessing remains memory-only; no private CPP dump.
@@ -374,6 +411,9 @@ def main():
             else:raise ValueError('Unexpected compiled source')
         receipt['artifacts']={str(p.relative_to(out)):sha(p) for p in out.rglob('*') if p.is_file()
                               and (p.suffix in ['.elf','.bin','.hex','.map','.uf2','.su'] or p.name in ['.config','zephyr.dts','build_identity.h','ptob_device.h','ptob_registry.h','registry.json','device.json','registry_generator.py','r2_enrollment.h','compile_commands.json','rc_check_sites.json'])}
+        if map_asset is not None:
+            for name in ('ht1_minimap.json', 'target/ht1_map_data.h'):
+                receipt['artifacts'][name]=sha(out/name)
         if args.lora_passive_fast or args.lora_passive_slow:
             # These are native audit inputs, not disposable intermediates:
             # inspect() checks every application's NV reference and the two
@@ -384,7 +424,7 @@ def main():
                 if not (out/name).is_file():
                     raise ValueError('Missing native inspection input: '+name)
                 receipt['artifacts'][name]=sha(out/name)
-        receipt['status']='DEVELOPMENT_NOT_FLASHABLE' if dirty else 'BUILD_COMPLETE_PHYSICAL_UNKNOWN'
+        receipt['status']='DEVELOPMENT_NOT_FLASHABLE' if dirty or ht1 else 'BUILD_COMPLETE_PHYSICAL_UNKNOWN'
         write(out/'receipt.json',receipt)
         from inspect_build import inspect
         write(out/'inspection.json',inspect(out,allow_development=args.development))

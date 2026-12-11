@@ -39,3 +39,7 @@ This file operation neither changes installed maps nor accesses hardware.
 
 T-Watch Ultra device rows use target `twatch`. Add real bindings only after
 factory identity verification; the target supports the SX1262 variant only.
+
+HT1 accepts the target value `ht1`. HT1-1 is reserved for the first delivered
+unit. Add its real row only after its factory identity is verified. The current
+HT1 developer build creates its own isolated synthetic registry fixture.

@@ -84,6 +84,10 @@ with (nullcontext(str(args.out.resolve())) if args.out else tempfile.TemporaryDi
     subprocess.run([str(out/'console')],check=True,timeout=30)
 
     subprocess.run([*flags,str(APP/'src/clock.c'),str(APP/'src/nmea.c'),str(APP/'tests/clock_test.c'),'-o',str(out/'clock')],check=True,timeout=30)
+    subprocess.run([*flags,'-DR2_HT1=1',str(APP/'src/clock.c'),str(APP/'src/nmea.c'),
+                    str(APP/'src/uc6580_setup.c'),str(APP/'tests/ht1_gnss_setup_test.c'),
+                    '-o',str(out/'ht1_gnss_setup')],check=True,timeout=30)
+    subprocess.run([str(out/'ht1_gnss_setup')],check=True,timeout=10)
     subprocess.run([str(out/'clock')],check=True,timeout=30)
     subprocess.run([*flags,str(APP/'src/precision.c'),str(APP/'tests/precision_test.c'),'-o',str(out/'precision')],check=True,timeout=30)
     subprocess.run([str(out/'precision')],check=True,timeout=30)

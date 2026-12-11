@@ -3,12 +3,18 @@
 #include <string.h>
 static int hex(char c) { if(c>='0'&&c<='9')return c-'0'; if(c>='A'&&c<='F')return c-'A'+10; if(c>='a'&&c<='f')return c-'a'+10; return -1; }
 static int number(const char *s,size_t n) { int v=0; if(!n||n>6)return -1; for(size_t i=0;i<n;i++){if(s[i]<'0'||s[i]>'9')return -1;v=v*10+s[i]-'0';}return v; }
-int r2_nmea(const char *line,int64_t *utc_us,unsigned *satellites)
+static int checked_sentence(const char *line,const char **end)
 {
   size_t n=strlen(line); if(n<6||n>=128||line[0]!='$')return -R2_INPUT_SYNTAX;
   const char *star=strchr(line,'*'); if(!star||star!=line+n-3)return -R2_INPUT_SYNTAX;
   unsigned sum=0; for(const char *p=line+1;p<star;p++)sum^=(uint8_t)*p;
   int a=hex(star[1]),b=hex(star[2]); if(a<0||b<0||sum!=(unsigned)(16*a+b))return -R2_INPUT_CHECKSUM;
+  *end=star;return (int)n;
+}
+int r2_nmea(const char *line,int64_t *utc_us,unsigned *satellites)
+{
+  const char *star;
+  int n=checked_sentence(line,&star);if(n<0)return n;
   /* UC6580 aiding acknowledgement is transport feedback, never clock data. */
   if(star==line+3&&!memcmp(line+1,"OK",2))return 0;
   if(n<10)return -R2_INPUT_SYNTAX;
@@ -48,6 +54,36 @@ int r2_nmea(const char *line,int64_t *utc_us,unsigned *satellites)
   *utc_us=((d+day-1)*86400+hour*3600+min*60+sec)*INT64_C(1000000)+fraction;
   return 1;
 }
+#ifdef R2_HT1
+uint8_t r2_nmea_gsa_dimension(const char *line)
+{
+  const char *star;
+  if(checked_sentence(line,&star)<0||star-line<11||memcmp(line+3,"GSA,",4)||
+     (line[7]!='A'&&line[7]!='M')||line[8]!=','||line[10]!=','||line[9]<'1'||line[9]>'3')return 0;
+  return (uint8_t)(line[9]-'0');
+}
+bool r2_nmea_gsv(const char *line,uint8_t *visible,uint8_t *peak_dbhz)
+{
+  const char *star;
+  if(checked_sentence(line,&star)<0||star-line<12||line[6]!=','||memcmp(line+3,"GSV",3))return false;
+  unsigned fields=0;
+  int total=-1,page=-1,count=-1,peak=0;
+  const char *start=line+7;
+  for(const char *p=start;p<=star;++p)if(*p==','||p==star){
+    if(fields==0)total=number(start,(size_t)(p-start));
+    if(fields==1)page=number(start,(size_t)(p-start));
+    if(fields==2)count=number(start,(size_t)(p-start));
+    if(fields>=6&&fields%4==2&&p>start){
+      int dbhz=number(start,(size_t)(p-start));if(dbhz<0||dbhz>99)return false;
+      if(dbhz>peak)peak=dbhz;
+    }
+    ++fields;start=p+1;
+  }
+  if(total<1||total>9||page<1||page>total||count<0||count>99||
+     fields<3||fields>20||(fields-3)%4>1)return false;
+  *visible=(uint8_t)count;*peak_dbhz=(uint8_t)peak;return true;
+}
+#endif
 uint16_t r2_nmea_gga_hdop(const char *line)
 {
   if(!line)return R2_GGA_HDOP_UNKNOWN;

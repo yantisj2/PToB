@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-11 — HT1 Time Card and timing firmware source
+
+- Add the [PToB Time Card](firmware/ht1/README.md), its landscape GM/RC interface,
+  and a fictional minimap preview with a local-map guide.
+- Update [T096 and HT1 0.15.410](firmware/t096/CHANGELOG.md) receiver discovery
+  and renewal. Add the HT1 board and GNSS, display, and minimap support on the
+  shared Zephyr application.
+- Update [N30 0.2.95](firmware/n30/CHANGELOG.md) with an RC1 loss journal and
+  [W12 0.2.72](firmware/w12/CHANGELOG.md) with separate warm renewal deadlines.
+  Both inherit the updated RC9 advertising recovery policy.
+
 ## 2026-12-08 — T096, W12 and N30 stability update
 
 - T096 0.15.392 and W12 0.2.71 publish the RC7 recovery changes and the

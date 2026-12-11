@@ -39,6 +39,19 @@ struct Rc9Status {
 };
 Rc9Status r2_rc9_status();
 bool r2_rc9_parent(uint64_t identity); // Volatile direct RC9 parent;0 restores AUTO.
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+struct Rc1Receive {
+  // Owner-local activity since the last finalized RC1 map or train change.
+  uint64_t last_map_us=0;
+  uint32_t capture_epoch=0,train=0,publication=0,pa_at_map=0;
+  uint32_t reports=0,authenticated=0,stamped=0,carriers=0,pairs=0;
+  uint32_t permission_only=0,clock_refused=0,finalize_failed=0;
+  void scope(uint32_t epoch,uint32_t train_id){
+    if(epoch!=capture_epoch||train_id!=train){*this={};capture_epoch=epoch;train=train_id;}
+  }
+};
+struct Rc1Snapshot {Rc1Receive rx{};uint64_t owner_us=0,mapped_hold_until_us=0;};
+#endif
 struct R2Status {
 #ifdef PTOB_W12_PORTRAIT
   uint64_t portrait_status_at=0,portrait_signal_at=0;
@@ -252,6 +265,9 @@ bool r2_gm_parent(uint64_t identity);
 void r2_stop();
 void r2_observe(uint64_t now);
 R2Status r2_status();
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+R2Status r2_status_with_rc1(Rc1Snapshot*);
+#endif
 #ifdef PTOB_W12_SHADOW_HOLDOVER
 #ifdef PTOB_W12_HOLDOVER_PRODUCTION
 bool r2_holdover_test(uint32_t duration_ms); //0 stops; finite1–120s output hold, BLE witnesses remain live.

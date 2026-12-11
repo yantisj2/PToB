@@ -20,7 +20,22 @@ endif()
 set(R2_USB_SOURCE_STREAM ON)
 set(R2_USB_SOF_PROBE ON)
 set(R2_USB_REFERENCE_PROBE ON)
-project(ptob_t096 VERSION 0.15.392)
+project(ptob_t096 VERSION 0.15.410)
+if(R2_HT1_MINIMAP)
+ if(NOT CONFIG_BOARD_HT1 OR NOT EXISTS "${CMAKE_CURRENT_BINARY_DIR}/ht1_map_data.h")
+  message(FATAL_ERROR "The HT1 minimap requires a generated local map asset")
+ endif()
+ target_compile_definitions(app PRIVATE R2_HT1_MINIMAP=1)
+endif()
+if(CONFIG_BOARD_HT1)
+ if(R2_DC_PROFILE OR R2_PC_PROFILE OR R2_LEGACY_GM_REGRESSION OR
+    NOT R2_LORA_PASSIVE_SLOW OR NOT R2_LORA_BOOT_RX OR
+    (R2_LORA_FIXED500_EXPERIMENT AND NOT R2_IMAGE_PROFILE STREQUAL "RC"))
+  message(FATAL_ERROR "HT1 requires normal GM/RC with LoRa RX boot; Fixed500 requires RC")
+ endif()
+ target_compile_definitions(app PRIVATE R2_HT1=1)
+ target_sources(app PRIVATE src/uc6580_setup.c)
+endif()
 option(R2_RC1_PREFERRED "Prefer a locally discovered RC1 among relay parents" OFF)
 if(R2_RC1_PREFERRED AND (NOT R2_IMAGE_PROFILE STREQUAL "RC" OR R2_DC_PROFILE OR R2_PC_PROFILE OR R2_LEGACY_GM_REGRESSION))
  message(FATAL_ERROR "RC1 preference requires a normal RC boot image")
@@ -329,3 +344,20 @@ set_property(SOURCE src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS
 # Bound branch duplication in the console owner while retaining all controls.
 set_property(SOURCE src/main.c APPEND PROPERTY COMPILE_OPTIONS
  -fno-tree-dominator-opts -fno-thread-jumps)
+
+# Limit HT1 link-time sizing to units without exact native object/owner audits.
+if(R2_HT1_MINIMAP)
+ set(ht1_fixed_objects main ui_service ui_render display lora_passive_service
+  lora_hw rc_dynamic_service radio_capture ble_causal_events radio_service
+  radio_audit gm7_service watchdog fault_boot fault_store time_zone_database
+  time_service lora_receiver_watch lora_passive_core)
+ # Keep linker alignment sorting and unused-section collection for LTO output.
+ zephyr_ld_options(-flto-partition=one -fdata-sections -ffunction-sections)
+ get_target_property(ht1_sources app SOURCES)
+ foreach(unit IN LISTS ht1_sources)
+  get_filename_component(name "${unit}" NAME_WE)
+  if(unit MATCHES "^(protocol|src)/.*[.]c$" AND NOT name IN_LIST ht1_fixed_objects)
+   set_property(SOURCE "${unit}" APPEND PROPERTY COMPILE_OPTIONS -flto=auto -ffat-lto-objects)
+  endif()
+ endforeach()
+endif()

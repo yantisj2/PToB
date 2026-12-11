@@ -9,4 +9,9 @@ inline bool dual_cursors(const char* text,uint32_t& after,uint32_t& parent){
  start=++p;
  return timing::number(p,parent)&&!(p-start>1&&*start=='0')&&!*p;
 }
+inline bool rc1_cursor(const char* text,uint32_t& after){
+ if(std::strncmp(text,"rc1 read ",9))return false;
+ const char* p=text+9;const char* start=p;
+ return timing::number(p,after)&&!(p-start>1&&*start=='0')&&!*p;
+}
 }

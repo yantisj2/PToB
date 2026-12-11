@@ -86,8 +86,8 @@ int main(void){
  repeated_unavailable_replies();
  const struct rc5_admission a=admission();assert(rc5_bind(&timing,&a));const uint64_t until=timing.context_until;
  startup_admitted=true;parent_relay=true;lt_attempts=2;nonce=20000000;
- uint64_t tick=until-UINT64_C(15000000)*16;
- lt_retry_after(tick,0,0);assert(lt_renew_at==until-UINT64_C(3000000)*16&&timing.context_until==until);
+ uint64_t tick=until-(RC_ADMISSION_RENEW_RESERVE_US+UINT64_C(12000000))*16;
+ lt_retry_after(tick,0,0);assert(lt_renew_at==until-RC_ADMISSION_RENEW_RESERVE_US*16&&timing.context_until==until);
  // Batch reset does not move authentication expiry or reset absolute starts.
  uint64_t starts[2]={tick-UINT64_C(21000000)*16,tick-UINT64_C(1000000)*16};
  lt_attempts=3;lt_retry_after(tick,0,0);assert(!lt_attempts&&lt_budget_until==lt_renew_at);
@@ -111,7 +111,16 @@ int main(void){
  parent_relay=true;startup_admitted=false;lt_retry_after(until,0,0);
  assert(lt_renew_at==until+rc_admission_retry_us(lt_attempts,nonce)*16);
  startup_admitted=true;timing.bound=false;lt_retry_after(until,0,0);
+#ifdef R2_RC_PROFILE
+ assert(lt_renew_at==until+rc_admission_retry_us(lt_attempts,nonce)*16);
+ for(uint64_t n=0;n<225;n++){
+  struct rc_admission_scan scan=rc_admission_relay_seek_scan(n);
+  assert(scan.interval>=40&&scan.interval<=64&&scan.window>=24&&scan.window<=32);
+  assert(scan.window<scan.interval);
+ }
+#else
  assert(lt_renew_at==until+rc_admission_warm_retry_us(nonce)*16);
+#endif
  assert(rc_admission_relay_retry_us(20000000,UINT64_MAX-160,UINT64_MAX)==0);
  // Prepared start jitter survives repeated loss. A new authenticated scope
  // explicitly rebinds immediately without renewing permission or starts.

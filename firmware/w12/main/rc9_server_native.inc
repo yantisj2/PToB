@@ -53,9 +53,11 @@ w12::Rc9SourceDecision rc9_server_source(uint64_t now){
 #else
  constexpr bool normal_relay=false;
 #endif
- const bool permit=radio_permit&&!client_pin&&!normal_relay&&full_listening()&&!closing&&!fault&&!stop_pending;
- return w12::rc9_source(relay_parent_locked(now),rc9_lora_time(l,now,utc),
-   rc9_server_demand_until(),now,permit);
+ const bool ble_lock=relay_parent_locked(now);
+ static w12::Rc9AdvertisingHoldoff holdoff;
+ const bool blocked=holdoff.blocked(now,ble_lock);
+ const bool permit=radio_permit&&!client_pin&&!normal_relay&&!blocked&&full_listening()&&!closing&&!fault&&!stop_pending;
+ return w12::rc9_source(ble_lock,rc9_lora_time(l,now,utc),rc9_server_demand_until(),now,permit);
 }
 bool rc9_server_selected(uint64_t now){return rc9_server_source(now).select_rc8;}
 bool rc9_server_serving(uint64_t now){
@@ -162,10 +164,14 @@ bool rc9_publish(){
  return true;
 }
 void rc9_server_poll(uint64_t now,bool upstream_due){
+ const auto source=rc9_server_source(now);
+ if(!source.select_rc8){
+  if(relay_owned())relay_close(now);
+  return;
+ }
  if(!relay_configured&&!relay_configure())return;
  relay_quarantine_poll(now);if(fault)return;
- const auto source=rc9_server_source(now);
- relay_admission_locked=source.admit_rc9;if(!source.select_rc8)return;
+ relay_admission_locked=source.admit_rc9;
  if(!relay_admission_locked)relay_pause_cap();
  if(relay_session.terminating&&now>=relay_session.drain){fault=true;return;}
  if(relay_session.handle!=None&&(now>=relay_session.until||!relay_admission_locked))relay_terminate(now);

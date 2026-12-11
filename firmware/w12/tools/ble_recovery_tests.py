@@ -46,7 +46,7 @@ def main():
  native_flags+=['-DPTOB_W12_BLE_RECOVERY=1']
  native_flags+=['-I'+str(x) for x in (APP/'tests',W12/'tests/r2_fakes',W12/'tests/console_fakes',W12/'legacy/reference')]
  run([cxx,'-std=c++20',*flags,*native_flags,out/'successor.cpp',*objects,'-o',out/'native'],'native-build')
- for case in ('warm-relay-control','permission-gap-parent','startup-unusable','startup-slow','startup-slow-expired','startup-slow-short','startup-slow-mac','pa-authenticated','pa-bad-mac','pa-old-capture'):run([out/'native',case],'native-'+case)
+ for case in ('warm-relay-control','warm-relay-delayed','warm-relay-connect-expired','warm-relay-lease-limit','permission-gap-parent','startup-unusable','startup-slow','startup-slow-expired','startup-slow-short','startup-slow-mac','pa-authenticated','pa-bad-mac','pa-old-capture'):run([out/'native',case],'native-'+case)
  for case in ('relay-standby','relay-replay-expiry','relay-rx-silence','relay-lease-expiry','relay-pinned-silence','relay-pinned-epoch','relay-pinned-lease','relay-pinned-replay','relay-pinned-renew','relay-pinned-auto','relay-pinned-live-lease'):run([out/'native',case],'native-'+case)
  for case in ('sync-loss-delayed','sync-loss-missing','sync-loss-late'):run([out/'native',case],'native-'+case)
  for case in ('startup','stall','progress','busy','off','fault','absence','pin','relay-only','drain-failure'):run([out/'native','ble-acquisition-'+case],'native-ble-acquisition-'+case)

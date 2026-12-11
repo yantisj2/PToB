@@ -103,6 +103,7 @@ v12::ConsoleFrame response;
 uint64_t last_nonce=0,update_completed_us=0;bool lora_diagnostic_response=false,rc9_diagnostic_response=false;
 bool timing_diagnostic_response=false;uint32_t timing_after=0;
 bool dual_diagnostic_response=false;uint32_t dual_after=0,dual_parent_after=0;
+bool rc1_diagnostic_response=false;uint32_t rc1_after=0;
 bool fine_diagnostic_response=false;uint32_t fine_after=0;uint64_t fine_factory=0;
 bool window_diagnostic_response=false,window_edge_response=false,window_late_response=false;uint32_t window_after=0;
 struct CommandResult {uint64_t nonce=0,admitted_us=0;bool accepted=false;const char* action="STATUS";const char* reason="READ_ONLY";} last_command;
@@ -200,7 +201,7 @@ void pps(const gnss_pps::Observation& edge){
   response.format(" tx_deferred=%" PRIu32,mesh.tx_deferred);
   response.format("\n");
  response.format("W12_V12_STATUS factory=%s source=%s build=%s session=%016" PRIx64 " GPS_inputs=0\n",factory_text,V12_SOURCE_REVISION,V12_BUILD_ID,session);
- if(dual_diagnostic_response)n30_display_dual_frame(response,dual_after,dual_parent_after,begin);else if(rc9_diagnostic_response)n30_rc9_diagnostics(response);else if(window_diagnostic_response)n30_window_frame(response,window_edge_response,window_after,window_late_response);else if(fine_diagnostic_response)n30_fine_frame(response,fine_after,begin);else if(timing_diagnostic_response)n30_timing_frame(response,timing_after,begin);else n30_lora_diagnostics(response);
+ if(dual_diagnostic_response)n30_display_dual_frame(response,dual_after,dual_parent_after,begin);else if(rc1_diagnostic_response)n30_display_rc1_frame(response,rc1_after);else if(rc9_diagnostic_response)n30_rc9_diagnostics(response);else if(window_diagnostic_response)n30_window_frame(response,window_edge_response,window_after,window_late_response);else if(fine_diagnostic_response)n30_fine_frame(response,fine_after,begin);else if(timing_diagnostic_response)n30_timing_frame(response,timing_after,begin);else n30_lora_diagnostics(response);
  response.format("W12_V12_COMMAND nonce=%016" PRIx64 " action=%s accepted=%u reason=%s admitted_us=%" PRIu64 " NVS=PRESERVED\n",last_command.nonce,last_command.action,unsigned(last_command.accepted),last_command.reason,last_command.admitted_us);
  n30_display_status(response);v12::frame_submit(response);
 }
@@ -425,7 +426,7 @@ void pps(const gnss_pps::Observation& edge){
   n30_display_status(response);
   v12::frame_submit(response);
 }
-void respond_status(uint64_t nonce,uint64_t begin){if(dual_diagnostic_response||rc9_diagnostic_response||lora_diagnostic_response||timing_diagnostic_response||fine_diagnostic_response||window_diagnostic_response)lora_status_frame(nonce,begin);else status(nonce,begin);}
+void respond_status(uint64_t nonce,uint64_t begin){if(dual_diagnostic_response||rc1_diagnostic_response||rc9_diagnostic_response||lora_diagnostic_response||timing_diagnostic_response||fine_diagnostic_response||window_diagnostic_response)lora_status_frame(nonce,begin);else status(nonce,begin);}
 [[gnu::noinline]] void ui(){
   if(!ui_ready)return;
   const auto s=v12::transport_status();const auto gps=gnss_pps::shadow_view(ticks());
@@ -578,6 +579,11 @@ void stop_all(){
     if(ok){dual_after=after;dual_parent_after=parent;}
     last_command={nonce,admitted,ok,"DUAL_READ",ok?"NONCONSUMING_STATE_AND_PARENT_HISTORY":"INVALID_CURSOR_SYNTAX"};
   }
+  else if(!std::strncmp(action,"rc1 ",4)){
+    rc1_diagnostic_response=true;uint32_t after=0;
+    const bool ok=n30::rc1_cursor(action,after);rc1_after=ok?after:0;
+    last_command={nonce,admitted,ok,"RC1_READ",ok?"NONCONSUMING_QUALIFICATION_LOSSES":"INVALID_CURSOR_SYNTAX"};
+  }
   else if(!std::strncmp(action,"timing ",7)){
     const auto request=n30::timing::parse(action);timing_diagnostic_response=true;
     last_command={nonce,admitted,false,"TIMING","INVALID_BOUNDS_OR_SYNTAX"};
@@ -651,7 +657,7 @@ void stop_all(){
     const bool ok=v12::capture_begin(nonce,duration);last_command={nonce,admitted,ok,"CAPTURE",ok?"FINITE_OBSERVER_LEASE":"BUSY_OR_BOUND"};
   }else{last_command.reason="UNKNOWN_OR_UNAVAILABLE_PROTOCOL";}
   if(!last_command.accepted&&commands_rejected!=UINT32_MAX)++commands_rejected;
-  respond_status(nonce,admitted);dual_diagnostic_response=rc9_diagnostic_response=lora_diagnostic_response=timing_diagnostic_response=fine_diagnostic_response=window_diagnostic_response=false;
+  respond_status(nonce,admitted);dual_diagnostic_response=rc1_diagnostic_response=rc9_diagnostic_response=lora_diagnostic_response=timing_diagnostic_response=fine_diagnostic_response=window_diagnostic_response=false;
 }
 [[gnu::noinline]] void input(){
   static char line[192]{};static unsigned used=0;static bool discard=false;
@@ -763,9 +769,9 @@ void stop_all(){
   if(lora.failed&&lora.request_generation)mask|=v12::FaultLoRa;
   if(update_gate.stage==v12::UpdateStage::Fault)mask|=v12::FaultUpdate;
 #ifdef V12_R2_ENABLED
-  const auto mesh=v12::r2_status();const auto source_now=micros();
+  v12::Rc1Snapshot rc1;const auto mesh=v12::r2_status_with_rc1(&rc1);const auto source_now=micros();
   const auto ble_refusal=ble_ui_off?uint32_t(n30::BleDisabled):n30::ble_lock_refusal(mesh,source_now);
-  n30_display_observe_source(mesh,source_now,ble_refusal);
+  n30_display_observe_source(mesh,rc1,source_now,ble_refusal);
   n30_lora_control(ble_refusal==0,source_now,lora_app_wanted&&!update_gate.latched()&&!power_off.requested(),ble_ui_off);
   n30_lora_view lora_time;n30_lora_snapshot(lora_time);
   const auto rc9_time=v12::r2_rc9_status();

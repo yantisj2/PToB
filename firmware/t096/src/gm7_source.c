@@ -36,10 +36,14 @@ int SNAPSHOT_BODY(struct gm7_source *out, const struct r2_clock *c,
   bool gps = c->last_rmc >= 0 && sampled >= (uint64_t)c->last_rmc &&
              sampled - (uint64_t)c->last_rmc < R2_GPS_FRESH_US &&
              c->view.fix_active;
-  if (gps && s.pps_healthy && c->view.valid && !c->stopped && !c->fatal &&
+  bool held = false;
+#ifdef R2_HT1
+  held = c->view.state == R2_TIME_PPS_HOLD;
+#endif
+  if ((gps || held) && s.pps_healthy && c->view.valid && !c->stopped && !c->fatal &&
       c->view.source_epoch && capture.epoch) {
-    uint64_t gps_until = (uint64_t)c->last_rmc + R2_GPS_FRESH_US,
-             pps_until = (uint64_t)c->last_pps + R2_PPS_FRESH_US;
+    uint64_t pps_until = (uint64_t)c->last_pps + R2_PPS_FRESH_US;
+    uint64_t gps_until = held ? pps_until : (uint64_t)c->last_rmc + R2_GPS_FRESH_US;
     s.until_us = gps_until < pps_until ? gps_until : pps_until;
     s.gnss_healthy = true;
     /* Preserve the established fractional functional UTC interpretation. Fine
@@ -57,6 +61,10 @@ int SNAPSHOT_BODY(struct gm7_source *out, const struct r2_clock *c,
       s.utc_us = (uint64_t)translated / 1000;
       s.utc_available = gm7_utc_valid(s.utc_us);
       s.physical_ready = s.utc_available;
+    } else if (held) {
+      /* Retain only the original physical UTC mapping in PPS hold. */
+      s.gnss_healthy = false;
+      s.until_us = 0;
     } else if (c->translated_epoch == c->view.source_epoch &&
                c->translated_at_us >= 0 && c->translated_utc_us >= 0)
       s.utc_available =

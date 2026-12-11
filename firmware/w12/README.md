@@ -33,6 +33,13 @@ profile or USB timing stream.
 its transmit timing is estimated and has unknown RF/UTC bounds. Consult the
 [transmit reference](../../docs/w12/tx-reference.md) before using downstream timing.
 
+Relay-enabled W12 builds begin upstream RC7 renewal halfway through the granted
+lease. A six-minute lease starts renewal at three minutes. When BLE100 is still
+synchronized with the same relay, management has up to twelve seconds to connect
+and up to two seconds after connection for the authenticated exchange. Both
+windows end at the current lease expiry. Periodic timing keeps running during
+these exchanges.
+
 ## Get started
 
 1. **Confirm the board and optional modules.** Use the fixed W12 board profile;

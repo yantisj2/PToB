@@ -42,6 +42,10 @@ def main():
             binary=out/name;caseflags=[flags[0],*(['-I'+str(boot)]if name=='fault_boot_test'else[]),*(['-DR2_FAULT_DURABLE=1']if name=='core_test'else[]),*flags[1:]]
             run(name+'-compile',[*caseflags,str(APP/'tests'/(name+'.c')),*map(str,extras),'-o',str(binary)])
             run(name,[str(binary),*([str(out/'cpu.bin')]if name=='fault_store_test'else[str(out/'usb-retained.bin')]if name=='usb_observation_test'else[str(out/'wd.bin'),str(out/'bare.bin'),str(out/'usb.bin'),str(out/'usb-retained.bin')]if name=='fault_boot_test'else[])])
+        ht1=out/'ht1_usb_observation_test'
+        run('ht1_usb_observation_test-compile',[*flags,'-DR2_HT1=1',str(APP/'tests/usb_observation_test.c'),
+            str(APP/'src/watchdog_policy.c'),'-o',str(ht1)])
+        run('ht1_usb_observation_test',[str(ht1),'ht1-crash-only'])
         sys.path.insert(0,str(APP/'tools'))
         cpu=module('durable_cpu_decode',APP/'tools/crash_decode.py')
         wd=module('durable_wd_decode',APP/'tools/fault_context_decode.py')
@@ -106,7 +110,7 @@ def main():
             passed.append(label+'-expected-failure')
         assert all(sha(APP/n)==digest for n,digest in inputs.items())
     finally:
-        (out/'receipt.json').write_text(json.dumps(dict(status='PASS'if len(passed)==20 else'INCOMPLETE',
+        (out/'receipt.json').write_text(json.dumps(dict(status='PASS'if len(passed)==22 else'INCOMPLETE',
             cases=passed,hardware=False,inputs=inputs,limits=[
             'Fake drivers model failures/byte cuts; actual pinned pre-radio driver and native resources require separate checks.',
             'Original-image admission does not guarantee physical cross-image SRAM/address survival.',

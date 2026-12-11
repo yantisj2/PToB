@@ -1774,8 +1774,12 @@ void r2_service_clock(const struct r2_clock *clock) {
   input.fatal = clock->fatal;
   bool healthy = raw_live && !clock->stopped && !clock->fatal &&
                  (clock->view.source_available ||
-                  (clock->view.valid && clock->view.fix_active &&
-                   clock->view.pps_present));
+                  (clock->view.valid && clock->view.fix_active && clock->view.pps_present)
+#ifdef R2_HT1
+                  || (clock->view.state==R2_TIME_PPS_HOLD&&raw.utc_bound&&
+                      raw.utc_source_epoch==clock->view.source_epoch)
+#endif
+                 );
   if (promoted_valid) {
     /* Serialize main refresh and promotion. Only a NEW physical PPS may
      * discipline the retained delivered affine coordinate. A duplicate raw
@@ -2157,6 +2161,19 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->gm7_hot_ms = diagnostic.hot_ms;
   m->gm7_active_ms = diagnostic.active_ms;
   m->gm7_pps_ms = diagnostic.pps_ms;
+#ifdef R2_HT1
+  /* On the active GM, the Precision page reports a current authenticated
+   * HOT peer. The local armed state still owns local standby presentation. */
+  bool peer_hot = false;
+  if (s->serving) {
+    for (unsigned i = 0; i < GM7_PEERS; i++)
+      if (peer_display[i].valid && peer_display[i].current &&
+          peer_display[i].report.role == GM7_W_HOT && now < peer_display[i].report.until) {
+        peer_hot = true;
+        break;
+      }
+  }
+#endif
   (void)k_mutex_unlock(&lock);
 
 #ifdef R2_TZ_WIRE
@@ -2213,7 +2230,11 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->gm_capable = s->gm_capable;
   m->gm_cold = s->gm_cold;
   m->admission_ms = s->admission_ms;
+#ifdef R2_HT1
+  m->hot_ready = s->serving ? peer_hot : s->hot_ready;
+#else
   m->hot_ready = s->hot_ready;
+#endif
   m->hot_refusal = s->hot_refusal;
   m->precision_beat_hz = s->active && !s->closing && !s->error &&
                                  (s->serving || s->follower_clock_valid)
@@ -2238,7 +2259,11 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->local_hot_standby = fresh && s->hot_ready;
   m->gm_source_fresh = m->scope_active && s->serving &&
                        s->local_source_epoch == m->clock.source_epoch &&
-                       m->clock.fix_active && m->clock.pps_present;
+                       (m->clock.fix_active
+#ifdef R2_HT1
+                        ||m->clock.state==R2_TIME_PPS_HOLD
+#endif
+                       ) && m->clock.pps_present;
   /* A nonbootstrap authenticated GR3 origin comes from the root physical
    * PPS-derived source map. Captured
    * corrections plus the locked receiver map establish synchronization to

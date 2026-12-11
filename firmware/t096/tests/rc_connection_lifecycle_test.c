@@ -32,6 +32,9 @@ static uint64_t lt_attempt_started,lt_close_until,gm_sequence,lt_challenge,lt_de
 static unsigned lt_sequence,lt_requests,lt_responses,lt_bindings,lt_rejects,lt_attempts,lt_initiations,lt_disconnects,lt_adv_recoveries,lt_read_size,lt_handle,lt_phase,lt_cap_retries;
 static bool startup_admitted;
 static bool parent_relay,lt_paused,lt_acquiring,lt_advertising,lt_dead,lt_server,lt_server_pending,lt_reply_ready,gm_write_busy;
+#ifdef R2_HT1
+static bool lt_renew_connecting;
+#endif
 static void *lt_adv;static struct bt_conn *lt_conn;enum {LT_IDLE,LT_CONNECT,LT_MTU,LT_CLOSE,LT_CAP,LT_REPLY,LT_GM_REQUEST};
 static bool parent_known;static unsigned parent_index;
 static struct {struct {uint64_t id;bool transmitter;} node[2];} routes;
@@ -88,6 +91,9 @@ static void seed(void){
  lt_close_until=lt_deadline=0;lt_phase=LT_IDLE;cancel_race=late_success=fault=false;drain_events=join_events=0;drain_result=0;
  lt_attempts=lt_cap_retries=0;parent_relay=lt_server=false;routes.node[0].transmitter=true;
  startup_admitted=false;live_precision=false;timing.bound=false;timing.context_until=0;
+#ifdef R2_HT1
+ lt_renew_connecting=false;
+#endif
 }
 static void queue_connected(unsigned slot){pool[slot].refs=1;pool[slot].active=true;put(LT_CONNECTED,&pool[slot],0);}
 static void balanced(void){assert(!lt_events.count&&!lt_adv);for(unsigned i=0;i<CONFIG_BT_MAX_CONN;++i)assert(!pool[i].refs&&!pool[i].active&&!pool[i].initiating&&!lt_retired[i].conn);assert(lt_reset());}
@@ -101,6 +107,29 @@ int main(void){
  /* ATT events cannot revive the close or admit a JOIN after expiry. */
  now=1999;put(LT_GM_WRITE,lt_conn,0);lt_drain();assert(join_events==1);
  now=2000;put(LT_GM_WRITE,lt_conn,0);lt_drain();assert(join_events==1);
+#ifdef R2_HT1
+ /* A healthy stream can delay management connection past the old shared2s
+  * timer. The original lease still caps both halves of the exchange. */
+ seed();advertising_live=false;
+ pool[0]=(struct bt_conn){.refs=1,.active=true};lt_conn=&pool[0];
+ timing.bound=true;timing.context_until=10500u*16000;
+ lt_phase=LT_CONNECT;lt_renew_connecting=true;
+ lt_deadline=rc_admission_renew_deadline(0,timing.context_until,RC_ADMISSION_RENEW_CONNECT_TICKS);
+ assert(lt_deadline==timing.context_until);
+ now=9000;lt_apply_connected(lt_conn,0);
+ assert(lt_phase==LT_MTU&&!lt_renew_connecting&&lt_deadline==timing.context_until);
+ now=10300;put(LT_MTU_DONE,lt_conn,0);lt_drain();assert(lt_phase==LT_CAP);
+ now=10500;put(LT_WRITTEN,lt_conn,0);lt_drain();assert(lt_phase==LT_CAP);
+
+ seed();advertising_live=false;
+ pool[0]=(struct bt_conn){.refs=1,.active=true};lt_conn=&pool[0];
+ timing.bound=true;timing.context_until=20000u*16000;
+ lt_phase=LT_CONNECT;lt_renew_connecting=true;
+ lt_deadline=rc_admission_renew_deadline(0,timing.context_until,RC_ADMISSION_RENEW_CONNECT_TICKS);
+ assert(lt_deadline==12000u*16000);
+ now=12000;lt_apply_connected(lt_conn,0);
+ assert(lt_phase==LT_CLOSE&&disconnect_calls==1&&!lt_renew_connecting&&!fault);
+#endif
  seed();lt_adv=NULL;advertising_live=false;
  pool[0]=(struct bt_conn){.refs=1,.active=true};lt_conn=&pool[0];
  now=1000;lt_phase=LT_CONNECT;lt_deadline=32000000;

@@ -1,0 +1,47 @@
+"""Synthetic tests for the HT1 fixture and exact-device review build inputs."""
+# Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
+
+import unittest
+
+import build
+from ht1_inputs import BOUND_MODE, FIXTURE, FIXTURE_MODE, enrollment_mode
+
+
+class BuildInputs(unittest.TestCase):
+    local = '1111222233334444'
+    emitter = '5555666677778888'
+    trust = dict(group_id='0000000000000020', psk='02' * 32, key_epoch=1)
+    existing = dict(schema=1, devices={emitter: dict(target='t096', alias='test emitter')})
+
+    def test_candidate_registry_keeps_existing_map(self):
+        candidate = build.review_registry(self.existing, self.local)
+        self.assertEqual(self.existing['devices'], {self.emitter: dict(target='t096', alias='test emitter')})
+        self.assertEqual(candidate['devices'][self.local], dict(target='ht1', alias='HT1-1'))
+        self.assertEqual(build.review_registry(candidate, self.local), candidate)
+        self.assertEqual(enrollment_mode(build.device_config(self.local), self.trust, candidate, self.emitter), BOUND_MODE)
+
+    def test_binding_and_name_collisions_rejected(self):
+        for identity in (self.emitter, build.OFFLINE_ID, '0000000000000000', 'HT1-1', 'DEADBEEFDEADBEEF'):
+            with self.subTest(identity=identity), self.assertRaises(ValueError):
+                build.review_registry(self.existing, identity)
+        candidate = build.review_registry(self.existing, self.local)
+        with self.assertRaises(ValueError):
+            build.review_registry(candidate, '1111222233334445')
+        with self.assertRaises(ValueError):
+            enrollment_mode(build.device_config(self.local), self.trust, self.existing, self.emitter)
+
+    def test_fixture_and_real_enrollment_cannot_mix(self):
+        sentinel = build.OFFLINE_ID
+        offline = dict(schema=1, devices={sentinel: dict(target='ht1', alias='HT1-1')})
+        self.assertEqual(enrollment_mode(build.device_config(sentinel), FIXTURE, offline, sentinel), FIXTURE_MODE)
+        candidate = build.review_registry(self.existing, self.local)
+        with self.assertRaises(ValueError):
+            enrollment_mode(build.device_config(sentinel), self.trust, offline, sentinel)
+        with self.assertRaises(ValueError):
+            enrollment_mode(build.device_config(self.local), FIXTURE, candidate, self.emitter)
+        with self.assertRaises(ValueError):
+            enrollment_mode(build.device_config(sentinel), FIXTURE, offline, self.emitter)
+
+
+if __name__ == '__main__':
+    unittest.main()

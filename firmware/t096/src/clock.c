@@ -8,6 +8,12 @@ static int64_t absolute(int64_t v) { return v<0?-v:v; }
 static int64_t scale(int64_t dt,int32_t ppb) { return dt/1000000000*ppb+(dt%1000000000)*ppb/1000000000; }
 static void epoch(struct r2_clock *c) { if(c->view.source_epoch==UINT32_MAX)c->fatal=true;else ++c->view.source_epoch; }
 void r2_clock_source_fence(struct r2_clock *c) { epoch(c); c->translated_epoch=0; }
+#ifdef R2_HT1
+void r2_clock_pps_break(struct r2_clock *c)
+{
+  if(c->pps_established){c->pps_established=false;r2_clock_source_fence(c);}
+}
+#endif
 static void refresh(struct r2_clock *c,int64_t now)
 {
   struct r2_clock_view *v=&c->view;
@@ -21,21 +27,34 @@ static void refresh(struct r2_clock *c,int64_t now)
     absolute(c->phase)<=2000 && !c->stopped && !c->fatal;
   if(available!=v->source_available)epoch(c);
   v->source_available=available&&!c->fatal;
-  v->valid=c->mapped&&!c->fatal&&c->last_good>=0&&now-c->last_good<R2_HOLDOVER_US;
+  bool pps_hold=false;
+#ifdef R2_HT1
+  pps_hold=c->pps_established&&v->pps_present&&!v->fix_active&&!c->stopped;
+#endif
+  v->valid=c->mapped&&!c->fatal&&c->last_good>=0&&(now-c->last_good<R2_HOLDOVER_US||pps_hold);
   if(c->fatal)v->state=R2_TIME_FAULT;
   else if(!c->mapped)v->state=c->run_rmc?R2_TIME_ACQUIRING:R2_TIME_UNSET;
   else if(!v->valid)v->state=R2_TIME_EXPIRED;
   else if(available)v->state=R2_TIME_SYNCED;
+  else if(pps_hold)v->state=R2_TIME_PPS_HOLD;
   else if(c->run_pair && v->fix_active && v->pps_present)v->state=R2_TIME_DISCIPLINING;
   else if(v->fix_active&&!c->paired_once&&!c->stopped)v->state=R2_TIME_COARSE;
   else v->state=R2_TIME_HOLDOVER;
   v->utc_us=c->mapped?c->wall:0;v->mono_us=now;v->phase_us=c->phase;
   if(c->last_gga<0||now-c->last_gga>=4000000)v->sats_used=0;
+#ifdef R2_HT1
+  uint8_t seconds=(uint8_t)(now/1000000);
+  if((uint8_t)(seconds-v->gsv_at_s)>=3){v->gsv_peak_dbhz=UINT8_MAX;v->gsv_group_sats=0;}
+  if((uint8_t)(seconds-c->gsa_at_s)>=3)c->gsa_dimension=0;
+#endif
 }
 void r2_clock_init(struct r2_clock *c,int64_t now,enum r2_association association)
 {
   *c=(struct r2_clock){.last_tick=now,.last_rmc=-1,.last_pps=-1,.last_pair_edge=-1,
     .last_good=-1,.last_gga=-1,.last_rx=-1,.view={.generation=1,.source_epoch=1,.association=association,.gga_hdop_centi=R2_GGA_HDOP_UNKNOWN}};
+#ifdef R2_HT1
+  c->view.gsv_peak_dbhz=UINT8_MAX;
+#endif
   if(now<0||now>R2_CLOCK_MAX_US||association>R2_ASSOC_PRECEDING_UTC_SECOND)c->fatal=true;
   refresh(c,now);
 }
@@ -61,6 +80,12 @@ void r2_clock_advance(struct r2_clock *c,int64_t now)
     c->wall+=dt+rate+adjust;c->phase-=adjust;
   }
   if(c->last_rmc>=0&&now-c->last_rmc>=R2_GPS_FRESH_US){c->run_rmc=0;c->phase=0;c->slew_remainder=0;}
+#ifdef R2_HT1
+  if(c->pps_established){
+    if(c->last_pps<0||now-c->last_pps>=R2_PPS_FRESH_US)r2_clock_pps_break(c);
+    else if(!c->run_rmc)c->last_rmc=-1;
+  }
+#endif
   if(c->last_pair_edge>=0 && (now-c->last_pair_edge>=R2_PPS_FRESH_US || !c->run_rmc)) {
     c->run_pair=0;c->fit_count=0;c->last_pair_edge=-1;c->phase=0;
   }
@@ -72,9 +97,29 @@ void r2_clock_fault(struct r2_clock *c,enum r2_clock_fault reason,int64_t now)
   c->position.valid=false;
 #endif
   r2_clock_advance(c,now);sat(&c->view.faults);c->view.reason=reason;
+#ifdef R2_HT1
+  if(reason==R2_INPUT_VOID&&c->pps_established){
+    /* A void navigation solution does not relabel an already-bound pulse. */
+    c->run_rmc=c->run_pair=c->fit_count=c->used=0;
+    c->last_rmc=c->last_pair_edge=-1;c->phase=c->slew_remainder=0;c->line_drop=false;
+    refresh(c,c->last_tick);return;
+  }
+  c->pps_established=false;
+#endif
   if(c->view.generation==UINT32_MAX)c->fatal=true;else ++c->view.generation;
   epoch(c);c->run_rmc=c->run_pair=c->fit_count=c->used=0;
-  c->last_rmc=c->last_pps=c->last_pair_edge=c->last_gga=-1;c->phase=0;
+  c->last_rmc=c->last_pair_edge=-1;c->phase=0;
+#ifdef R2_HT1
+  /* VOID invalidates UTC, not a separately received GGA or physical pulse. */
+  if(reason!=R2_INPUT_VOID)
+#endif
+    c->last_pps=c->last_gga=-1;
+#ifdef R2_HT1
+  if(reason==R2_INPUT_DRIVER||reason==R2_INPUT_STOP){
+    c->view.gsv_peak_dbhz=UINT8_MAX;c->view.gsv_group_sats=0;
+    c->gsa_dimension=0;
+  }
+#endif
   c->line_drop=false;if(reason==R2_INPUT_STOP)c->stopped=true;
   refresh(c,c->last_tick);
 }
@@ -88,6 +133,9 @@ void r2_clock_pps(struct r2_clock *c,int64_t edge,int64_t now)
     int64_t delta=edge-c->last_pps;
     if(delta<=250000) {sat(&c->view.pps_rejected);return;} /* bounce/replay never refreshes */
     if(delta<998000||delta>1002000) {
+#ifdef R2_HT1
+      r2_clock_pps_break(c);
+#endif
       sat(&c->view.pps_rejected);c->run_pair=c->fit_count=0;c->last_pair_edge=-1;c->phase=0;
     }
   }
@@ -95,6 +143,12 @@ void r2_clock_pps(struct r2_clock *c,int64_t edge,int64_t now)
 }
 static void rmc(struct r2_clock *c,int64_t utc,int64_t received,int64_t now)
 {
+#ifdef R2_HT1
+  if(c->view.state==R2_TIME_PPS_HOLD&&c->translated_epoch==c->view.source_epoch&&
+     c->translated_at_us<=now&&absolute(utc+(now-received)-(c->translated_utc_us+now-c->translated_at_us))>=500000){
+    sat(&c->view.rejected);r2_clock_fault(c,R2_INPUT_JUMP,now);return;
+  }
+#endif
   if(c->last_rmc>=0) {
     int64_t delta=utc-c->last_rmc_utc;
     if(delta==0) {sat(&c->view.rejected);return;} /* duplicate cannot extend freshness */
@@ -149,6 +203,26 @@ void r2_clock_bytes(struct r2_clock *c,const uint8_t *bytes,size_t size,int64_t 
     if(ch=='\r')continue;
     if(ch=='\n') {
       if(c->used&&!c->line_drop) {
+#ifdef R2_HT1
+        bool gga=c->used>=6&&!memcmp(c->line+3,"GGA",3);
+        if(c->used>=6&&!gga&&memcmp(c->line+3,"RMC",3)) {
+          c->line[c->used]=0;
+          if(received>=c->line_start&&received-c->line_start<=500000){
+            uint8_t visible,peak;
+            if(!memcmp(c->line+3,"GSV",3)&&r2_nmea_gsv(c->line,&visible,&peak)&&
+               (c->view.gsv_peak_dbhz==UINT8_MAX||peak>=c->view.gsv_peak_dbhz)){
+              c->view.gsv_at_s=(uint8_t)(received/1000000);
+              c->view.gsv_peak_dbhz=peak;c->view.gsv_group_sats=visible;
+            }
+            if(!memcmp(c->line+3,"GSA",3)){
+              uint8_t dim=r2_nmea_gsa_dimension(c->line),at=(uint8_t)(received/1000000);
+              /* One epoch can carry a GSA sentence for each constellation. */
+              if(dim&&(at!=c->gsa_at_s||dim>c->gsa_dimension)){c->gsa_dimension=dim;c->gsa_at_s=at;}
+            }
+          }
+          c->used=0;continue;
+        }
+#endif
         c->line[c->used]=0;int64_t utc=0;unsigned sats=0;
         int kind=r2_nmea(c->line,&utc,&sats);c->used=0;
         if(kind==1||kind==2){
@@ -159,7 +233,13 @@ void r2_clock_bytes(struct r2_clock *c,const uint8_t *bytes,size_t size,int64_t 
           }
         }
         if(received<c->line_start||received-c->line_start>500000)kind=-R2_INPUT_STALE;
-        if(kind<0||kind==2) {sat(&c->view.rejected);r2_clock_fault(c,kind==2?R2_INPUT_VOID:(enum r2_clock_fault)-kind,now);}
+        if(kind<0||kind==2) {
+          sat(&c->view.rejected);
+#ifdef R2_HT1
+          if(!gga)
+#endif
+            r2_clock_fault(c,kind==2?R2_INPUT_VOID:(enum r2_clock_fault)-kind,now);
+        }
         else if(kind==1){
 #ifdef R2_TZ_AUTO
           int64_t prior=c->last_rmc;
@@ -177,7 +257,12 @@ void r2_clock_bytes(struct r2_clock *c,const uint8_t *bytes,size_t size,int64_t 
     }
     if(!c->used||c->line_drop)continue;
     if(ch<32||ch>126||c->used>=sizeof(c->line)-1) {
-      sat(&c->view.rejected);r2_clock_fault(c,R2_INPUT_OVERFLOW,now);c->line_drop=true;continue;
+      sat(&c->view.rejected);
+#ifdef R2_HT1
+      if(c->used<6||!memcmp(c->line+3,"RMC",3))
+#endif
+        r2_clock_fault(c,R2_INPUT_OVERFLOW,now);
+      c->line_drop=true;continue;
     }
     c->line[c->used++]=(char)ch;
   }

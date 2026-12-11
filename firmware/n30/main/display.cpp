@@ -9,6 +9,7 @@
 #include "display_time_zone.hpp"
 #include "sync_watchdog.hpp"
 #include "rc9_time.hpp"
+#include "rc1_loss.hpp"
 #include "fine_backend_api.hpp"
 #include "relative_rate.hpp"
 #include "n30_lora.hpp"
@@ -28,6 +29,7 @@ namespace {
 i2c_master_bus_handle_t bus=nullptr;i2c_master_dev_handle_t oled=nullptr;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
 n30::ClockSelection clock_selection;
+n30::Rc1Loss rc1_loss;
 n30::Model published; n30::Activity activity,lora_activity;n30::DualComparison comparison;n30::LockTimer precision_lock; int requested_page=-1;
 n30::ActionMailbox upstream_toggle,lora_toggle,ble_toggle;
 int action_result=0;
@@ -183,9 +185,10 @@ bool display_init(){
  if(xTaskCreatePinnedToCore(worker,"n30_ui",4096,nullptr,1,&ui_task,1)==pdPASS)return true;
  esp_timer_delete(frame_timer);frame_timer=nullptr;return false;
 }
-[[gnu::noinline]] void n30_display_observe_source(const v12::R2Status& s,uint64_t now,uint32_t refusal){
+[[gnu::noinline]] void n30_display_observe_source(const v12::R2Status& s,const v12::Rc1Snapshot& rc1,uint64_t now,uint32_t refusal){
  clock_selection.observe(refusal==0,s.root_identity,s.root_boot,s.source_epoch,s.g1_clock_origin,
   s.publication,s.g1_relative_quality.scope_generation,now,refusal);
+ rc1_loss.observe(s,rc1,now,refusal);
 }
 void n30_display_publish(const v12::R2Status& s,const DisplayState& d,uint64_t now,bool ble_parked){
  auto m=n30::model(s,d,now,ptob_registry_name(s.root_identity),ble_parked);
@@ -235,6 +238,33 @@ void n30_display_publish(const v12::R2Status& s,const DisplayState& d,uint64_t n
   f.format("N30_PARENT_EVENT%u valid=1 seq=%" PRIu32 " at_us=%" PRIu64 " reason=%u why=%s decision=%u poor=%u score=%d best=%d from_peer=%016" PRIx64 " from_boot=%016" PRIx64 " from_root=%016" PRIx64 " from_epoch=%" PRIu32 " from_train=%" PRIu32 " from_depth=%u to_peer=%016" PRIx64 " to_boot=%016" PRIx64 " to_root=%016" PRIx64 " to_root_boot=%016" PRIx64 " to_epoch=%" PRIu32 " to_train=%" PRIu32 " to_depth=%u\n",i,e.sequence,e.at,unsigned(e.reason),v12::g1_parent_reason(e.reason),unsigned(e.decision),unsigned(e.poor),int(e.current_score),int(e.best_score),e.from.peer,e.from.boot,e.from.root,e.from.source,e.from.train,unsigned(e.from.depth),e.to.peer,e.to.boot,e.to.root,e.to.root_boot,e.to.source,e.to.train,unsigned(e.to.depth));
  }
  f.format("N30_DUAL_CONTRACT schema=3 observer=MAIN_OWNER authority=UNCHANGED source_records=8 parent_records=8 batch=2 nonconsuming=1 after=%" PRIu32 " next=%" PRIu32 " sequence=%" PRIu32 " overwritten=%" PRIu32 " losses=%" PRIu32 " scope_changes=%" PRIu32 " observation_gaps=%" PRIu32 " backwards=%" PRIu32 " parent_after=%" PRIu32 " parent_next=%" PRIu32 " parent_lost=%" PRIu32 " dwell_us=30000000 permission_gap_us=1500000 gap_credit=PAUSED output_permission=UNCHANGED first_problem=RETAINED_FOR_BOOT\n",after,cursor,s.sequence,s.overwritten,s.losses,s.scopes,s.gaps,s.backs,parent_after,parent_cursor,parent_lost);
+}
+[[gnu::noinline]] void n30_display_rc1_frame(v12::ConsoleFrame& f,uint32_t after){
+ const auto sequence=rc1_loss.sequence(),overwritten=rc1_loss.overwritten();
+ uint32_t cursor=after;
+ for(unsigned i=0;i<n30::Rc1Loss::Batch;++i){
+  const auto* e=rc1_loss.next(cursor);
+  if(!e){f.format("N30_RC1_EVENT%u valid=0\n",i);continue;}
+  cursor=e->sequence;
+  const auto& s=e->scope;const auto& g=e->last_good;const auto& d=e->loss;const auto& r=e->rx;
+  f.format("N30_RC1_EVENT%u valid=1 seq=%" PRIu32 " at_us=%" PRIu64 " good_us=%" PRIu64 " owner_us=%" PRIu64
+   " refusal=%" PRIu32 " why=%s peer=%016" PRIx64 " peer_boot=%016" PRIx64 " root=%016" PRIx64 " root_boot=%016" PRIx64
+   " source_epoch=%" PRIu32 " capture_epoch=%" PRIu32 " train=%" PRIu32 " observed_epoch=%" PRIu32 " synced=%u bound=%u same_rx=%u"
+   " good_deadlines=%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64
+   " loss_deadlines=%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64
+   " map_us=%" PRIu64 " publication=%" PRIu32 " reports=%" PRIu32 " authenticated=%" PRIu32 " stamped=%" PRIu32
+   " carriers=%" PRIu32 " pairs=%" PRIu32 " permission_only=%" PRIu32 " clock_refused=%" PRIu32 " finalize_failed=%" PRIu32
+   " pa_since_map=%" PRIu32 " drops=%" PRIu32 " missed=%" PRIu32 " ambiguous=%" PRIu32 "\n",
+   i,cursor,e->at,e->qualified_at,e->owner_at,e->refusal,n30::ble_lock_reason(e->refusal),s.peer,s.peer_boot,s.root,s.root_boot,
+   s.source,s.capture,s.train,e->observed_epoch,unsigned(e->synced),unsigned(e->bound),unsigned(e->same_rx),
+   g.coarse,g.corrected,g.hold,g.replay,g.lease,d.coarse,d.corrected,d.hold,d.replay,d.lease,
+   r.last_map_us,r.publication,r.reports,r.authenticated,r.stamped,r.carriers,r.pairs,r.permission_only,r.clock_refused,r.finalize_failed,
+   e->pa_since_map,e->drops,e->missed,e->ambiguous);
+ }
+ f.format("N30_RC1_STATUS schema=1 after=%" PRIu32 " next=%" PRIu32 " losses=%" PRIu32 " overwritten=%" PRIu32 " lost=%" PRIu32 "\n",
+  after,cursor,sequence,overwritten,after<overwritten?overwritten-after:0);
+ f.format("N30_RC1_CONTRACT capacity=%u batch=%u observer=RC1_QUALIFICATION_EDGE clock_update=NONE\n",
+  n30::Rc1Loss::Capacity,n30::Rc1Loss::Batch);
 }
 void n30_display_status(v12::ConsoleFrame& f){Stats s;n30::Model m;portENTER_CRITICAL(&mux);s=stats;m=published;portEXIT_CRITICAL(&mux);
  f.format("N30_UI profile=RC GPS=ABSENT page=%u ready=%u help=%u saver=%u blank=%u frames=%lu errors=%lu max_frame_us=%lu model_us=%llu rotation=%s display=64x128 hardware=UNVALIDATED path=%s upstream=%s phase_us=%lu m=%u\n",unsigned(s.page),unsigned(s.ready),unsigned(s.help),unsigned(s.saver),unsigned(s.blank),(unsigned long)s.frames,(unsigned long)s.errors,(unsigned long)s.max_us,(unsigned long long)s.sampled,PTOB_N30_ROTATE_CW?"CW":"CCW",n30::source_label(m,now_us()),m.mode_pending?"PENDING":m.relay_only?"RELAY":"AUTO",(unsigned long)s.max_phase_us,unsigned(s.minimal));

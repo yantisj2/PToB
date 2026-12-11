@@ -3,7 +3,7 @@ from pathlib import Path
 import argparse,sys,zlib,re
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 import framed_console as c
-p=argparse.ArgumentParser();p.add_argument('--payload',type=Path,required=True);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--payload',type=Path,required=True);p.add_argument('--rc1-payload',type=Path,required=True);a=p.parse_args()
 nonce='0000000000000001';boot='0000000000000003'
 m=dict(factory_mac='02:00:00:00:30:01',source_commit='a'*40,build_id='b'*64,r2_profile='r2-g1',r2_enrollment_sha256='c'*64,r2_group_id='0123456789abcdef',r2_key_epoch=1,r2_client_identity='0000020000003001',n30_frame_kind='DUAL',n30_ui_revision=5)
 def frame(payload):
@@ -26,3 +26,17 @@ for command in ('dual read -1 0','dual read 0 4294967296','dual read 00 0','dual
  except RuntimeError:pass
  else:raise AssertionError('Invalid cursor accepted: '+command)
 print('PASS actual dual/parent payload fragmented CRC replay, explicit overwritten history, authority/coverage/cursor refusal')
+m['n30_frame_kind']='RC1'
+payload=a.rc1_payload.read_text()
+got=c.Parser(nonce,m).feed(frame(payload));assert len(got)==1;c.base.require_coverage(got[0])
+assert c.mutation_command(got[0],'0000000000000005','rc1 read 8').endswith(b' rc1 read 8\n')
+for old,new in [('lost=4','lost=0'),('seq=5','seq=6'),('refusal=216','refusal=4096'),('reports=0','reports=1'),('clock_update=NONE','clock_update=YES')]:
+ assert old in payload
+ try:c.Parser(nonce,m).feed(frame(payload.replace(old,new)))
+ except RuntimeError:pass
+ else:raise AssertionError('Invalid RC1 record accepted: '+old)
+for command in ('rc1 read -1','rc1 read 01','rc1 read 4294967296','rc1 read 0 extra'):
+ try:c.mutation_command(got[0],'0000000000000005',command)
+ except RuntimeError:pass
+ else:raise AssertionError('Invalid RC1 cursor accepted: '+command)
+print('PASS actual RC1 loss payload, explicit paging and loss, and refusal evidence validation')

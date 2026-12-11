@@ -37,7 +37,11 @@ static struct rc_shadow_status stats;
 #endif
 static atomic_t serving;
 static uint64_t last_edge,last_epoch;
-static struct {struct r2_capture edge;int64_t utc,at;uint32_t association,reason;bool fix,pps;} refs[RC_SHADOW_QUEUE];
+static struct {struct r2_capture edge;int64_t utc,at;uint32_t association,reason;bool fix,pps;
+#ifdef R2_HT1
+ bool hold;
+#endif
+} refs[RC_SHADOW_QUEUE];
 static unsigned ref_head,ref_count;
 static void sat(uint32_t *v){if(*v<UINT32_MAX)++*v;}
 void r2_shadow_normal_map(const struct rc_shadow_map *map){
@@ -198,6 +202,9 @@ void r2_shadow_reference(struct r2_capture edge,const struct r2_clock *c){
  if(at==RC_SHADOW_QUEUE){at=ref_head;ref_head=(ref_head+1)%RC_SHADOW_QUEUE;if(ref_count<RC_SHADOW_QUEUE)++ref_count;}
  refs[at].edge=edge;refs[at].utc=c->last_rmc_utc;refs[at].at=c->last_rmc;
  refs[at].association=c->view.association;refs[at].reason=c->view.reason;refs[at].fix=c->view.fix_active;refs[at].pps=c->view.pps_present;
+#ifdef R2_HT1
+ refs[at].hold=c->view.state==R2_TIME_PPS_HOLD;
+#endif
  k_spin_unlock(&lock,key);
 }
 static void disabled_clear(void){history.count=history.head=0;qcount=qhead=qtail=0;ref_count=ref_head=0;}
@@ -226,7 +233,11 @@ bool r2_shadow_read(uint32_t after,struct rc_shadow_record *r,struct rc_shadow_s
    *r=*q;
    for(unsigned j=0;j<ref_count;j++){unsigned k=(ref_head+RC_SHADOW_QUEUE-1-j)%RC_SHADOW_QUEUE;
     if(refs[k].edge.epoch==r->edge.epoch&&refs[k].edge.tick==r->edge.tick){r->association=refs[k].association;r->reference_reason=refs[k].reason;r->reference_seen=true;
-     r->reference_fix=refs[k].fix;r->reference_pps=refs[k].pps;r->rmc_utc_us=refs[k].utc;r->rmc_at_us=refs[k].at;break;}}
+     r->reference_fix=refs[k].fix;r->reference_pps=refs[k].pps;r->rmc_utc_us=refs[k].utc;r->rmc_at_us=refs[k].at;
+#ifdef R2_HT1
+     r->reference_hold=refs[k].hold;
+#endif
+     break;}}
    found=true;break;}}
  k_spin_unlock(&lock,key);return found;
 }

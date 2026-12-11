@@ -44,9 +44,14 @@ void relay_permission_gap_case(const std::string& which,uint64_t until){
   relay.receiver.path.source_epoch=2;
   relay.receiver.path.node[0]={501,601,3,2,0,0};
 #ifdef PTOB_N30
-  relay.receiver.path.depth=2;
-  relay.receiver.path.node[1]={700,800,4,4,1,1};
-  relay.receiver.path.node[2]={777,877,5,5,2,1};
+  if(which=="relay-pinned-rc1-diagnostics"){
+    relay.receiver.path.depth=1;
+    relay.receiver.path.node[1]={777,877,5,5,1,1};
+  }else{
+    relay.receiver.path.depth=2;
+    relay.receiver.path.node[1]={700,800,4,4,1,1};
+    relay.receiver.path.node[2]={777,877,5,5,2,1};
+  }
 #else
   relay.receiver.path.depth=1;
   relay.receiver.path.node[1]={777,877,5,5,1,1};
@@ -80,6 +85,23 @@ void relay_permission_gap_case(const std::string& which,uint64_t until){
       heard.at=fake_now;heard.signal_epoch=epoch;if(corrupt)heard.bytes[189]^=1;
       assert(v12::periodic.push(heard));v12::periodic_poll(fake_now);
     };
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+    if(which=="relay-pinned-rc1-diagnostics"){
+      relay.receiver.clock.parent_train=5;
+      publish(8,7,false);publish(9,7,true);
+      v12::publish(fake_now);
+      v12::Rc1Snapshot loss;
+      const auto status=v12::r2_status_with_rc1(&loss);
+      assert(status.rc7_bound&&status.rc7_depth==1&&loss.owner_us==fake_now&&loss.rx.capture_epoch==7);
+      assert(loss.rx.train==5&&loss.rx.publication==8&&loss.rx.reports==2&&loss.rx.authenticated==1);
+      assert(!loss.rx.last_map_us&&!loss.rx.pairs&&!loss.rx.carriers&&!loss.rx.stamped);
+      assert(v12::anchor.until==until&&relay.progress_at==progress);
+      ++v12::sync_capture_epoch;
+      v12::publish(fake_now);v12::r2_status_with_rc1(&loss);
+      assert(loss.rx.capture_epoch==8&&!loss.rx.reports&&!loss.rx.publication);
+      return;
+    }
+#endif
 #ifdef PTOB_N30_DEFERRED_FOLLOWUPS
     if(which=="relay-pinned-repeated-bank"){
       relay.receiver.clock.admission.publication_floor=7;

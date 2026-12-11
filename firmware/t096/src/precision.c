@@ -107,6 +107,16 @@ bool r2_pps_precision_add(struct r2_pps_precision *s, struct r2_capture edge) {
   fit(s);
   return true;
 }
+#ifdef R2_HT1
+bool r2_pps_precision_contiguous(const struct r2_pps_precision *s,struct r2_capture edge)
+{
+  /* 32 ticks at 16 MHz bound an abrupt phase change to 2 us. This is a
+   * continuity guard against the established rate, not a UTC accuracy bound. */
+  if(edge.kind!=R2_CAPTURE_PPS||!edge.epoch||edge.epoch!=s->epoch||!s->rate_valid||edge.tick<=s->last)return false;
+  uint64_t delta=edge.tick-s->last,expected=s->rate_q16/Q;
+  return (delta>expected?delta-expected:expected-delta)<=32;
+}
+#endif
 int32_t r2_pps_mapping_trim_ppb(const struct r2_pps_precision *s) {
   if (!s->rate_valid)
     return 0;

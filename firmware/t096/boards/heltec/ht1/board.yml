@@ -1,0 +1,6 @@
+board:
+  name: ht1
+  full_name: Heltec Mesh Node T1 offline candidate
+  vendor: heltec
+  socs:
+    - name: nrf52840

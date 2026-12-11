@@ -53,7 +53,14 @@ int ble_hs_id_set_rnd(const uint8_t*){return 0;}
 int ble_gatts_count_cfg(const ble_gatt_svc_def*){return 0;}int ble_gatts_add_svcs(const ble_gatt_svc_def*){return 0;}
 int ble_gap_ext_disc(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,const ble_gap_ext_disc_params* p,void*,int(*)(ble_gap_event*,void*),void*){assert(p->passive==1&&p->window==32&&p->itvl==32);if(scan_error)return scan_error;scan_active=true;return 0;}
 int ble_gap_disc_active(){return scan_active;}int ble_gap_disc_cancel(){if(scan_cancel_error)return scan_cancel_error;scan_active=false;return 0;}
-int ble_gap_connect(unsigned,const ble_addr_t*,unsigned t,const ble_gap_conn_params* params,int(*cb)(ble_gap_event*,void*),void* arg){assert(t==BLE_HS_FOREVER);assert(params->scan_itvl==32&&(params->scan_window==32||params->scan_window==8)&&params->itvl_min==6&&params->itvl_max==6&&(params->supervision_timeout==10||params->supervision_timeout==50));last_init_interval=params->scan_itvl;last_init_window=params->scan_window;last_supervision=params->supervision_timeout;++connected;conn_arg=arg;if(inline_failure||inline_success){ble_gap_event e;e.type=BLE_GAP_EVENT_CONNECT;e.connect.status=inline_failure?1:0;cb(&e,arg);}return connect_error;}
+int ble_gap_connect(unsigned,const ble_addr_t*,unsigned t,const ble_gap_conn_params* params,int(*cb)(ble_gap_event*,void*),void* arg){
+ assert(t==BLE_HS_FOREVER);
+ assert(v12::connect_parameter_refusal(BLE_HS_HCI_ERR(0x3b),*params));
+ last_init_interval=params->scan_itvl;last_init_window=params->scan_window;last_supervision=params->supervision_timeout;
+ ++connected;conn_arg=arg;
+ if(inline_failure||inline_success){ble_gap_event e;e.type=BLE_GAP_EVENT_CONNECT;e.connect.status=inline_failure?1:0;cb(&e,arg);}
+ return connect_error;
+}
 int ble_gap_conn_find(uint16_t,ble_gap_conn_desc* d){d->peer_id_addr=v12::peer.address;return 0;}
 int ble_gap_conn_active(){return !hidden_link&&v12::peer.connecting;}
 int ble_gap_conn_find_by_addr(const ble_addr_t* a,ble_gap_conn_desc* d){if(!hidden_link)return BLE_HS_ENOTCONN;d->peer_id_addr=*a;return 0;}

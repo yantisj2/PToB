@@ -33,18 +33,19 @@ struct G1AdmissionPolicy {
     return !oldest||(now>=oldest&&now-oldest>=60000000);
   }
   void started(uint64_t now){for(unsigned i=0;i<3;i++)older[i]=older[i+1];older[3]=starts[0];starts[0]=starts[1];starts[1]=now;}
-  void failed(uint64_t now,uint64_t random,uint64_t replay_until=0,bool continuous_direct=false){
+  void failed(uint64_t now,uint64_t random,uint64_t replay_until=0,bool continuous_direct=false,
+              uint64_t reserve=5000000){
     if(failures!=UINT32_MAX)++failures;
     const uint64_t base=failures<=1?250000:failures==2?500000:failures==3?1000000:10000000;
     // Background direct BLE100 control has its own recovery cadence. Keep
     // precision's authority/expiry gates separate from these waits and retries.
     const uint64_t floor=continuous_direct?5000000:20000000;
     uint64_t jitter=continuous_direct?5000000:20000000;
-    // A reserved stream may cap jitter, leaving5s for a4s attempt and slack.
+    // A reserved stream may cap jitter to leave room for the next attempt.
     // The rate gate and minimum delay remain independent; no deadline grows.
     if(warm&&replay_until>now){
       const auto left=replay_until-now;
-      const auto ceiling=left>floor+5000000?left-floor-5000000:0;
+      const auto ceiling=left>floor+reserve?left-floor-reserve:0;
       if(ceiling<jitter)jitter=ceiling;
     }
     const auto delay=warm?floor+random%(jitter+1):base+random%(base/2+1);

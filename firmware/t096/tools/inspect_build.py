@@ -7,6 +7,8 @@ from pathlib import Path
 from elftools.elf.elffile import ELFFile
 from uf2 import verify
 from tz_compile_mode import require_tz_compile_mode
+import ht1_inputs
+import ht1_map_asset
 
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def require(ok,message):
@@ -75,7 +77,7 @@ def fault_only_retention(gm7,version,symbols):
                 usb_observation_is_reset_cause=False,
                 observation_runtime_flash_writer=False)
 
-def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False):
+def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False,ht1=False,minimap=False):
     """All new writable UI objects, independently of the old LoRa composite."""
     if not enabled:
         names={'ui_partial_state','ui_raster','ui_region_budget_mode','ui_rf_optional_cache','ui_shadow_observer','ui_query_scratch','ui_worker_phase','ui_critical_dirty','ui_read_owner','ui_control_revision','ui_policy_revision','ui_urgent_revision'}
@@ -96,6 +98,12 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
                      ('ui_render.c','ui_raster'):32,
                      ('display.c','ui_region_budget_mode'):1})
     if passive:expected[('ui_service.c','ui_rf_optional_cache')]=48
+    ht1_hold_bytes=0
+    if ht1 and 'void r2_ui_ht1_rf_scope(' in (out/'source/src/ui_ht1.inc').read_text():
+        # Dedicated landscape-only value retention. The common UI budget,
+        # owner stacks, framebuffer and absolute free-RAM floor still apply.
+        ht1_hold_bytes=80
+        expected[('ui_render.c','ht1_rf_hold')]=ht1_hold_bytes
     added={}
     for unit,old in units.items():
         current=objects[unit]
@@ -111,8 +119,8 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
                 require(allocation['bytes']==4272 and actual==dict(allocation,bytes=3616),
                         'Compact shadow session must save exactly656B')
             elif unit=='ui_service.c' and name=='model' and compact_ui:
-                require(allocation['bytes']==752 and actual==dict(allocation,bytes=728),
-                        'Removing GM peer presentation must save exactly 24 bytes')
+                require(allocation['bytes']==752 and actual==dict(allocation,bytes=752 if minimap else 728),
+                        'UI model must preserve its exact base and optional HT1 position bounds')
             else:require(actual==allocation,'Existing UI allocation changed/missing: '+unit+':'+name)
         for name,allocation in current.items():
             if name in old:continue
@@ -124,8 +132,9 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
     require(set(added)=={u+':'+n for u,n in expected}|{'ui_service.c:shadow_scope'},'Missing explicitly bounded partial UI object')
     total=sum(a['bytes']for a in added.values())
     composite=sum(a['bytes']for n,a in added.items()if n.startswith('ui_service.c:'))
-    require(total<=1024,'Partial UI state exceeds1024B; no canvas/model/stack increase permitted')
-    return {'bytes':total,'composite_bytes':composite,'allocations':added,'budget_bytes':1024,
+    budget=1024+ht1_hold_bytes
+    require(total<=budget,'Partial UI state exceeds the reviewed feature allocation')
+    return {'bytes':total,'composite_bytes':composite,'allocations':added,'budget_bytes':budget,
             'baseline_sha256':sha(path),'baseline_source_sha256':baseline['source_sha256']}
 
 
@@ -139,7 +148,24 @@ def inspect(out,allow_development=False):
     require(type(passive) is bool and (not passive or gm7 and not(dc or pc)), 'Invalid passive variant')
     executable_end=0xd7000 if passive else 0xdf000
     require(type(gm7) is bool and not (gm7 and (dc or pc)),'Invalid GM7 profile selection')
-    require((r['artifact_class']=='PTOB_T096_DC1' if dc else r['artifact_class']=='PTOB_T096_PC1' if pc else r['artifact_class']=='PTOB_T096_RC7' and r['profile'] in ('GM','RC')) and r['usb_source_stream'] is True,'Unknown profile')
+    ht1 = r['artifact_class'] == 'PTOB_HT1_GMRC'
+    minimap = r.get('ht1_minimap_sha256')
+    minimap_bytes = 24 if minimap else 0
+    if minimap:
+        require(ht1 and sha(out/'ht1_minimap.json')==minimap,'HT1 map asset receipt mismatch')
+        require((out/'target/ht1_map_data.h').read_text()==ht1_map_asset.header((out/'ht1_minimap.json').read_bytes()),
+                'HT1 generated map header mismatch')
+        require(f'/* ht1-minimap-sha256: {minimap} */' in (out/'r2_enrollment.h').read_text(),
+                'HT1 map asset must be bound to the build')
+    if ht1:
+        require(gm7 and r['profile'] in ('GM','RC') and r['status']=='DEVELOPMENT_NOT_FLASHABLE' and
+                r.get('board')=='ht1' and r.get('enrollment_mode') in (ht1_inputs.FIXTURE_MODE, ht1_inputs.BOUND_MODE),
+                'Unknown HT1 profile')
+    else:
+        require(r['artifact_class']==('PTOB_T096_DC1' if dc else 'PTOB_T096_PC1' if pc else 'PTOB_T096_RC7'),
+                'Unknown T096 profile')
+        require(r['profile'] in ('GM','RC','DC','PC'),'Unknown T096 boot role')
+    require(r['usb_source_stream'] is True,'Standard USB source stream missing')
     require(r['status']=='BUILD_COMPLETE_PHYSICAL_UNKNOWN' or allow_development and r['status']=='DEVELOPMENT_NOT_FLASHABLE','Unreviewable build')
     require(not r['source_dirty'] or allow_development,'Dirty source')
     for name,h in r['artifacts'].items():require(sha(out/name)==h,'Changed artifact: '+name)
@@ -148,11 +174,32 @@ def inspect(out,allow_development=False):
                       (out/'source/CMakeLists.txt').read_text(),re.M)
     require(version is not None and version[1]==r['version'],'Receipt/application version mismatch')
     require(hashlib.sha256(json.dumps(r['sources'],sort_keys=True,separators=(',',':')).encode()).hexdigest()==r['source_sha256'],'Source binding')
-    image=out/'t096.uf2';verify(image,0x26000)
-    data=image.read_bytes();require(0x26000+len(data)//512*256<=executable_end,'UF2 enters credential reservation')
-    payload=b''.join(data[i+32:i+288] for i in range(0,len(data),512))
     binary=(out/'target/zephyr/zephyr.bin').read_bytes()
-    require(payload[:len(binary)]==binary and all(x==0 for x in payload[len(binary):]),'UF2/BIN mismatch')
+    if ht1:
+        require(r.get('application')=='target/zephyr/zephyr.bin' and not list(out.glob('*.uf2')) and
+                0 < len(binary) <= executable_end-0x26000 and r.get('lora_boot_rx') and slow,
+                'HT1 offline link envelope or RX default')
+        initial_sp, reset_vector = struct.unpack_from('<II', binary)
+        require(0x20002000 <= initial_sp <= 0x20040000 and reset_vector & 1 and
+                0x26000 <= (reset_vector & ~1) < 0x26000+len(binary), 'HT1 application vector table')
+        header = (out/'target/ptob_device.h').read_text().splitlines()
+        device = json.loads((out/'device.json').read_text())
+        identity = device['device_id']
+        fixture = r['enrollment_mode'] == ht1_inputs.FIXTURE_MODE
+        require((identity == ht1_inputs.OFFLINE_ID) == fixture and device == ht1_inputs.device_config(identity) and
+                f'#define PTOB_DEVICE_ID "{identity}"' in header and
+                f'#define PTOB_DEVICE_OFFLINE {int(fixture)}' in header and
+                f'#define PTOB_DEVICE_LABEL "{ht1_inputs.LABEL}"' in header,
+                'HT1 compiled identity differs from the review mode or device receipt')
+        entries = json.loads((out/'registry.json').read_text())['devices']
+        entry = entries.get(identity, {})
+        require((entry.get('target'), entry.get('alias')) == ('ht1', ht1_inputs.LABEL) and
+                (ht1_inputs.OFFLINE_ID in entries) == fixture, 'HT1 registry identity mismatch')
+    else:
+        image=out/'t096.uf2';verify(image,0x26000)
+        data=image.read_bytes();require(0x26000+len(data)//512*256<=executable_end,'UF2 enters credential reservation')
+        payload=b''.join(data[i+32:i+288] for i in range(0,len(data),512))
+        require(payload[:len(binary)]==binary and all(x==0 for x in payload[len(binary):]),'UF2/BIN mismatch')
     flash_end=0;ram_end=0;allocations={};ui_mutable_bytes=0;linked_names=set();holdover_mutable_bytes=0;audit_mutable_bytes=0
     lora_display_mutable={name:0 for name in (('main.c','ui_service.c','lora_passive_service.c','lora_hw.c') if passive else ('main.c','ui_service.c','lora_service.c','lora_hw.c'))}
     manual_role_objects={};lab_audit_bytes=0;rf_objects={};rf_ui_model_bytes=0;rc_check_allocation=None
@@ -237,7 +284,7 @@ def inspect(out,allow_development=False):
         mapped=json.loads((out/'rc_check_sites.json').read_text())
         require(mapped.get('sites') and mapped.get('count')==len(mapped['sites']),'RC source map population')
         for entry in mapped['sites']:
-            require(resolve(out,r['watchdog_binding_sha256'],entry['site'])['resolved'],'RC map not bound to original source')
+            require(resolve(out,r['watchdog_binding_sha256'],entry['site'],allow_development=allow_development)['resolved'],'RC map not bound to original source')
     config=(out/'target/zephyr/.config').read_text()
     rx_recovery_added=0
     if gm7 and tuple(map(int,r['version'].split('.')))>=(0,15,375):
@@ -256,7 +303,7 @@ def inspect(out,allow_development=False):
         require(causal_added<=1024,'Causal diagnostics exceed1024B added mutable allocation')
     else:require(causal_mutable_bytes==0,'Causal recorder leaked into unsupported image')
     if tuple(map(int,r['version'].split('.')))>=(0,15,290):
-        require(r.get('lora_rx_gain')=='SX1262_BOOSTED_08AC_96_READBACK_KCT8103L_RX_LNA_V1','LoRa boosted RX gain/LNA contract missing')
+        require(r.get('lora_rx_gain')==('SX1262_BOOSTED_08AC_96_READBACK_DIO2_RF_SWITCH' if ht1 else 'SX1262_BOOSTED_08AC_96_READBACK_KCT8103L_RX_LNA_V1'),'LoRa boosted RX gain/LNA contract missing')
     if gm7 and r['profile'] in ('GM','RC') and tuple(map(int,r['version'].split('.')))>=(0,15,269):
         require(1000<=holdover_mutable_bytes<=1280,'Complete local HOLD state exceeds1280B or is missing')
     if tuple(map(int,r['version'].split('.')))>=(0,15,271) and not dc:
@@ -332,7 +379,7 @@ def inspect(out,allow_development=False):
     require(ui_partial_enabled==ui_partial_expected,'Production partial UI definition mismatch')
     compact_shadow=tuple(map(int,r['version'].split('.')))>=(0,15,366)
     ui_partial=ui_partial_accounting(out,ui_partial_enabled,ui_partial_objects,passive,compact_shadow,
-                                     tuple(map(int,r['version'].split('.')))>=(0,15,370))
+                                     tuple(map(int,r['version'].split('.')))>=(0,15,370),ht1=ht1,minimap=bool(minimap))
     # TZ1 wire/cache allocation is208B versus the inspected .201 GM/RC image.
     # Source205 adds a bounded64B for leased TZ snapshots used by the UI.
     # Charge it to its own bounded feature allocation, not the RC8 allowance.
@@ -380,13 +427,13 @@ def inspect(out,allow_development=False):
         manual_role_added=(manual_role_objects.get('role',0)-1280 if slow and r.get('lora_fixed500_experiment') else 0)+4+manual_role_objects.get('replay',0)-96+manual_role_objects.get('replay_emitters',0)
         require(0<manual_role_added<=1792,'Separate RX/TX role storage and emitter replay exceed1792B')
     lora_stage2_total=max(0,sum(lora_display_mutable.values())-23795)
-    lora_stage2_added=max(0,sum(lora_display_mutable.values())-23795-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added)
+    lora_stage2_added=max(0,sum(lora_display_mutable.values())-23795-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added-minimap_bytes)
     lora_enhanced_added=max(0,lora_stage2_added-1510-lab_audit_added) if lora_enhanced_allowance else 0
     require(lora_enhanced_added<=lora_enhanced_allowance,'Sparse LoRa servo exceeds128B added native state')
     if lora_stage2_allowance:
         require(lora_stage2_added<=lora_stage2_allowance+lora_enhanced_allowance+lab_audit_allowance,'LoRa runtime exceeds its bounded mutable state allocation: '+str(lora_display_mutable))
         require((({'lp_decode','lp_tx_reserve_control','lp_rx_follow','lp_tx_start','r2_lora_hw_passive_configure','r2_lora_shadow_publish'}| (set() if r.get('lora_tx_diagnostic') else {'lp_encode'})) if passive else {'rc8_probe_encode','rc8_probe_decode','r2_lora_hw_idle','r2_lora_tz_publish'})<=linked_names,'Missing selected LoRa integration')
-    lora_display_added=max(0,sum(lora_display_mutable.values())-23606-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added)
+    lora_display_added=max(0,sum(lora_display_mutable.values())-23606-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added-minimap_bytes)
     if lora_display_allowance:
         require(({'r2_lora_name_publish','lp_context'} if passive else {'r2_lora_name_publish','rc8_name_encode','rc8_name_decode'})<=linked_names,'Missing authenticated LoRa metadata')
         require(all(lora_display_mutable.values()),'Missing linked LoRa display allocation accounting')
@@ -589,6 +636,17 @@ def inspect(out,allow_development=False):
     else:
         require(r.get('gm7_controller') is None and r.get('flash_thread_guard') is None and '/gm7_controller/' not in commands and '/gm7_flash/' not in commands,'GM7 backend leaked into separate image')
     dts=(out/'target/zephyr/zephyr.dts').read_text()
+    require(('R2_HT1=1' in commands)==ht1,'HT1 application definition mismatch')
+    require(('R2_HT1_MINIMAP=1' in commands)==bool(minimap),'HT1 minimap compile membership mismatch')
+    if ht1:
+        require('CONFIG_BOARD_HT1=y' in config and 'heltec,mesh-node-t1' in dts and
+                'CONFIG_USB_DEVICE_PRODUCT="PToB HT1 GM/RC Development"' in config,
+                'HT1 board, device tree or USB product mismatch')
+        require(all(label in dts for label in ('gnss_reset:', 'tft_button_aux:', 'lora_dio1:')) and
+                not any(label in dts for label in ('lora_ctx:', 'lora_csd:', 'lora_fem_power:')),
+                'HT1 radio/display wiring owner mismatch')
+        require(('.rc7_boot_rc=true' in (out/'r2_enrollment.h').read_text()) == (r['profile']=='RC'),
+                'HT1 boot role mismatch')
     if dc and 'src/dc_gnss.c' in r['sources']:
         require(r.get('dc_gnss_bridge') is True,'Missing DC GNSS bridge receipt')
         require('/src/dc_gnss.c' in commands and '/src/dc_gnss_transport.c' in commands and 'cdc_acm_gnss' in dts,'Missing DC GNSS serial function')
@@ -635,7 +693,8 @@ def inspect(out,allow_development=False):
     if int(transmitter,16):
         require(not dc and not pc,'LoRa binding outside ordinary GM/RC')
         entry=json.loads((out/'registry.json').read_text())['devices'].get(transmitter)
-        require(entry is not None and entry['target']=='t096','LoRa TX factory missing T096 metadata')
+        require(entry is not None and entry['target'] in (('ht1','t096') if ht1 else ('t096',)),
+                'LoRa TX factory missing board metadata')
         macro='#define R2_LORA_TRANSMITTER_FACTORY UINT64_C(0x'+transmitter+')'
         require(macro in (out/'target/build_identity.h').read_text(),'LoRa private binding mismatch')
         require('/src/lora_hw.c' in commands and 'R2_LORA=1' in commands,'Missing LoRa owner')

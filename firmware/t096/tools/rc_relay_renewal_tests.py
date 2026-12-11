@@ -4,7 +4,7 @@ Copyright (c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 """
 import argparse,hashlib,json,os,re,shutil,subprocess
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('--deps',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--legacy-renewal',action='store_true');p.add_argument('--legacy-retry',action='store_true');p.add_argument('--legacy-recovery',action='store_true');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--deps',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--ht1',action='store_true');p.add_argument('--legacy-renewal',action='store_true');p.add_argument('--legacy-retry',action='store_true');p.add_argument('--legacy-recovery',action='store_true');a=p.parse_args()
 if sum([a.legacy_renewal,a.legacy_retry,a.legacy_recovery])>1:p.error('Select one negative control')
 app=Path(__file__).resolve().parents[1];out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
 transport=app/'src/rc_dynamic_transport.inc';s=transport.read_text();start=s.index('static void lt_retry_after(');brace=s.index('{',start);end=brace+1;depth=1
@@ -33,6 +33,8 @@ if a.legacy_renewal or a.legacy_retry:
  else:
   needle='return delay<latest?delay:latest;';assert old.count(needle)==1;old=old.replace(needle,'(void)latest;return delay;')
  folder=out/'legacy-include';folder.mkdir();policy=folder/policy.name;policy.write_text(old);extra=['-I'+str(folder)]
+extra.append('-DR2_RC_PROFILE=1')
+if a.ht1:extra.append('-DR2_HT1=1')
 tiny=a.deps.resolve()/'modules/crypto/tinycrypt/lib';units=[app/'tests/rc_relay_renewal_test.c',app/'src/rc_boundary.c',app/'protocol/rc_dynamic.c',app/'protocol/group_auth.c',*[tiny/'source'/n for n in ('hmac.c','sha256.c','utils.c')]]
 cmd=[os.environ.get('CC')or shutil.which('clang'),'-std=c11','-Wall','-Wextra','-Werror','-Wno-default-const-init-var-unsafe','-fsanitize=address,undefined','-fno-sanitize-recover=all',*extra,'-I'+str(out),'-I'+str(app/'include'),'-I'+str(app/'protocol'),'-I'+str(tiny/'include'),*map(str,units),'-o',str(out/'test')]
 passed=False

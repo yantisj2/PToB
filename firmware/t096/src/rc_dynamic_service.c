@@ -24,6 +24,9 @@ static uint64_t coarse_tz_sequence;
 #endif
 #include "rc_field_policy.h"
 #include "rc_gm_adapter.h"
+#ifdef R2_HT1
+#include "rc_display_coarse.h"
+#endif
 #include "rc_admission_policy.h"
 #include "rc_transport_hold.h"
 #include "rc_shadow.h"
@@ -258,7 +261,7 @@ static void check_at(bool ok,const char *why,unsigned site){
 #define RC_CHECK_LINE_MAX 2559u
 #define check(ok,why) do{ \
  _Static_assert(__LINE__<=RC_CHECK_LINE_MAX,"RC check source domain exhausted"); \
- check_at((ok),(why),RC_CHECK_BASE+__LINE__); \
+ if (!(ok)) check_at(false,(why),RC_CHECK_BASE+__LINE__); \
 }while(0)
 
 static struct rc_slots slot_state;
@@ -512,6 +515,12 @@ static bool parent_receive_packet(const struct rc7_packet *packet,uint64_t rx,
   if(!changed&&!packet->count&&timing.head!=before)parent_count0_at=rx;
   return accepted;
 }
+static struct candidate *candidate_find(uint64_t id, bool relay) {
+  for (unsigned i = 0; i < 8; ++i)
+    if (candidates[i].id == id && candidates[i].relay == relay)
+      return &candidates[i];
+  return NULL;
+}
 static void candidate_defer(uint64_t id, uint64_t now) {
   /* Selection or refusal finishes this search. A later recovery must collect
    * its own neighborhood rather than reuse startup's elapsed scan timer. */
@@ -531,12 +540,13 @@ static void candidate_defer(uint64_t id, uint64_t now) {
 static void candidate_nonroot(uint64_t id,uint64_t now){
  if(!parent_known||parent_relay||id!=routes.node[parent_index].id)return;
  parent_ineligible=true;
- for(unsigned i=0;i<8;i++)if(candidates[i].id==id&&!candidates[i].relay){
-  candidates[i].fresh=false;candidates[i].cooldown=(uint32_t)(now/1000)+60000;candidates[i].cooling=true;
+ struct candidate *c=candidate_find(id,false);
+ if(c){
+  c->fresh=false;c->cooldown=(uint32_t)(now/1000)+60000;c->cooling=true;
  }
 }
 static void candidate_seen(const bt_addr_le_t *address, uint64_t id, bool relay,
-                           bool publishing, bool rc1, int8_t rssi, uint64_t now) {
+                           bool publishing, unsigned depth, int8_t rssi, uint64_t now) {
 #if defined(R2_PC_PROFILE) && defined(R2_PC_AUTO_PARENT)
   if(relay)return; /* Automatic PC remains a direct-GM leaf experiment. */
 #endif
@@ -551,25 +561,19 @@ static void candidate_seen(const bt_addr_le_t *address, uint64_t id, bool relay,
   extern int8_t r2_rc7_fixture_rssi(uint64_t, uint64_t, int8_t);
   rssi = r2_rc7_fixture_rssi(self_identity, id, rssi);
 #endif
-  unsigned at = 8;
-  for (unsigned i = 0; i < 8; i++)
-    if (candidates[i].id == id && candidates[i].relay == relay) {
-      at = i;
-      break;
-    }
-  if (at == 8) {
-    at = 0;
+  struct candidate *c = candidate_find(id, relay);
+  if (!c) {
+    c = &candidates[0];
     for (unsigned i = 0; i < 8; i++) {
       if (!candidates[i].id) {
-        at = i;
+        c = &candidates[i];
         break;
       }
-      if (candidates[i].seen < candidates[at].seen)
-        at = i;
+      if (candidates[i].seen < c->seen)
+        c = &candidates[i];
     }
-    candidates[at] = (struct candidate){.id = id, .rssi = -127};
+    *c = (struct candidate){.id = id, .rssi = -127};
   }
-  struct candidate *c = &candidates[at];
   if (c->serving && bt_addr_le_cmp(&c->address, address))
     c->serving = false;
   if(c->cooling&&(now<c->seen||now-c->seen>=RC_SEARCH_LOCATOR_US||
@@ -580,7 +584,7 @@ static void candidate_seen(const bt_addr_le_t *address, uint64_t id, bool relay,
   c->fresh = true;
   c->relay = relay;
   c->publishing = publishing;
-  c->rc1 = rc1;
+  c->rc1 = depth == 1;
   c->address = *address;
   if (!candidate_since &&
       (!parent_known || relay_fallback || forced_parent || exclude_direct))
@@ -605,13 +609,15 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
   bool acquiring = parent_acquiring(now);
   /* A single lock report cannot complete the trial or erase a failed source.
    * Require the same full usable-time window used for sustained recovery. */
-  if (upstream_usable && stream_sample.count == RC_STREAM_WINDOW &&
-      stream_sample.total >= RC_STREAM_WINDOW * 90u) {
+  const bool settled = stream_sample.count == RC_STREAM_WINDOW &&
+                       stream_sample.total >= RC_STREAM_WINDOW * 90u;
+  if (upstream_usable && settled) {
     parent_locked = true;
     if (!rc_stream_blocked(&stream_history, routes.node[parent_index].id, parent_relay, now))
       parent_failed = false;
   }
-  bool unhealthy = !upstream_usable || stream_sample.unstable;
+  bool unhealthy = !upstream_usable || stream_sample.unstable ||
+      (RC_SEARCH_MOBILE_RECOVERY && parent_locked && upstream_bad_since && !settled);
   if (unhealthy) {
     if (!upstream_bad_since || now < upstream_bad_since)
       upstream_bad_since = now;
@@ -641,10 +647,33 @@ static bool parent_loss_due(uint64_t now, uint64_t tick) {
   return relay_fallback || (parent_locked && !parent_synced && upstream_bad_since &&
       now >= upstream_bad_since && now - upstream_bad_since >= RC_STREAM_OUTAGE_US);
 }
+/* Advisory search keeps the current trial when no alternate qualifies.
+ * Each acquisition stage has its own grace before a handoff is considered. */
+static bool parent_mobile_search(uint64_t now) {
+#ifdef R2_RC_PROFILE
+  if (forced_parent || exclude_direct || !parent_known || parent_ineligible ||
+      !upstream_bad_since || now < upstream_bad_since)
+    return false;
+  const uint64_t elapsed = now - upstream_bad_since;
+  if (parent_locked)
+    return elapsed >= UINT64_C(750000);
+  return rc_search_stage_ready(parent_admission, parent_stage_at, now, elapsed);
+#else
+  (void)now;
+  return false;
+#endif
+}
+static bool parent_mobile_handoff(uint64_t now, bool searching);
+static int parent_mobile_score_floor(uint64_t now);
 static void parent_failure_record(uint64_t now, unsigned reason) {
   if (parent_failed)
     return;
   uint64_t id = routes.node[parent_index].id;
+#ifdef R2_RC_PROFILE
+  if (parent_relay)
+    rc_stream_record_failure(&stream_history, id, true, now, 5u);
+  else
+#endif
   if (!parent_relay && (parent_admission >= 2 || parent_locked))
     rc_stream_gm_recovery_failed(&stream_history, id, now);
   else if (parent_admission >= 2 || parent_locked)
@@ -799,20 +828,21 @@ static void parent_recovery_poll(uint64_t tick) {
 static struct candidate *candidate_choose(uint64_t now) {
   bool diagnostic = forced_parent || exclude_direct;
   bool startup = !startup_admitted && !startup_attempted && !diagnostic;
+  bool mobile = parent_mobile_handoff(now, !relay_fallback && parent_mobile_search(now));
   if (!candidate_since || now < candidate_since ||
       (diagnostic ? now-candidate_since<40000
                   : !rc_search_ready(&parent_search,candidate_since,now)))
     return NULL;
   /* Protect every chosen parent through admission and clock acquisition.
    * Its locator cooldown must not hand the next poll back to the failed GM. */
-  if (parent_known && !relay_fallback && !diagnostic)
+  if (parent_known && !relay_fallback && !diagnostic && !mobile)
     return NULL;
   /* First-source collection tries a fresh GM before an eligible idle relay,
    * including when the older cold-loss fallback timer has already elapsed. */
   /* A refused relay path clears parent_known before the next delivery poll.
    * That is still recovery, not a new GM-only startup. */
   bool recovery = startup_attempted && !parent_known;
-  bool seek = diagnostic || relay_fallback || startup || recovery;
+  bool seek = diagnostic || relay_fallback || startup || recovery || mobile;
   /* Normal HOT/follower participants also emit G1. Their authenticated
    * non-root refusal disqualifies that locator, not the singular actual GM.
    * Try another fresh direct locator before a relay in this specific case. */
@@ -820,6 +850,7 @@ static struct candidate *candidate_choose(uint64_t now) {
   bool prefer_relay = seek && !startup && !rejected_nonroot;
   struct candidate *best = NULL;
   int best_score = INT32_MIN, best_rank = -1;
+  const int score_floor = mobile && upstream_usable ? parent_mobile_score_floor(now) : INT32_MIN;
   for (unsigned i = 0; i < 8; i++) {
     struct candidate *c = &candidates[i];
     /* Locators are advisory. Retain the bounded full search plus margin; the subsequent live capability/admission still owns
@@ -828,19 +859,27 @@ static struct candidate *candidate_choose(uint64_t now) {
         now - c->seen >= (diagnostic ? 200000 : RC_SEARCH_LOCATOR_US) ||
         (c->cooling&&(int32_t)((uint32_t)(now/1000)-c->cooldown)<0) || !c->fresh ||
         (!diagnostic && rc_stream_blocked(&stream_history, c->id, c->relay, now)) ||
+        (mobile && !c->relay) ||
         (exclude_direct && !c->relay) ||
         (forced_parent && c->id != forced_parent) ||
-        (parent_known && relay_fallback && !diagnostic &&
+        (parent_known && !diagnostic &&
          c->id == routes.node[parent_index].id && c->relay == parent_relay) ||
         (c->relay && !seek))
       continue;
     int rank = startup || !prefer_relay ? (c->relay ? 0 : 1)
         : c->relay ? 1
         : rc_stream_proven(&stream_history, c->id, false, now) ? 2 : 0;
-    rank = 2 * rank + (R2_RC1_PREFERRED && !diagnostic && c->relay && c->rc1);
     int score = rc_stream_score(&stream_history, c->id, c->relay, c->rssi, now);
+    if (score < score_floor) continue;
+    bool rc1_bonus = R2_RC1_PREFERRED && !diagnostic && c->relay && c->rc1;
+#ifdef R2_RC_PROFILE
+    if (rc1_bonus)
+      score += 3;
+#else
+    rank = 2 * rank + rc1_bonus;
+#endif
     if (c->relay && c->publishing)
-      score += 8;
+      score += mobile ? 3 : 8;
     /* Retain GM preference when backed by sustained usable time. Otherwise a
      * fresh relay outranks an unproved/failed GM during recovery; audible G1
      * cannot steal that relay's acquisition trial. GMs remain retry candidates. */
@@ -1186,6 +1225,10 @@ static void relay_tz_observed(const struct rc7_control *packet,const uint8_t dig
    coarse_tz_sequence=c->next_challenge;
 }
 #endif
+#if defined(R2_RC_PROFILE) && !defined(R2_HT1) && defined(__GNUC__) && !defined(__clang__)
+/* Keep the T096 discovery dispatcher within its fixed application partition. */
+__attribute__((optimize("no-guess-branch-probability")))
+#endif
 static void discover(uint64_t tick) {
   sync_events();
   struct discovery d;
@@ -1199,7 +1242,7 @@ static void discover(uint64_t tick) {
         rc_admission_g1_direct(d.data[2],d.connectable) &&
         r2_group_get(d.data + 3, 8) == group.id &&
         r2_group_get(d.data + 11, 4) == group.epoch && !exclude_direct)
-      candidate_seen(&d.address, r2_group_get(d.data + 15, 8), false, false, false, d.rssi,
+      candidate_seen(&d.address, r2_group_get(d.data + 15, 8), false, false, 0, d.rssi,
                      now);
     if (d.len == RC_DYNAMIC_CAPABILITY_BYTES) {
       if (cap_received != UINT32_MAX)
@@ -1239,8 +1282,8 @@ static void discover(uint64_t tick) {
             ++cap_usable;
           /* An idle locator can have an empty path until child demand starts
            * its train. Full path authentication still happens at admission. */
-          candidate_seen(&d.address, c.sender, true, c.publishing,
-                         c.path.depth < RC7_LEGACY_DEPTH, d.rssi, now);
+          candidate_seen(&d.address, c.sender, true, c.publishing, c.path.depth,
+                         d.rssi, now);
           /* This capability is authenticated independently of the old timing
            * path. Changed-path RC7 packets cannot pass the old path MAC merely
            * to reach the later capture-based scope-change detector. */
@@ -1271,10 +1314,15 @@ static void discover(uint64_t tick) {
   }
   bool expired = timing.bound && tick >= last_context_progress &&
                  tick - last_context_progress >= 32000000;
+  /* An opportunistic handoff still needs an ordinary start slot. Never give
+   * up the current parent just to wait out the control budget on another. */
+  bool mobile_search = !relay_fallback && parent_mobile_search(choose_at);
+  bool mobile = !direct && parent_mobile_handoff(choose_at, mobile_search) &&
+      (!startup_admitted || rc_admission_start_allowed(lt_start_history, tick));
   if (!lt_conn && !creating &&
       (direct || !parent_known ||
-       relay_fallback ||
-       (!parent_synced && (!timing.bound || expired)))) {
+       relay_fallback || mobile ||
+       (!mobile_search && !parent_synced && (!timing.bound || expired)))) {
     struct candidate *c = direct ? direct : candidate_choose(choose_at);
     if (c && (direct || !parent_known || c->id != routes.node[parent_index].id ||
               (c->relay != parent_relay && (!timing.bound || expired)))) {
@@ -1294,8 +1342,8 @@ static void discover(uint64_t tick) {
         }
         ++train;
       }
-      if (parent_known && relay_fallback && !forced_parent && !exclude_direct)
-        parent_failure_record(mono_us(), 4);
+      if (parent_known && (relay_fallback || mobile) && !forced_parent && !exclude_direct)
+        parent_failure_record(mono_us(), mobile ? 6 : 4);
       parent_handoff_reset();
       parent = c->address;
       parent_known = true;
@@ -1923,6 +1971,23 @@ display_hold_until(struct r2_capture now, uint64_t at, bool admitted) {
   return end > now.tick ? at + (end - now.tick) / 16 : 0;
 }
 #endif
+#ifdef R2_HT1
+static uint32_t ht1_coarse_sample(struct r2_capture now,uint64_t *utc){
+ if(!parent_known||parent_ineligible||now.epoch!=capture_epoch)return 0;
+ if(parent_relay){
+  if(!parent_synced||parent_count0_at==UINT64_MAX)return 0;
+  return rc_display_coarse_relay(&timing,now.tick,utc);
+ }
+ uint64_t tick_us=now.tick/16;
+ if(!gm_context.authenticated||gm_context.source.root!=routes.node[parent_index].id||
+    gm_context.source.sender!=gm_context.source.root||now.tick<gm_context.at_tick||
+    tick_us>=gm_context.time.until)return 0;
+ uint64_t age=(now.tick-gm_context.at_tick)/16;
+ if(age>=1500000||gm_context.time.utc_us>(uint64_t)INT64_MAX-age)return 0;
+ *utc=gm_context.time.utc_us+age;
+ return (uint32_t)MIN(gm_context.time.until-tick_us,1500000-age);
+}
+#endif
 static void snapshot_publish(struct r2_capture now) {
   struct rc5_stamp stamp = {0};
   bool valid = node && rc5_clock_read(&local_clock, &timing, now.tick, &stamp);
@@ -1939,6 +2004,11 @@ static void snapshot_publish(struct r2_capture now) {
         utc = (uint64_t)(ns + off) / 1000;
     }
   }
+#ifdef R2_HT1
+  uint64_t coarse_utc=0;
+  uint64_t coarse_at=valid?0:mono_us();
+  uint32_t coarse_ttl=valid?0:ht1_coarse_sample(now,&coarse_utc);
+#endif
   uint8_t lamps[8];
   r2_ble_lamps(lamps, mono_us());
   uint32_t advertising_flags=(lt_server?1u:0u)|(lt_paused?2u:0u)|
@@ -2003,6 +2073,17 @@ static void snapshot_publish(struct r2_capture now) {
   status.follower_clock_valid = valid;
   status.follower_utc = utc;
   status.time_sampled_us = status.at;
+#ifdef R2_HT1
+  /* Leave display_coarse_valid to the GM backend's GNSS-aid contract. */
+  uint64_t coarse_age=status.at>=coarse_at?status.at-coarse_at:UINT64_MAX;
+  if(coarse_age<coarse_ttl&&coarse_utc<=(uint64_t)INT64_MAX-coarse_age){
+    status.display_coarse_utc=coarse_utc+coarse_age;
+    status.rc_coarse_ttl_us=coarse_ttl-(uint32_t)coarse_age;
+  }else{
+    status.display_coarse_utc=0;
+    status.rc_coarse_ttl_us=0;
+  }
+#endif
   status.source_epoch = current_origin.epoch;
   status.root_boot = current_origin.boot;
   status.source_frame_ns = current_origin.frame;
@@ -2178,10 +2259,18 @@ static void owner(void *a, void *b, void *c) {
     }
 #endif
     captures(now);
-    bool search=(!parent_known || relay_fallback) && !forced_parent && !exclude_direct;
+    uint64_t search_at=mono_us();
+    bool search=(!parent_known || relay_fallback || parent_mobile_search(search_at)) &&
+        !forced_parent && !exclude_direct;
     bool scan_owned=search && scanning && !creating && !lt_conn && !lt_paused;
-    if(scan_owned && !candidate_since)candidate_since=mono_us();
-    rc_search_observe(&parent_search,scan_owned,mono_us());
+#ifdef R2_RC_PROFILE
+    if (!search && !forced_parent && !exclude_direct) {
+      candidate_since=0;
+      parent_search=(struct rc_search){0};
+    }
+#endif
+    if(scan_owned && !candidate_since)candidate_since=search_at;
+    rc_search_observe(&parent_search,scan_owned,search_at);
     discover(now.tick);
 #if defined(R2_RC_DYNAMIC_FIXTURE)
     extern bool r2_rc7_fixture_drop_sync(uint64_t, uint64_t);
@@ -2460,17 +2549,13 @@ static void owner(void *a, void *b, void *c) {
     else
       closed = false;
   }
-  if (!lt_close())
-    closed = false;
-  if (transmitter && !r2_uc_close_until(acl_until,cleanup_progress))
-    closed = false;
-  if (!uc_closed)
-    closed = false;
+  if (!lt_close()) closed = false;
+  if (transmitter && !r2_uc_close_until(acl_until,cleanup_progress)) closed = false;
+  if (!uc_closed) closed = false;
   k_sleep(K_MSEC(75));
   struct r2_radio_capture_stats capture;
   r2_radio_capture_stats(&capture);
-  if (capture.armed)
-    closed = false;
+  if (capture.armed) closed = false;
   check(closed, "native owners drained");
   k_mutex_lock(&state_lock, K_FOREVER);
   status.error = atomic_get(&fault);
@@ -2479,6 +2564,18 @@ static void owner(void *a, void *b, void *c) {
   status.closed = closed;
   status.closed_at = closed ? mono_us() : 0;
   k_mutex_unlock(&state_lock);
+}
+static bool parent_mobile_handoff(uint64_t now, bool searching) {
+  return searching && (!upstream_usable ||
+       now - upstream_bad_since >= RC_SEARCH_MARGINAL_US);
+}
+static int parent_mobile_score_floor(uint64_t now) {
+  const uint64_t parent_id = routes.node[parent_index].id;
+  /* The parent may still be delivering PA without a fresh capability. */
+  const struct candidate *c = candidate_find(parent_id, parent_relay);
+  int rssi = c && now >= c->seen && now - c->seen < RC_SEARCH_LOCATOR_US ? c->rssi : -75;
+  return rc_stream_score(&stream_history, parent_id, parent_relay, rssi, now) +
+         RC_SEARCH_MARGINAL_MARGIN;
 }
 int r2_service_configure(const struct r2_identity *id,
                          const struct r2_enrollment *e) {
@@ -2835,6 +2932,16 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
       m->rc_source_held=m->ble_local_holdover||held_age>=500;
       m->rc_update_age_ms=held_age;
     }
+#ifdef R2_HT1
+    uint64_t at=mono_us();
+    if(live&&!m->ble_time_selected&&s->rc_coarse_ttl_us&&at>=s->time_sampled_us&&
+       at-s->time_sampled_us<s->rc_coarse_ttl_us&&s->time_sampled_us<=UINT64_MAX-s->rc_coarse_ttl_us){
+      m->coarse_valid=true;
+      m->coarse_utc_us=s->display_coarse_utc;
+      m->coarse_at_us=s->time_sampled_us;
+      m->ble_valid_until_us=s->time_sampled_us+s->rc_coarse_ttl_us;
+    }
+#endif
   }
 }
 static bool ui_details_copy(struct r2_ui_model *m,const struct r2_service_status *s,bool try_only,r2_ui_read_boundary_fn boundary,void *context){

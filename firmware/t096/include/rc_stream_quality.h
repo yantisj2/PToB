@@ -159,7 +159,15 @@ static inline int rc_stream_score(struct rc_stream_history *h, uint64_t id,
   int delivery=r?((int)r->delivery-750)*dw/1000:0;
   int usable=r?((int)r->usable-750)*uw/1000:0;
   unsigned age=r?(uint32_t)(now/1000000-r->failed_at):0;
-  int penalty=r?(int)r->failures*64:0;
+  int failure_weight = 64;
+#ifdef R2_HT1
+  /* The cooldown already blocks a failed relay. After it expires, each
+   * failure still costs 8 dB of RSSI score, so fresh signal can outweigh
+   * old failures when the receiver moves back into range. */
+  if (relay)
+    failure_weight = 4;
+#endif
+  int penalty=r?(int)r->failures*failure_weight:0;
   penalty >>= age/300<6?age/300:6;
   return (rssi+100)/2+delivery/8+usable/2+(relay?0:8)-penalty;
 }

@@ -14,6 +14,7 @@ app=Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser()
 p.add_argument('--deps',type=Path,required=True)
 p.add_argument('--out',type=Path,required=True)
+p.add_argument('--ht1',action='store_true')
 a=p.parse_args();out=a.out.resolve();out.mkdir(exist_ok=False)
 def function(path,name):
     text=path.read_text()
@@ -34,6 +35,8 @@ cmd=[os.environ.get('CC','clang'),'-std=c11','-Wall','-Wextra','-Werror',
      '-fno-sanitize-recover=all','-I'+str(out),'-I'+str(app/'include'),
      '-I'+str(app/'protocol'),'-I'+str(tiny/'include'),*map(str,sources),'-o',str(out/'test')]
 tz_cmd=[cmd[0],'-DR2_TZ_WIRE=1',*cmd[1:-1],str(out/'tz-test')]
+if a.ht1:
+    tz_cmd.insert(1,'-DR2_HT1=1')
 passed=False
 try:
     with (out/'test.log').open('x') as log:
@@ -45,5 +48,5 @@ try:
 finally:
     (out/'receipt.json').write_text(json.dumps(dict(passed=passed,hardware=False,command=cmd,tz_command=tz_cmd,
         sources={str(f):hashlib.sha256(f.read_bytes()).hexdigest()
-                 for f in [service,transport,Path(__file__).resolve(),*sources]}),indent=2)+'\n')
+                 for f in [service,transport,app/'include/rc_display_coarse.h',Path(__file__).resolve(),*sources]}),indent=2)+'\n')
 print('PASS actual relay admission/path refusal under ASan/UBSan')

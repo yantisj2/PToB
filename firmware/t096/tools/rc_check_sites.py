@@ -129,12 +129,13 @@ def generate(build):
                 limits='First failed boolean check, not original HCI/API return. Source lines validated against actual compiler macro expansion. No raw CPP/private headers retained.')
 
 
-def resolve(build, binding, site):
+def resolve(build, binding, site, *, allow_development=False):
     """Absent/unmatched map returns UNKNOWN. Never guess a reason from a line."""
     try:
         build = Path(build)
         receipt = json.loads((build/'receipt.json').read_text())
-        assert receipt['status']=='BUILD_COMPLETE_PHYSICAL_UNKNOWN' and receipt['source_dirty'] is False
+        assert (receipt['status']=='BUILD_COMPLETE_PHYSICAL_UNKNOWN' and receipt['source_dirty'] is False
+                or allow_development and receipt['status']=='DEVELOPMENT_NOT_FLASHABLE')
         path = build/'rc_check_sites.json'
         assert receipt['watchdog_binding_sha256'] == binding
         assert receipt['rc_check_site_map_sha256'] == sha(path)

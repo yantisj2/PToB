@@ -296,9 +296,10 @@ bootstrap policy. Stop, fault, parent/profile and source-scope changes clear the
 session. BLE50 and RC7 retain their existing behavior. Thirty-minute sessions
 are not enabled by this version.
 
-Normal RC7 admission renewal is five minutes, with a six-minute lease. Direct
-G1 JOIN replay refresh, pending admission and recovery after missing corrected
-clock progress are separate traffic classes; inspect their counters separately.
+RC7 admission renewal starts at five minutes by default. Relay-enabled W12
+starts halfway through the granted lease, at three minutes for a six-minute
+lease. Direct G1 JOIN replay refresh, pending admission and recovery after
+missing corrected clock progress each have separate diagnostics.
 
 Version 0.1.9 gives a current BLE100 precision receiver scheduling protection
 independently of the relative-lock forecast. The reservation requires the same
@@ -513,9 +514,15 @@ under ignored PToB artifacts; it is not general public installation acceptance.
 Version 0.1.15 contains a controller Connection Parameters rejection
 (`BLE_HS_HCI_ERR(0x3b)`, decimal 571) only at the outgoing Connect return. The
 request must still be pending with no adopted or terminating handle, and its
-normalized parameters must exactly match the production request: interval 6/6,
-latency 0, supervision 10 or 50, scan interval 32 and window 8 or 32, and CE
-length 0/0. The pinned NimBLE host clears its unaccepted master procedure before
+normalized parameters must match the selected production request. Ordinary
+requests use interval 6/6, supervision 10 or 50, scan interval 32 and window
+8 or 32. A W12 renewing its active RC7 parent requests interval 20/20,
+supervision 10, scan interval 67 and window 8. Both use latency 0 and CE
+length 0/0. The warm control intervals are 25 ms for an ACL and 41.875 ms
+for a 5 ms initiation window. The periodic timing train runs every 62.5 ms.
+Warm management allows up to twelve seconds for connection and two seconds
+after the matching CONNECT for GATT. Both deadlines are capped at the original
+lease expiry. The pinned NimBLE host clears its unaccepted master procedure before
 returning the command refusal. Existing admission failure accounting, peer
 cooldown, rolling start rate and retry remain in force. The last API and failed
 peer counters retain the observation. Other error codes, API sites, malformed

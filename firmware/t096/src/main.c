@@ -137,6 +137,14 @@ static void __attribute__((noinline)) clock_reply(const struct r2_request *r,uin
 #ifdef R2_GM7_NATIVE
   r2_json_format(&writer,",\"gnss_rx_rearms\":%u",r2_gnss_rx_rearms());
 #endif
+#ifdef R2_HT1
+  unsigned setup[5];r2_gnss_setup_status(setup);
+  int gsv_age=t.gsv_peak_dbhz==UINT8_MAX?-1:(uint8_t)((uint8_t)(t.mono_us/1000000)-t.gsv_at_s);
+  r2_json_format(&writer,",\"gnss_setup\":[%u,%u,%u],\"gnss_receiver\":[%u,%u],\"gsv\":[%d,%u,%u]",
+    setup[0],setup[1],setup[2],setup[3],setup[4],gsv_age,t.gsv_group_sats,gsv_age<0?0u:t.gsv_peak_dbhz);
+  r2_json_format(&writer,",\"fix_dimension\":%u,\"pps_led\":%s,\"pps_hold\":%s",r2_time_gnss_dimension(),
+    r2_json_bool(r2_gnss_pps_led_active()),r2_json_bool(t.state==R2_TIME_PPS_HOLD));
+#endif
   r2_json_format(&writer,
     ",\"source_pps\":[%llu,%llu,%llu,%llu,%llu,%d,%u,%s],\"rmc\":[%u,%u],\"aid\":[%u,%u,%u,%u,%d,%s,%llu],"
 #ifdef R2_DC_PROFILE
@@ -255,6 +263,9 @@ static void __attribute__((noinline)) shadow_reply(const struct r2_request *r,ui
       SQ(R2_J_U32,"train",map.train),SQ(R2_J_U32,"accepted",map.accepted),SQ(R2_J_U64,"root_issued_ns",map.issued),
       SQ(R2_J_BOOL,"reference_seen",reference_seen),SQ(R2_J_U32,"association",association),
       SQ(R2_J_BOOL,"reference_fix",reference_fix),SQ(R2_J_BOOL,"reference_pps",reference_pps),
+#ifdef R2_HT1
+      SQ(R2_J_BOOL,"reference_hold",reference_hold),
+#endif
       SQ(R2_J_U32,"reference_reason",reference_reason),SQ(R2_J_I64,"rmc_utc_us",rmc_utc_us),SQ(R2_J_I64,"rmc_at_us",rmc_at_us),
       SX(R2_J_I32,"applied_phase_correction_ns",correction),SX(R2_J_STRING,"input",input),SQ(R2_J_U32,"applied_lora_delay_ns",map.lora_delay_ns)
     };
@@ -279,6 +290,10 @@ static void __attribute__((noinline)) shadow_reply(const struct r2_request *r,ui
 }
 #endif
 
+/* Keep the large USB command dispatcher within the existing app partition. */
+#if defined(R2_RC_PROFILE) && !defined(R2_HT1) && defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("no-guess-branch-probability")))
+#endif
 static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint64_t arrival,int result)
 {
   if(r->op==R2_MENU){
@@ -606,8 +621,24 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
   n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);
   if(n>0) (void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
 }
+#ifdef R2_HT1
+static void gnss_sample_reply(const struct r2_request *r,uint64_t arrival)
+{
+  bool available=platform_ready&&maintenance.phase==R2_IDLE&&r2_switch_rc_active();
+  uint32_t received=0;
+  const char *line=available?r2_gnss_sample((unsigned)r->nonce,&received):NULL;
+  int n=snprintf(json,sizeof json,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"rx_ms\":%u,\"nmea\":\"%s\"}",
+     R2_SOURCE_SHA,(unsigned long long)identity.boot,available?0:-EACCES,received,line?line:"");
+  if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
+  n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
+  if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+}
+#endif
 static void __attribute__((noinline)) reply(const struct r2_request *r,uint64_t arrival,int result)
 {
+#ifdef R2_HT1
+  if(r->op==R2_GNSS_SAMPLE){gnss_sample_reply(r,arrival);return;}
+#endif
 #ifdef R2_LORA
   if(r->op==R2_LORA_CONTROL||r->op==R2_LORA_RTT||r->op==R2_LORA_DIAGNOSTICS||r->op==R2_LORA_UTC){lora_reply(r,arrival,result);return;}
 #endif
@@ -663,6 +694,12 @@ static void __attribute__((noinline)) gm7_ui_logic(uint64_t now,bool platform_re
  r2_clock_advance(local,r2_time_now_us());
  struct r2_ui_model m={.sampled_ms=now,.platform_ready=platform_ready,.bt_ready=bt_ready,
   .reset_kind=r2_watchdog_reset_kind(),.clock=local->view};
+#ifdef R2_HT1
+ m.gnss_dimension=local->gsa_dimension;
+#endif
+#ifdef R2_HT1_MINIMAP
+ m.map_position=local->position;
+#endif
  memcpy(m.unit,identity.unit,sizeof m.unit);
  r2_time_ui_guard(&m.clock,&m.queue_drops);
  r2_time_precision_snapshot(&m.pps_precision);

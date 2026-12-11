@@ -35,6 +35,9 @@ static inline enum rc_shadow_reason rc_shadow_select(const struct rc_shadow_hist
 struct rc_shadow_record {
  struct r2_capture edge;struct rc_shadow_map map;uint64_t relay_ns;int64_t utc_ns,phase_ns,rmc_utc_us,rmc_at_us,arrival_us;
  uint32_t sequence,reason,association,reference_reason;bool valid,pll,reference_fix,reference_pps,reference_seen;
+#ifdef R2_HT1
+ bool reference_hold;
+#endif
 };
 struct rc_shadow_status {uint32_t edges,drops,overwritten,disabled,duplicates;bool enabled;uint8_t request_mask;uint64_t now_tick,epoch;};
 /* A statistical population, never a clock-selection or admission key. Changes

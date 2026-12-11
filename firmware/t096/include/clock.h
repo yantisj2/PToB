@@ -15,7 +15,8 @@
 #define R2_CLOCK_MAX_US (INT64_MAX/4)
 #define R2_GGA_HDOP_UNKNOWN UINT16_MAX
 enum r2_clock_state { R2_TIME_UNSET, R2_TIME_ACQUIRING, R2_TIME_COARSE,
-  R2_TIME_DISCIPLINING, R2_TIME_SYNCED, R2_TIME_HOLDOVER, R2_TIME_EXPIRED, R2_TIME_FAULT };
+  R2_TIME_DISCIPLINING, R2_TIME_SYNCED, R2_TIME_HOLDOVER, R2_TIME_EXPIRED, R2_TIME_FAULT,
+  R2_TIME_PPS_HOLD };
 enum r2_association { R2_ASSOC_UNKNOWN, R2_ASSOC_PRECEDING_UTC_SECOND };
 enum r2_clock_fault { R2_INPUT_OK, R2_INPUT_CHECKSUM, R2_INPUT_SYNTAX, R2_INPUT_VOID,
   R2_INPUT_STALE, R2_INPUT_OVERFLOW, R2_INPUT_DRIVER, R2_INPUT_RESTART,
@@ -28,7 +29,13 @@ struct r2_clock_view {
   unsigned state, reason, association, sats_used;
   bool valid, source_available, rate_valid, pps_present, fix_active;
   uint8_t rmc_status,rmc_mode; /* Last checksum-valid RMC fields, ASCII codes. */
+#ifdef R2_HT1
+  uint8_t gsv_at_s; /* Uptime seconds modulo 256, valid only with a fresh peak. */
+#endif
   uint16_t gga_hdop_centi; /* Reported GGA HDOP only; never source/servo input. */
+#ifdef R2_HT1
+  uint8_t gsv_group_sats,gsv_peak_dbhz; /* UINT8_MAX means no fresh GSV; zero means no C/N0. */
+#endif
 };
 struct r2_clock {
   struct r2_clock_view view;
@@ -43,6 +50,10 @@ struct r2_clock {
   int64_t fit_edge, fit_utc, last_good, line_start, last_gga, last_rx;
   uint32_t run_rmc, run_pair, fit_count;
   bool mapped, paired_once, fatal, stopped, line_drop;
+#ifdef R2_HT1
+  uint8_t gsa_dimension,gsa_at_s; /* Receiver-reported, presentation only. */
+  bool pps_established; /* Qualified native PPS continuity, owned by time_service. */
+#endif
   char line[128]; unsigned used;
 };
 void r2_clock_init(struct r2_clock *c,int64_t now,enum r2_association association);
@@ -54,6 +65,11 @@ void r2_clock_bytes(struct r2_clock *c,const uint8_t *bytes,size_t size,int64_t 
 /* Parser returns 1 active RMC, 2 void/invalid mode RMC, 3 GGA, 0 unrelated,
  * negative for malformed/checksum-invalid input. UTC is POSIX, not TAI. */
 int r2_nmea(const char *line,int64_t *utc_us,unsigned *satellites);
+#ifdef R2_HT1
+void r2_clock_pps_break(struct r2_clock *c);
+bool r2_nmea_gsv(const char *line,uint8_t *visible,uint8_t *peak_dbhz);
+uint8_t r2_nmea_gsa_dimension(const char *line);
+#endif
 bool r2_nmea_position(const char *line,struct r2_position *out,int64_t received);
 /* Diagnostic-only checksum-valid GGA field7; exact unsigned centi units.
  * Blank, malformed, negative, >2 decimal places or overflow returns UNKNOWN.

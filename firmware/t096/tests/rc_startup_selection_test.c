@@ -91,22 +91,24 @@ static void sample(unsigned seconds,bool flicker) {
 }
 /* Complete actual host-owner exposure, with no controller airtime claim. */
 static void collect(uint64_t start) {
- for(unsigned i=0;i<=160;i++)rc_search_observe(&parent_search,true,start+i*62500);
+ for(uint64_t elapsed=0;elapsed<=RC_SEARCH_COLLECT_US;elapsed+=62500)
+  rc_search_observe(&parent_search,true,start+elapsed);
 }
 int main(void) {
+ const uint64_t collected=1000000+RC_SEARCH_COLLECT_US;
  (void)node;
  clear();fake_now=1;parent_wait(1);CHECK(parent_admission==1);
  fake_now=2;parent_wait(2);CHECK(parent_admission==2&&parent_stage_at==2);
  fake_now=3;parent_wait(3);CHECK(parent_admission==3&&parent_stage_at==3);
  fake_now=4;parent_wait(1);CHECK(parent_admission==3&&parent_stage_at==3);
  clear();seen(22,true,false,-40,1000000);
- CHECK(!choose(4000000));collect(1000000);CHECK(choose(11000000)==22);
+ CHECK(!choose(collected-1));collect(1000000);CHECK(choose(collected)==22);
  // A selected parent ends collection; paused scans cannot manufacture exposure.
- candidate_defer(22,11000000);CHECK(!candidate_since&&!parent_search.owned);
+ candidate_defer(22,collected);CHECK(!candidate_since&&!parent_search.owned);
  struct rc_search scan={0};rc_search_observe(&scan,true,1000000);
  rc_search_observe(&scan,false,2000000);rc_search_observe(&scan,true,3000000);
- CHECK(!scan.owned);CHECK(!rc_search_ready(&scan,1000000,60999999));
- CHECK(rc_search_ready(&scan,1000000,61000000));
+ CHECK(!scan.owned);CHECK(!rc_search_ready(&scan,1000000,1000000+RC_SEARCH_LIMIT_US-1));
+ CHECK(rc_search_ready(&scan,1000000,1000000+RC_SEARCH_LIMIT_US));
  // Confidence-weighted usable time outranks one dB of extra RSSI.
  clear();startup_attempted=relay_fallback=true;
  seen(22,true,true,-40,1000000);seen(33,true,true,-41,1000000);
@@ -114,22 +116,23 @@ int main(void) {
  bad->usable=100;bad->delivery=500;bad->usable_samples=bad->delivery_samples=32;
  struct rc_stream_row *good=rc_stream_obtain(&stream_history,33,true,1000000);
  good->usable=good->delivery=1000;good->usable_samples=good->delivery_samples=32;
- collect(1000000);CHECK(choose(11000000)==33);
+ collect(1000000);CHECK(choose(collected)==33);
  // Every recovery recollects, retaining a locator from early in that scan.
- candidate_defer(33,11000000);seen(44,true,false,-30,12000000);
- CHECK(!choose(15000000));collect(12000000);CHECK(choose(22000000)==44);
+ candidate_defer(33,collected);seen(44,true,false,-30,12000000);
+ CHECK(!choose(12000000+RC_SEARCH_COLLECT_US-1));collect(12000000);
+ CHECK(choose(12000000+RC_SEARCH_COLLECT_US)==44);
  clear();seen(11,false,false,-60,1000000);seen(22,true,false,-30,1000000);
- collect(1000000);CHECK(choose(11000000)==11); // Cold GM preference preserved.
+ collect(1000000);CHECK(choose(collected)==11); // Cold GM preference preserved.
  clear();prefer_rc1=true;
  bt_addr_le_t relay_address={{0}};
  seen(11,false,false,-20,1000000);
- candidate_seen(&relay_address,33,true,true,false,-15,1000000); // RC2
+ candidate_seen(&relay_address,33,true,true,2,-15,1000000); // RC2
  seen(22,true,false,-60,1000000); // Nearby RC1, still idle.
- collect(1000000);CHECK(choose(11000000)==11); // A GM outranks every relay.
+ collect(1000000);CHECK(choose(collected)==11); // A GM outranks every relay.
  clear();prefer_rc1=true;
- candidate_seen(&relay_address,33,true,true,false,-15,1000000);
- seen(22,true,false,-60,1000000);
- collect(1000000);CHECK(choose(11000000)==22); // RC1 still wins among relays.
+ candidate_seen(&relay_address,33,true,true,2,-15,1000000);
+ seen(22,true,true,-15,1000000);
+ collect(1000000);CHECK(choose(collected)==22); // RC1 breaks a quality tie.
  bind(true);prefer_rc1=true;sample(10,false);CHECK(parent_locked);
  sample_delivery(4,true,9);
  seen(22,false,false,-40,fake_now);
@@ -156,7 +159,7 @@ int main(void) {
  CHECK(rc_gm_hint_fresh(&gm_failover,fake_now/1000));
  CHECK(!choose(fake_now));
  clear();prefer_rc1=true;seen(11,false,false,-20,1000000);
- collect(1000000);CHECK(choose(11000000)==11); // No RC1, use direct GM.
+ collect(1000000);CHECK(choose(collected)==11); // No RC1, use direct GM.
  // A positively authenticated non-root cannot trap direct-root search.
  bind(false);fake_now=4000000;candidate_nonroot(11,fake_now);
  CHECK(parent_ineligible);delivery_tick(fake_now,fake_now);CHECK(relay_fallback);
@@ -178,13 +181,13 @@ int main(void) {
  // Sustained lock holds through a long degraded episode and stronger peers.
  bind(true);sample(10,false);CHECK(parent_locked&&!relay_fallback);
  seen(22,false,false,-20,fake_now);collect(fake_now);
- CHECK(!choose(fake_now+10000000));
+ CHECK(!choose(fake_now+RC_SEARCH_COLLECT_US));
  tracking=false;delivery_tick(fake_now,fake_now);
  sample(299,true); // Flickering lock cannot erase an unstable episode.
  CHECK(!relay_fallback);
  tracking=false;sample(20,true);CHECK(relay_fallback);
  seen(33,true,false,-50,fake_now);collect(fake_now);
- CHECK(choose(fake_now+10000000)==33);unsigned events=failure_events;
+ CHECK(choose(fake_now+RC_SEARCH_COLLECT_US)==33);unsigned events=failure_events;
  CHECK(!events&&!parent_failed);
  parent_failure_record(fake_now+10000000,4); // Owner committed the handoff.
  CHECK(failure_events==events+1&&parent_failed);
@@ -203,12 +206,12 @@ int main(void) {
  CHECK(relay_fallback&&!wd.retries);
  seen(11,true,true,-25,fake_now); // Current RC1 remains loud but unreliable.
  seen(22,true,true,-40,fake_now); // Nearby eligible RC2 gets no depth bonus.
- collect(fake_now);CHECK(choose(fake_now+10000000)==22);
+ collect(fake_now);CHECK(choose(fake_now+RC_SEARCH_COLLECT_US)==22);
  parent_failure_record(fake_now+10000000,4);
  CHECK(rc_stream_blocked(&stream_history,11,true,fake_now+10000000));
  // With no trouble, the current parent remains retained despite alternatives.
  bind(true);sample(10,false);seen(22,true,true,-20,fake_now);collect(fake_now);
- CHECK(!choose(fake_now+10000000));
+ CHECK(!choose(fake_now+RC_SEARCH_COLLECT_US));
  // Valid output still disappears immediately when its source expires.
  bind(true);sample(10,false);CHECK(upstream_usable);
  current_origin.expires=fake_now;delivery_tick(fake_now,fake_now);
@@ -245,7 +248,7 @@ int main(void) {
  parent_failure_record(fake_now,5);CHECK(parent_failed);
  parent_known=false;candidate_defer(11,fake_now);fake_now+=31000000;
  seen(11,true,true,-40,fake_now);collect(fake_now);
- CHECK(choose(fake_now+10000000)==11);
+ CHECK(choose(fake_now+RC_SEARCH_COLLECT_US)==11);
  // An admitted direct GM can deliver intermittent corrections for longer
  // than the original acquisition trial without meeting sustained lock.
  bind(false);parent_wait(3);fake_now+=RC_STREAM_GM_TRIAL_US;
@@ -255,7 +258,7 @@ int main(void) {
  discipline_at=(fake_now-1000000)*16;
  CHECK(!loss_due(fake_now));
  seen(11,false,false,-20,fake_now);collect(fake_now);
- CHECK(!choose(fake_now+10000000)&&!parent_failed);
+ CHECK(!choose(fake_now+RC_SEARCH_COLLECT_US)&&!parent_failed);
  timing.context_until=fake_now*16;CHECK(loss_due(fake_now));
  timing.context_until=(fake_now+10000000)*16;
  CHECK(!loss_due(fake_now+999999));CHECK(loss_due(fake_now+1000000));
@@ -264,7 +267,7 @@ int main(void) {
  CHECK(!rc_stream_blocked(&stream_history,11,false,fake_now+10000000));
  parent_known=false;candidate_defer(11,fake_now);
  fake_now+=5000000;seen(11,false,false,-20,fake_now);collect(fake_now);
- CHECK(choose(fake_now+10000000)==11);
+ CHECK(choose(fake_now+RC_SEARCH_COLLECT_US)==11);
  // Explicit parent identity accepts the same exact ID through its observed
  // GM or RC class. It does not change the default automatic retention policy.
  CHECK(rc_admission_g1_direct(1,true));

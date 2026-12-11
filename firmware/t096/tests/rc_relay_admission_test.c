@@ -5,6 +5,9 @@
 #include <string.h>
 #include "rc_dynamic.h"
 #include "rc_admission_policy.h"
+#ifdef R2_HT1
+#include "rc_display_coarse.h"
+#endif
 #include "link_quality.h"
 #include "timing_events.h"
 #include "rc_stream_quality.h"
@@ -56,6 +59,32 @@ static void read_signed_control(const struct rc7_control *control) {
   lt_apply_read(&decoded);
 }
 
+#ifdef R2_HT1
+static void check_coarse_original(void){
+  const struct r2_group_config group={.id=1,.epoch=1,.psk={1}};
+  const struct rc7_path *path=&receiver.path;
+  const struct rc7_node *parent=&path->node[path->depth];
+  uint64_t at=timing.admission.now_tick+160000,utc=0;
+  assert(!rc_display_coarse_relay(&timing,at,&utc));
+  struct rc7_packet packet={.origin={.root=path->node[0].id,.boot=timing.root_boot,
+      .epoch=timing.root_epoch,.issued=900000000,.expires=1600000000,
+      .utc_offset=INT64_C(1796929642000000000)},.sender=parent->id,.boot=parent->boot,
+      .train=parent->train,.epoch=parent->epoch,.publication=7,.depth=path->depth,.slot=parent->slot};
+  uint8_t wire[RC5_BYTES];struct rc7_packet decoded;
+  assert(!rc7_origin_sign(packet.proof,&packet.origin,&group));
+  assert(!rc7_encode(wire,&packet,path,&group));
+  assert(!rc7_decode(&decoded,wire,sizeof wire,path,&group));
+  assert(!rc7_receive(&receiver,&decoded,at,17,2,at)); /* No accepted fine correction. */
+  uint32_t ttl=rc_display_coarse_relay(&timing,at,&utc);
+  assert(ttl>400000&&ttl<600000&&utc>1796929643000000ULL&&utc<1796929643600000ULL);
+  assert(!timing.reference.valid&&!timing.accepted);
+  assert(!rc_display_coarse_relay(&timing,at+10000000,&utc)); /* Signed origin expired. */
+  timing.bound=false;
+  assert(!rc_display_coarse_relay(&timing,at,&utc));
+  timing.bound=true;
+}
+#endif
+
 static void check_reply_wait(struct rc7_control offer) {
   const uint64_t started=32000000,deadline=started+32000000;
   const unsigned rejects=lt_rejects;
@@ -89,6 +118,9 @@ static void check_reply_wait(struct rc7_control offer) {
   read_signed_control(&ready);
   assert(lt_bindings==1&&timing.bound&&!lt_deadline&&lt_rejects==rejects);
   assert(timing.admission.root_hi_ns>=root_hi+(now-started)*125/2);
+#ifdef R2_HT1
+  check_coarse_original();
+#endif
 
   now=deadline-1;
   lt_deadline=deadline;
@@ -132,17 +164,28 @@ int main(void){
   assert(rc7_path_valid(&c.path));lt_apply_read(&c);
   assert(lt_rejects==1&&!lt_deadline&&!parent_known&&!timing.bound&&stops==1);
   assert(deferred==22&&deferral_at==1000000&&!faulted);
-  // A depth-two parent remains eligible for receive-only use.
+  // The idle RC2 capability produces a request carrying its authenticated path.
   c.path.node[0].id=11;c.path.node[1].id=33;c.path.node[1].boot=34;
   c.path.depth=2;c.path.node[2]=(struct rc7_node){.id=22,.boot=23,.train=1,.epoch=4,.slot=3,.role=1};
-  parent_known=true;lt_phase=LT_CAP;deferred=0;lt_apply_read(&c);
+  parent_known=true;lt_phase=LT_CAP;deferred=0;read_signed_control(&c);
   assert(lt_phase==LT_WRITE&&lt_rejects==1&&!deferred&&parent_known);
+  assert(!c.publishing&&lt_request.type==RC7_REQUEST&&lt_request.target==c.sender&&
+         lt_request.challenge==c.next_challenge&&lt_request.lease_us==RC_DYNAMIC_LEASE_US&&
+         rc7_path_same(&lt_request.path,&c.path));
   struct rc7_control offer=c;
   // PENDING grants no time and is handled within the parent's bounded trial.
   c=(struct rc7_control){.type=RC7_RESPONSE,.sender=lt_request.target,
     .target=self_identity,.sender_boot=lt_request.target_boot,.target_boot=local_boot,
     .challenge=lt_request.challenge,.nonce=lt_request.nonce,.sequence=lt_request.sequence};
-  lt_phase=LT_REPLY;lt_apply_read(&c);
+  lt_phase=LT_REPLY;
+#if defined(R2_HT1) && defined(R2_TZ_WIRE)
+  c.tz=(struct r2_tz){.id=2,.offset_min=-360};
+  c.next_challenge=lt_request.challenge+1;c.lease_us=lt_request.lease_us;
+  read_signed_control(&c);
+  assert(coarse_tz.value.id==2&&coarse_tz.value.offset_min==-360&&coarse_tz.until_us>mono_us());
+#else
+  lt_apply_read(&c);
+#endif
   assert(pending==1&&!admissions&&!lt_bindings&&!timing.bound&&parent_known&&!faulted);
   check_reply_wait(offer);
 #ifdef R2_TZ_WIRE

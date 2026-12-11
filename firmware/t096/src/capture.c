@@ -96,14 +96,22 @@ static bool extend(uint32_t raw, int64_t now) {
 #endif
   return true;
 }
+#ifdef R2_HT1
+#define R2_PPS_PIN 9
+#define R2_LORA_BUSY_PIN 29
+#define R2_LORA_DIO_PIN 31
+#else
+#define R2_PPS_PIN 11
+#define R2_LORA_BUSY_PIN 19
+#define R2_LORA_DIO_PIN 21
+#endif
 int r2_capture_start(const struct gpio_dt_spec *pps, int64_t now) {
   if (used)
     return -EALREADY;
   used = true;
   pin = *pps;
-  /* Board PPS is P1.11. Reject another endpoint rather than guessing a route.
-   */
-  if (pin.port != DEVICE_DT_GET(DT_NODELABEL(gpio1)) || pin.pin != 11)
+  /* Only the selected board PPS endpoint may own the capture route. */
+  if (pin.port != DEVICE_DT_GET(DT_NODELABEL(gpio1)) || pin.pin != R2_PPS_PIN)
     return -EINVAL;
   manager = z_nrf_clock_control_get_onoff(CLOCK_CONTROL_NRF_SUBSYS_HF);
   sys_notify_init_spinwait(&client.notify);
@@ -166,13 +174,13 @@ void r2_capture_poll(int64_t now) {
     if (!rc)
       rc = gpio_pin_interrupt_configure_dt(&pin, GPIO_INT_DISABLE);
     uint8_t gchannel = 0;
-    if (!rc && nrfx_gpiote_channel_get(&gpiote, NRF_GPIO_PIN_MAP(1, 11),
+    if (!rc && nrfx_gpiote_channel_get(&gpiote, NRF_GPIO_PIN_MAP(1, R2_PPS_PIN),
                                        &gchannel) != NRFX_SUCCESS)
       rc = -ENOTSUP;
     uint32_t event = 0;
     if (!rc) {
       event =
-          nrfx_gpiote_in_event_address_get(&gpiote, NRF_GPIO_PIN_MAP(1, 11));
+          nrfx_gpiote_in_event_address_get(&gpiote, NRF_GPIO_PIN_MAP(1, R2_PPS_PIN));
       if (event != nrf_gpiote_event_address_get(
                        gpiote.p_reg, nrf_gpiote_in_event_get(gchannel)))
         rc = -ENOTSUP;
@@ -223,7 +231,7 @@ void r2_capture_poll(int64_t now) {
     if (!rc)
       rc = gpio_rc;
     uint8_t after = 255;
-    if (!rc && (nrfx_gpiote_channel_get(&gpiote, NRF_GPIO_PIN_MAP(1, 11),
+    if (!rc && (nrfx_gpiote_channel_get(&gpiote, NRF_GPIO_PIN_MAP(1, R2_PPS_PIN),
                                         &after) != NRFX_SUCCESS ||
                 after != gchannel))
       rc = -EFAULT;
@@ -360,12 +368,12 @@ bool r2_capture_radio(uint32_t raw,uint32_t event_epoch,struct r2_capture *event
  * overwrite TX_START while BLE delays the worker. No ISR supplies the tick. */
 int r2_capture_lora_attach(const struct gpio_dt_spec *dio)
 {
-  if(!dio||dio->port!=DEVICE_DT_GET(DT_NODELABEL(gpio0))||dio->pin!=21)return -EINVAL;
+  if(!dio||dio->port!=DEVICE_DT_GET(DT_NODELABEL(gpio0))||dio->pin!=R2_LORA_DIO_PIN)return -EINVAL;
   k_spinlock_key_t key=k_spin_lock(&lock);
   int rc=0;uint8_t gchannel;
   if(!atomic_get(&accepting))rc=-EAGAIN;
   else if(lora_owned||lora_group_owned)rc=-EALREADY;
-  else if(nrfx_gpiote_channel_get(&gpiote,NRF_GPIO_PIN_MAP(0,21),&gchannel)!=NRFX_SUCCESS)rc=-ENOTSUP;
+  else if(nrfx_gpiote_channel_get(&gpiote,NRF_GPIO_PIN_MAP(0,R2_LORA_DIO_PIN),&gchannel)!=NRFX_SUCCESS)rc=-ENOTSUP;
   else if(nrfx_ppi_channel_alloc(&lora_channel)!=NRFX_SUCCESS)rc=-ENOMEM;
   else {
     lora_owned=true;
@@ -389,7 +397,7 @@ int r2_capture_lora_attach(const struct gpio_dt_spec *dio)
 int r2_capture_lora_arm(bool transmit)
 {
   k_spinlock_key_t key=k_spin_lock(&lock);
-  int rc=0;uint8_t ch;unsigned pin=NRF_GPIO_PIN_MAP(0,transmit?19:21);
+  int rc=0;uint8_t ch;unsigned pin=NRF_GPIO_PIN_MAP(0,transmit?R2_LORA_BUSY_PIN:R2_LORA_DIO_PIN);
   lora_armed=false;
   if(!lora_owned||!lora_group_owned||!atomic_get(&accepting))rc=-EAGAIN;
   else if(nrfx_ppi_channel_disable(lora_channel)!=NRFX_SUCCESS)rc=-EIO;

@@ -1,0 +1,378 @@
+/* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
+ * Synthetic review frames from the same palette and renderer as HT1. */
+#include "ui.h"
+#include "ui_ht1_layout.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#ifdef R2_HT1_MINIMAP
+#include "ht1_map_data.h"
+#include "lora_passive.h"
+#endif
+
+static uint8_t frame[R2_UI_FRAME_BYTES];
+static uint64_t now=125000;
+
+static void save(const char *dir,const char *name,struct r2_ui_model *m,struct r2_ui_status *s)
+{
+ char path[512];
+ int n=snprintf(path,sizeof path,"%s/%s.ppm",dir,name);
+ assert(n>0&&(size_t)n<sizeof path);
+ r2_ui_render(frame,m,s,now);
+ FILE *f=fopen(path,"wb");
+ assert(f);
+ fprintf(f,"P6\n%d %d\n255\n",R2_UI_WIDTH,R2_UI_HEIGHT);
+ uint8_t row[R2_UI_WIDTH*2];
+ for(unsigned y=0;y<R2_UI_HEIGHT;y++){
+  assert(r2_ui_expand_rgb565(row,sizeof row,frame+y*R2_UI_WIDTH,R2_UI_WIDTH));
+  for(unsigned x=0;x<R2_UI_WIDTH;x++){
+   unsigned p=row[2*x]*256+row[2*x+1];
+   fputc((p>>11)*255/31,f);
+   fputc(((p>>5)&63)*255/63,f);
+   fputc((p&31)*255/31,f);
+  }
+ }
+ assert(!fclose(f));
+}
+
+static void verify_regions(const struct r2_ui_model *m,struct r2_ui_status *s)
+{
+ static uint8_t tile[R2_UI_FRAME_BYTES];
+ struct r2_ui_tile_view view;
+ struct r2_ui_zone_cache zone={0};
+ unsigned x=ht1_pulse_x(s->screensaver,s->screensaver_position),y=ht1_pulse_y(s->screensaver);
+ memset(tile,255,sizeof tile);
+ r2_ui_render(frame,m,s,now);
+ assert(r2_ui_tile_render(tile,m,s,now,R2_UI_TILE_PPS,&zone,&view,NULL,NULL));
+ for(unsigned row=0;row<R2_UI_HEIGHT;row++)for(unsigned col=0;col<R2_UI_WIDTH;col++){
+  unsigned i=row*R2_UI_WIDTH+col;
+  if(row>=y&&row<y+9&&col>=x&&col<x+9)
+   assert(tile[i]==frame[i]);
+  else assert(tile[i]==255);
+ }
+}
+
+static void verify_watch_bars(const struct r2_ui_model *m,uint64_t at,unsigned bars)
+{
+ const struct r2_ui_status status={0};
+ r2_ui_render(frame,m,&status,at);
+ for(unsigned i=0;i<4;i++)
+  assert(frame[75*R2_UI_WIDTH+139+i*4]==(i<bars?R2_UI_COLOR_BLUE:R2_UI_COLOR_BEZEL));
+}
+
+static void verify_watch_reception(struct r2_ui_model m)
+{
+ assert(r2_ui_face_locked(&m,now));
+ m.ble_rx_age_ms=1000;
+ m.lora=(struct r2_lora_view){.requested=true,.active=true,.sampled_us=now*1000,
+  .rssi_valid=true,.rssi_half_dbm=-202,.rx_age_ms=R2_LORA_SIGNAL_HOLD_MS-600};
+ assert(!r2_ui_lora_primary(&m,now));
+ verify_watch_bars(&m,now,4);
+ for(unsigned y=69;y<76;y++)for(unsigned x=87;x<104;x++)
+  assert(frame[y*R2_UI_WIDTH+x]==R2_UI_COLOR_PANEL);
+ verify_watch_bars(&m,now+499,4);
+ verify_watch_bars(&m,now+500,2);
+ m.ble_rx_age_ms=0;
+ verify_watch_bars(&m,now+500,4);
+ m.ble_rx_requested=false;
+ verify_watch_bars(&m,now+599,2);
+ verify_watch_bars(&m,now+600,0);
+
+ m.lora.rx_age_ms=50;
+ m.lora.choice=RC8_SELECT_LORA;
+ m.ble_time_selected=false;
+ m.ble_rx_requested=true;
+ assert(r2_ui_lora_primary(&m,now));
+ verify_watch_bars(&m,now,4);
+ m.ble_rx_requested=false;
+ m.lora.transmitter=true;
+ verify_watch_bars(&m,now,0);
+ m.lora.transmitter=false;
+ m.lora.fault=true;
+ verify_watch_bars(&m,now,0);
+
+ m.clock.valid=m.precision.map_valid=false;
+ m.ble_rx_requested=m.sync_attempt=true;
+ m.ble_reception_valid=m.lora.requested=false;
+ verify_watch_bars(&m,now,0);
+ for(unsigned x=84;x<156;x++)assert(frame[44*R2_UI_WIDTH+x]==R2_UI_COLOR_PANEL);
+}
+
+#ifdef R2_HT1_MINIMAP
+static void verify_minimap(const char *dir,struct r2_ui_model m)
+{
+ assert(sizeof ht1_map_runs>0);
+ const struct r2_ui_status status={.page=R2_UI_MINIMAP_PAGE};
+ struct r2_ui_status s=status;
+ m.clock.fix_active=true;
+ m.clock.mono_us=now*1000;
+ m.map_position=(struct r2_position){.valid=true,.received_us=m.clock.mono_us-100000,
+  .latitude_e7=HT1_MAP_LAT_E7+HT1_MAP_LAT_SPAN_E7/4,
+  .longitude_e7=HT1_MAP_LON_E7+HT1_MAP_LON_SPAN_E7/8};
+ m.lora=(struct r2_lora_view){.requested=true,.active=true,.sampled_us=now*1000,
+  .until_us=(now+5000)*1000,.state=RC8_AVAILABLE,.utc_us=36642750002LL,
+  .context_known=true,.time_valid=true,.quality_known=true,.link_samples=7,.link_rms_ns=1840,
+  .rssi_valid=true,.rssi_half_dbm=-172,.rx_age_ms=50,.activity_kind=LP_FOLLOW,.activity_age_ms=50};
+ const unsigned column=(HT1_MAP_LON_SPAN_E7+HT1_MAP_LON_SPAN_E7/8)*R2_UI_WIDTH/(2*HT1_MAP_LON_SPAN_E7);
+ const unsigned marker=24*R2_UI_WIDTH+column;
+ const unsigned tx=(HT1_MAP_H/2-4)*R2_UI_WIDTH+R2_UI_WIDTH/2;
+ const unsigned tx_label=69*R2_UI_WIDTH+48;
+ const unsigned bar=71*R2_UI_WIDTH+35;
+ save(dir,"map-live",&m,&s);
+ assert(frame[marker]==R2_UI_COLOR_CYAN&&frame[tx]==R2_UI_COLOR_GREEN&&frame[bar]==R2_UI_COLOR_CYAN);
+ assert(frame[tx_label]==R2_UI_COLOR_GREEN);
+ struct r2_ui_model expiring=m;
+ expiring.lora.rx_age_ms=R2_LORA_SIGNAL_HOLD_MS-500;
+ expiring.lora.activity_age_ms=expiring.lora.rx_age_ms;
+ r2_ui_render(frame,&expiring,&s,now+499);
+ assert(frame[tx]==R2_UI_COLOR_GREEN);
+ r2_ui_render(frame,&expiring,&s,now+500);
+ assert(frame[tx]==R2_UI_COLOR_AMBER&&frame[70*R2_UI_WIDTH+4]==R2_UI_COLOR_AMBER);
+
+ m.map_position.latitude_e7=HT1_MAP_LAT_E7+2*HT1_MAP_LAT_SPAN_E7;
+ save(dir,"map-outside",&m,&s);
+ assert(frame[marker]!=R2_UI_COLOR_CYAN&&frame[tx]==R2_UI_COLOR_GREEN);
+ uint8_t outside[HT1_MAP_H*R2_UI_WIDTH];
+ memcpy(outside,frame,sizeof outside);
+ uint8_t range[10*R2_UI_WIDTH];
+ memcpy(range,frame+67*R2_UI_WIDTH,sizeof range);
+
+ m.clock.mono_us=m.map_position.received_us+R2_GPS_FRESH_US;
+ m.map_position.latitude_e7=HT1_MAP_LAT_E7;
+ save(dir,"map-no-fix",&m,&s);
+ assert(!memcmp(outside,frame,sizeof outside));
+ assert(memcmp(range,frame+67*R2_UI_WIDTH,sizeof range));
+
+ m.clock.mono_us=now*1000;
+ const struct r2_lora_view live=m.lora;
+ m.lora.rx_age_ms=UINT32_MAX;
+ m.lora.rssi_valid=false;
+ m.lora.activity_age_ms=128000;
+ m.lora.until_us=now*1000;
+ save(dir,"map-no-radio",&m,&s);
+ assert(frame[bar]!=R2_UI_COLOR_CYAN&&frame[tx]==R2_UI_COLOR_AMBER);
+ assert(frame[tx_label]==R2_UI_COLOR_AMBER&&frame[70*R2_UI_WIDTH+4]==R2_UI_COLOR_AMBER);
+ uint8_t timer_row[7][44];
+ for(unsigned y=0;y<7;y++)memcpy(timer_row[y],frame+(69+y)*R2_UI_WIDTH,sizeof timer_row[y]);
+ r2_ui_render(frame,&m,&s,now+1000);
+ bool changed=false;
+ for(unsigned y=0;y<7;y++)changed|=memcmp(timer_row[y],frame+(69+y)*R2_UI_WIDTH,sizeof timer_row[y])!=0;
+ assert(changed&&frame[tx]==R2_UI_COLOR_AMBER);
+ m.lora.activity_kind=0;
+ r2_ui_render(frame,&m,&s,now);
+ assert(frame[70*R2_UI_WIDTH+4]==R2_UI_COLOR_DIM);
+ m.lora=live;
+ r2_ui_render(frame,&m,&s,now);
+ assert(frame[bar]==R2_UI_COLOR_CYAN&&frame[tx]==R2_UI_COLOR_GREEN);
+
+ m.map_position.latitude_e7=HT1_MAP_LAT_E7-HT1_MAP_LAT_SPAN_E7;
+ m.map_position.longitude_e7=HT1_MAP_LON_E7+HT1_MAP_LON_SPAN_E7;
+ r2_ui_render(frame,&m,&s,now);
+ assert(frame[HT1_MAP_H*R2_UI_WIDTH-1]==R2_UI_COLOR_CYAN);
+ assert(frame[(HT1_MAP_H+1)*R2_UI_WIDTH-1]==R2_UI_COLOR_MAP_DIVIDER);
+ ++m.map_position.longitude_e7;
+ r2_ui_render(frame,&m,&s,now);
+ assert(!memcmp(outside,frame,sizeof outside));
+}
+#endif
+
+int main(int argc,char **argv)
+{
+ assert(argc==2);
+ const char *dir=argv[1];
+ struct r2_ui_model m={.sampled_ms=125000,.unit="HT1-1",.platform_ready=true,.bt_ready=true,
+  .scope_active=true,.ble_active=true,.ble_rx_supported=true,.ble_rx_requested=true,
+  .profile_supported=true,.role=R2_UI_GM,.gm7_owner=true,.gm7_known=6,.gm7_at_ms=125000,
+  .gm7_active_ms=75000,.gm7_pps_ms=113000,.gm_source_fresh=true,.gm_capable=true,
+  .source_eligible=true,.hot_ready=true,.precision_beat_hz=16,.temperature_valid=true,.temperature_qc=93,.gnss_dimension=3,
+  .clock={.valid=true,.utc_us=36642750000LL,.source_available=true,.fix_active=true,
+    .sats_used=18,.pps_present=true,.pps_age_us=100000,.gps_age_us=100000,
+    .rx_age_us=50000,.gga_age_us=100000,.state=R2_TIME_SYNCED},
+  .precision={.authorized=true,.map_valid=true,.fit_valid=true,.locked=true,
+    .rms_valid=true,.rms_ns=63,.samples=64,.correction_age_valid=true,.correction_age_ms=40},
+  .pps_precision={.epoch=1,.age_us=100000,.rate_valid=true,.samples=64,.prediction_rms_ns=100},
+  .lora={.requested=true,.active=true},
+  .tz={.id=2,.offset_min=-300},.tz_until_us=126000000};
+ struct r2_ui_status s={0};
+ r2_ui_holds_update(&s.holds,&m,now);
+ assert(r2_ui_face_locked(&m,now));
+ struct r2_ui_model pulse=m;
+ assert(r2_ui_local_pulse(&pulse,now)&&!r2_ui_local_pulse(&pulse,now+150));
+ pulse.clock.fix_active=false;
+ assert(!r2_ui_local_pulse(&pulse,now));
+ verify_regions(&pulse,&s);
+ pulse.clock.fix_active=true;
+ pulse.clock.input_error=-1;
+ assert(!r2_ui_local_pulse(&pulse,now));
+ pulse.clock.input_error=0;
+ pulse.ble_time_selected=true;
+ pulse.ble_valid_until_us=now*1000;
+ assert(!r2_ui_ble_current(&pulse,now)&&r2_ui_local_pulse(&pulse,now));
+ pulse.clock.pps_present=false;
+ assert(!r2_ui_local_pulse(&pulse,now));
+ save(dir,"clock-gm",&m,&s);
+ verify_regions(&m,&s);
+ s.page=R2_UI_PRECISION_PAGE;
+ save(dir,"precision-active",&m,&s);
+
+ m.role=R2_UI_FOLLOWER;
+ m.authenticated_gm=true;
+ m.follower_pps_valid=true;
+ m.local_hot_standby=true;
+ m.gm7_known=5;
+ m.gm7_hot_ms=83000;
+ m.face_lock_until_us=126000000;
+ m.face_rms_ns=63;
+ m.ble_reception_valid=true;
+ m.ble_delivery_per_mille=975;
+ strcpy(m.root_name,"TC-03");
+ r2_ui_select_ble_time(&m,36642750000LL,125000000,125000000,126000000,true);
+ r2_ui_holds_update(&s.holds,&m,now);
+ save(dir,"precision-hot",&m,&s);
+ s.page=0;
+ save(dir,"clock-hot",&m,&s);
+ s.screensaver=true;
+ for(unsigned pos=0;pos<3;pos++){
+  const char *name[]={"saver-left","saver-center","saver-right"};
+  s.screensaver_position=pos;
+  save(dir,name[pos],&m,&s);
+  verify_regions(&m,&s);
+ }
+ s.screensaver=false;
+
+ s.page=1;
+ m.lamps[0]=1;m.lamps[1]=2;m.lamps[5]=1;m.lamps[7]=2;
+ m.lora.state=RC8_AVAILABLE;m.lora.time_valid=true;m.lora.quality_known=true;m.lora.context_known=true;
+ m.lora.until_us=130000000;m.lora.sampled_us=125000000;m.lora.utc_us=36642750002LL;
+ m.rf_comparison=(struct r2_ui_rf_comparison){.sampled_us=125000000,.until_us=126000000,
+  .delta_ns=-1840,.drift_ppb=42,.flags=R2_UI_RF_DELTA|R2_UI_RF_RATE};
+ const size_t pps_lamp=44*R2_UI_WIDTH+87;
+ const size_t fix_lamp=44*R2_UI_WIDTH+105;
+ r2_ui_render(frame,&m,&s,now);
+ uint8_t pps_on=frame[pps_lamp];
+ uint8_t fix_on=frame[fix_lamp];
+ struct r2_ui_model panel_pps=m;
+ panel_pps.clock.fix_active=false;
+ save(dir,"ble-panel-pps-wait",&panel_pps,&s);
+ assert(frame[pps_lamp]==pps_on); /* Physical PPS remains visible while GNSS acquires. */
+ assert(frame[fix_lamp]!=fix_on);
+ panel_pps.clock.fix_active=true;
+ panel_pps.ble_valid_until_us=now*1000;
+ r2_ui_render(frame,&panel_pps,&s,now);
+ assert(frame[pps_lamp]==pps_on);
+ panel_pps.clock.pps_age_us=R2_PPS_FRESH_US;
+ r2_ui_render(frame,&panel_pps,&s,now);
+ assert(frame[pps_lamp]!=pps_on);
+ r2_ui_ht1_rf_scope(1,1);
+ save(dir,"ble-panel",&m,&s);
+ m.ble_valid_until_us=now*1000;
+ m.rf_comparison.until_us=now*1000;
+ now+=500;
+ save(dir,"ble-panel-held",&m,&s);
+ uint8_t held_ble[48];
+ memcpy(held_ble,frame+61*R2_UI_WIDTH+28,sizeof held_ble);
+ now+=2499;
+ m.sampled_ms=now;
+ r2_ui_render(frame,&m,&s,now);
+ assert(!memcmp(held_ble,frame+61*R2_UI_WIDTH+28,sizeof held_ble));
+ ++now;
+ m.sampled_ms=now;
+ r2_ui_render(frame,&m,&s,now);
+ assert(memcmp(held_ble,frame+61*R2_UI_WIDTH+28,sizeof held_ble));
+ now-=3000;
+ m.sampled_ms=now;
+ m.ble_valid_until_us=126000000;
+ r2_ui_ht1_rf_scope(1,2);
+ m.rf_comparison.until_us=125000000;
+ save(dir,"ble-panel-expired",&m,&s);
+ s.help=true;
+ save(dir,"ble-key",&m,&s);
+ s.help=false;
+ s.page=0;
+
+ m.profile_rc=m.boundary_clock=m.relay_selected=m.rc_serving_clients=true;
+ m.time_relay_hops=1;
+ strcpy(m.upstream_name,"TC-03");
+ save(dir,"clock-rc",&m,&s);
+ verify_watch_reception(m);
+ s.page=R2_UI_PRECISION_PAGE;
+ s.shadow=(struct r2_shadow_session_view){.state=R2_SHADOW_RUNNING,.active=true,.valid=true,
+  .elapsed_ms=82900,.samples=72,.skipped=1,.mean_tenth_ns=-195,.p95_ns=31,.p99_ns=46,.max_ns=53,.rms_ns=24};
+ save(dir,"precision-rc",&m,&s);
+ struct r2_ui_model acquiring=m;
+ acquiring.clock.fix_active=false;acquiring.clock.sats_used=0;acquiring.gnss_dimension=1;
+ save(dir,"precision-rc-acq",&acquiring,&s);
+ acquiring.clock.state=R2_TIME_PPS_HOLD;
+ assert(r2_ui_local_pulse(&acquiring,now));
+ save(dir,"precision-rc-hold",&acquiring,&s);
+ acquiring.clock.state=R2_TIME_UNSET;
+ acquiring.lora.choice=RC8_SELECT_LORA;
+ acquiring.ble_time_selected=false;acquiring.ble_rx_requested=false;
+ assert(r2_ui_lora_primary(&acquiring,now));
+ save(dir,"precision-rc-lora",&acquiring,&s);
+ acquiring.lora.choice=RC8_SELECT_NONE;acquiring.clock.pps_present=false;acquiring.pps_precision.epoch=0;
+ acquiring.ble_rx_requested=true;
+ save(dir,"precision-rc-no-pps",&acquiring,&s);
+ s.page=R2_UI_SHADOW_PAGE;
+ save(dir,"shadow-pps",&m,&s);
+ save(dir,"shadow-pps-no-fix",&acquiring,&s);
+ s.menu=(struct r2_ui_menu){.open=true,.item=R2_MENU_LORA,.seconds=4};
+ save(dir,"menu-rc",&m,&s);
+ s.menu.lora=true;s.menu.item=R2_MENU_MODE;
+ save(dir,"menu-lora-rc",&m,&s);
+ m.profile_rc=false;
+ s.menu.item=R2_MENU_POWER;s.menu.hold_percent=55;
+ save(dir,"menu-lora-gm",&m,&s);
+ s.menu.open=false;
+ s.page=R2_UI_LORA_PAGE;
+ m.lora.link_samples=7;m.lora.link_rms_ns=1840;
+ save(dir,"lora-rx",&m,&s);
+#ifdef R2_HT1_MINIMAP
+ verify_minimap(dir,m);
+#else
+ s.page=R2_UI_MINIMAP_PAGE;
+ save(dir,"map-not-loaded",&m,&s);
+ s.page=R2_UI_LORA_PAGE;
+#endif
+ m.lora.transmitter=true;
+ m.lora.active=false;
+ save(dir,"lora-tx",&m,&s);
+ m.lora=(struct r2_lora_view){0};
+ s.page=0;
+ m.sync_attempt=true;m.scope_active=false;m.clock.valid=false;m.follower_pps_valid=false;
+ m.precision.map_valid=false;
+ save(dir,"clock-sync",&m,&s);
+ m.profile_rc=m.boundary_clock=true;
+ m.rc_serving_clients=m.ble_time_selected=false;
+ m.tz=(struct r2_tz){.id=2,.offset_min=-360};
+ save(dir,"clock-zone-wait",&m,&s);
+ m.ble_valid_until_us=now*1000+500000;
+ m.coarse_valid=true;m.coarse_at_us=now*1000;m.coarse_utc_us=INT64_C(1796929642750000);
+ int64_t coarse_utc;bool coarse;
+ assert(r2_ui_display_time(&m,now,&coarse_utc,&coarse)&&coarse&&coarse_utc==(int64_t)m.coarse_utc_us);
+ assert(!r2_ui_face_locked(&m,now)&&!r2_ui_saver_allowed(&m,now));
+ assert(!r2_ui_display_time(&m,now+500,&coarse_utc,&coarse));
+ save(dir,"clock-rc-coarse",&m,&s);
+ struct r2_ui_zone_cache empty_zone={0};struct r2_ui_tile_view coarse_tile;
+ static uint8_t coarse_frame[R2_UI_FRAME_BYTES];
+ assert(r2_ui_tile_render(coarse_frame,&m,&s,now,R2_UI_TILE_TIME,&empty_zone,&coarse_tile,NULL,NULL));
+ assert(coarse_tile.valid&&coarse_tile.coarse&&!coarse_tile.analog);
+ for(unsigned y=HT1_TIME_Y;y<HT1_TIME_Y+HT1_TIME_H;y++)
+  assert(!memcmp(coarse_frame+y*R2_UI_WIDTH,frame+y*R2_UI_WIDTH,HT1_TIME_W));
+ m.coarse_valid=false;
+ m.clock.pps_present=false;m.sync_attempt=false;
+ m.clock.fix_active=false;m.clock.sats_used=0;
+ now+=3000;
+ save(dir,"clock-stale",&m,&s);
+ m.sampled_ms=now;m.ble_active=m.ble_rx_requested=m.ble_time_selected=false;
+ m.profile_rc=true;m.lora=(struct r2_lora_view){.requested=true,.active=true,
+  .state=RC8_EXPIRED,.display_acquiring=true,.display_until_us=UINT64_MAX,
+  .sampled_us=now*1000,.utc_us=36642750000LL,.context_known=true,.link_samples=3,
+  .rssi_valid=true,.rssi_half_dbm=-172,.rx_age_ms=6000,.fit_span_ms=60000};
+ save(dir,"clock-lora-acq",&m,&s);
+ m.lora.display_acquiring=false;m.lora.display_held=true;
+ m.lora.rssi_valid=false;
+ m.lora.rx_age_ms=40000;
+ save(dir,"clock-lora-hold",&m,&s);
+ return 0;
+}

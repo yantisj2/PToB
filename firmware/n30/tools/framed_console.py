@@ -35,6 +35,7 @@ LORA_NUMBERS={
 LORA_HEX='emitter emitter_boot stream root root_boot parent parent_boot'.split()
 LORA_FIXED={'ORIGINAL':{'bound':'UNKNOWN','BLE_update':'0'},'COUNTERS':{'TX':'FORBIDDEN'},'HARDWARE':{'timestamp':'HARDWARE_HEADER_VALID_MAPPED','physical_bias':'UNKNOWN','durable_fault_journal':'UNAVAILABLE'},'POLICY':{'acquire_us':'0','recover_us':'0','wire':'3','schedule':'8','frequency_hz':'922400000','SF':'11','BW_hz':'500000','CR':'8','model_delay_ns':'99328000','calibration':'ENGINEERING_UNVERIFIED','preamble':'12','RX_ONLY':'1','GPS':'ABSENT','source_freshness':'UNKNOWN','uncertainty':'UNKNOWN'}}
 DUAL_ROWS=('W12_R2_STATUS','W12_V12_STATUS','N30_DUAL_STATE','N30_DUAL_EVENT0','N30_DUAL_EVENT1','N30_PARENT_EVENT0','N30_PARENT_EVENT1','N30_DUAL_CONTRACT','W12_V12_COMMAND','N30_UI')
+RC1_ROWS=('W12_R2_STATUS','W12_V12_STATUS',*(f'N30_RC1_EVENT{i}' for i in range(4)),'N30_RC1_STATUS','N30_RC1_CONTRACT','W12_V12_COMMAND','N30_UI')
 TIMING_ROWS=('W12_R2_STATUS','W12_V12_STATUS','N30_TIMING_STATUS',*(f'N30_TIMING_SAMPLE{i}' for i in range(4)),'N30_TIMING_CONTRACT','W12_V12_COMMAND','N30_UI')
 FINE_ROWS=('W12_R2_STATUS','W12_V12_STATUS','N30_FINE_STATUS',*(f'N30_FINE_EDGE{i}' for i in range(4)),'N30_FINE_CONTRACT','W12_V12_COMMAND','N30_UI')
 WINDOW_PACKET_ROWS=('W12_R2_STATUS','W12_V12_STATUS','N30_WINDOW_STATUS','N30_WINDOW_PACKET','N30_WINDOW_STAMP','N30_WINDOW_BRIDGE','N30_WINDOW_PAIR','N30_WINDOW_CONTRACT','W12_V12_COMMAND','N30_UI')
@@ -157,16 +158,49 @@ def validate_fine(rows):
 def timing_number(row,key,bits=32,signed=False):
  value=row.get(key,'');base.require(bool(re.fullmatch(r'-?(?:0|[1-9][0-9]*)' if signed else r'(?:0|[1-9][0-9]*)',value)),'Invalid timing number: '+key)
  n=int(value);base.require(-(2**(bits-1))<=n<2**(bits-1) if signed else 0<=n<2**bits,'Timing number range: '+key);return n
+def ble_refusal_name(refusal):
+ reasons=((1,'DISABLED'),(2,'FAULT'),(4,'MODE_DRAIN'),(32,'STALE_SNAPSHOT'),(2048,'RETAINED_HOLD'),
+          (64,'COARSE_PERMISSION'),(128,'CORRECTED_PERMISSION'),(256,'REPLAY_CONTEXT'),(16,'NO_CONTEXT'),
+          (8,'NO_CURRENT_FOLLOW'),(512,'RAW_QUALITY'),(1024,'QUALITY_FORECAST'))
+ return next((name for bit,name in reasons if refusal&bit),'READY')
+
+def validate_rc1(rows):
+ status=rows['N30_RC1_STATUS'];contract=rows['N30_RC1_CONTRACT']
+ base.require(status.get('schema')=='1' and contract==dict(capacity='32',batch='4',observer='RC1_QUALIFICATION_EDGE',clock_update='NONE'),'RC1 schema/contract')
+ after,cursor,losses,overwritten,lost=(timing_number(status,k) for k in ('after','next','losses','overwritten','lost'))
+ base.require(overwritten==max(0,losses-32) and lost==max(0,overwritten-after),'RC1 overwrite accounting')
+ expected=list(range(max(after,overwritten)+1,min(losses,max(after,overwritten)+4)+1))
+ for i in range(4):
+  row=rows[f'N30_RC1_EVENT{i}']
+  if i>=len(expected):
+   base.require(row=={'valid':'0'},'RC1 empty event');continue
+  base.require(row.get('valid')=='1' and timing_number(row,'seq')==expected[i],'RC1 loss sequence')
+  mask=timing_number(row,'refusal',12)
+  base.require(mask and row.get('why')==ble_refusal_name(mask),'RC1 refusal reason')
+  for key in ('peer','peer_boot','root','root_boot'):
+   base.require(base.HEX16.fullmatch(row.get(key,'')),'RC1 route identity')
+  for key in ('source_epoch','capture_epoch','train','observed_epoch','pa_since_map','drops','missed','ambiguous'):timing_number(row,key)
+  for key in ('at_us','good_us','owner_us','map_us'):timing_number(row,key,64)
+  for name in ('good_deadlines','loss_deadlines'):
+   values=row.get(name,'').split('/')
+   base.require(len(values)==5,'RC1 deadline vector')
+   for value in values:timing_number({'deadline':value},'deadline',64)
+  for key in ('synced','bound','same_rx'):base.require(row.get(key) in ('0','1'),'RC1 flags')
+  rx={k:timing_number(row,k) for k in ('publication','reports','authenticated','stamped','carriers','pairs','permission_only','clock_refused','finalize_failed')}
+  if row['same_rx']=='1':
+   base.require(row['bound']=='1' and row['capture_epoch']==row['observed_epoch']!='0','RC1 evidence scope')
+   base.require(rx['reports']>=rx['authenticated']>=max(rx['stamped'],rx['carriers']) and rx['carriers']>=rx['pairs']>=max(rx['permission_only'],rx['clock_refused'],rx['finalize_failed']),'RC1 receive stages')
+  else:base.require(not any(rx.values()) and row['map_us']==row['pa_since_map']=='0','RC1 out-of-scope activity')
+ base.require(cursor==(expected[-1] if expected else after),'RC1 next cursor')
+
 def validate_dual(rows,max_depth):
  s=rows['N30_DUAL_STATE'];k=rows['N30_DUAL_CONTRACT']
  for key in ('schema','epoch','publication','quality_scope','refusal','remaining_us','first_reason','first_refusal','first_epoch','first_publication'):timing_number(s,key)
  for key in ('sampled_us','observed_us','since_us','max_gap_us','first_problem_us'):timing_number(s,key,64)
  for key in ('root','boot','origin','first_root','first_boot'):base.require(bool(base.HEX16.fullmatch(s.get(key,''))),'Dual source identity '+key)
  for key in ('qualified','presentation','lora_latched','main_observer'):base.require(s.get(key) in ('0','1'),'Dual source boolean '+key)
- names={0:'READY',1:'DISABLED',2:'FAULT',4:'MODE_DRAIN',8:'NO_CURRENT_FOLLOW',16:'NO_CONTEXT',32:'STALE_SNAPSHOT',64:'COARSE_PERMISSION',128:'CORRECTED_PERMISSION',256:'REPLAY_CONTEXT',512:'RAW_QUALITY',1024:'QUALITY_FORECAST',2048:'RETAINED_HOLD'}
- priority=(1,2,4,32,2048,64,128,256,16,8,512,1024)
- refusal=int(s['refusal']);primary=next((x for x in priority if refusal&x),0)
- base.require(s['schema'] in ('1','2','3') and s.get('why')==names[primary] and refusal&~4095==0 and int(s['first_refusal'])&~4095==0,'Dual refusal/schema')
+ refusal=int(s['refusal'])
+ base.require(s['schema'] in ('1','2','3') and s.get('why')==ble_refusal_name(refusal) and refusal&~4095==0 and int(s['first_refusal'])&~4095==0,'Dual refusal/schema')
  base.require(0<=int(s['first_reason'])<=7 and int(s['remaining_us'])<=30000000,'Dual reason/dwell')
  for key,value in dict(schema=s['schema'],observer='MAIN_OWNER',authority='UNCHANGED',source_records='8',parent_records='8',batch='2',nonconsuming='1',dwell_us='30000000',first_problem='RETAINED_FOR_BOOT').items():base.require(k.get(key)==value,'Dual contract '+key)
  if s['schema'] in ('2','3'):
@@ -327,6 +361,7 @@ class Parser(base.Parser):
   if manifest.get('n30_frame_kind')=='RC9':self.expected_rows=('W12_R2_STATUS','W12_V12_STATUS','N30_RC9_STATUS','N30_RC9_ORIGIN','N30_RC9_QUALITY','N30_RC9_COUNTERS','N30_RC9_LEASE','N30_RC9_CONTRACT','W12_V12_COMMAND','N30_UI')
   if manifest.get('n30_frame_kind')=='LORA':self.expected_rows=('W12_R2_STATUS','W12_V12_STATUS','N30_LORA_CONTEXT','N30_LORA_ORIGINAL','N30_LORA_QUALITY','N30_LORA_COUNTERS','N30_LORA_HARDWARE','N30_LORA_POLICY','W12_V12_COMMAND','N30_UI')
   if manifest.get('n30_frame_kind')=='DUAL':self.expected_rows=DUAL_ROWS
+  if manifest.get('n30_frame_kind')=='RC1':self.expected_rows=RC1_ROWS
   if manifest.get('n30_frame_kind')=='TIMING':self.expected_rows=TIMING_ROWS
   if manifest.get('n30_frame_kind')=='FINE':self.expected_rows=FINE_ROWS
   if manifest.get('n30_frame_kind')=='WINDOW_PACKET':self.expected_rows=WINDOW_PACKET_ROWS
@@ -338,6 +373,7 @@ class Parser(base.Parser):
    if self.manifest.get('n30_frame_kind')=='RC9':validate_rc9(f['rows'],self.manifest.get('n30_rc9_server') is True)
    if self.manifest.get('n30_frame_kind')=='LORA':validate_lora(f['rows'],bool(self.manifest.get('lora_map_refusal_contract')))
    if self.manifest.get('n30_frame_kind')=='DUAL':validate_dual(f['rows'],4 if self.manifest.get('n30_ui_revision',0)>=6 else 2)
+   if self.manifest.get('n30_frame_kind')=='RC1':validate_rc1(f['rows'])
    if self.manifest.get('n30_frame_kind')=='TIMING':validate_timing(f['rows'])
    if self.manifest.get('n30_frame_kind')=='FINE':
     validate_fine(f['rows'])
@@ -365,6 +401,8 @@ class Parser(base.Parser):
 def mutation_command(frame,nonce,action):
  dual=bool(re.fullmatch(r'dual read (?:0|[1-9][0-9]*) (?:0|[1-9][0-9]*)',action))
  if dual:base.require(all(int(x)<2**32 for x in action.split()[2:]),'Dual uint32 cursor bounds')
+ rc1=bool(re.fullmatch(r'rc1 read (?:0|[1-9][0-9]*)',action))
+ if rc1:base.require(int(action.split()[2])<2**32,'RC1 uint32 cursor bounds')
  window=action in ('window packet','window stop') or bool(re.fullmatch(r'window (?:edges|ack|late) (?:0|[1-9][0-9]*)',action)) or bool(re.fullmatch(r'window start [1-9][0-9]* [1-9][0-9]*',action))
  if window:
   nums=[int(x) for x in action.split()[2:]]
@@ -384,6 +422,6 @@ def mutation_command(frame,nonce,action):
   nums=[int(x) for x in checked.split()[2:]]
   base.require(not nums or (0<=nums[0]<2**32 if checked.startswith('timing read ') else 1000<=nums[0]<=600000 and 1<=nums[1]<=64),'Timing command bounds')
  rc9_parent=bool(re.fullmatch(r'rc9-parent (?:auto|[0-9a-f]{16})',action))
- if not dual and not rc9_parent and not window and not timing and not probe and not tx_capture and action not in ('ui page 0','ui page 1','ui page 2','ui page 3','lora diag','lora hold60','rc9 diag','lora auto','lora on','lora off'):return base.mutation_command(frame,nonce,action)
+ if not dual and not rc1 and not rc9_parent and not window and not timing and not probe and not tx_capture and action not in ('ui page 0','ui page 1','ui page 2','ui page 3','lora diag','lora hold60','rc9 diag','lora auto','lora on','lora off'):return base.mutation_command(frame,nonce,action)
  base.require(base.HEX16.fullmatch(nonce) and int(nonce,16) and nonce!=frame['begin']['nonce'],'Fresh UI request nonce required')
  b=frame['begin'];return f"v12 do {b['ticket']} {nonce} {b['factory']} {b['session']} {action}\n".encode()

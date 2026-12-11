@@ -160,7 +160,14 @@ static void observe_hardware_reset(const struct r2_identity *id)
  previous[33]=crc(previous);__DMB();previous[0]=R2_FAULT_RESET_MAGIC;__DSB();
 }
 const volatile uint32_t *r2_watchdog_pending_record(void)
-{return watchdog_any_bound(previous,silicon)?previous:NULL;}
+{
+#ifdef R2_HT1
+ /* Keep routine USB observations in RAM, including any retained during an
+  * upgrade. Genuine USB watchdog faults carry WD_MAGIC and remain eligible. */
+ if(previous[0]==R2_USB_OBSERVATION_MAGIC)return NULL;
+#endif
+ return watchdog_any_bound(previous,silicon)?previous:NULL;
+}
 void r2_watchdog_pending_saved(uint32_t retained_crc)
 {
  if(r2_watchdog_pending_record()&&previous[33]==retained_crc){

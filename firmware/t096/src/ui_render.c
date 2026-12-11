@@ -23,9 +23,9 @@ static struct {
 } ui_raster;
 static bool raster_checkpoint(void){
  if(!ui_raster.active)return true;
- if(!ui_raster.remaining)ui_raster.remaining=R2_UI_WIDTH;
+ if(!ui_raster.remaining)ui_raster.remaining=80;
  if(--ui_raster.remaining)return !ui_raster.aborted;
- ui_raster.remaining=R2_UI_WIDTH;
+ ui_raster.remaining=80;
  if(ui_raster.checkpoint&&!ui_raster.checkpoint(ui_raster.context,R2_UI_RENDER_PIXELS))ui_raster.aborted=true;
  return !ui_raster.aborted;
 }
@@ -38,9 +38,12 @@ static bool raster_fill_row(uint8_t *fb,int x,int y,int width,uint16_t color){
  if(width<=0)return true;
  uint8_t *out=fb+(unsigned)y*R2_UI_WIDTH+(unsigned)x;
  if(ui_raster.aborted)return false;
- /* A screen-clipped row contains<=80 pixels, so at most one checkpoint
-  * can occur. The remaining suffix never needs a generic chunk loop. */
+ /* Keep the pre-80th-pixel checkpoint in both orientations. */
+#ifdef R2_HT1
+ while(ui_raster.active&&(unsigned)width>=ui_raster.remaining){
+#else
  if(ui_raster.active&&(unsigned)width>=ui_raster.remaining){
+#endif
   unsigned bulk=ui_raster.remaining-1;
   memset(out,(uint8_t)color,bulk);out+=bulk;width-=(int)bulk;
   ui_raster.remaining=1;
@@ -256,7 +259,11 @@ static bool active_gm_current(const struct r2_ui_model *m,uint64_t now){
 }
 void r2_ui_holds_update(struct r2_ui_holds *h,const struct r2_ui_model *m,uint64_t now){
  uint32_t stamp=now/1000<UINT32_MAX?(uint32_t)(now/1000)+1:UINT32_MAX;
- if(!local_pps_current(m,now))h->pps_since=0;else if(!h->pps_since||h->pps_since>stamp)h->pps_since=stamp;
+ bool pps=local_pps_current(m,now);
+#ifdef R2_HT1
+ pps=pps&&(m->clock.fix_active||m->clock.state==R2_TIME_PPS_HOLD)&&!m->clock.input_error;
+#endif
+ if(!pps)h->pps_since=0;else if(!h->pps_since||h->pps_since>stamp)h->pps_since=stamp;
  if(!hot_current(m,now))h->hot_since=0;else if(!h->hot_since||h->hot_since>stamp)h->hot_since=stamp;
  if(!active_gm_current(m,now))h->active_since=0;else if(!h->active_since||h->active_since>stamp)h->active_since=stamp;
 #ifdef R2_GM7_NATIVE
@@ -316,7 +323,7 @@ static const char *hot_reason(const struct r2_ui_model *m,bool fresh,bool hot){
  if(m->role==R2_UI_GM)return m->hot_ready?"PEER HOT":"NO HOT PEER";
  if(!m->gm_capable)return "CLIENT ONLY";
  if(m->gm_cold)return m->scope_active&&m->precision.authorized&&m->precision.map_valid?"TIMING SYNC":"SYNC WAIT";
- if(!m->clock.fix_active)return m->clock.rmc_status=='V'?"GPS NO FIX":"GPS WAIT";
+ if(!m->clock.fix_active&&m->clock.state!=R2_TIME_PPS_HOLD)return m->clock.rmc_status=='V'?"GPS NO FIX":"GPS WAIT";
  if(!gps_pps_live(m,fresh))return "PPS WAIT";
  if(!m->source_eligible)return "SOURCE DWELL";
  if(m->hot_refusal&1)return "PEER WAIT";
@@ -499,6 +506,10 @@ static bool ble_display_time(const struct r2_ui_model *m,uint64_t now,int64_t *u
  }
  if(!m->coarse_valid||now>UINT64_MAX/1000||now*1000<m->coarse_at_us||
     m->coarse_utc_us>INT64_MAX||now*1000-m->coarse_at_us>(uint64_t)INT64_MAX-m->coarse_utc_us)return false;
+#ifdef R2_HT1
+ if(m->profile_rc&&m->boundary_clock&&
+    (!m->ble_active||m->profile_switching||now*1000>=m->ble_valid_until_us))return false;
+#endif
  *utc=(int64_t)(m->coarse_utc_us+now*1000-m->coarse_at_us);*coarse=true;return true;
 }
 static bool ble_analog(const struct r2_ui_model *m,uint64_t now)
@@ -588,6 +599,13 @@ bool r2_ui_saver_allowed(const struct r2_ui_model *m,uint64_t now)
  return m->precision.authorized&&m->precision.map_valid&&
    (m->boundary_clock||(m->precision.locked&&m->follower_pps_valid));
 }
+#ifdef R2_HT1
+bool r2_ui_saver_expired(const struct r2_ui_model *m,uint64_t now,uint64_t since)
+{
+ return now>=since&&now-since>=HT1_UI_SAVER_DURATION_MS&&
+  (m->clock.fix_active||m->clock.state==R2_TIME_PPS_HOLD)&&!m->clock.input_error&&local_pps_current(m,now);
+}
+#endif
 bool r2_ui_display_time(const struct r2_ui_model *m,uint64_t now,int64_t *utc,bool *coarse)
 {
  *coarse=false;
@@ -772,11 +790,24 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
  int64_t display_utc=0;bool coarse=false;
  s->utc_valid=r2_ui_display_time(m,now,&display_utc,&coarse);
  if(sync_grace){s->utc_valid=true;display_utc=grace_utc;coarse=true;}
+#ifdef R2_HT1
+ s->native_rc_coarse=m->profile_rc&&m->boundary_clock&&m->coarse_valid&&coarse&&s->utc_valid&&!sync_grace;
+#ifdef R2_LORA
+ s->native_rc_coarse=s->native_rc_coarse&&!r2_ui_lora_primary(m,now);
+#endif
+#endif
  if(view){view->utc_us=display_utc;view->valid=s->utc_valid;view->coarse=coarse;}
  const char *clock_zone=NULL;
 #ifdef R2_TZ_WIRE
  if(status->page==0||status->screensaver){
   int64_t shown=display_utc;clock_zone=s->utc_valid?(critical?tile_zone(zone,m,now,display_utc,&shown):r2_ui_clock_zone(m,now,display_utc,&shown)):"UTC";
+#ifdef R2_HT1
+  if(!s->utc_valid&&m->profile_rc){
+   uint8_t source;
+   struct r2_tz tz=display_tz_input(m,now,&source);
+   if(r2_tz_valid(tz))clock_zone=clock_zone_label(tz);
+  }
+#endif
   /* Normalize signed local dates before converting to the dial's day seconds-> */
   int64_t day=INT64_C(86400000000),tod=shown%day;
   if(tod<0)tod+=day;
@@ -798,6 +829,9 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
  }
 #endif
  s->boot_elapsed_seconds=now/1000;s->pps_seen=fresh&&m->clock.pps_present;
+#ifdef R2_HT1
+ s->pps_seen=s->pps_seen&&m->clock.fix_active&&!m->clock.input_error;
+#endif
  s->pps_age_ms=age_ms(m->clock.pps_age_us);s->rmc_age_ms=age_ms(m->clock.gps_age_us);
  s->gnss_bytes_seen=m->clock.rx_age_us>=0;s->gnss_rx_age_ms=age_ms(m->clock.rx_age_us);
  s->gnss_sv_seen=m->clock.sats_used;s->gnss_signal_age_s=age_ms(m->clock.gga_age_us)/1000;
@@ -831,9 +865,11 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
   s->native_rms_valid=lora_rms_current(m,now);
   if(!critical)R2_UI_OPTIONAL_CALL(r2_precision_format(s->native_rms,sizeof s->native_rms,lora_metric_ns(&m->lora),s->native_rms_valid));
   if(s->native_lora_observed&&!m->lora.prediction_n)R2_UI_BOOL_CALL(snprintf(s->native_rms,sizeof s->native_rms,"NEXT PAIR"));
+#ifndef R2_HT1
   bool signal=model_fresh&&m->lora.requested&&m->lora.active&&!m->lora.fault&&m->lora.rssi_valid&&
    m->lora.rx_age_ms<R2_LORA_SIGNAL_HOLD_MS&&now-m->sampled_ms<R2_LORA_SIGNAL_HOLD_MS-m->lora.rx_age_ms;
   s->native_rx_known=signal;s->native_rx_bars=signal?(m->lora.rssi_half_dbm>=-160?4:m->lora.rssi_half_dbm>=-190?3:m->lora.rssi_half_dbm>=-220?2:1):0;
+#endif
 #ifdef R2_LORA_PASSIVE_SLOW
   if(!m->lora.metadata_cached&&s->native_lora_acquiring){
    if(s->native_lora_phase==UI_LORA_SYNC_TRAIN||s->native_lora_phase==UI_LORA_SYNC_GAP)
@@ -950,6 +986,10 @@ static bool lora_tx_page(uint8_t *fb,const struct r2_lora_view *v,bool fresh,boo
 }
 #endif
 
+#ifdef R2_HT1
+#include "ui_ht1.inc"
+#endif
+
 static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *status,uint64_t now)
 {
  ui_snapshot_t s;unsigned facts=0;const char *clock_zone=NULL;
@@ -960,6 +1000,9 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
 #endif
  if(!raster_boundary(R2_UI_RENDER_PIXELS))return false;
  bool fresh=(facts&1u)!=0,native_precision=(facts&2u)!=0,face_locked=(facts&4u)!=0;
+#ifdef R2_HT1
+ return ht1_render(fb,m,status,&s,now,clock_zone,fresh);
+#endif
  R2_UI_BOOL_CALL(fill(fb,0,0,80,160,C_BG));
  if(status->menu.open){R2_UI_BOOL_CALL(menu_render(fb,m,status,now));return true;}
 #ifdef R2_DC_PROFILE
@@ -1217,7 +1260,14 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
 
 bool r2_ui_local_pulse(const struct r2_ui_model *m,uint64_t now){
  return now>=m->sampled_ms&&now-m->sampled_ms<=2500&&
-  (!m->ble_time_selected||r2_ui_ble_current(m,now))&&m->clock.pps_present&&
+#ifdef R2_HT1
+  /* The lamp witnesses a local GNSS edge with a current fix, independent of
+   * which transport is supplying the watch time. */
+  (m->clock.fix_active||m->clock.state==R2_TIME_PPS_HOLD)&&!m->clock.input_error&&
+#else
+  (!m->ble_time_selected||r2_ui_ble_current(m,now))&&
+#endif
+  m->clock.pps_present&&
   m->clock.pps_age_us>=0&&m->clock.pps_age_us<250000&&now-m->sampled_ms<250&&
   (uint64_t)m->clock.pps_age_us+(now-m->sampled_ms)*1000<250000;
 }
@@ -1245,12 +1295,20 @@ static const char *tile_zone(const struct r2_ui_zone_cache *c,const struct r2_ui
 #ifdef R2_TZ_WIRE
  if(now<m->sampled_ms||now-m->sampled_ms>2500)return "UTC";
  uint8_t flags;struct r2_tz value=display_tz_input(m,now,&flags);
+#ifdef R2_HT1
+ bool live=r2_tz_valid(value);
+#endif
  if(!r2_tz_valid(value)&&r2_tz_valid(m->display_tz))value=m->display_tz;
  if(!c||utc<0||!r2_tz_valid(value)||value.id!=c->zone.id||
     !(c->flags&R2_UI_TZ_LOCAL_VALID)||(uint64_t)utc<c->first_us||
     (uint64_t)utc>=c->until_us||
     (!(c->flags&R2_UI_TZ_CALENDAR)&&value.offset_min!=c->zone.offset_min)||
-    !r2_tz_local_us(c->zone,utc,shown))return "UTC";
+    !r2_tz_local_us(c->zone,utc,shown)){
+#ifdef R2_HT1
+  if(m->profile_rc&&live&&r2_tz_local_us(value,utc,shown))return clock_zone_label(value);
+#endif
+  return "UTC";
+ }
  return clock_zone_label(c->zone);
 #else
  (void)c;(void)m;(void)now;return "UTC";
@@ -1266,6 +1324,10 @@ static bool tile_draw(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
  R2_UI_BOOL_CALL(render_snapshot(&s,m,status,now,true,zone,view,&z,NULL));
  if(!fb)return true;
  if(tile==R2_UI_TILE_PPS){
+#ifdef R2_HT1
+  return draw_pulse_at(fb,s.pulse_indicator,ht1_pulse_x(status->screensaver,status->screensaver_position),
+                       ht1_pulse_y(status->screensaver));
+#endif
   R2_UI_BOOL_CALL(draw_pulse_at(fb,s.pulse_indicator,66,
    status->screensaver?r2_ui_saver_top(status->screensaver_position)+2:19));return true;
  }
@@ -1275,6 +1337,10 @@ static bool tile_draw(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
  }
  if(tile==R2_UI_TILE_LOSS){
   if(view->analog)return true;
+#ifdef R2_HT1
+  R2_UI_BOOL_CALL(fill(fb,0,0,R2_UI_WIDTH,R2_UI_HEIGHT,C_BG));
+  return ht1_watch_dial(fb,&s,status->screensaver?ht1_saver_x(status->screensaver_position):83,status->screensaver,true,false);
+#endif
   int top=status->screensaver?(int)r2_ui_saver_top(status->screensaver_position)+15:54;
   R2_UI_BOOL_CALL(fill(fb,0,0,80,160,C_BG));
   R2_UI_BOOL_CALL(watch_panel(fb,top,62));
@@ -1293,8 +1359,8 @@ static bool tile_draw(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
 bool r2_ui_tile_render_rect(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *s,
  uint64_t now,enum r2_ui_tile tile,const struct r2_ui_zone_cache *zone,struct r2_ui_tile_view *view,
  r2_ui_render_checkpoint_fn checkpoint,void *context,struct r2_ui_rect rect){
- if(ui_raster.active||!rect.w||!rect.h||rect.x+rect.w>80||rect.y+rect.h>160)return false;
- ui_raster.checkpoint=checkpoint;ui_raster.context=context;ui_raster.remaining=R2_UI_WIDTH;
+ if(ui_raster.active||!rect.w||!rect.h||rect.x+rect.w>R2_UI_WIDTH||rect.y+rect.h>R2_UI_HEIGHT)return false;
+ ui_raster.checkpoint=checkpoint;ui_raster.context=context;ui_raster.remaining=80;
  ui_raster.active=true;ui_raster.aborted=false;ui_raster.critical=true;ui_raster.drawing=false;ui_raster.x=0;ui_raster.y=0;ui_raster.w=0;ui_raster.h=0;
  ui_raster.x=rect.x;ui_raster.y=rect.y;ui_raster.w=rect.w;ui_raster.h=rect.h;
  bool complete=tile_draw(fb,m,s,now,tile,zone,view);
@@ -1307,6 +1373,12 @@ bool r2_ui_tile_render(uint8_t *fb,const struct r2_ui_model *m,const struct r2_u
  struct r2_ui_rect r={0,16,80,32};
  if(tile==R2_UI_TILE_PPS)r=(struct r2_ui_rect){66,s->screensaver?r2_ui_saver_top(s->screensaver_position)+2:19,9,9};
  else if(tile==R2_UI_TILE_LOSS)r=(struct r2_ui_rect){0,s->screensaver?r2_ui_saver_top(s->screensaver_position)+15:54,80,62};
+#ifdef R2_HT1
+ if(tile==R2_UI_TILE_PPS)r=(struct r2_ui_rect){ht1_pulse_x(s->screensaver,s->screensaver_position),
+                                             ht1_pulse_y(s->screensaver),9,9};
+ else if(tile==R2_UI_TILE_LOSS)r=(struct r2_ui_rect){s->screensaver?ht1_saver_x(s->screensaver_position):83,
+                                                   HT1_DIAL_Y,74,HT1_DIAL_H};
+#endif
  return r2_ui_tile_render_rect(fb,m,s,now,tile,zone,view,checkpoint,context,r);
 }
 bool r2_ui_render_try(uint8_t *fb,const struct r2_ui_model *m,
@@ -1314,7 +1386,7 @@ bool r2_ui_render_try(uint8_t *fb,const struct r2_ui_model *m,
  void *context){
  if(ui_raster.active)return false;
  ui_raster.checkpoint=checkpoint;ui_raster.context=context;
- ui_raster.remaining=R2_UI_WIDTH;ui_raster.aborted=false;ui_raster.active=true;ui_raster.critical=false;ui_raster.drawing=false;ui_raster.w=0;
+ ui_raster.remaining=80;ui_raster.aborted=false;ui_raster.active=true;ui_raster.critical=false;ui_raster.drawing=false;ui_raster.w=0;
  bool complete=render_full(fb,m,s,now);
  ui_raster.active=false;ui_raster.aborted=false;ui_raster.checkpoint=NULL;ui_raster.context=NULL;
  return complete;

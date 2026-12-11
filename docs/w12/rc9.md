@@ -15,9 +15,10 @@ display immediately and stops new RC9 capability admissions and renewals.
 Requests queued before recovery cannot extend a lease afterward. Existing
 children retain their original lease while seeking normal BLE independently;
 after the final lease expires, the actual publisher drains and returns to RC7.
-Loss of BLE qualification permits fallback admissions again. Gaps publish
-explicit withdrawal without restarting source expiry. Explicit KEEP OFF,
-owner fault and maintenance override demand.
+Loss of BLE qualification stops RC9 capability, SyncInfo and TIME advertising
+for at least 90 seconds, even with an active child lease. The same interval
+applies when the radio starts without BLE lock. Local LoRa time remains
+available. Explicit KEEP OFF, owner fault and maintenance override demand.
 A stale display snapshot withdraws time but cannot shorten or extend the original
 client lease. Server/client restart requires a new boot-bound exchange.
 

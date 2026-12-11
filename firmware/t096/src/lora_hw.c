@@ -21,9 +21,21 @@
 #include "health_lock.h"
 
 #define SPI_BYTES (R2_LORA_HW_BYTES + 3u)
-#define CSD_PIN NRF_GPIO_PIN_MAP(0, 12)
+#ifdef R2_HT1
+/* T1 uses SX1262 DIO2 RF switching, with no T096 FEM GPIOs. */
+#define CUTOFF_PIN NRF_GPIO_PIN_MAP(0, 2)
+#define BUSY_PIN NRF_GPIO_PIN_MAP(0, 29)
+#define DIO_PIN NRF_GPIO_PIN_MAP(0, 31)
+#define TX_CHIP_DBM 21
+#define TCXO_VOLTAGE 2u /* SX1262 SetDIO3AsTCXOCtrl encoding for 1.8 V. */
+#else
+#define CUTOFF_PIN NRF_GPIO_PIN_MAP(0, 12)
+#define BUSY_PIN NRF_GPIO_PIN_MAP(0, 19)
+#define DIO_PIN NRF_GPIO_PIN_MAP(0, 21)
 /* SX1262 drive into the T096 external PA; nominal board output ~28dBm. */
 #define TX_CHIP_DBM 18
+#define TCXO_VOLTAGE 2u
+#endif
 #define RX_GAIN_REG 0x08acu
 #define RX_GAIN_BOOSTED 0x96u
 #define TIMING_CUTOFF_US 360000u
@@ -39,10 +51,12 @@ static const nrfx_gpiote_t gpiote = NRFX_GPIOTE_INSTANCE(0);
 static const struct device *const spi = DEVICE_DT_GET(DT_NODELABEL(spi1));
 static const struct gpio_dt_spec reset =
     GPIO_DT_SPEC_GET(DT_NODELABEL(lora_reset), gpios);
+#ifndef R2_HT1
 static const struct gpio_dt_spec ctx =
     GPIO_DT_SPEC_GET(DT_NODELABEL(lora_ctx), gpios);
 static const struct gpio_dt_spec power =
     GPIO_DT_SPEC_GET(DT_NODELABEL(lora_fem_power), gpios);
+#endif
 static const struct gpio_dt_spec busy =
     GPIO_DT_SPEC_GET(DT_NODELABEL(lora_busy), gpios);
 static const struct gpio_dt_spec dio =
@@ -87,6 +101,14 @@ static void reject_launch(unsigned,unsigned,uint32_t,uint32_t,uint64_t,uint64_t,
 #define HAVE_CUTOFF_TIMER 2u
 #define HAVE_BUSY_TRIGGER 4u
 #define HAVE_DONE_CHANNEL 8u
+#ifdef R2_HT1
+#define HAVE_RESET_TASK 16u
+/* GPIOTE owns the pad independently of the GPIO OUT latch. */
+static bool reset_asserted(void) {
+  return resource_flags & HAVE_RESET_TASK ? !nrf_gpio_pin_read(CUTOFF_PIN) :
+                                           !nrf_gpio_pin_out_read(CUTOFF_PIN);
+}
+#endif
 static atomic_t running, dma_inflight, result, fault, latched, phase,
     cutoff_expired, stop_serial, launch_aborted;
 static struct r2_lora_hw_diag counters;
@@ -140,15 +162,28 @@ static void inhibit(void) {
 #endif
   unsigned key = irq_lock();
   atomic_clear(&running);
-  if (resources)nrfx_gpiote_clr_task_trigger(&gpiote, CSD_PIN);
+#ifdef R2_HT1
+  int r = 0;
+  if (resource_flags & HAVE_RESET_TASK)
+    nrfx_gpiote_clr_task_trigger(&gpiote, CUTOFF_PIN);
+  else
+    r = gpio_pin_set_dt(&reset, 1);
+#else
+  if (resources)nrfx_gpiote_clr_task_trigger(&gpiote, CUTOFF_PIN);
+#endif
   if(resource_flags&HAVE_CUTOFF_CHANNEL)(void)nrfx_ppi_channel_disable(cutoff_channel);
   if(resource_flags&HAVE_DONE_CHANNEL)(void)nrfx_ppi_channel_disable(done_channel);
   if(resource_flags&HAVE_CUTOFF_TIMER)nrfx_timer_disable(&cutoff);
-  if(resource_flags&HAVE_BUSY_TRIGGER)nrfx_gpiote_trigger_disable(&gpiote,NRF_GPIO_PIN_MAP(0,19));
+  if(resource_flags&HAVE_BUSY_TRIGGER)nrfx_gpiote_trigger_disable(&gpiote,BUSY_PIN);
+#ifdef R2_HT1
+  if (r || !reset_asserted()) atomic_cas(&fault, 0, r ? r : -EIO);
+#else
   int rc = gpio_pin_set_dt(&ctx, 0);
-  int p = gpio_pin_set_dt(&power, 0), r = gpio_pin_set_dt(&reset, 1);
+  int p = gpio_pin_set_dt(&power, 0);
+  int r = gpio_pin_set_dt(&reset, 1);
   if (rc || p || r)
     atomic_cas(&fault, 0, rc ? rc : p ? p : r);
+#endif
   atomic_clear(&phase);
   irq_unlock(key);
 }
@@ -175,6 +210,9 @@ static void latch_edge(atomic_val_t state) {
 static void cutoff_irq(nrf_timer_event_t event, void *unused) {
   if (event == NRF_TIMER_EVENT_COMPARE0 &&
       (atomic_get(&phase) == 3 || atomic_get(&phase) == 4) &&
+#ifdef R2_HT1
+      reset_asserted()) {
+#else
       !atomic_get(&latched)) {
     /* Higher-priority BLE may delay the software DIO callback past this
      * compare. A pending physical DIO already captured CC4 and inhibited
@@ -185,6 +223,7 @@ static void cutoff_irq(nrf_timer_event_t event, void *unused) {
       return;
     }
     /* The hardware compare -> CSD CLR route already inhibited the FEM. */
+#endif
     if (atomic_get(&phase) == 4 && !wd.command_committed) {
       /* BLE can preempt this low-priority worker before/during SetTx. The
        * original hardware window still ends now: reset aborts any partial
@@ -211,6 +250,10 @@ static void dio_irq(const struct device *dev, struct gpio_callback *cb,
                     uint32_t pins) {
   if (!atomic_get(&running))
     return;
+#ifdef R2_HT1
+  /* A compare at the same time as DIO1 can already have reset the chip. */
+  if (reset_asserted()) return;
+#endif
   if (atomic_cas(&latched, 2, 1))
     return; /* The cutoff ISR already captured this exact pending edge. */
   /* TX: DONE has inhibited FEM; timestamp is the earlier one-shot BUSY.
@@ -478,7 +521,11 @@ static int enable_fem(bool transmit, uint32_t budget, uint64_t latest_finish,
     }
     /* T096 KCT8103L: RX LNA CSD=1,CTX=0; TX CSD=1,CTX=1,DIO2(CPS)=1.
      * Chip drive is18dBm; nominal PA output is28dBm, not measured power. */
+#ifdef R2_HT1
+    rc = 0; /* The SX1262 owns its DIO2 switch in both directions. */
+#else
     rc = gpio_pin_set_dt(&ctx, transmit ? 1 : 0);
+#endif
     if (!rc && transmit) {
       wd.launch_us=(uint32_t)now;wd.launch_ms=(uint32_t)(now/1000u);
       atomic_clear(&cutoff_expired);
@@ -489,8 +536,10 @@ static int enable_fem(bool transmit, uint32_t budget, uint64_t latest_finish,
       if (!rc)
         nrfx_timer_enable(&cutoff);
     }
+#ifndef R2_HT1
     if (!rc)
-      nrfx_gpiote_set_task_trigger(&gpiote, CSD_PIN);
+      nrfx_gpiote_set_task_trigger(&gpiote, CUTOFF_PIN);
+#endif
     if (!rc && transmit) {
       /* All command bytes have retired from DMA. Start the ORIGINAL FEM
        * window immediately before the real NSS command-commit edge. This
@@ -526,16 +575,23 @@ static int init_resources(void) {
     return -ENOMEM;
   nrfx_gpiote_output_config_t output = {.drive = NRF_GPIO_PIN_S0S1,
                                         .input_connect =
+#ifdef R2_HT1
+                                            NRF_GPIO_PIN_INPUT_CONNECT,
+#else
                                             NRF_GPIO_PIN_INPUT_DISCONNECT,
+#endif
                                         .pull = NRF_GPIO_PIN_NOPULL};
   nrfx_gpiote_task_config_t task = {.task_ch = task_channel,
                                     .polarity = NRF_GPIOTE_POLARITY_TOGGLE,
                                     .init_val = NRF_GPIOTE_INITIAL_VALUE_LOW};
-  if (nrfx_gpiote_output_configure(&gpiote, CSD_PIN, &output, &task) !=
+  if (nrfx_gpiote_output_configure(&gpiote, CUTOFF_PIN, &output, &task) !=
       NRFX_SUCCESS)
     return -EIO;
-  nrfx_gpiote_out_task_enable(&gpiote, CSD_PIN);
-  nrfx_gpiote_clr_task_trigger(&gpiote, CSD_PIN);
+  nrfx_gpiote_out_task_enable(&gpiote, CUTOFF_PIN);
+#ifdef R2_HT1
+  resource_flags|=HAVE_RESET_TASK;
+#endif
+  nrfx_gpiote_clr_task_trigger(&gpiote, CUTOFF_PIN);
   if (nrfx_ppi_channel_alloc(&cutoff_channel) != NRFX_SUCCESS)
     return -ENOMEM;
   resource_flags|=HAVE_CUTOFF_CHANNEL;
@@ -549,7 +605,7 @@ static int init_resources(void) {
   resource_flags|=HAVE_CUTOFF_TIMER;
   if (nrfx_ppi_channel_assign(
           cutoff_channel, nrfx_timer_compare_event_address_get(&cutoff, 0),
-          nrfx_gpiote_clr_task_address_get(&gpiote, CSD_PIN)) != NRFX_SUCCESS)
+          nrfx_gpiote_clr_task_address_get(&gpiote, CUTOFF_PIN)) != NRFX_SUCCESS)
     return -EIO;
   if (nrfx_ppi_channel_fork_assign(cutoff_channel, 0) != NRFX_SUCCESS)
     return -EIO;
@@ -558,7 +614,7 @@ static int init_resources(void) {
   if (gpio_pin_interrupt_configure_dt(&busy, GPIO_INT_EDGE_FALLING))
     return -EIO;
   resource_flags|=HAVE_BUSY_TRIGGER;
-  nrfx_gpiote_trigger_enable(&gpiote, NRF_GPIO_PIN_MAP(0,19), false);
+  nrfx_gpiote_trigger_enable(&gpiote, BUSY_PIN, false);
   gpio_init_callback(&dio_callback, dio_irq, BIT(dio.pin));
   if (gpio_add_callback(dio.port, &dio_callback))
     return -EIO;
@@ -573,8 +629,13 @@ static int init_resources(void) {
   resource_flags|=HAVE_DONE_CHANNEL;
   if(nrfx_ppi_channel_disable(done_channel)!=NRFX_SUCCESS)return -EIO;
   if (nrfx_ppi_channel_assign(done_channel,
-          nrfx_gpiote_in_event_address_get(&gpiote, NRF_GPIO_PIN_MAP(0,21)),
-          nrfx_gpiote_clr_task_address_get(&gpiote, CSD_PIN)) != NRFX_SUCCESS)
+          nrfx_gpiote_in_event_address_get(&gpiote, DIO_PIN),
+#ifdef R2_HT1
+          nrfx_timer_task_address_get(&cutoff, NRF_TIMER_TASK_STOP))
+#else
+          nrfx_gpiote_clr_task_address_get(&gpiote, CUTOFF_PIN))
+#endif
+          != NRFX_SUCCESS)
     return -EIO;
   if (nrfx_ppi_channel_fork_assign(done_channel,
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
@@ -608,7 +669,7 @@ int r2_lora_hw_start(uint32_t gen, bool receive) {
   int rc = init_resources();
   if (rc)
     return fail(rc);
-  nrfx_gpiote_trigger_enable(&gpiote,NRF_GPIO_PIN_MAP(0,19),false);
+  nrfx_gpiote_trigger_enable(&gpiote,BUSY_PIN,false);
   rc = r2_capture_lora_attach(&dio);
   if (rc) {
     /* An allocation/cleanup error may retain a partial capture/group owner.
@@ -629,16 +690,21 @@ int r2_lora_hw_start(uint32_t gen, bool receive) {
   if (serial == atomic_get(&stop_serial)) {
     atomic_set(&running, 1);
     atomic_set(&phase, 1);
+#ifdef R2_HT1
+    nrfx_gpiote_set_task_trigger(&gpiote, CUTOFF_PIN);
+    rc = reset_asserted() ? -EIO : 0;
+#else
     rc = gpio_pin_set_dt(&power, 1);
     if (!rc)
       rc = gpio_pin_set_dt(&reset, 0);
+#endif
   } else
     rc = -ECANCELED;
   irq_unlock(key);
   if (rc)
     return rc == -ECANCELED ? rc : fail(rc);
   k_sleep(K_MSEC(10));
-  const uint8_t standby[] = {0}, tcxo[] = {2, 0, 1, 64}, cal[] = {0x7f},
+  const uint8_t standby[] = {0}, tcxo[] = {TCXO_VOLTAGE, 0, 1, 64}, cal[] = {0x7f},
                 image[] = {0xe1, 0xe9};
   const uint8_t regulator[] = {1}, type[] = {1}, switching[] = {1},
                 bases[] = {0, 0};
@@ -771,7 +837,9 @@ int r2_lora_hw_idle(void) {
   else { atomic_set(&phase,1);receive_mode=false; }
   irq_unlock(key);
   if (!rc) rc=gpio_pin_interrupt_configure_dt(&dio,GPIO_INT_DISABLE);
-  if (!rc) { nrfx_gpiote_clr_task_trigger(&gpiote,CSD_PIN);rc=gpio_pin_set_dt(&ctx,0); }
+#ifndef R2_HT1
+  if (!rc) { nrfx_gpiote_clr_task_trigger(&gpiote,CUTOFF_PIN);rc=gpio_pin_set_dt(&ctx,0); }
+#endif
   return rc && rc!=-EAGAIN && rc!=-ECANCELED?fail(rc):rc;
 }
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
@@ -1073,6 +1141,9 @@ static bool physical_edge(struct r2_lora_hw_edge *out,bool receive) {
         r2_capture_lora(&captured);
   }
   valid = valid && captured.tick && captured.epoch == active_epoch;
+#ifdef R2_HT1
+  valid = valid && !reset_asserted();
+#endif
   if (valid) *out = (struct r2_lora_hw_edge){captured.tick,
       captured.epoch, captured_generation};
   irq_unlock(key);
@@ -1085,6 +1156,9 @@ int r2_lora_hw_take(struct r2_lora_hw_event *out) {
     return atomic_get(&fault);
   if (!atomic_get(&running))
     return -ECANCELED;
+#ifdef R2_HT1
+  if (reset_asserted()) return fail(-ETIMEDOUT);
+#endif
   if (!atomic_get(&latched))
     return atomic_get(&cutoff_expired) ? fail(-ETIMEDOUT) : 0;
   if (!out)
@@ -1234,11 +1308,17 @@ void r2_lora_hw_stop_poll(struct r2_lora_hw_ack *out) {
   /* Pin output registers establish asserted reset and FEM disable. They do
    * not prove RF power or standby. Retained inert TIMER4/GPIOTE allocations
    * can be reused only after this complete closure, never after a fault. */
-  bool off = !nrf_gpio_pin_out_read(CSD_PIN) &&
+#ifdef R2_HT1
+  bool radio_reset = reset_asserted();
+  bool off = radio_reset; /* No independent FEM exists. */
+#else
+  bool radio_reset = !nrf_gpio_pin_out_read(16);
+  bool off = !nrf_gpio_pin_out_read(CUTOFF_PIN) &&
              !nrf_gpio_pin_out_read(NRF_GPIO_PIN_MAP(1, 9)) &&
              !nrf_gpio_pin_out_read(NRF_GPIO_PIN_MAP(0, 30));
+#endif
   *out = (struct r2_lora_hw_ack){.dma_retired = retired,
-                                 .radio_quiescent = !nrf_gpio_pin_out_read(16),
+                                 .radio_quiescent = radio_reset,
                                  .fem_off = off,
                                  .capture_released = released,
                                  .fault = atomic_get(&fault) != 0};

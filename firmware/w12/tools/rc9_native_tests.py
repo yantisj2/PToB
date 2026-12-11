@@ -35,8 +35,9 @@ with (out/'compile.log').open('w') as f:subprocess.run(list(map(str,cmd)),stdout
 cases=('client-relay-only-scan','client-terminate-ack','client-pending-relay-return','client-relay-return','recover','client-cache-fence','client-scan','client-return','client-expired','client-recovery-pin','client-no-source','client-hint','client','client-pin','speculative','race','profile-drain','profile-drain-timeout','rc7-placement-while-lora-live','rc7-hold-while-lora-live','withdraw','source-expired','client-pin-local-lora','lease','rebind','off')
 if a.n30:
  cases=('idle-fallback','rc7-acquisition-budget','profile-drain','profile-drain-timeout','rc7-placement-while-lora-live','rc7-hold-while-lora-live','rc7-discovery-while-lora-live','rc2-ready-wait','rc2-ready-timeout','rc2-tx-stall','race','withdraw','rebind','off')
+cases+=('advertising-holdoff',)
 for case in cases:
  with (out/(case+'.log')).open('w') as f:subprocess.run([out/'native',case],stdout=f,stderr=subprocess.STDOUT,check=True,timeout=15)
-paths=[APP/'main/native_g1.cpp',APP/'main/g1_parent_selection.hpp',APP/'main/rc7_relay_native.inc',APP/'main/rc9_client_native.inc',APP/'main/rc9_server_native.inc',APP/'tests/native_g1_test.cpp',APP/'tools/rc7_permission_e2e.py',APP/'tests/rc9_native_client_fixture.inc',APP/'tests/rc9_native_fixture.inc',Path(__file__)]
+paths=[APP/'main/native_g1.cpp',APP/'main/g1_parent_selection.hpp',APP/'main/rc7_relay_native.inc',APP/'main/rc9_client_native.inc',APP/'main/rc9_server_native.inc',APP/'main/rc9_source_policy.hpp',APP/'tests/native_g1_test.cpp',APP/'tools/rc7_permission_e2e.py',APP/'tests/rc9_native_client_fixture.inc',APP/'tests/rc9_native_fixture.inc',Path(__file__)]
 (out/'receipt.json').write_text(json.dumps(dict(status='PASS',cases=cases,target='N30' if a.n30 else 'W12',hardware_access=False,scope='ACTUAL_NATIVE_RC9_CLASS_AUTH_LEASE_WITHDRAW_SNAPSHOT_RACE_OFF_ORIGINAL_DRAIN_ASAN_UBSAN',sources={str(p):sha(p) for p in paths}),indent=2)+'\n')
 print('PASS native RC9 controller')
