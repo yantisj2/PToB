@@ -10,16 +10,16 @@ profile or USB timing stream.
 [Understand holdover](../../docs/w12/holdover.md) ·
 [Group setup](../../docs/GETTING_STARTED.md) · [Changelog](CHANGELOG.md)
 
-<a href="../../docs/images/w12-clock-preview.png"><img src="../../docs/images/w12-clock-preview.png" width="192" alt="W12 portrait OLED showing digital time, an analog dial, relay parent, packet activity and lock status"></a>
+[![W12 green and blue OLED screens shown side by side, with Clock, Precision, LoRa RX, and Menu](../../docs/images/w12-display-overview.png)](../../docs/images/w12-display-overview.png)
 
-*W12 portrait clock rendered from the firmware with illustrative values.
+*Four firmware-rendered views of the two-color OLED, with illustrative values.
 [Image provenance](../../docs/images/manifest.json).*
 
 ## Capabilities and specifications
 
 | Area | Current configuration |
 | --- | --- |
-| Hardware | Meshnology W12 ESP32-S3 board; **16 MiB flash** build configuration and monochrome OLED with a **64 × 128** portrait layout. Board profiles have fixed, reviewed pin routes. |
+| Hardware | Meshnology W12 ESP32-S3 board with a **16 MiB flash** build configuration and a green-and-blue OLED in a **64 × 128** portrait layout. |
 | BLE receiver | Authenticated **G1/RC7**, **BLE50** or **BLE100** listening. BLE50 is client-only; BLE100 can enable an estimated-TX relay. |
 | Fine clock | Optional continuous **80 MHz counter**, **12.5 ns ticks**, timestamps rounded to a **50 ns grid**; W12-specific capture routing and calibration. |
 | Holdover | BLE-only causal rate consensus and continuous entry/return. Local HOLD estimates do not extend authenticated source or relay permission. |
@@ -60,18 +60,14 @@ these exchanges.
 
 ## Screens and controls
 
-Short button presses cycle the available clock, precision, holdover and radio
-pages. Optional profiles determine which diagnostics are available.
+Tap GPIO0 to cycle the available pages. Hold for two seconds to open the menu,
+then release. Tap to move through the available actions and hold for two
+seconds to select. The menu offers parent selection, Power Off, BLE RX, LoRa
+RX when configured, and Exit.
 
-| Action | Result |
-| --- | --- |
-| Hold **1.5 s** on Clock | Toggle automatic parent selection / relay-only reception. This selects the upstream policy, not relay transmission. |
-| Hold **1.5 s** on LoRa | Cycle its receive-mode override. |
-| Hold **4 s** on any non-clock page, then release | Request deep sleep after the original **2 s** owner drain and display shutdown. A new GPIO0 press reboots the application. |
-
-A continued LoRa-page hold can request shutdown. Drain or power failures remain
-faults; physical sleep current, battery lifetime and wake behavior need hardware
-validation. See the [build guide](../../docs/w12/build.md) for complete controls.
+Power Off starts the two-second owner drain. Deep sleep requires the owners to
+acknowledge shutdown and the button to be released. The next GPIO0 press
+reboots the application.
 
 ## Read precision and holdover
 

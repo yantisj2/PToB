@@ -62,6 +62,48 @@
       }
     },
     {
+      "file": "w12-display-overview.png",
+      "source": "firmware/w12/tools/portrait_preview.py",
+      "source_revision": "7557baa40c40398b8e2170ba0f89f5508b5a069f",
+      "source_version": "0.2.72",
+      "rendered": "2026-12-11",
+      "reproduce": "python3 -B firmware/w12/tools/portrait_preview.py --out /tmp/w12-portrait-preview",
+      "generated_file": "w12-portrait.png",
+      "sha256": "ed858057c18c6fbedd239850f76bc6a44eed323759b37bac6c5c5709fea7f8a6",
+      "bytes": 5965,
+      "dimensions": [
+        1124,
+        552
+      ],
+      "native_dimensions": [
+        64,
+        128
+      ],
+      "frames": [
+        {
+          "file": "clock.bin",
+          "sha256": "3d8789ee18b7839ab0c59327c74beb55473bcab427ce90854f498338533c82f2"
+        },
+        {
+          "file": "precision.bin",
+          "sha256": "2da3ccb724d121be4f74dd0b906d83d879f869ba45b725a4c709d084f57863b7"
+        },
+        {
+          "file": "lora.bin",
+          "sha256": "a15f0f7eda0682268c5ebdb51daffcd6ecc400dab6bc2754fc0739eb89649560"
+        },
+        {
+          "file": "menu.bin",
+          "sha256": "933e49e163230ca7a48a84b2e6a29ccd7543475e76fa0924d81b1c1c07f789c8"
+        }
+      ],
+      "transformation": "Four portrait views laid out horizontally at 4× nearest-neighbor enlargement with the fixed OLED color palette.",
+      "scope": "Production W12 framebuffer with synthetic host fixture values.",
+      "embedded_metadata": {
+        "Origin": "W12 production framebuffer. Synthetic host snapshots."
+      }
+    },
+    {
       "file": "ss3-health-preview.png",
       "source": "https://ptob.dev/hardware/sticks3/td-health.png",
       "sha256": "8e4e2db20006806ba84b91d2df78c6bfb3916d3ce644e7f5c8eb56b304f9cc62",
