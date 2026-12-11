@@ -31,10 +31,9 @@ if(V12_R2_PROFILE)
     endif()
   endif()
 endif()
-idf_component_register(SRCS "native_main.cpp" "${w12}/main/fault_watchdog.cpp" "${w12}/main/native_transport.cpp" "${w12}/main/public_crypto.cpp" "${w12}/main/public_receiver.cpp" "bounded_log.cpp" "native_lora.cpp" "lora_core.c" "lora_thermal.c" "lora_diagnostics.cpp" "lora_counter.c"
+idf_component_register(SRCS "native_main.cpp" "${w12}/main/fault_watchdog.cpp" "${w12}/main/native_transport.cpp" "inactive_direct.cpp" "bounded_log.cpp" "native_lora.cpp" "lora_core.c" "lora_thermal.c" "lora_diagnostics.cpp" "lora_counter.c"
   "${w12}/../t096/protocol/lora_passive.c" "${w12}/../t096/src/lora_passive_core.c"
-  "${w12}/main/native_direct.cpp" "${w12}/main/native_credentials.cpp" "${w12}/main/native_diagnostic_tx.cpp" "${w12}/main/periodic_rx.cpp" "${w12}/main/periodic_tx.cpp" "${w12}/main/s3_clock_reference.c" "${w12}/main/direct_auth.cpp" "${control_source}" ${r2_sources}
-  "${w12}/main/shared/public_codec.c" "${w12}/main/shared/p256_canonical.c" "${w12}/main/public_observer.cpp"
+  "${w12}/main/native_diagnostic_tx.cpp" "${w12}/main/periodic_rx.cpp" "${w12}/main/periodic_tx.cpp" "${w12}/main/s3_clock_reference.c" "${control_source}" ${r2_sources}
   "gnss_absent.cpp" "n30_power.cpp" "display.cpp" "ui_render.cpp" "ui_model.cpp" "timing_diagnostics.cpp" "relative_rate.cpp" "fine_capture.cpp" "window_diagnostics.cpp"
   INCLUDE_DIRS "." "${w12}/main" "${w12}/legacy" "${w12}/legacy/reference" ${r2_includes} "${w12}/../t096/include" "${w12}/../t096/protocol"
   LDFRAGMENTS "lora_map.lf"
@@ -119,7 +118,7 @@ if(V12_R2_PROFILE)
 endif()
 
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=printf" "-Wl,--wrap=puts")
-target_compile_options(${COMPONENT_LIB} PRIVATE -fstack-usage -mno-target-align)
+target_compile_options(${COMPONENT_LIB} PRIVATE -fstack-usage)
 # Keep N30 presentation/observer and radio-wrapper code within the original
 # fixed1MiB slot. Shared timing cores and BLE capture/SDK options are unchanged.
 set_source_files_properties("ui_render.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
@@ -147,18 +146,16 @@ configure_file("${PTOB_LORA_HEADER}" "${CMAKE_CURRENT_BINARY_DIR}/n30_lora_confi
 set_source_files_properties("native_lora.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
 set_source_files_properties("lora_core.c" "lora_thermal.c"
   "${w12}/../t096/protocol/lora_passive.c" "${w12}/../t096/src/lora_passive_core.c" PROPERTIES COMPILE_OPTIONS "-Oz")
-set_source_files_properties("${w12}/main/shared/public_codec.c" "${w12}/main/shared/p256_canonical.c"
-  "${w12}/main/g1_hmac.c" "${g1_crypto}/src/sha256.c" "${w12}/main/public_crypto.cpp" "${w12}/main/direct_auth.cpp"
+set_source_files_properties("${w12}/main/g1_hmac.c" "${g1_crypto}/src/sha256.c"
   "${w12}/main/r2/rc7/protocol/rc_dynamic.c" "${w12}/main/r2/rc7/src/rc_boundary.c"
   "${w12}/main/r2/rc7/src/rc_slots.c" "lora_counter.c"
   "native_main.cpp" "window_diagnostics.cpp" "timing_diagnostics.cpp"
-  "${w12}/main/native_direct.cpp" "${w12}/main/native_diagnostic_tx.cpp"
+  "${w12}/main/native_diagnostic_tx.cpp"
   "${w12}/main/r2/r2-g1/group_auth.c" "${w12}/main/r2/r2-g1/group_precision.c"
   "${w12}/main/r2/r2-g1/precision_codec.c" "${w12}/main/rc9/rc9.cpp" "${w12}/main/native_transport.cpp"
   "${w12}/main/r2/r2-g1/group_join.c" "${w12}/main/r2/r2-g1/relay_codec.c"
   "bounded_log.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
-set_source_files_properties("display.cpp" "ui_model.cpp" "lora_diagnostics.cpp" "relative_rate.cpp" "gnss_absent.cpp" "n30_power.cpp" "${w12}/main/public_receiver.cpp"
-  "${w12}/main/public_observer.cpp" "${w12}/main/native_credentials.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
+set_source_files_properties("display.cpp" "ui_model.cpp" "lora_diagnostics.cpp" "relative_rate.cpp" "gnss_absent.cpp" "n30_power.cpp" "inactive_direct.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
 # Size-optimize the supervisor and passive HCI observer in the N30 image.
 set_source_files_properties("${w12}/main/fault_watchdog.cpp" "${w12}/main/g1_hci_trace.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
 
@@ -186,7 +183,5 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_TZ_WIRE=1)
 # Engineering symbol model: (12 + 4.25 + 8) * 2^11 / 500k = 99.328ms.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_PASSIVE_SLOW=1 R2_LORA_FIXED500_EXPERIMENT=1 R2_LORA_FIXED500_EVENT_DELAY_NS=99328000)
 
-# Keep N30 shared G1 code within the existing app slot using the same host
-# branch-layout option as the compact W12 LoRa build.
-set_source_files_properties("${w12}/main/native_g1.cpp"
-  PROPERTIES COMPILE_OPTIONS "-Os;-fno-guess-branch-probability")
+# N30-only receiver build: preserve all shared G1 source behavior and guards.
+set_source_files_properties("${w12}/main/native_g1.cpp" PROPERTIES COMPILE_OPTIONS "-Os")

@@ -137,12 +137,18 @@ bool rc9_make_time(const Rc9LoRaView& l,uint64_t now,uint64_t utc,uint8_t wire[1
 bool rc9_publish(){
  // Source withdrawal takes effect without waiting for the routine250ms update.
  Rc9LoRaView l;rc9_lora_snapshot(l);const auto now=micros();uint64_t utc=0;
+#ifdef PTOB_N30_RC9_SERVER
+ if(now<relay_publication_retry_at)return true;
+#endif
  const bool live=rc9_lora_time(l,now,utc);
  if(!relay_pa||relay_data_dirty||now-rc9_packet_at>=250000||live!=rc9_sent.valid){
   uint8_t wire[190];if(!rc9_make_time(l,now,live?utc:0,wire)){fault=true;return false;}
   auto* mb=ble_hs_mbuf_from_flat(wire,sizeof wire);
   if(!mb){error(BLE_HS_ENOMEM,R2Api::AdvData,63);return false;}
-  if(const int rc=ble_gap_periodic_adv_set_data(0,mb)){error(rc,R2Api::AdvData,63);return false;}
+  if(const int rc=ble_gap_periodic_adv_set_data(0,mb)){
+   if(!relay_publication_capacity_refused(rc))error(rc,R2Api::AdvData,63);
+   return false;
+  }
 #ifdef PTOB_W12_PORTRAIT
  if(live)timing_lamps(true,false,now);
 #endif
@@ -157,7 +163,10 @@ bool rc9_publish(){
   relay_pa=true;
   static const uint8_t marker[3]={2,1,6};auto* mb=ble_hs_mbuf_from_flat(marker,sizeof marker);
   if(!mb){error(BLE_HS_ENOMEM,R2Api::AdvData,64);return false;}
-  if(const int rc=ble_gap_ext_adv_set_data(0,mb)){error(rc,R2Api::AdvData,64);return false;}
+  if(const int rc=ble_gap_ext_adv_set_data(0,mb)){
+   if(!relay_publication_capacity_refused(rc))error(rc,R2Api::AdvData,64);
+   return false;
+  }
   if(!relay_api(ble_gap_ext_adv_start(0,0,0),R2Api::AdvStart))return false;
   relay_discovery=true;relay_cap_dirty=true;
  }

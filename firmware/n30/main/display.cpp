@@ -174,16 +174,28 @@ bool display_init(){
  vTaskDelay(pdMS_TO_TICKS(10));if(gpio_set_level(GPIO_NUM_21,1)!=ESP_OK)return false;vTaskDelay(pdMS_TO_TICKS(100));
  i2c_master_bus_config_t b{};b.i2c_port=I2C_NUM_0;b.sda_io_num=GPIO_NUM_17;b.scl_io_num=GPIO_NUM_18;b.clk_source=I2C_CLK_SRC_DEFAULT;b.glitch_ignore_cnt=7;b.flags.enable_internal_pullup=true;
  if(i2c_new_master_bus(&b,&bus)!=ESP_OK)return false;
+ const auto release=[]{
+  if(frame_timer&&esp_timer_delete(frame_timer)==ESP_OK)frame_timer=nullptr;
+  if(oled&&i2c_master_bus_rm_device(oled)==ESP_OK)oled=nullptr;
+  if(!oled&&i2c_del_master_bus(bus)==ESP_OK)bus=nullptr;
+  return false;
+ };
  i2c_device_config_t d{};d.dev_addr_length=I2C_ADDR_BIT_LEN_7;d.device_address=0x3c;d.scl_speed_hz=400000;
- if(i2c_master_probe(bus,0x3c,20)!=ESP_OK||i2c_master_bus_add_device(bus,&d,&oled)!=ESP_OK)return false;
+ if(i2c_master_probe(bus,0x3c,20)!=ESP_OK||i2c_master_bus_add_device(bus,&d,&oled)!=ESP_OK)return release();
  const uint8_t init[]={0xae,0xd5,0x80,0xa8,0x3f,0xd3,0,0x40,0x8d,0x14,0x20,0x02,0xa1,0xc8,0xda,0x12,0x81,0x60,0xd9,0xf1,0xdb,0x40,0xa4,0xa6,0x2e,0xaf};
- for(auto x:init)if(!command(x))return false;
+ for(auto x:init)if(!command(x))return release();
  esp_timer_create_args_t timer{};timer.callback=frame_wake;timer.name="n30_frame";
- if(esp_timer_create(&timer,&frame_timer)!=ESP_OK)return false;
+ if(esp_timer_create(&timer,&frame_timer)!=ESP_OK)return release();
  const auto isr=gpio_install_isr_service(0);
- if((isr!=ESP_OK&&isr!=ESP_ERR_INVALID_STATE)||gpio_set_intr_type(GPIO_NUM_0,GPIO_INTR_ANYEDGE)!=ESP_OK||gpio_isr_handler_add(GPIO_NUM_0,button_wake,nullptr)!=ESP_OK)return false;
+ if(isr!=ESP_OK&&isr!=ESP_ERR_INVALID_STATE)return release();
+ if(gpio_set_intr_type(GPIO_NUM_0,GPIO_INTR_ANYEDGE)!=ESP_OK||gpio_isr_handler_add(GPIO_NUM_0,button_wake,nullptr)!=ESP_OK){
+  if(isr==ESP_OK)gpio_uninstall_isr_service();
+  return release();
+ }
  if(xTaskCreatePinnedToCore(worker,"n30_ui",4096,nullptr,1,&ui_task,1)==pdPASS)return true;
- esp_timer_delete(frame_timer);frame_timer=nullptr;return false;
+ gpio_isr_handler_remove(GPIO_NUM_0);
+ if(isr==ESP_OK)gpio_uninstall_isr_service();
+ return release();
 }
 [[gnu::noinline]] void n30_display_observe_source(const v12::R2Status& s,const v12::Rc1Snapshot& rc1,uint64_t now,uint32_t refusal){
  clock_selection.observe(refusal==0,s.root_identity,s.root_boot,s.source_epoch,s.g1_clock_origin,

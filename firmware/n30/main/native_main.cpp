@@ -6,7 +6,6 @@
 #include "capture_contract.hpp"
 #include "bounded_log.hpp"
 #include "tx_capture.hpp"
-#include "public_observer.hpp"
 #include "native_lora.hpp"
 #include "native_direct.hpp"
 #include "native_diagnostic_tx.hpp"
@@ -211,7 +210,9 @@ void pps(const gnss_pps::Observation& edge){
   [[maybe_unused]] const auto gps=gnss_pps::shadow_view(ticks());
   const auto log=v12::log_status();
   const auto lora=v12::lora_status();
+#if !defined(V12_R2_ENABLED) || V12_R2_CONFIG != 13
   const auto direct=v12::direct_status();
+#endif
   const auto tx=v12::diagnostic_tx_status();
   const auto wd=v12::fault_watchdog_status();
 #ifdef V12_R2_ENABLED
@@ -309,12 +310,14 @@ void pps(const gnss_pps::Observation& edge){
     " lifecycle=%u requested=%u scan=%u pending=%u sync=%u host_busy=%u command_pending=%u off_ack=%u host_ready=%u GPS_inputs=%u queue_drops=%" PRIu32 " oversize=%" PRIu32 " api_errors=%" PRIu32 " lease_faults=%" PRIu32
     " rx_generation=%" PRIu32 " rx_id=%016" PRIx64 " rx_admitted_us=%" PRIu64 " rx_deadline_us=%" PRIu64 " rx_started_us=%" PRIu64 " rx_completed_us=%" PRIu64
     " rx_stop_generation=%" PRIu32 " rx_stop_completed=%" PRIu32 " rx_deadline_exceeded=%u"
-    " heap_free=%u main_stack_free_words=%u ui_page=%u ui_ready=%u ui_valid=%u ui_utc=%" PRIu32 " ui_state=%s ui_follow=%s"
+    " heap_free=%u heap_min=%u heap_largest=%u main_stack_free_words=%u ui_page=%u ui_ready=%u ui_valid=%u ui_utc=%" PRIu32 " ui_state=%s ui_follow=%s"
     " ui_hold_percentile=%u ui_hold_ms=%" PRIu32 " ui_hold_samples=%" PRIu32 " ui_rms_ns=%" PRIu32
     " authority=NONE precision=UNAVAILABLE WiFi=OFF PTS=OFF\n",
     factory_text,session,V12_SOURCE_REVISION,V12_BUILD_ID,begin,unsigned(s.client.state),unsigned(s.radio_requested),unsigned(s.client.scan),unsigned(s.client.pending),unsigned(s.client.synced),unsigned(s.host_work_busy),unsigned(s.command_pending),unsigned(s.off_acknowledged),unsigned(s.host_ready),unsigned(gps_ready),s.queue_drops,s.oversize,s.api_errors,s.client.faults,
     s.lease.generation,s.lease.request_id,s.lease.admitted_us,s.lease.deadline_us,s.lease.started_us,s.lease.completed_us,s.lease.stop_generation,s.lease.stop_completed,unsigned(s.lease.deadline_exceeded),
-    unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),unsigned(uxTaskGetStackHighWaterMark(nullptr)),unsigned(page),unsigned(ui_ready),unsigned(ui_valid),ui_utc,ui_state,ui_follow,ui_hold_percentile,ui_hold_ms,ui_hold_samples,ui_rms_ns);
+    unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+    unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),unsigned(uxTaskGetStackHighWaterMark(nullptr)),
+    unsigned(page),unsigned(ui_ready),unsigned(ui_valid),ui_utc,ui_state,ui_follow,ui_hold_percentile,ui_hold_ms,ui_hold_samples,ui_rms_ns);
 #else
   response.format("W12_V12_STATUS factory=%s session=%016" PRIx64 " source=%s build=%s monotonic_us=%" PRIu64 " mode=%u lifecycle=%u"
     " requested=%u scan=%u pending=%u sync=%u host_busy=%u command_pending=%u off_ack=%u cycle=%" PRIu32 " callbacks=%" PRIu32
@@ -346,18 +349,13 @@ void pps(const gnss_pps::Observation& edge){
   response.format("W12_V12_GPS inputs=0 coarse=0 PPS=0 GPS=ABSENT\n");
   response.format("W12_V12_LORA_STATUS enabled=%u initialized=%u failed=%u requested=%u worker_busy=%u off_ack=%u errors=%" PRIu32 " TX=OFF\n",
     unsigned(lora.enabled),unsigned(lora.initialized),unsigned(lora.failed),unsigned(lora.requested),unsigned(lora.worker_busy),unsigned(lora.off_acknowledged),lora.radio_errors);
-  const auto public_status=v12::public_observer_status();const auto& p=public_status.records;
 #if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13
-  response.format("W12_V12_PUBLIC malformed=%" PRIu32 " invalid_signature=%" PRIu32 " authenticated=%" PRIu32 " queue_drops=%" PRIu32
-    " usable_precision=0 trust_provisioned=0 delivered_output=UNAVAILABLE\n",
-    p.malformed,p.invalid_signature,p.authenticated,public_status.drops);
+  response.format("W12_V12_PUBLIC malformed=0 invalid_signature=0 authenticated=0 queue_drops=0"
+    " usable_precision=0 trust_provisioned=0 delivered_output=UNAVAILABLE\n");
 #else
-  response.format("W12_V12_PUBLIC malformed=%" PRIu32 " no_trusted_key=%" PRIu32 " invalid_signature=%" PRIu32
-    " authenticated=%" PRIu32 " cold_freshness_unknown=%" PRIu32 " missing_parent=%" PRIu32
-    " timing_no_capture=%" PRIu32 " work_max_us=%" PRIu64 " queue_drops=%" PRIu32 " queue_peak=%" PRIu32
-    " usable_precision=0 trust_provisioned=0 delivered_output=UNAVAILABLE\n",
-    p.malformed,p.no_trusted_key,p.invalid_signature,p.authenticated,p.freshness_unknown,p.missing_parent,p.timing_no_capture,
-    public_status.work_max_us,public_status.drops,public_status.peak);
+  response.format("W12_V12_PUBLIC malformed=0 no_trusted_key=0 invalid_signature=0 authenticated=0"
+    " cold_freshness_unknown=0 missing_parent=0 timing_no_capture=0 work_max_us=0 queue_drops=0 queue_peak=0"
+    " usable_precision=0 trust_provisioned=0 delivered_output=UNAVAILABLE\n");
 #endif
   response.format("W12_V12_CONSOLE dropped=%" PRIu32 " truncated=%" PRIu32 " isr_refused=%" PRIu32
     " peak=%" PRIu32 " transmitted_bytes=%" PRIu64 " write_errors=%" PRIu32
@@ -369,9 +367,8 @@ void pps(const gnss_pps::Observation& edge){
     log.capture_id,unsigned(log.capture_active),log.capture_deadline_us,log.log_sequence,unsigned(log.counter_exhausted),
     (log.dropped||log.truncated||log.isr_refused)?"HISTORICAL_INCOMPLETE":"TASK_QUEUE_ONLY");
 #if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13
-  response.format("W12_V12_DIRECT stage=%u incarnation=%" PRIu32 " handle=%u encrypted=%u confirmed=%u"
-    " api_errors=%" PRIu32 " crypto_errors=%" PRIu32 " queue_drops=%" PRIu32 " GM_eligible=0 authority=NONE\n",
-    unsigned(direct.stage),direct.incarnation,unsigned(direct.handle),unsigned(direct.encrypted),unsigned(direct.confirmed),direct.api_errors,direct.crypto_errors,direct.queue_drops);
+  response.format("W12_V12_DIRECT stage=0 incarnation=0 handle=65535 encrypted=0 confirmed=0"
+    " api_errors=0 crypto_errors=0 queue_drops=0 GM_eligible=0 authority=NONE\n");
 #else
   response.format("W12_V12_DIRECT stage=%u role=%u incarnation=%" PRIu32 " handle=%u mtu=%u credentials=%u"
     " encrypted=%u confirmed=%u refusals=%" PRIu32 " api_errors=%" PRIu32 " queue_drops=%" PRIu32
@@ -864,7 +861,15 @@ extern "C" void app_main(){
   // legacy NVS. Native credentials remain refused until that separate gate.
   gptimer_config_t timer{};timer.clk_src=GPTIMER_CLK_SRC_XTAL;
   timer.direction=GPTIMER_COUNT_UP;timer.resolution_hz=20000000;
-  if(gptimer_new_timer(&timer,&clock_timer)!=ESP_OK||gptimer_enable(clock_timer)!=ESP_OK||gptimer_start(clock_timer)!=ESP_OK){
+  bool clock_started=false;
+  if(gptimer_new_timer(&timer,&clock_timer)==ESP_OK){
+    if(gptimer_enable(clock_timer)==ESP_OK){
+      clock_started=gptimer_start(clock_timer)==ESP_OK;
+      if(!clock_started)gptimer_disable(clock_timer);
+    }
+    if(!clock_started&&gptimer_del_timer(clock_timer)==ESP_OK)clock_timer=nullptr;
+  }
+  if(!clock_started){
     v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=XTAL_TIMER\n");return;}
   if(n30_fine_backend_selected()&&!n30_fine_backend_start(session,fine_factory,micros())){
     v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=FINE_COUNTER_DOMAIN\n");return;}
@@ -889,8 +894,7 @@ extern "C" void app_main(){
 #endif
 #endif
   v12::diagnostic_tx_identity(factory,session);
-  const uint8_t wire_id=device->wire_id;
-  if(!v12::lora_start_worker()||!v12::direct_init(factory,wire_id)||!v12::public_observer_init()||!v12::transport_init()){
+  if(!v12::lora_start_worker()||!v12::transport_init()){
     v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=UI_OR_NATIVE_HOST_INIT RF=OFF\n");return;}
   v12::fault_watchdog_host_expected();
   // Start the BLE owner and its clock acquisition before OLED reset/I2C waits.
@@ -939,7 +943,6 @@ extern "C" void app_main(){
 #endif
     v12::Report row;for(unsigned budget=0;budget<8&&v12::transport_pop(row);++budget){
       n30_window_report(row);
-      if(!row.refusal&&(row.kind==1||row.kind==3))v12::public_observer_enqueue(row.bytes,row.length);
       if(!v12::log_status().capture_active)continue;
       const uint64_t begin=micros();
 #if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13

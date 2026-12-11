@@ -366,6 +366,11 @@ admits exactly ten N30 rows, and uses a compact GPS-absent row to fund the
 display status. Tests exercise the actual firmware submission/output worker and
 render both receiver/experimental-relay formats at maximum numeric widths.
 
+The `W12_V12_STATUS` fields `heap_free`, `heap_min`, and `heap_largest`
+report current free internal heap, the boot low-water mark, and the largest
+available internal allocation in bytes. Compare current free and largest
+block at the same point in repeated operating cycles.
+
 Ticket-bound display-only page commands are routed before the BLE
 ownership fence, after identity and maintenance checks. The physical buttons
 remain on their existing display-worker path. A compiled test of the actual
@@ -507,6 +512,11 @@ previews remain software preparation; physical reception/coexistence, RF endpoin
 delay, independent UTC/output accuracy and availability require separate tests.
 
 ## Parent acquisition and recovery
+
+On an estimated N30 relay, controller error `0x207` on RC7 or RC9 timing
+advertising retires the affected downstream publication. The worker waits
+one second before retrying with a current map and the original child lease.
+Upstream reception and local LoRa timing keep their existing owners.
 
 On an N30 estimated relay, controller capacity error `0x207` on a paused
 RC7 or RC9 capability advertisement permits two retries at 100 ms spacing

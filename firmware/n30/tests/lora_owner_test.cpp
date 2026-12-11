@@ -22,6 +22,8 @@ bool capture_timer=false,timer_running=false,physical_enabled=false,software_ena
 bool current_enabled=false,current_fail=false;unsigned allocated_channels=0;
 bool dma_fail=false,cancel=false,cancelled=false,wide_map_once=false;int fail_enable=0,fail_disable=0;
 bool gain_bad_readback=false;
+bool fail_spi_device=false,fail_spi_free=false,fail_capture_resolution=false;
+unsigned fail_capture_channel=0,bus_frees=0,deleted_channels=0,capture_timers=0,deleted_timers=0;
 uint16_t irq=0;unsigned packet_size=112;std::array<uint8_t,128> packet{};
 uint32_t capture(){return uint32_t(us*80)+raw_offset;}
 }
@@ -36,7 +38,8 @@ esp_err_t gpio_config(const gpio_config_t*){return 0;}
 esp_err_t gpio_set_level(gpio_num_t pin,int level){fake::writes++;fake::gpio[pin]=level;if(pin==12&&level&&fake::cancelled)fake::high_after_cancel++;return 0;}
 int gpio_get_level(gpio_num_t pin){return fake::gpio[pin];}
 esp_err_t spi_bus_initialize(int host,const spi_bus_config_t* c,int){assert(host==2&&c->mosi_io_num==10&&c->miso_io_num==11&&c->sclk_io_num==9);fake::bus++;return 0;}
-esp_err_t spi_bus_add_device(int,const spi_device_interface_config_t*,spi_device_handle_t* out){*out=reinterpret_cast<void*>(1);return 0;}
+esp_err_t spi_bus_add_device(int,const spi_device_interface_config_t*,spi_device_handle_t* out){if(fake::fail_spi_device)return -1;*out=reinterpret_cast<void*>(1);return 0;}
+esp_err_t spi_bus_free(int host){assert(host==2);if(fake::fail_spi_free)return -1;++fake::bus_frees;return 0;}
 esp_err_t spi_device_queue_trans(spi_device_handle_t,spi_transaction_t* t,TickType_t wait){assert(wait==5&&!fake::pending);fake::pending=t;fake::starts++;return 0;}
 esp_err_t spi_device_get_trans_result(spi_device_handle_t,spi_transaction_t** completed,TickType_t wait){
  assert(wait==5);
@@ -59,9 +62,11 @@ esp_err_t spi_device_get_trans_result(spi_device_handle_t,spi_transaction_t** co
  if(fake::cancel&&tx[0]==0x8b){fake::cancel=false;fake::cancelled=true;assert(v12::lora_request(false,0));}
  return 0;
 }
-esp_err_t mcpwm_new_capture_timer(const mcpwm_capture_timer_config_t* c,mcpwm_cap_timer_handle_t* out){assert(c->group_id==0);*out=reinterpret_cast<void*>(1);return 0;}
-esp_err_t mcpwm_capture_timer_get_resolution(mcpwm_cap_timer_handle_t,uint32_t* out){*out=80000000;return 0;}
-esp_err_t mcpwm_new_capture_channel(mcpwm_cap_timer_handle_t,const mcpwm_capture_channel_config_t* c,mcpwm_cap_channel_handle_t* out){assert(c->gpio_num==14||c->gpio_num==-1);*out=reinterpret_cast<void*>(uintptr_t(++fake::allocated_channels));return 0;}
+esp_err_t mcpwm_new_capture_timer(const mcpwm_capture_timer_config_t* c,mcpwm_cap_timer_handle_t* out){assert(c->group_id==0);++fake::capture_timers;*out=reinterpret_cast<void*>(1);return 0;}
+esp_err_t mcpwm_del_capture_timer(mcpwm_cap_timer_handle_t timer){assert(timer&&!fake::capture_timer&&fake::allocated_channels==fake::deleted_channels);++fake::deleted_timers;return 0;}
+esp_err_t mcpwm_capture_timer_get_resolution(mcpwm_cap_timer_handle_t,uint32_t* out){if(fake::fail_capture_resolution)return -1;*out=80000000;return 0;}
+esp_err_t mcpwm_new_capture_channel(mcpwm_cap_timer_handle_t,const mcpwm_capture_channel_config_t* c,mcpwm_cap_channel_handle_t* out){assert(c->gpio_num==14||c->gpio_num==-1);if(fake::allocated_channels+1==fake::fail_capture_channel)return -1;*out=reinterpret_cast<void*>(uintptr_t(++fake::allocated_channels));return 0;}
+esp_err_t mcpwm_del_capture_channel(mcpwm_cap_channel_handle_t channel){assert(channel&&!fake::capture_timer);++fake::deleted_channels;return 0;}
 esp_err_t mcpwm_capture_channel_register_event_callbacks(mcpwm_cap_channel_handle_t c,const mcpwm_capture_event_callbacks_t* cb,void* cookie){(c==reinterpret_cast<void*>(1)?fake::physical:fake::software)=cb->on_cap;(c==reinterpret_cast<void*>(1)?fake::physical_cookie:fake::software_cookie)=cookie;return 0;}
 esp_err_t mcpwm_capture_timer_enable(mcpwm_cap_timer_handle_t){fake::capture_timer=true;return 0;}
 esp_err_t mcpwm_capture_timer_start(mcpwm_cap_timer_handle_t){fake::timer_running=true;return 0;}
@@ -98,6 +103,8 @@ void cold(){
  fake::us=1000000;fake::gpio={};fake::regs={};fake::writes=fake::bus=fake::starts=fake::ends=fake::core_inputs=fake::high_after_cancel=0;fake::ops.clear();fake::pending=nullptr;fake::physical=fake::software=nullptr;fake::physical_cookie=fake::software_cookie=nullptr;fake::capture_timer=fake::timer_running=fake::physical_enabled=fake::software_enabled=false;fake::dma_fail=fake::cancel=fake::cancelled=fake::wide_map_once=false;fake::fail_enable=fake::fail_disable=0;fake::irq=0;fake::core_gen=0;fake::packet_size=112;
  owner={};basic={};owned={};published={};hardware={};policy={};mapping={};qualified_map={};spi=cap_timer=edge_channel=map_channel=nullptr;task=nullptr;ble_at=worker_published_us=last_map=map_pending=map_before=map_after=stop_at=0;request_serial=published_serial=0;off_intent=false;cancel_serial=active_serial=core_generation=map_serial=map_expected=map_capture=raw_capture=raw_generation=raw_serial=0;capture_epoch=0;header_capture=header_generation=header_serial=0;header_until=0;header_pending=false;requested_mode=0;mode_pending=cycle_pending=ble_locked=ble_lock_observed=allowed=ble_parked=false;resources=capture_active=inflight=latched=failed=timer_enabled=timer_started=map_enabled=edge_enabled=emergency=false;capture_drops=capture_invalid=0;
  fake::gain_bad_readback=false;
+ fake::fail_spi_device=fake::fail_spi_free=fake::fail_capture_resolution=spi_bus_owned=false;
+ fake::fail_capture_channel=fake::bus_frees=fake::deleted_channels=fake::capture_timers=fake::deleted_timers=0;
  last_stack_sample_us=0;fake::stack_scans=0;fake::stack_unused=6144;
  hold_pending_id=hold_pending_us=hold_last_id=0;hold_result=0;
  cleanup_failed=published_cleanup_fault=false;current_failure={};previous_current_raw=0;previous_current_us=0;native_error=0;current_channel=nullptr;current_enabled=false;native_clock.reset();fake::current_enabled=fake::current_fail=false;fake::allocated_channels=0;
@@ -110,6 +117,25 @@ void step(bool locked,uint64_t advance=2000){fake::us+=advance;n30_lora_control(
 #include "lora_owner_interop.inc"
 #else
 int main(){
+ cold();fake::fail_spi_device=true;force_on();worker_step(true);
+ assert(failed&&owner.drained()&&!spi_bus_owned&&fake::bus==1&&fake::bus_frees==1);
+ cold();fake::fail_spi_device=fake::fail_spi_free=true;force_on();
+ assert(cleanup_failed&&!owner.drained()&&spi_bus_owned&&fake::bus_frees==0);
+ fake::fail_spi_free=false;worker_step(true);assert(!spi_bus_owned&&fake::bus_frees==1);
+ for(unsigned boundary=0;boundary<=3;++boundary){
+  cold();fake::fail_capture_resolution=boundary==0;fake::fail_capture_channel=boundary;
+  force_on();worker_step(true);assert(failed&&!owned.enabled&&owner.drained());
+  assert(!cap_timer&&!edge_channel&&!map_channel&&!current_channel);
+  assert(fake::capture_timers==1&&fake::deleted_timers==1&&fake::deleted_channels==(boundary?boundary-1:0));
+ }
+ cold();force_on();
+ for(unsigned cycle=0;cycle<128;++cycle){
+  assert(n30_lora_mode(n30::LoRaMode::KeepOff));worker_step(true);
+  assert(owner.drained()&&!owned.enabled);
+  assert(n30_lora_mode(n30::LoRaMode::KeepOn));worker_step(true);
+  assert(owned.enabled&&!failed);
+ }
+ assert(fake::bus==1&&fake::capture_timers==1&&fake::allocated_channels==3&&fake::bus_frees==0&&fake::deleted_timers==0);
  cold();force_on();assert(fake::stack_scans==1&&published.stack_unused==6144);
  fake::stack_unused=5120;for(unsigned i=0;i<499;++i)step(true);
  assert(fake::stack_scans==1&&published.stack_unused==6144);

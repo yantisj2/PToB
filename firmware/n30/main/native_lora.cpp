@@ -51,7 +51,7 @@ uint32_t header_capture=0,header_generation=0,header_serial=0;uint64_t header_un
 uint64_t capture_epoch=0;
 uint8_t requested_mode=0;bool mode_pending=false,cycle_pending=false,ble_locked=false,allowed=false,ble_parked=false;
 bool ble_lock_observed=false; // Worker-owned actual fresh policy input.
-bool resources=false,capture_active=false,inflight=false,latched=false,failed=false,off_intent=false;
+bool resources=false,spi_bus_owned=false,capture_active=false,inflight=false,latched=false,failed=false,off_intent=false;
 bool cleanup_failed=false,published_cleanup_fault=false;
 bool timer_enabled=false,timer_started=false,map_enabled=false,edge_enabled=false,current_enabled=false,emergency=false;
 uint32_t capture_drops=0,capture_invalid=0;
@@ -132,6 +132,18 @@ bool on_map(mcpwm_cap_channel_handle_t,const mcpwm_capture_event_data_t* e,void*
  portENTER_CRITICAL_ISR(&mux);if(capture_active&&e&&uint32_t(reinterpret_cast<uintptr_t>(cookie))==core_generation){map_capture=e->cap_value;map_serial++;}portEXIT_CRITICAL_ISR(&mux);return false;
 }
 void map_clear(){mapping.reset();qualified_map={};}
+void release_partial_capture(){
+ // A complete capture allocation stays with this worker for the next ON.
+ // An incomplete one has never enabled capture or registered a callback.
+ for(auto* channel:{&map_channel,&edge_channel})if(*channel){
+  if(mcpwm_del_capture_channel(*channel)==ESP_OK)*channel=nullptr;
+  else cleanup_fault(-EIO);
+ }
+ if(cap_timer&&!edge_channel&&!map_channel){
+  if(mcpwm_del_capture_timer(cap_timer)==ESP_OK)cap_timer=nullptr;
+  else cleanup_fault(-EIO);
+ }
+}
 int capture_start(){
  if(!cap_timer){
   mcpwm_capture_timer_config_t cfg{};cfg.group_id=0;cfg.clk_src=MCPWM_CAPTURE_CLK_SRC_APB;
@@ -205,6 +217,7 @@ int resources_start(){
  if(gpio_config(&inputs)!=ESP_OK)return -EIO;
  spi_bus_config_t bus{};bus.mosi_io_num=10;bus.miso_io_num=11;bus.sclk_io_num=9;bus.quadwp_io_num=bus.quadhd_io_num=-1;bus.max_transfer_sz=sizeof tx;
  if(spi_bus_initialize(SPI2_HOST,&bus,SPI_DMA_CH_AUTO)!=ESP_OK)return -EIO;
+ spi_bus_owned=true;
  spi_device_interface_config_t device{};device.clock_speed_hz=2000000;device.spics_io_num=-1;device.queue_size=1;
  if(spi_bus_add_device(SPI2_HOST,&device,&spi)!=ESP_OK)return -EIO;
  portENTER_CRITICAL(&mux);resources=true;portEXIT_CRITICAL(&mux);return 0;
@@ -316,6 +329,11 @@ void publish(){
 void retire_capture(){
  reset_radio();owned.enabled=false;
  if(capture_active||edge_enabled||map_enabled||current_enabled||timer_enabled||timer_started)capture_stop();
+ if(cap_timer&&!current_channel)release_partial_capture();
+ if(spi_bus_owned&&!resources){
+  if(spi_bus_free(SPI2_HOST)==ESP_OK)spi_bus_owned=false;
+  else cleanup_fault(-EIO);
+ }
  if(core_generation){(void)n30_rc8_switch(false);portENTER_CRITICAL(&mux);core_generation=0;portEXIT_CRITICAL(&mux);}
 }
 void finish_worker(uint32_t generation,uint64_t begin){
@@ -323,7 +341,8 @@ void finish_worker(uint32_t generation,uint64_t begin){
  if(!owner.requested&&!stop_at&&!owner.drained())stop_at=begin;
  const auto at=now();const bool timely=!stop_at||(at>=stop_at&&at-stop_at<200000);
  if(!timely&&!failed){cleanup_failed=true;failed=true;hardware.error=-ETIMEDOUT;}
- owner.finish(generation,timely&&!owned.enabled&&!capture_active&&!edge_enabled&&!map_enabled&&!current_enabled&&!timer_started&&!timer_enabled&&(!resources||gpio_get_level(Reset)==0),!inflight);
+ const bool resources_retired=(!cap_timer||current_channel)&&(!spi_bus_owned||resources);
+ owner.finish(generation,timely&&resources_retired&&!owned.enabled&&!capture_active&&!edge_enabled&&!map_enabled&&!current_enabled&&!timer_started&&!timer_enabled&&(!resources||gpio_get_level(Reset)==0),!inflight);
  if(owner.drained())stop_at=0;
  portEXIT_CRITICAL(&mux);
 }

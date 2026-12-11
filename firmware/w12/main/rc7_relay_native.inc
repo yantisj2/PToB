@@ -32,6 +32,9 @@ static w12::AdvDataRetry relay_cap_retry;
 uint64_t relay_trace_at=0;uint8_t relay_trace_remaining=60,relay_last_channel=255;
 uint32_t relay_generation=0,relay_admissions=0,relay_refused=0,relay_selected=0,relay_estimate_refused=0;
 uint8_t relay_selection_reason=0;
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+uint64_t relay_publication_retry_at=0;
+#endif
 #ifdef PTOB_N30_CARRIER_TX
 uint32_t tx_refusals[R2Status::TxRefusalCount]{};
 uint32_t tx_projection_missing=0,tx_projection_spread=0,tx_projection_masks=0,tx_projection_range20=0;
@@ -255,6 +258,30 @@ void relay_idle_publication(uint64_t now){
   if(relay_pa||relay_discovery||stopped.installed||stopped.armed||done<now||done-drain_begin>=2000000){fault=true;return;}
   if(!relay_map.retire_publication()){fault=true;return;}
   relay_start20=0;relay_data_dirty=false;relay_cap_dirty=true;relay_queue_diagnostic.busy_since=0;
+}
+bool relay_publication_capacity_refused(int result){
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+  constexpr uint64_t RetryUs=1000000;
+  if(result!=0x207)return false;
+  const auto now=micros();
+  if(now<=UINT64_MAX-RetryUs){
+    // A failed update can leave a pending TX bank. Retire the downstream
+    // publication and retry with a fresh map under the existing child lease.
+    relay_publication_retry_at=now+RetryUs;
+    note(result,R2Api::AdvData);inc(setup_retries);
+    relay_idle_publication(now);
+    return true;
+  }
+#else
+  (void)result;
+#endif
+  return false;
+}
+bool relay_rc7_data_accepted(int result,bool mark_fault=false){
+  if(relay_publication_capacity_refused(result))return false;
+  if(relay_api(result,R2Api::AdvData))return true;
+  if(mark_fault)fault=true;
+  return false;
 }
 bool relay_publication_demand(){
   const auto now=micros();if(relay_demand_live(now))return true;
@@ -969,6 +996,7 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
   // Recheck before every start/data queue; expired demand cannot publish.
   if(!relay_publication_demand())return;
 #if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+  if(micros()<relay_publication_retry_at)return;
   const bool tx_stalled=relay_tx_recovery.stalled(now20,relay_map.original20,
     relay_pa&&relay_map.path.depth==2&&relay_acquisition_current(micros()));
   if(tx_stalled&&relay_admission_locked&&relay_map.live(now20)&&
@@ -995,7 +1023,7 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
     if(!relay_map.packet(packet,now20,provision.group))return;
 #endif
     auto* mb=ble_hs_mbuf_from_flat(packet,190);if(!mb){fault=true;return;}
-    if(!relay_api(ble_gap_periodic_adv_set_data(0,mb),R2Api::AdvData)){fault=true;return;}
+    if(!relay_rc7_data_accepted(ble_gap_periodic_adv_set_data(0,mb),true))return;
     if(!relay_check_lock()||!relay_publication_demand()||!relay_map.live(now20))return;
     if(!periodic_tx::start_estimated(packet,190)){fault=true;return;}
     if(!relay_check_lock()||!relay_publication_demand())return;
@@ -1006,7 +1034,7 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
     // Advertiser0 provides SyncInfo; advertiser1 owns transient RC admission.
     static const uint8_t marker[3]={2,1,6};auto* discovery=ble_hs_mbuf_from_flat(marker,sizeof marker);
     if(!discovery){fault=true;return;}
-    if(!relay_api(ble_gap_ext_adv_set_data(0,discovery),R2Api::AdvData)||!relay_check_lock()||
+    if(!relay_rc7_data_accepted(ble_gap_ext_adv_set_data(0,discovery))||!relay_check_lock()||
        !relay_api(ble_gap_ext_adv_start(0,0,0),R2Api::AdvStart))return;
     relay_discovery=true;relay_data_dirty=!relay_map.live(now20);relay_cap_dirty=true;
     relay_publication_demand();
@@ -1040,7 +1068,7 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
     q.busy_since=0;
     auto* mb=ble_hs_mbuf_from_flat(packet,190);if(!mb){fault=true;return;}
     const auto queue_begin=micros();
-    if(!relay_api(ble_gap_periodic_adv_set_data(0,mb),R2Api::AdvData))return;
+    if(!relay_rc7_data_accepted(ble_gap_periodic_adv_set_data(0,mb)))return;
     const auto queue_end=micros();inc(q.queued);
     q.last_us=queue_end>=queue_begin?uint32_t(std::min<uint64_t>(queue_end-queue_begin,UINT32_MAX)):UINT32_MAX;
     q.max_us=std::max(q.max_us,q.last_us);

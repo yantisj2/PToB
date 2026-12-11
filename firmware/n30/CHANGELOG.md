@@ -1,5 +1,17 @@
 # N30 changelog
 
+## 0.2.96 — Memory reserve and relay recovery
+
+- Omit unused legacy ACL and public observer workers from the N30 image.
+  Keep their compatible status rows and report current internal heap, the
+  boot minimum and the largest free block.
+- Unwind partial peripheral initialization on failure. Reuse the existing
+  LoRa driver objects across successful mode changes.
+- When an estimated N30 relay receives controller capacity error `0x207`
+  on RC7 or RC9 timing advertising, retire the downstream publication and
+  retry after one second. Upstream reception and the original child lease
+  remain in force. A new publication requires current source data.
+
 ## 0.2.95 — RC1 loss journal and RC9 recovery
 
 - Record qualified RC1 loss with the refusal mask, original deadlines, route,

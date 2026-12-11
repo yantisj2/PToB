@@ -56,12 +56,16 @@ struct mcpwm_capture_timer_config_t {int group_id=0,clk_src=0;};
 struct mcpwm_capture_channel_config_t {int gpio_num=0;unsigned prescale=0;struct {unsigned pos_edge=0,neg_edge=0;}flags;};
 struct mcpwm_capture_event_callbacks_t {CapCb on_cap=nullptr;};
 inline mcpwm_cap_channel_t fake_channels[3];inline FakeGroup fake_owner;inline mcpwm_cap_timer_t fake_timer;inline unsigned fake_allocated=0;
-inline esp_err_t mcpwm_new_capture_timer(const mcpwm_capture_timer_config_t* c,mcpwm_cap_timer_handle_t* out){fake_group=c->group_id;assert(fake_group==1);fake_timer.group=&fake_owner;*out=&fake_timer;return 0;}
+inline unsigned fake_alloc_limit=3;
+inline esp_err_t mcpwm_new_capture_timer(const mcpwm_capture_timer_config_t* c,mcpwm_cap_timer_handle_t* out){fake_group=c->group_id;assert(fake_group==1&&!fake_timer.group);fake_timer.group=&fake_owner;*out=&fake_timer;return 0;}
+inline esp_err_t mcpwm_del_capture_timer(mcpwm_cap_timer_handle_t t){assert(t==&fake_timer&&!t->fsm&&!fake_allocated);t->group=nullptr;return 0;}
 inline esp_err_t mcpwm_capture_timer_get_resolution(mcpwm_cap_timer_handle_t,uint32_t* out){*out=80000000;return 0;}
 inline esp_err_t mcpwm_new_capture_channel(mcpwm_cap_timer_handle_t t,const mcpwm_capture_channel_config_t* c,mcpwm_cap_channel_handle_t* out){
- assert(c->gpio_num==-1&&c->prescale==1&&fake_allocated<3);const unsigned i=fake_allocated++;
+ assert(c->gpio_num==-1&&c->prescale==1&&fake_allocated<3);if(fake_allocated==fake_alloc_limit)return -1;
+ const unsigned i=fake_allocated++;
  assert(c->flags.pos_edge==unsigned(i<2&&PTOB_N30_FINE_PINS)&&c->flags.neg_edge==unsigned(i<2&&PTOB_N30_FINE_PINS));fake_channels[i]={int(i),t,0,nullptr,nullptr};*out=&fake_channels[i];return 0;
 }
+inline esp_err_t mcpwm_del_capture_channel(mcpwm_cap_channel_handle_t c){assert(c->cap_timer==&fake_timer&&!c->fsm&&fake_allocated);c->cap_timer=nullptr;--fake_allocated;return 0;}
 inline esp_err_t mcpwm_capture_channel_register_event_callbacks(mcpwm_cap_channel_handle_t c,const mcpwm_capture_event_callbacks_t* cb,void* context){assert(c->cap_chan_id<2&&cb->on_cap);c->cb=cb->on_cap;c->context=context;++fake_callbacks;fake_device.int_ena.val|=1u<<(27+c->cap_chan_id);return 0;}
 inline esp_err_t mcpwm_capture_timer_enable(mcpwm_cap_timer_handle_t t){t->fsm=1;fake_now+=fake_start_delay;return 0;}
 inline esp_err_t mcpwm_capture_timer_disable(mcpwm_cap_timer_handle_t t){if(!fake_disable_ok)return -1;t->fsm=0;return 0;}

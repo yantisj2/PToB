@@ -37,6 +37,11 @@ int main(){
  assert(!n30_fine_start(1,0,fake_now,1000,1)&&!n30_fine_start(0,PTOB_N30_FINE_FACTORY,fake_now,1000,1));
  assert(!n30_fine_probe(1,PTOB_N30_FINE_FACTORY,fake_now,100,16)&&fake_allocated==0);
  assert(fake_allocated==0&&!n30_fine_start(1,PTOB_N30_FINE_FACTORY,fake_now,999,1));
+ for(fake_alloc_limit=0;fake_alloc_limit<3;++fake_alloc_limit){
+  assert(!n30_fine_start(1,PTOB_N30_FINE_FACTORY,fake_now,1000,1));
+  assert(error==-4&&!timer&&!fake_allocated&&!fake_timer.group&&n30_fine_released());
+  clear_error();
+ }
  assert(n30_fine_start(1,PTOB_N30_FINE_FACTORY,fake_now,1000,1));
  assert(fake_group==1&&fake_allocated==3&&fake_callbacks==0&&!fake_channels[2].cb&&!routed&&!n30_fine_released());
  assert(!n30_fine_start(2,PTOB_N30_FINE_FACTORY,fake_now,1000,1));

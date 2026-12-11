@@ -196,21 +196,30 @@ bool on_edge(mcpwm_cap_channel_handle_t,const mcpwm_capture_event_data_t* value,
  else {inc(inactive_callbacks);if(routed||channel_enabled[0]||channel_enabled[1])contain();}
  portEXIT_CRITICAL_ISR(&mux);return false;
 }
+bool allocation_failed(){
+ bool channels_released=true;
+ for(auto& channel:channels)if(channel){
+  if(mcpwm_del_capture_channel(channel)==ESP_OK)channel=nullptr;
+  else channels_released=false;
+ }
+ if(channels_released&&timer&&mcpwm_del_capture_timer(timer)==ESP_OK)timer=nullptr;
+ return false;
+}
 bool allocate(){
  if(allocated)return true;
  // Reserve group1 exclusively; native_lora.cpp retains group0 unchanged.
  mcpwm_capture_timer_config_t cfg{};cfg.group_id=1;cfg.clk_src=MCPWM_CAPTURE_CLK_SRC_APB;
  if(mcpwm_new_capture_timer(&cfg,&timer)!=ESP_OK)return false;
- if(mcpwm_capture_timer_get_resolution(timer,&hz)!=ESP_OK||hz!=80000000||timer->group->group_id!=1)return false;
+ if(mcpwm_capture_timer_get_resolution(timer,&hz)!=ESP_OK||hz!=80000000||timer->group->group_id!=1)return allocation_failed();
  for(unsigned i=0;i<3;++i){
   mcpwm_capture_channel_config_t ch{};ch.gpio_num=-1;ch.prescale=1;ch.flags.pos_edge=i<2&&PTOB_N30_FINE_PINS;ch.flags.neg_edge=i<2&&PTOB_N30_FINE_PINS;
-  if(mcpwm_new_capture_channel(timer,&ch,&channels[i])!=ESP_OK||channels[i]->cap_chan_id!=int(i)||channels[i]->cap_timer!=timer)return false;
+  if(mcpwm_new_capture_channel(timer,&ch,&channels[i])!=ESP_OK||channels[i]->cap_chan_id!=int(i)||channels[i]->cap_timer!=timer)return allocation_failed();
   esp_rom_gpio_connect_in_signal(GPIO_MATRIX_CONST_ZERO_INPUT,mcpwm_periph_signals.groups[1].captures[i].cap_sig,false);
   if(i<2&&PTOB_N30_FINE_PINS){const mcpwm_capture_event_callbacks_t cb={.on_cap=on_edge};
-   if(mcpwm_capture_channel_register_event_callbacks(channels[i],&cb,reinterpret_cast<void*>(uintptr_t(i)))!=ESP_OK)return false;}
+   if(mcpwm_capture_channel_register_event_callbacks(channels[i],&cb,reinterpret_cast<void*>(uintptr_t(i)))!=ESP_OK)return allocation_failed();}
  }
  // No registration forCH2: its raw completion bit is polled, IRQ stays masked.
- if(timer->group->hal.dev->int_ena.val&CurrentMask)return false;
+ if(timer->group->hal.dev->int_ena.val&CurrentMask)return allocation_failed();
 #if PTOB_N30_FINE_PINS
  radio_capture_off();
 #endif
@@ -343,7 +352,7 @@ void n30_fine_stop(){
 }
 bool n30_fine_released(){
  portENTER_CRITICAL(&mux);
- const bool released=!active&&!routed&&!timer_enabled&&!timer_started&&!channel_enabled[0]&&!channel_enabled[1]&&!channel_enabled[2];
+ const bool released=(!timer||allocated)&&!active&&!routed&&!timer_enabled&&!timer_started&&!channel_enabled[0]&&!channel_enabled[1]&&!channel_enabled[2];
  portEXIT_CRITICAL(&mux);return released;
 }
 bool n30_fine_cleanup_fault(){return !n30_fine_released()&&error!=0;}

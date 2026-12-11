@@ -14,7 +14,9 @@ unsigned server_terminate_calls=0;
 std::vector<uint8_t> pa_wire;bool estimate_queued=false;uint16_t estimate_event=0;uint8_t estimate_channel=12;
 unsigned queue_advance_us=0,start_advance_us=0,stop_advance_us=0;bool queue_wrong_publication=false,queue_busy=false;
 bool queue_drop_lock=false,start_drop_lock=false;
-int pa_stop_rc=0;bool tx_stop_denied=false;
+int pa_stop_rc=0,pa_data_rc=0,pa_marker_rc=0;
+unsigned pa_data_calls=0;
+bool tx_stop_denied=false;
 namespace v12::periodic_tx {
 bool tx_installed=false;std::vector<uint8_t> prepared;uint8_t bank=0;
 uint8_t prepared_bank(){return bank;}
@@ -42,10 +44,12 @@ int ble_gap_ext_adv_configure(unsigned i,const ble_gap_ext_adv_params* p,int8_t*
  assert(i<2&&p->sid==12+i&&p->connectable==i);
  assert(p->itvl_min==160&&p->itvl_max==160); //100ms discovery,625us units
  discovery_configured|=1u<<i;if(i==1)owner_inject(2);return 0;}
-int ble_gap_ext_adv_set_data(unsigned i,os_mbuf* b){os_mbuf_free_chain(b);if(i==1){++cap_sets;owner_inject(3);if(cap_set_completed_at)fake_now=cap_set_completed_at;return cap_set_result;}return 0;}
+int ble_gap_ext_adv_set_data(unsigned i,os_mbuf* b){os_mbuf_free_chain(b);if(i==1){++cap_sets;owner_inject(3);if(cap_set_completed_at)fake_now=cap_set_completed_at;return cap_set_result;}return pa_marker_rc;}
 int ble_gap_ext_adv_start(unsigned i,int,unsigned){ext_active[i]=true;return 0;}
 int ble_gap_periodic_adv_configure(unsigned i,const ble_gap_periodic_adv_params* p){assert(i==0&&p->itvl_min==50&&p->itvl_max==50);return 0;}
 int ble_gap_periodic_adv_set_data(unsigned i,os_mbuf* b){assert(i==0&&b->bytes.size()==190);
+ ++pa_data_calls;
+ if(pa_data_rc){os_mbuf_free_chain(b);return pa_data_rc;}
  if(v12::periodic_tx::tx_installed)assert(b->bytes==v12::periodic_tx::prepared);pa_wire=b->bytes;os_mbuf_free_chain(b);
  if(pa_active){fake_now+=queue_advance_us;if(queue_drop_lock)fixture_parent_locked=false;if(queue_wrong_publication)++v12::relay_map.publication;}return 0;}
 int ble_gap_periodic_adv_start(unsigned i){assert(i==0);pa_active=true;fake_now+=start_advance_us;if(start_drop_lock)fixture_parent_locked=false;return 0;}

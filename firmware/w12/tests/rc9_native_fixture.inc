@@ -76,7 +76,7 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
  }
 #endif
  if(which=="rc7-placement-while-lora-live"||which=="rc7-hold-while-lora-live"||which=="rc7-discovery-while-lora-live"||
-    which=="rc2-ready-wait"||which=="rc2-ready-timeout"||which=="rc2-tx-stall"){
+    which=="rc2-ready-wait"||which=="rc2-ready-timeout"||which=="rc2-tx-stall"||which=="rc7-data-capacity"){
   const bool placement=which=="rc7-placement-while-lora-live";
   const bool discovery=which=="rc7-discovery-while-lora-live";
   rc7_path root{};root.source_epoch=9;root.node[0]={11,22,1,1,0,0};
@@ -102,6 +102,28 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
   const bool train_active=!placement&&!discovery;
   assert(v12::relay_slots.scanning==placement&&pa_active==train_active&&v12::relay_admissions==!discovery);
 #ifdef PTOB_N30
+  if(which=="rc7-data-capacity"){
+   const auto train=v12::relay_map.path.node[2].train;
+   const auto demand=v12::relay_demand_until();
+   const auto calls=pa_data_calls;
+   pa_data_rc=0x207;v12::relay_data_dirty=true;
+   v12::relay_poll(fake_now,false);
+   assert(pa_data_calls==calls+1&&!pa_active&&!ext_active[0]&&!v12::periodic_tx::tx_installed);
+   assert(!v12::fault&&v12::synced&&v12::sync_handle==17&&v12::last_api_rc==0x207);
+   assert(v12::relay_demand_until()==demand&&v12::relay_map.path.node[2].train==train+1);
+   const auto retry=v12::relay_publication_retry_at;
+   assert(retry==fake_now+1000000);
+   fake_now=retry-1;
+   auto fresh=origin;fresh.issued=fake_now*1000;fresh.expires=fresh.issued+1650000000;
+   const v12::G1ClockPrediction current{fake_now*20,int64_t(fresh.issued),0,0,fresh.utc_offset};
+   assert(v12::relay_map.input(root,fresh,nullptr,current,fake_now*20,1,fake_now*20,0,
+     v12::provision.identity,44,v12::provision.group));
+   pa_data_rc=0;v12::relay_poll(fake_now,false);assert(pa_data_calls==calls+1);
+   ++fake_now;v12::relay_poll(fake_now,false);
+   fake_now+=32000;v12::relay_poll(fake_now,false);
+   assert(pa_active&&ext_active[0]&&v12::periodic_tx::tx_installed&&!v12::fault);
+   return 0;
+  }
   if(which=="rc2-tx-stall"){
    const auto first_train=v12::relay_map.path.node[2].train;
    const auto demand=v12::relay_demand_until();
@@ -227,6 +249,26 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
   const auto physical_until=p.until_us;
   const auto lease=v12::rc9_server_demand_until();assert(lease==fake_now+v12::rc9::LeaseUs);
   assert(v12::rc9_server_clients(fake_now)==1&&v12::rc9_server_selected(fake_now));
+#ifdef PTOB_N30_RC9_SERVER
+  if(which=="rc9-data-capacity"||which=="rc9-marker-capacity"||which=="rc9-data-error"){
+   fake_now+=250000;radio_live();const auto calls=pa_data_calls;
+   if(which=="rc9-marker-capacity"){v12::relay_stop_pa();pa_marker_rc=0x207;}
+   else pa_data_rc=which=="rc9-data-error"?12:0x207;
+   v12::relay_poll(fake_now,false);
+   assert(pa_data_calls==calls+1);
+   if(which=="rc9-data-error"){assert(v12::fault&&v12::first_fault_site==63);return 0;}
+   assert(!v12::fault&&!pa_active&&!ext_active[0]&&!v12::rc9_server_serving(fake_now));
+   assert(v12::last_api_rc==0x207&&v12::relay_demand_until()==lease);
+   const auto retry=v12::relay_publication_retry_at;
+   assert(retry==fake_now+1000000);
+   fake_now=retry-1;radio_live();v12::relay_poll(fake_now,false);
+   assert(pa_data_calls==calls+1&&!pa_active);
+   pa_data_rc=pa_marker_rc=0;
+   ++fake_now;radio_live();v12::relay_poll(fake_now,false);
+   assert(pa_active&&ext_active[0]&&v12::rc9_server_serving(fake_now)&&!v12::fault);
+   assert(v12::relay_demand_until()==lease&&v12::rc9_sent.sampled_us==fake_now);
+  }else
+#endif
   if(which=="advertising-holdoff"){
    fixture_parent_locked=true;v12::relay_poll(fake_now,false);
    assert(pa_active&&ext_active[0]&&!ext_active[1]&&v12::rc9_server_demand_until()==lease);
