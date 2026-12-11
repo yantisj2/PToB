@@ -119,7 +119,7 @@ if(V12_R2_PROFILE)
 endif()
 
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=printf" "-Wl,--wrap=puts")
-target_compile_options(${COMPONENT_LIB} PRIVATE -fstack-usage)
+target_compile_options(${COMPONENT_LIB} PRIVATE -fstack-usage -mno-target-align)
 # Keep N30 presentation/observer and radio-wrapper code within the original
 # fixed1MiB slot. Shared timing cores and BLE capture/SDK options are unchanged.
 set_source_files_properties("ui_render.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
@@ -186,5 +186,7 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_TZ_WIRE=1)
 # Engineering symbol model: (12 + 4.25 + 8) * 2^11 / 500k = 99.328ms.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_PASSIVE_SLOW=1 R2_LORA_FIXED500_EXPERIMENT=1 R2_LORA_FIXED500_EVENT_DELAY_NS=99328000)
 
-# N30-only receiver build: preserve all shared G1 source behavior and guards.
-set_source_files_properties("${w12}/main/native_g1.cpp" PROPERTIES COMPILE_OPTIONS "-Os")
+# Keep N30 shared G1 code within the existing app slot using the same host
+# branch-layout option as the compact W12 LoRa build.
+set_source_files_properties("${w12}/main/native_g1.cpp"
+  PROPERTIES COMPILE_OPTIONS "-Os;-fno-guess-branch-probability")
