@@ -349,7 +349,8 @@ set_property(SOURCE src/main.c APPEND PROPERTY COMPILE_OPTIONS
  -fno-tree-dominator-opts -fno-thread-jumps)
 
 # Limit HT1 link-time sizing to units without exact native object/owner audits.
-if(R2_HT1_MINIMAP)
+# Fixed500 needs this sizing with or without the optional minimap.
+if(CONFIG_BOARD_HT1 AND (R2_HT1_MINIMAP OR R2_LORA_FIXED500_EXPERIMENT))
  set(ht1_fixed_objects main ui_service ui_render display lora_passive_service
   lora_hw rc_dynamic_service radio_capture ble_causal_events radio_service
   radio_audit gm7_service watchdog fault_boot fault_store time_zone_database
@@ -367,7 +368,7 @@ endif()
 
 # Keep the T096 Fixed500 RC additions within the application partition.
 # The protocol and diagnostics helpers can be sized at link time.
-if(R2_LORA_FIXED500_EXPERIMENT AND R2_IMAGE_PROFILE STREQUAL "RC" AND NOT R2_HT1
+if(R2_LORA_FIXED500_EXPERIMENT AND R2_IMAGE_PROFILE STREQUAL "RC" AND NOT CONFIG_BOARD_HT1
    AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
  zephyr_ld_options(-flto-partition=one -fdata-sections -ffunction-sections)
  set(r2_sized_diagnostics src/bounded_json.c src/diagnostic.c src/controller_diag.c
