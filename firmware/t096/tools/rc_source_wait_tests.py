@@ -23,7 +23,10 @@ assert 'if (parent_receive_packet(&packet,physical.tick,r.event,r.channel,'in s
 assert 'parent_scope_observed(&c,digest,tick);'in s
 assert t.index('if (lt_conn) {',t.index('static void lt_poll('))<t.index('if(lt_source_wait(tick,need))')<t.index('if(!rc_admission_start_allowed(lt_start_history,tick)&&!fast)return;')
 assert 'bool fast=parent_failover_start();'in t and 'if(parent_failover_waiting())return;'in t
-assert 'lt_deadline = tick + 32000000;'in t and 'lt_start_history[0]=lt_start_history[1];lt_start_history[1]=tick;'in t
+policy=app/'include/rc_admission_policy.h'
+assert '#define RC_ADMISSION_EXCHANGE_TICKS UINT64_C(32000000)'in policy.read_text()
+assert 'lt_deadline = tick + RC_ADMISSION_EXCHANGE_TICKS;'in t
+assert 'lt_start_history[0]=lt_start_history[1];lt_start_history[1]=tick;'in t
 tiny=a.deps.resolve()/'modules/crypto/tinycrypt/lib'
 units=[app/'tests/rc_source_wait_test.c',app/'src/rc_boundary.c',app/'protocol/rc_dynamic.c',app/'protocol/group_auth.c',*[tiny/'source'/n for n in('hmac.c','sha256.c','utils.c')]]
 cmd=[os.environ.get('CC')or shutil.which('clang'),'-std=c11','-Wall','-Wextra','-Werror','-Wno-default-const-init-var-unsafe','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(out),'-I'+str(app/'include'),'-I'+str(app/'protocol'),'-I'+str(tiny/'include'),*map(str,units),'-o',str(out/'test')]
