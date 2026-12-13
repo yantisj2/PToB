@@ -33,10 +33,12 @@ static struct {uint64_t expires;} current_origin;
 static unsigned local_clock;
 static struct {bool bound;uint64_t context_until;} timing;
 static uint64_t discipline_at;
-struct rc5_stamp {uint64_t ns;bool pll_tracking;};
+static struct rc_stream_sample stream_sample;
+enum {RC5_LOCKED=1};
+struct rc5_stamp {uint64_t ns;bool pll_tracking;unsigned state;};
 static bool captured,tracking;
 static bool parent_synced;
-static bool rc5_clock_capture(void *c,void *t,uint64_t tick,struct rc5_stamp *stamp){(void)c;(void)t;*stamp=(struct rc5_stamp){.ns=tick,.pll_tracking=tracking};return captured;}
+static bool rc5_clock_capture(void *c,void *t,uint64_t tick,struct rc5_stamp *stamp){(void)c;(void)t;*stamp=(struct rc5_stamp){.ns=tick,.pll_tracking=tracking,.state=RC5_LOCKED};return captured;}
 static struct {struct {uint64_t id;} node[4];} routes;
 #include "selection_under_test.h"
 _Static_assert(sizeof(node)==1&&sizeof(parent_index)==1&&sizeof(parent_admission)==1,
@@ -296,7 +298,7 @@ int main(void) {
  // Explicit relay-only diagnostics retain their fast collection and role fence.
  clear();exclude_direct=true;seen(11,false,false,-20,1000000);
  seen(22,true,false,-40,1000000);CHECK(choose(1040000)==22);
- // A known shallow path is excluded. An authenticated cold locator can be probed.
+ // A known shallow path is excluded. A pathless locator also revokes an earlier rooted hint.
  for(unsigned floor=1;floor<=3;floor++){
   clear();parent_min_hop=floor;
   bt_addr_le_t address={{0}};
@@ -310,7 +312,11 @@ int main(void) {
   candidate_seen(&address,21+floor,true,true,floor-1,-40,1000001);
   CHECK(!candidate_find(21+floor,true)->fresh);
   candidate_seen(&address,41,true,false,0,-40,1000002);
+  CHECK(!candidate_find(41,true));
+  candidate_seen(&address,41,true,false,floor,-40,1000003);
   CHECK(candidate_find(41,true)->fresh);
+  candidate_seen(&address,41,true,false,0,-40,1000004);
+  CHECK(!candidate_find(41,true)->fresh);
  }
  printf("PASS %u production field-selection assertions\n",checks);
  return 0;

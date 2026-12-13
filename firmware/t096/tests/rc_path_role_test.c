@@ -7,6 +7,8 @@
 #include "rc_dynamic.h"
 #include "rc_phase_policy.h"
 #include "rc_slots.h"
+#include "rc_stream_quality.h"
+static struct rc_stream_sample stream_sample;
 #define RC_FIELD_HOLD_TICKS UINT64_C(8000000)
 static bool transmitter=true,running,phase_admitted,start_prepared,slot_selected,holdover_expired,fit_rms_valid;
 static uint64_t self_identity=3001,local_boot=31,restart_at,discipline_at,phase_rx,phase_step_at,phase_log_at;
@@ -69,7 +71,10 @@ int main(void){
  slot_selected=false;slot_state.scanning=true;
  assert(layout_path(&terminal)&&slot_state.scanning&&routes.node[node].slot==1);
  struct rc7_path rc3=publication_path;reset();self_identity=4001;
+ stream_sample.count = RC_STREAM_WINDOW;
+ stream_sample.total = RC_STREAM_WINDOW * 100u;
  assert(layout_path(&rc3)&&make_publication_path()&&publication_path.depth==4&&local_clock.hold_ticks==12000000);
+ assert(!rc_stream_settled(&stream_sample));
  struct rc7_path rc4=publication_path;reset();self_identity=5001;
  assert(layout_path(&rc4)&&!routes.node[node].transmitter&&!make_publication_path()&&local_clock.hold_ticks==12000000);
  reset();transmitter=false;terminal=parent(1,1);

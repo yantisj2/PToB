@@ -226,6 +226,35 @@ uncertainty or acquisition gate is relaxed.
 
 ## Events and interpretation
 
+### System timing history
+
+System is USB UI page `03` in the normal GM/RC image. The top window shows
+UTC, the selected source, and its BLE relay level when known. The loss block
+shows the age, duration and last evidenced cause. A switch away from a usable
+parent can cause `PARENT ROAM`. A later switch adds `ROAM` beside the earlier
+loss. The counters group measured losses under Input, Device, and Unknown.
+A map expiry or pairing gap counts under Input. These observations describe
+where delivery stopped. They can occur with periodic BLE sync still active.
+
+The framed `events` reply appends the `timing` array. Schema 1 reports the same
+ordered values as the [HT1 timing summary](../ht1/build.md#system-timing-events).
+Kind 42 gives the new parent in `peer`, the previous factory ID as low and high
+words in `a` and `b`, and prior usable timing in `detail`.
+
+For a T096 with a reviewed, commissioned checkpoint page, the optional
+`--timing-checkpoint` passive-slow build enables append-only snapshots at
+`0xe3000–0xe4000`. The first eligible snapshot can be written after one minute.
+Further changes are coalesced to at most one attempt per 15 minutes after
+a write attempt. The work runs at base UI priority through the existing
+radio-synchronized flash driver. The separate crash journal keeps its original
+startup-only owner and address. USB `events` adds `timing_store` with the latest
+storage result and free record count. Read raw records with `diag 0280` through
+`diag 02bf`. Each 64-byte record binds a build/config generation and boot ID,
+with CRC and a final commit word. Live counters start fresh on boot. A full
+page retains its records for USB export and reviewed maintenance. Run
+`python3 firmware/t096/tools/timing_checkpoint_decode.py READOUT.bin` to decode
+saved raw chunks and identify incomplete or invalid slots.
+
 From0.15.101 the journal holds the newest29 events (1,160 bytes of records),
 previously32 events (1,280 bytes). Three40-byte records fund40 bytes of extra
 counter/baseline storage and an80-byte sticky last-attempt summary. This trades
@@ -809,13 +838,12 @@ survey is added. Journal kind32 stage19 records the new serving-GM hint; stage20
 records the direct attempt (result1 means the additional start reserve was used).
 These scheduling changes do not establish timing accuracy or failover durability.
 
-The current **0.15.97 field candidate** changes selection and management
-discovery as follows. These defaults need field validation.
+The shared T096 and HT1 RC profile uses the following search and recovery limits.
 
 | Policy | Field candidate |
 | --- | --- |
-| Automatic collection | 10 seconds host-owned scan exposure; 60 seconds elapsed ceiling |
-| Locator horizon | 65 seconds; fresh admission always required |
+| Automatic collection | 3 seconds host-owned scan exposure with a 12 second elapsed ceiling |
+| Locator horizon | 8 seconds with fresh admission required |
 | Relay admission | 180 seconds from selection, including PENDING |
 | Relay acquisition | 300 seconds from first admission, restarted once at first PA establishment |
 | Relay absolute ceiling | 600 seconds from selection |
@@ -832,13 +860,20 @@ differences. Locator reception and failed attempts do not refresh quality age.
 An authenticated path change discards proven usable-time status and discounts
 old delivery confidence; a group/enrollment change clears advisory history.
 
-RC7 management capability advertising can remain available during precision
-loss and replies PENDING until the normal source/map/clock gates allow READY.
-Periodic timing and UCS1 discovery retain their original validity gates, and an
-RC2 receiver still cannot advertise mesh admission. Discovery grants no timing
-authority. A bad packet is rejected independently of retaining the selected peer.
-Healthy selected relays remain selected. Renewals and repeated PA establishments
-cannot restart an acquisition or degraded episode. Direct-GM policy is unchanged.
+RC7 capability and UCS1 discovery require synchronized reception, an
+authenticated live context and source, and a continuous PLL fit with less
+than 250 ms of cumulative correction age. Eight one-second samples must
+average at least 90% usable time. A valid held map can still drive the display.
+Check `precision.locked` and `rc-parent.transport[9]` bit 3 for service
+eligibility. A running train (bit 4) can carry zero corrections during
+recovery. A transport counter alone cannot establish current service.
+
+Idle rooted relays remain discoverable without child demand. A pathless or
+cyclic locator invalidates a cached candidate. Admission checks the path
+again on the connection. PENDING grants no time. A changed path needs
+fresh admission and a new quality window. Local map retention, retry
+budgets and leases never extend the PLL deadline.
+
 Journal parent-change kind4 now includes collected host-owned scan milliseconds
 in its final argument. Retry reason4 records an exhausted parent episode, its
 admission stage and elapsed selection age; it is separate from individual errors.

@@ -12,6 +12,54 @@ static uint32_t gap_first,gap_last;
 static bool pps_lost;
 static uint32_t shadow_hint;
 #endif
+
+#ifdef R2_UI_SAVER_POWER
+static void saver_sample(struct r2_ui_model *m,uint64_t now,bool timing){
+ fake_now=m->sampled_ms=now;
+ m->ble_valid_until_us=(now+100)*1000;
+ m->clock.valid=m->ble_time_selected=m->precision.map_valid=timing;
+ r2_ui_publish(m);
+}
+
+static void saver_outage(void){
+#ifdef R2_HT1_SAVER_TRIAL
+ _Static_assert(R2_UI_IDLE_MS==120000&&R2_UI_SAVER_DURATION_MS==300000,"Field trial timers");
+#else
+ _Static_assert(R2_UI_IDLE_MS==600000&&R2_UI_SAVER_DURATION_MS==1800000,"Normal HT1 timers");
+#endif
+ reset();
+ struct r2_ui_model sample=model;
+ sample.profile_rc=sample.boundary_clock=true;
+ sample.clock.pps_present=false;
+ input_idle_since=1000;
+ status.screensaver=true;
+ status.page=1;
+ saver_sample(&sample,1000,true);
+ assert(status.screensaver&&!status.saver_loss_pending);
+ saver_sample(&sample,1010,false);
+ saver_sample(&sample,1258,false);
+ assert(status.screensaver&&status.saver_loss_pending);
+ saver_sample(&sample,1259,true);
+ assert(status.screensaver&&!status.saver_loss_pending&&status.page==1);
+ uint64_t deadline=1000+R2_UI_SAVER_DURATION_MS;
+ saver_sample(&sample,deadline-1,true);
+ assert(!status.screen_off);
+ saver_sample(&sample,deadline,true);
+ assert(status.screen_off&&status.screensaver);
+ saver_sample(&sample,deadline+1,false);
+ saver_sample(&sample,deadline+250,false);
+ assert(status.screen_off&&status.screensaver);
+ saver_sample(&sample,deadline+251,false);
+ assert(!status.screen_off&&!status.screensaver&&status.page==0&&input_idle_since==deadline+251);
+ status.screensaver=status.screen_off=true;
+ assert(!r2_ui_page(1)&&!status.screen_off&&!status.screensaver);
+ puts("PASS continuous 250 ms saver wake, display-off deadline without local PPS and manual wake");
+}
+#endif
+#if defined(R2_TIMING_DIAGNOSTICS) && !defined(R2_HT1)
+#include "ht1_timing_diag.h"
+void ht1_timing_diag_snapshot(struct ht1_timing_diag *out){*out=(struct ht1_timing_diag){0};}
+#endif
 static void record_filter(struct rc_shadow_record *r){
  r->map.normal=true;
 #ifdef R2_HT1
@@ -58,6 +106,9 @@ static void tick(uint64_t now){
  assert(ui_shadow_observer.published.samples==status.shadow.samples);
 }
 int main(void){
+#ifdef R2_UI_SAVER_POWER
+ saver_outage();
+#endif
 #ifdef R2_HT1
  begin();gap_first=16;gap_last=17;shadow_hint=R2_UI_HINT_KNOWN|R2_UI_HINT_BLE_VALID;
  for(uint64_t now=1000;now<=16000;now+=250)tick(now);

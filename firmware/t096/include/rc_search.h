@@ -4,7 +4,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
-#ifdef R2_HT1
+#ifdef R2_RC_PROFILE
 #define RC_SEARCH_COLLECT_US UINT64_C(3000000)
 #define RC_SEARCH_LIMIT_US UINT64_C(12000000)
 #define RC_SEARCH_LOCATOR_US UINT64_C(8000000)
@@ -13,11 +13,11 @@
 #define RC_SEARCH_LIMIT_US UINT64_C(60000000)
 #define RC_SEARCH_LOCATOR_US UINT64_C(65000000)
 #endif
-/* HT1 also searches through intermittent lock and can request an idle relay. */
-#ifdef R2_HT1
-#define RC_SEARCH_HT1_RECOVERY 1
+/* The shared RC selector searches through intermittent usable timing. */
+#ifdef R2_RC_PROFILE
+#define RC_SEARCH_MOBILE_RECOVERY 1
 #else
-#define RC_SEARCH_HT1_RECOVERY 0
+#define RC_SEARCH_MOBILE_RECOVERY 0
 #endif
 #define RC_SEARCH_MARGINAL_US UINT64_C(8000000)
 /* Listen first. A relay that supplied valid timing gets a same-parent
@@ -31,16 +31,11 @@
 /* No admission, authenticated PENDING, admitted without PA, first PA. */
 static inline bool rc_search_stage_ready(unsigned stage, uint64_t stage_at,
                                          uint64_t now, uint64_t unhealthy_us) {
-#ifdef R2_HT1
   static const uint32_t grace_us[] = {12000000, 35000000, 12000000, 8000000};
-#else
-  static const uint32_t grace_us[] = {30000000, 75000000, 25000000, 12000000};
-#endif
   if (stage >= sizeof grace_us / sizeof grace_us[0] || now < stage_at)
     return false;
   const uint32_t grace = grace_us[stage];
-  return now - stage_at >= grace &&
-         unhealthy_us >= (RC_SEARCH_HT1_RECOVERY ? grace : UINT32_C(12000000));
+  return now - stage_at >= grace && unhealthy_us >= grace;
 }
 /* Host-owner exposure, not measured RF airtime. Controller preemptions remain
  * unknown. Pauses cannot manufacture listening; every search has a wall cap. */

@@ -168,10 +168,13 @@ def usb_drive(factory, volume):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation',choices=('status','gm','rc','enter-dfu','leave-dfu'))
+    parser.add_argument('operation',choices=('status','events','gm','rc','enter-dfu','leave-dfu'))
     parser.add_argument('--build',type=Path,required=True)
     parser.add_argument('--volume',type=Path,default=Path('/Volumes/mesh-node-t'))
+    parser.add_argument('--cursor',type=int,default=0,help='Last received event sequence in this boot')
     args=parser.parse_args()
+    if not 0<=args.cursor<=0xffffffff:
+        parser.error('The event cursor must be within the unsigned 32-bit range')
     identity=read_identity(args.build)
     with Path('/tmp/ptob-lab-HT1-1.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -198,6 +201,11 @@ def main():
                 arm_dfu(console)
             else:
                 status=console.query('status')
+                if args.operation=='events':
+                    event=console.query(f'events {args.cursor:08x}')
+                    console.owner()
+                    print(json.dumps(event))
+                    return
                 if args.operation in ('gm','rc') and bool(status['profile'][0])!=(args.operation=='rc'):
                     console.owner()
                     response=console.query('profile '+args.operation)

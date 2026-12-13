@@ -45,6 +45,9 @@
 #include "radio_capture.h"
 #include "diagnostic.h"
 #include "fault_boot.h"
+#ifdef R2_TIMING_CHECKPOINT
+#include "timing_checkpoint.h"
+#endif
 #ifdef R2_RC_PROFILE
 #include "rc_unicast.h"
 #include "rc_dynamic_service.h"
@@ -54,6 +57,7 @@
 #endif
 #include "rc_shadow.h"
 #include "bounded_json.h"
+#define R2_CONSOLE_FORMAT_OWNER
 #include "console_formats.h"
 #include "rc_direct_calibration.h"
 #include "build_identity.h"
@@ -141,29 +145,38 @@ static void __attribute__((noinline)) clock_reply(const struct r2_request *r,uin
 #ifdef R2_HT1
   unsigned setup[5];r2_gnss_setup_status(setup);
   int gsv_age=t.gsv_peak_dbhz==UINT8_MAX?-1:(uint8_t)((uint8_t)(t.mono_us/1000000)-t.gsv_at_s);
-  r2_json_format(&writer,",\"gnss_setup\":[%u,%u,%u],\"gnss_receiver\":[%u,%u],\"gsv\":[%d,%u,%u]",
-    setup[0],setup[1],setup[2],setup[3],setup[4],gsv_age,t.gsv_group_sats,gsv_age<0?0u:t.gsv_peak_dbhz);
-  r2_json_format(&writer,",\"fix_dimension\":%u,\"pps_led\":%s,\"pps_hold\":%s",r2_time_gnss_dimension(),
-    r2_json_bool(r2_gnss_pps_led_active()),r2_json_bool(t.state==R2_TIME_PPS_HOLD));
+  int receiver_at=r2_json_result(&writer);
+  if(receiver_at<0||(size_t)receiver_at>=sizeof json)return;
+  int receiver=r2_console_snprintf(json+receiver_at,sizeof json-(size_t)receiver_at,clock_receiver,
+    ",\"gnss_setup\":[%u,%u,%u],\"gnss_receiver\":[%u,%u],\"gsv\":[%d,%u,%u],"
+    "\"fix_dimension\":%u,\"pps_led\":%s,\"pps_hold\":%s,\"pps_led_hw\":%s",
+    setup[0],setup[1],setup[2],setup[3],setup[4],gsv_age,t.gsv_group_sats,gsv_age<0?0u:t.gsv_peak_dbhz,
+    r2_time_gnss_dimension(),
+    r2_json_bool(r2_capture_pps_led_active()),r2_json_bool(t.state==R2_TIME_PPS_HOLD),
+    r2_json_bool(r2_capture_pps_led_available()));
+  if(receiver<0||(size_t)receiver>=sizeof json-(size_t)receiver_at)return;
+  writer.used+=(size_t)receiver;
 #endif
-  r2_json_format(&writer,
-    ",\"source_pps\":[%llu,%llu,%llu,%llu,%llu,%d,%u,%s],\"rmc\":[%u,%u],\"aid\":[%u,%u,%u,%u,%d,%s,%llu],"
+  int source_at=r2_json_result(&writer);
+  if(source_at<0||(size_t)source_at>=sizeof json||reply_sequence==UINT32_MAX)return;
+  int source_size=r2_console_snprintf(json+source_at,sizeof json-(size_t)source_at,clock_source,
+    ",\"source_pps\":[%llu,%llu,%llu,%llu,%llu,%d,%u,%s],\"rmc\":[%u,%u],\"aid\":[%u,%u,%u,%u,%d,%s,%llu],",
+    (unsigned long long)source_pps.tick,(unsigned long long)source_pps.epoch,(unsigned long long)source_pps.ns,(unsigned long long)source_pps.generation,(unsigned long long)source_pps.map_from,source_pps.phase_ns,source_pps.observations, r2_json_bool(source_pps.valid),t.rmc_status,t.rmc_mode,aid.attempts,aid.completed,aid.aborted,aid.ack,aid.result, r2_json_bool(aid.busy),(unsigned long long)aid.utc_ms);
+  if(source_size<0||(size_t)source_size>=sizeof json-(size_t)source_at)return;
+  writer.used+=(size_t)source_size;
 #ifdef R2_DC_PROFILE
-    "\"dc_gnss_bridge\":[%u,%u,%u,%u,%u],"
+  r2_json_format(&writer,"\"dc_gnss_bridge\":[%u,%u,%u,%u,%u],",
+    gnss_bridge[0],gnss_bridge[1],gnss_bridge[2],gnss_bridge[3],gnss_bridge[4]);
 #endif
-    "\"precision\":\"UNKNOWN\",\"timescale\":\"POSIX_UTC_ESTIMATE\",\"uncertainty_us\":null}",
-    (unsigned long long)source_pps.tick,(unsigned long long)source_pps.epoch,(unsigned long long)source_pps.ns,(unsigned long long)source_pps.generation,(unsigned long long)source_pps.map_from,source_pps.phase_ns,source_pps.observations, r2_json_bool(source_pps.valid),t.rmc_status,t.rmc_mode,aid.attempts,aid.completed,aid.aborted,aid.ack,aid.result, r2_json_bool(aid.busy),(unsigned long long)aid.utc_ms
-#ifdef R2_DC_PROFILE
-    ,gnss_bridge[0],gnss_bridge[1],gnss_bridge[2],gnss_bridge[3],gnss_bridge[4]
-#endif
-    );int n=r2_json_result(&writer);
+  r2_json_text(&writer,"\"precision\":\"UNKNOWN\",\"timescale\":\"POSIX_UTC_ESTIMATE\",\"uncertainty_us\":null}");
+  int n=r2_json_result(&writer);
   if(n<0||(size_t)n>=sizeof(json)||reply_sequence==UINT32_MAX)return;
 #ifdef R2_TZ_AUTO
   struct r2_position position;r2_time_position_snapshot(&position);
   uint64_t now=(uint64_t)r2_time_now_us();
   uint64_t age=position.valid&&position.received_us>=0&&now>=(uint64_t)position.received_us?
     now-(uint64_t)position.received_us:UINT64_MAX;
-  int extra=snprintf(json+n-1,sizeof(json)-(size_t)n+1,
+  int extra=r2_console_snprintf(json+n-1,sizeof(json)-(size_t)n+1,position_reply,
     ",\"position\":{\"lat_e7\":%ld,\"lon_e7\":%ld,\"age_us\":%llu,\"valid\":%s}}",
     (long)position.latitude_e7,(long)position.longitude_e7,(unsigned long long)age,
  r2_json_bool(age<=R2_TZ_POSITION_US));
@@ -292,6 +305,7 @@ static void __attribute__((noinline)) shadow_reply(const struct r2_request *r,ui
 }
 #endif
 
+/* Keep the large USB command dispatcher within the existing app partition. */
 #if defined(R2_RC_PROFILE) && defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("no-guess-branch-probability")))
 #endif
@@ -342,10 +356,11 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     r2_service_test_transport_status(transport);r2_uc_stats(uc);r2_service_test_acquisition_status(acq);r2_service_test_gm_admission_status(gm);r2_service_test_connection_status(connection);
     uint32_t domains[3]={(unsigned)nrf_clock_lf_src_get(NRF_CLOCK),
      (unsigned)nrf_clock_lf_is_running(NRF_CLOCK),(unsigned)nrf_clock_hf_is_running(NRF_CLOCK,NRF_CLOCK_HFCLK_HIGH_ACCURACY)};
-    struct r2_json writer;r2_json_init(&writer,json,sizeof json);
-    r2_json_format(&writer,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"rc_parent\":\"%016llx\",\"boot_relay_only\":%s,\"profile_rc\":%s,\"pending\":%s,\"transport\":",
+    int prefix=r2_console_snprintf(json,sizeof json,rc_parent_reply,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"rc_parent\":\"%016llx\",\"boot_relay_only\":%s,\"profile_rc\":%s,\"pending\":%s,\"transport\":",
      R2_SOURCE_SHA,(unsigned long long)identity.boot,result,(unsigned long long)parent,
  r2_json_bool(relay_only), r2_json_bool(profile[0]), r2_json_bool(profile[1]));
+    if(prefix<0||(size_t)prefix>=sizeof json)return;
+    struct r2_json writer={.out=json,.capacity=sizeof json,.used=(size_t)prefix};
     r2_json_u32_array(&writer,transport,13);
     r2_json_text(&writer,",\"clock_domains\":");r2_json_u32_array(&writer,domains,3);
     r2_json_text(&writer,",\"unicast\":");r2_json_u32_array(&writer,uc,8);
@@ -442,7 +457,7 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
       int added=snprintf(json+n,sizeof json-(size_t)n,"%s%u",i?",":"",gm[i]);
       if(added<0){n=-1;break;}n+=added;
     }
-    if(n>=0&&(size_t)n<sizeof json){int added=snprintf(json+n,sizeof json-(size_t)n,
+    if(n>=0&&(size_t)n<sizeof json){int added=r2_console_snprintf(json+n,sizeof json-(size_t)n,group_radio,
       "],\"gm_radio\":[%u,%u,%u,%u,%u,%u],\"gnss_diagnostic_sequence\":%u}",pa[0],pa[1],pa[2],pa[3],pa[4],pa[5],reference_sequence);if(added<0)n=-1;else n+=added;}
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
     n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
@@ -489,6 +504,12 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     if(r->trace_page>=R2_RADIO_RX_CHANNEL_PAGE_BASE&&
        r->trace_page<R2_RADIO_RX_CHANNEL_PAGE_BASE+R2_RADIO_RX_CHANNEL_PAGES)
       rc=r2_radio_capture_channel_read(r->trace_page-R2_RADIO_RX_CHANNEL_PAGE_BASE,bytes);
+    else
+#endif
+#ifdef R2_TIMING_CHECKPOINT
+    if(r->trace_page>=R2_TIMING_CHECKPOINT_CHUNK&&
+       r->trace_page<R2_TIMING_CHECKPOINT_CHUNK+R2_TIMING_CHECKPOINT_SLOTS)
+      rc=r2_timing_checkpoint_read(r->trace_page-R2_TIMING_CHECKPOINT_CHUNK,bytes);
     else
 #endif
 #ifdef R2_FAULT_DURABLE
@@ -754,6 +775,9 @@ int main(void)
   (void)r2_factory_parse(identity.silicon,&lora_factory);
 #endif
   event(11,r2_diag_init(&identity));
+#ifdef R2_TIMING_CHECKPOINT
+  if(!identity.result&&!R2_SOURCE_DIRTY)r2_timing_checkpoint_init(identity.boot);
+#endif
 #ifdef R2_LORA
   /* Diagnostic scan scratch becomes the LoRa fault observer only after the
    * startup scan completes; the two owners must never overlap. */

@@ -36,8 +36,13 @@ sources=[source,Path(__file__).resolve(),app/'include/rc_stream_quality.h',
 commands=[]
 passed=False
 try:
-    for name, extra in [('rc_startup_selection', []), ('rc_stream_quality', []), ('rc_mobile_selection', ['-DR2_HT1=1'])]:
-        command=[*flags,*extra,str(app/'tests'/(name+'_test.c')),str(app/'src/watchdog_policy.c'),'-o',str(out/name)]
+    for name, fixture, extra in [
+        ('rc_startup_selection', 'rc_startup_selection', ['-DR2_RC_PROFILE=1']),
+        ('rc_stream_quality', 'rc_stream_quality', []),
+        ('rc_mobile_selection', 'rc_mobile_selection', ['-DR2_RC_PROFILE=1']),
+        ('ht1_mobile_selection', 'rc_mobile_selection', ['-DR2_RC_PROFILE=1', '-DR2_HT1=1']),
+    ]:
+        command=[*flags,*extra,str(app/'tests'/(fixture+'_test.c')),str(app/'src/watchdog_policy.c'),'-o',str(out/name)]
         commands.append(command)
         subprocess.run(command,check=True,timeout=30)
         subprocess.run([str(out/name)],check=True,timeout=10)

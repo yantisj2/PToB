@@ -19,7 +19,7 @@ if a.legacy_withdraw:
     begin=body.index('static bool advertising_withdraw(');brace=body.index('{',begin);end=brace+1;depth=1
     while depth:depth+=(body[end]=='{')-(body[end]=='}');end+=1
     body=body[:begin]+'''static bool advertising_withdraw(uint64_t tick){
- if(!running||precision_synced(tick))return true;
+ if(!running||precision_synced())return true;
  if(!stop())return false;sent_count=0;phase_admitted=start_prepared=awaiting_first_tx=false;
  lt_acquiring=false;restart_at=0;++train;return true;
 }'''+body[end:]

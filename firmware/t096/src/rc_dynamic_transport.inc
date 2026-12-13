@@ -36,6 +36,9 @@ static unsigned lt_cap_retries;
 static bool lt_paused, lt_acquiring, lt_advertising, lt_dead, lt_cold_relay_connecting,
     lt_server, lt_server_pending, lt_reply_ready, gm_write_busy;
 static bool lt_renew_connecting;
+#ifdef R2_TIMING_DIAGNOSTICS
+static bool lt_diagnostic_renewal;
+#endif
 static struct rc5_demand lt_demand;
 static struct bt_le_ext_adv *lt_adv;
 static struct bt_conn *lt_conn;
@@ -105,6 +108,17 @@ static uint64_t lt_now(void) {
 static bool lt_live(uint64_t tick) {
   return transmitter || rc5_demand_live(&lt_demand, tick / 16) || parent_known;
 }
+#ifdef R2_TIMING_DIAGNOSTICS
+static void ht1_permission_observe(uint64_t tick) {
+  static bool previously_expired;
+  const bool expired=parent_known&&parent_relay&&timing.bound&&tick>=timing.context_until;
+  if(expired&&!previously_expired)
+    r2_timing_event(R2_TIMING_HT1_PERMISSION_EXPIRED,0,routes.node[parent_index].id,0,0,0);
+  previously_expired=expired;
+}
+#else
+#define ht1_permission_observe(tick) ((void)(tick))
+#endif
 static void lt_retry_after(uint64_t tick,int result,unsigned reason) {
   unsigned attempt=lt_attempts;
   bool batch=attempt>=3;
@@ -181,6 +195,13 @@ static void lt_record(unsigned event, int result, unsigned phase) {
 }
 static void lt_disconnect(unsigned reason) {
   if (lt_conn && lt_phase != LT_CLOSE) {
+#ifdef R2_TIMING_DIAGNOSTICS
+    /* Reason 6 is the original client deadline, including a late CONNECTED.
+     * A cancelled or already completed attempt does not count as a timer. */
+    if(reason==6&&!lt_server)
+      r2_timing_event(R2_TIMING_HT1_CONTROL_TIMEOUT,-ETIMEDOUT,
+                      parent_known?routes.node[parent_index].id:0,lt_diagnostic_renewal,lt_phase,0);
+#endif
     struct bt_conn_info info;
     bool known=!bt_conn_get_info(lt_conn,&info);
     if(!known||((info.state==BT_CONN_STATE_CONNECTED||info.state==BT_CONN_STATE_DISCONNECTING)&&
@@ -254,7 +275,7 @@ static struct rc7_control capability(void) {
 #endif
   if (make_publication_path()) {
     c.path = publication_path;
-    c.publishing = downstream_ready(lt_now());
+    c.publishing = downstream_ready();
   }
   return c;
 }
@@ -742,7 +763,7 @@ static void lt_apply_connected(struct bt_conn *conn, uint8_t error) {
     lt_advertising = false;
     /* A leaf can receive an RC2 stream, but cannot recruit another relay hop.
      * An accepted connection may race withdrawal of its old advertisement. */
-    if (!routes.node[node].transmitter) {
+    if (!routes.node[node].transmitter || !precision_synced()) {
       lt_disconnect(9);
       return;
     }
@@ -800,7 +821,7 @@ static void lt_apply_read(const struct rc7_control *c) {
       c->sender == routes.node[parent_index].id) {
     /* The path can change after discovery. A loop or an exhausted RC depth
      * is a refused candidate, not a fatal codec/controller failure. */
-    if ((c->path.depth && c->path.depth<parent_min_hop) ||
+    if (c->path.depth < parent_min_hop ||
         !parent_path_usable(&c->path)) {
       r2_timing_event(R2_TIMING_RC_ADMISSION,-ERANGE,c->sender,1,c->path.depth,parent_min_hop);
       lt_refuse_parent(c->sender,tick);
@@ -844,7 +865,7 @@ static void lt_apply_read(const struct rc7_control *c) {
         (((tick - lt_request_at) * 125 / 2) * 1000000000 + 999699999) /
         999700000;
     bool bound = false;
-    if (c->ready && parent_path_usable(&c->path) && !rc7_path_empty(&c->path) &&
+    if (c->ready && parent_path_usable(&c->path) &&
         c->root_hi_ns <= UINT64_MAX - age_ns) {
       struct rc5_admission a = {
           .parent_boot = c->sender_boot,
@@ -1126,7 +1147,7 @@ static void lt_advertise(uint64_t tick) {
   struct r2_tz tz=r2_tz_current(&coarse_tz,mono_us());
   if(tz.id!=advertised_tz.id || tz.offset_min!=advertised_tz.offset_min)slot_hint_update();
 #endif
-  if(!routes.node[node].transmitter){
+  if(!routes.node[node].transmitter || !precision_synced()){
     if(lt_advertising){
       int rc=bt_le_ext_adv_stop(lt_adv);
       check(!rc||rc==-EALREADY,"unsynced RQ7 advertising stop");
@@ -1157,15 +1178,14 @@ static void lt_advertise(uint64_t tick) {
 }
 static bool lt_source_wait(uint64_t tick,bool need) {
   if(!need||!parent_source_wait(tick))return false;
-  /* Preserve ordinary management advertising while awaiting source recovery. */
+  /* Reconcile the advertiser before returning from a source wait. */
   lt_advertise(tick);
   return true;
 }
 static void lt_poll(uint64_t tick, bool window) {
   lt_drain();
-  /* This early call can only withdraw a leaf advertisement. Management
-   * discovery starts below, after ACL/upstream ownership has been handled. */
-  if(!routes.node[node].transmitter)lt_advertise(tick);
+  /* Withdraw even when an ACL or upstream retry returns early below. */
+  if (lt_advertising) lt_advertise(tick);
 #if defined(R2_RC_DYNAMIC_FIXTURE)
   static uint64_t report_at;
   uint64_t report_now = mono_us();
@@ -1191,11 +1211,15 @@ static void lt_poll(uint64_t tick, bool window) {
       return;
     }
     if (lt_server) {
+      if (lt_reply_ready && lt_reply.ready && !downstream_ready()) {
+        lt_disconnect(9);
+        return;
+      }
       if (lt_server_pending) {
         struct rc7_control *r = &lt_request;
         bool have_path = make_publication_path();
         bool same_path = have_path && rc7_path_same(&publication_path, &r->path);
-        bool ready = downstream_ready(tick);
+        bool ready = downstream_ready();
         if (!ready && running && same_path &&
             rc_admission_reply_wait(tick, lt_request_at, lt_deadline))
           return;
@@ -1234,7 +1258,8 @@ static void lt_poll(uint64_t tick, bool window) {
         struct rc5_stamp held;
         if (!rc7_path_empty(&lt_reply.path) && !slot_state.scanning &&
             !slot_move_pending && ready &&
-            rc5_clock_capture(&local_clock, &timing, tick, &held)) {
+            rc5_clock_capture(&local_clock, &timing, tick, &held) &&
+            held.state == RC5_LOCKED && held.pll_tracking) {
           uint64_t spread = 1000000 + (uint64_t)held.age_us * 300 / 1000;
           if (held.ns <= UINT64_MAX - spread &&
               current_origin.expires > held.ns + spread) {
@@ -1329,7 +1354,7 @@ static void lt_poll(uint64_t tick, bool window) {
   if (!need)
     lt_attempt_ready = 0;
   if(lt_source_wait(tick,need)){
-    /* Keep ordinary management discovery alive. Do not cancel an in-flight
+    /* Do not cancel an in-flight
      * transaction, reset retry/batch/start jitter or consume a rolling start. */
     return;
   }
@@ -1386,6 +1411,9 @@ static void lt_poll(uint64_t tick, bool window) {
                     !holdover_expired &&
                     rc5_clock_capture(&local_clock, &timing, tick, &held) &&
                     held.ns < current_origin.expires;
+#ifdef R2_TIMING_DIAGNOSTICS
+    lt_diagnostic_renewal=timing.bound&&tick<timing.context_until;
+#endif
     /* The default initiator scans continuously. In the pinned split LL that
      * permits a preempted scan to resume and queue central-offset work again
      * before its earlier deferred work has run (observed controller assert).

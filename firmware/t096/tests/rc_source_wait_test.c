@@ -91,7 +91,7 @@ static void reply(bool ready,const struct rc7_path *next,uint64_t tick){
  lt_request=(struct rc7_control){.type=RC7_REQUEST,.sender=self_identity,.sender_boot=local_boot,
   .target=22,.target_boot=23,.challenge=24,.nonce=25,.sequence=26};
  struct rc7_control c={.type=RC7_RESPONSE,.sender=22,.sender_boot=23,
-  .target=self_identity,.target_boot=local_boot,.challenge=24,.nonce=25,.sequence=26};
+  .target=self_identity,.target_boot=local_boot,.challenge=24,.nonce=25,.sequence=26,.path=upstream_path};
  if(ready){c.ready=true;c.path=*next;c.publication_floor=1;c.root_lo_ns=999900000;
   c.root_hi_ns=1000100000;c.source_expires_ns=2500000000;}
  lt_apply_read(&c);
@@ -157,6 +157,8 @@ static void matcher_cases(void){
  /* Public matcher arithmetic, pending ring wrap, future RX and badchannel
   * all execute the same production wrapper, not a mirrored count0 test. */
  timing.head=UINT32_MAX;assert(wire_receive(packet(5),&upstream_path,now+700,16,false));assert(!timing.head&&parent_count0_at==now+700);
+ (void)parent_receive_packet(&nonzero,now+800,15,2,now+900);
+ assert(parent_count0_at==now+700); /* Replayed nonzero cannot undo withdrawal. */
  struct rc7_packet p=packet(6);(void)parent_receive_packet(&p,now+1000,17,37,now+1100);assert(parent_count0_at==now+700);
  (void)parent_receive_packet(&p,now+2000,17,2,now+1000);assert(parent_count0_at==now+700);
  assert(!parent_source_wait(now+700+T(500000)));

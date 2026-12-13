@@ -113,7 +113,7 @@ static bool reset_asserted(void) {
 #endif
 static atomic_t running, dma_inflight, result, fault, latched, phase,
     cutoff_expired, stop_serial, launch_aborted;
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
 static atomic_t rx_done_armed;
 #endif
 static struct r2_lora_hw_diag counters;
@@ -259,7 +259,7 @@ static void dio_irq(const struct device *dev, struct gpio_callback *cb,
   /* A compare at the same time as DIO1 can already have reset the chip. */
   if (reset_asserted()) return;
 #endif
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
   /* The second edge reuses CC4. The header snapshot remains in edge. */
   if (atomic_get(&rx_done_armed)) return;
 #endif
@@ -787,7 +787,7 @@ static int arm_edge(uint32_t gen, uint8_t new_phase) {
   else {
     generation = gen;
     atomic_clear(&latched);
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
     atomic_clear(&rx_done_armed);
 #endif
     if (new_phase == 4)
@@ -1163,7 +1163,7 @@ static bool physical_edge(struct r2_lora_hw_edge *out,bool receive) {
 }
 bool r2_lora_hw_tx_edge(struct r2_lora_hw_edge *out){return physical_edge(out,false);}
 bool r2_lora_hw_rx_edge(struct r2_lora_hw_edge *out){return physical_edge(out,true);}
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
 /* Rearm while DIO1 is still high, then clear only HeaderValid. If RxDone
  * races this command, DIO1 can stay high and the second edge is absent. */
 static int observe_rx_done(void) {
@@ -1197,7 +1197,7 @@ int r2_lora_hw_take(struct r2_lora_hw_event *out) {
   if (!rc && !status_ok(dma_rx[1]))
     rc = -EIO;
   uint8_t state = (uint8_t)atomic_get(&phase);
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
   bool observing_done = atomic_get(&rx_done_armed) != 0;
 #else
   const bool observing_done = false;
@@ -1235,7 +1235,7 @@ int r2_lora_hw_take(struct r2_lora_hw_event *out) {
           DIAGNOSTIC_CUTOFF_US
 #endif
           *R2_CAPTURE_HZ/1000000u) {
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
         rc = observing_done ? 0 : observe_rx_done();
 #endif
         if (!rc) return 0;
@@ -1256,7 +1256,7 @@ int r2_lora_hw_take(struct r2_lora_hw_event *out) {
                 flags==0x12
 #endif
                 )) {
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
       struct r2_capture done;
       if (observing_done && r2_capture_lora(&done) && done.epoch == edge.epoch &&
           done.tick > edge.tick && done.tick - edge.tick < R2_CAPTURE_HZ)

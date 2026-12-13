@@ -1,14 +1,20 @@
 /* MIT. Copyright (c) 2026 Jonathan Yantis. Actual precision and discovery gates. */
 #include <assert.h>
-#include <errno.h>
+#include <string.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include "rc_stream_quality.h"
+#include <errno.h>
 #include <stdio.h>
 #include "rc_unicast.h"
 #include "rc_admission_policy.h"
 #include "rc_phase_policy.h"
 #include "rc_transport_hold.h"
 #include "timing_events.h"
+static uint64_t parent_count0_at;
+static struct rc_stream_sample stream_sample = {
+ .count=RC_STREAM_WINDOW,.total=RC_STREAM_WINDOW*90u
+};
 #define RC_FIELD_HOLD_TICKS UINT64_C(8000000)
 #define UC1_CLIENTS 2
 #define BT_LE_EXT_ADV_START_DEFAULT 0
@@ -22,7 +28,7 @@ static struct rc5_origin current_origin;
 static struct {struct {bool transmitter;} node[1];} routes;
 static unsigned node;
 bool rc5_clock_capture(const struct rc5_clock *c,const struct rc5_state *s,uint64_t t,struct rc5_stamp *st){
- (void)c;(void)s;(void)t;*st=(struct rc5_stamp){.ns=100,.pll_tracking=tracking};return capture_ok;
+ (void)c;(void)s;(void)t;*st=(struct rc5_stamp){.ns=100,.state=RC5_LOCKED,.pll_tracking=tracking};return capture_ok;
 }
 struct bt_conn {unsigned refs;};
 static struct bt_conn *bt_conn_ref(struct bt_conn *c){++c->refs;return c;}
@@ -69,10 +75,10 @@ static void good(void){local_clock.hold_ticks=RC_FIELD_HOLD_TICKS;routes.node[0]
 static void transport_hold_cases(void){
  const uint64_t first_tick=fake_tick;
  phase_admitted=true;sent_count=2;published.count=2;
- assert(downstream_ready(fake_tick));
+ assert(downstream_ready());
  parent_synced=false;
  assert(advertising_withdraw(fake_tick)&&running&&train==1);
- assert(!sent_count&&!published.count&&count0_published==1&&!downstream_ready(fake_tick));
+ assert(!sent_count&&!published.count&&count0_published==1&&!downstream_ready());
  assert(usable_tx_from==fake_tick);
  const uint64_t deadline=first_tick+RC_TRANSPORT_HOLD_TICKS;
  assert(downstream_hold.deadline==deadline);
@@ -87,9 +93,9 @@ static void transport_hold_cases(void){
   parent_synced=false;fake_tick+=16000;
   assert(publication_demand_poll(fake_tick)&&advertising_withdraw(fake_tick));
   // This is the actual worker's start eligibility, including its !running.
-  if(!running&&precision_synced(fake_tick))start(fake_tick);
+  if(!running&&precision_synced())start(fake_tick);
   assert(running&&train==1&&periodic_starts==old_starts&&periodic_stops==old_stops);
-  assert(downstream_hold.deadline==deadline&&!downstream_ready(fake_tick));
+  assert(downstream_hold.deadline==deadline&&!downstream_ready());
   assert(lt_demand.deadline==original_demand.deadline&&lt_demand.highwater==original_demand.highwater);
  }
  for(unsigned i=21;i<30;i++){
@@ -116,7 +122,7 @@ static void transport_hold_cases(void){
  good();assert(start(fake_tick));timing.reference.valid=false;
  assert(advertising_withdraw(fake_tick)&&!running&&train==4);
  good();assert(start(fake_tick));current_origin.expires=100;published.count=2;sent_count=2;
- assert(advertising_withdraw(fake_tick)&&running&&!published.count&&!downstream_ready(fake_tick));
+ assert(advertising_withdraw(fake_tick)&&running&&!published.count&&!downstream_ready());
  stop_error=-EIO;assert(!stop()&&running&&fault==-EIO);
  stop_error=0;fault=0;assert(stop()&&!running&&!downstream_hold.armed);
  good();assert(start(fake_tick));++timing.root_epoch;
@@ -137,15 +143,15 @@ static void transport_hold_cases(void){
  assert(!rc_transport_hold_update(&h,original,true,true,original-1));
  assert(stop());running=false;train=2;periodic_starts=1;periodic_stops=1;count0_published=0;
 }
-static void refused(void){assert(!precision_synced(fake_tick));lt_advertise(fake_tick);assert(lt_advertising);unsigned n=starts;assert(!r2_uc_poll(&(struct r2_uc_clock){0},false)&&!u.advertising&&starts==n);}
+static void refused(void){assert(!precision_synced());lt_advertise(fake_tick);assert(!lt_advertising);unsigned n=starts;assert(!r2_uc_poll(&(struct r2_uc_clock){0},false)&&!u.advertising&&starts==n);}
 int main(void){
  running=false;start_prepared=true;assert(stop()&&!start_prepared);
  (void)publish; // Remains referenced when running the old-withdraw negative.
- u.enabled=true;u.adv=(void*)2;good();assert(precision_synced(fake_tick));
+ u.enabled=true;u.adv=(void*)2;good();assert(precision_synced());
  /* RX can complete after the loop's capture: a stale caller tick must not
   * withdraw good timing, and an actually expired fresh capture must refuse. */
- discipline_at=150;assert(precision_synced(100));
- fake_tick=discipline_at+RC_FIELD_HOLD_TICKS;assert(!precision_synced(100));good();
+ discipline_at=150;assert(precision_synced());
+ fake_tick=discipline_at+RC_FIELD_HOLD_TICKS;assert(!precision_synced());good();
  parent_synced=false;assert(!start(fake_tick)&&!running&&!periodic_starts&&!starts);
  good();timing.context_until=fake_tick;
  assert(!start(fake_tick-1)&&!running&&!periodic_starts&&!starts);
@@ -155,15 +161,18 @@ int main(void){
  /* No downstream demand/publication is required to discover a synced relay. */
  lt_advertise(fake_tick);assert(lt_advertising&&starts==1&&hints==1);
  assert(!r2_uc_poll(&(struct r2_uc_clock){0},true)&&u.advertising&&starts==2);
- parent_synced=false;refused();assert(stops==1);refused();assert(stops==1);
+ parent_count0_at=1;refused();parent_count0_at=UINT64_MAX;refused();parent_count0_at=0;
+ --stream_sample.total;refused();assert(stops==2);refused();assert(stops==2);
+ ++stream_sample.total;--stream_sample.count;refused();++stream_sample.count;
+ parent_synced=false;refused();
  good();parent_known=false;refused();good();fit.valid=false;refused();good();capture_ok=false;refused();
  good();tracking=false;refused();good();holdover_expired=true;refused();good();discipline_at=0;refused();
  good();timing.context_until=fake_tick;refused();good();timing.bound=false;refused();
  good();fake_tick=99;refused();good();fake_tick=discipline_at+RC_FIELD_HOLD_TICKS;refused();
  good();current_origin.expires=100;refused();
- good();lt_advertise(fake_tick);assert(lt_advertising&&starts==2);
+ good();lt_advertise(fake_tick);assert(lt_advertising&&starts==3);
  struct bt_conn client={.refs=1};u.clients[0].conn=&client;u.clients[0].session.control_seq=1;
- assert(!r2_uc_poll(&(struct r2_uc_clock){0},true)&&u.advertising&&starts==3);
+ assert(!r2_uc_poll(&(struct r2_uc_clock){0},true)&&u.advertising&&starts==4);
  /* Withdrawing discovery preserves an existing authenticated client's state. */
  assert(!r2_uc_poll(&(struct r2_uc_clock){0},false)&&client.refs==1&&!u.advertising);
  assert(!r2_uc_poll(&(struct r2_uc_clock){0},true)&&u.advertising);
@@ -184,9 +193,9 @@ int main(void){
  good();routes.node[0].transmitter=true;lt_advertising=false;lt_paused=false;
  lt_advertise(fake_tick);assert(lt_advertising);
  routes.node[0].transmitter=false;lt_advertise(fake_tick);
- assert(!lt_advertising&&precision_synced(fake_tick));
+ assert(!lt_advertising&&precision_synced());
  unsigned before=starts;lt_advertise(fake_tick);assert(starts==before);
  routes.node[0].transmitter=true;lt_advertise(fake_tick);assert(lt_advertising);
  assert(rc_admission_drain_us(false,3200)==5000000&&rc_admission_drain_us(true,100)==6000000&&rc_admission_drain_us(true,3200)==37000000);
- puts("PASS production RC/UCS discovery: management discovery during timing loss, all output precision gates, withdrawal/recovery, idle-relay discovery, existing client preservation and failed stop");
+ puts("PASS production RC/UCS discovery: withdrawal during timing loss, all output precision gates, withdrawal/recovery, idle-relay discovery, existing client preservation and failed stop");
 }

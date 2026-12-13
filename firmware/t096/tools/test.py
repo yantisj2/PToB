@@ -135,6 +135,10 @@ with (nullcontext(str(args.out.resolve())) if args.out else tempfile.TemporaryDi
     (out/'build_identity.h').write_text('#define R2_VERSION "0.1.0"\n#define R2_SOURCE_SHA "'+'f'*64+'"\n#define R2_CHILD_COMMIT "'+'f'*40+'"\n#define R2_SOURCE_DIRTY 0\n')
     subprocess.run([*flags,'-I'+str(out),str(APP/'tests/timing_events_test.c'),str(APP/'src/core.c'),'-o',str(out/'timing_events')],check=True,timeout=30)
     subprocess.run([str(out/'timing_events')],check=True,timeout=30)
+    subprocess.run([*flags,'-DR2_TIMING_DIAGNOSTICS=1','-I'+str(out),str(APP/'tests/timing_events_test.c'),str(APP/'src/core.c'),'-o',str(out/'ht1_timing_events')],check=True,timeout=30)
+    subprocess.run([str(out/'ht1_timing_events')],check=True,timeout=30)
+    subprocess.run([*flags,str(APP/'tests/ht1_timing_store_test.c'),str(APP/'src/ht1_timing_store.c'),str(APP/'src/core.c'),'-o',str(out/'ht1_timing_store')],check=True,timeout=30)
+    subprocess.run([str(out/'ht1_timing_store')],check=True,timeout=30)
     subprocess.run([*flags,'-std=gnu11',str(APP/'tests/initiator_diag_test.c'),'-o',str(out/'initiator_diag')],check=True,timeout=30)
     subprocess.run([str(out/'initiator_diag')],check=True,timeout=30)
     # Only the native RC7 application is a supported public configuration.

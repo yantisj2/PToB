@@ -79,6 +79,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', choices=['t096', 'ht1'], default='t096')
     parser.add_argument('--ht1-minimap', type=Path, help='Offline HT1 map asset')
+    parser.add_argument('--ht1-saver-trial', action='store_true', help='Use shortened HT1 screensaver timers')
+    parser.add_argument('--timing-checkpoint', action='store_true', help='Enable the commissioned T096 diagnostic flash page')
     parser.add_argument('--deps', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--enrollment', type=Path)
@@ -107,6 +109,10 @@ def main():
     parser.add_argument('--tz-offset-min', type=int, help='Manual effective minutes east of UTC')
     args = parser.parse_args()
     ht1 = args.target == 'ht1'
+    if args.ht1_saver_trial and not ht1:
+        parser.error('The screensaver trial requires the HT1 target')
+    if args.timing_checkpoint and (ht1 or args.profile not in ('GM', 'RC') or not args.lora_passive_slow):
+        parser.error('Timing checkpoints require the commissioned T096 passive-slow layout')
     map_asset = None
     if args.ht1_minimap:
         if not ht1:
@@ -237,13 +243,15 @@ def main():
                'lora_passive_fast':args.lora_passive_fast}
     if ht1:
         receipt.update(application='target/zephyr/zephyr.bin', board='ht1',
-                       enrollment_mode=ht1_mode, flash_layout='PENDING_DELIVERED_BOARD')
+                       enrollment_mode=ht1_mode, flash_layout='PENDING_DELIVERED_BOARD',
+                       ht1_saver_trial=args.ht1_saver_trial)
     if map_asset is not None:
         receipt['ht1_minimap_sha256'] = hashlib.sha256(map_asset).hexdigest()
         (out/'ht1_minimap.json').write_bytes(map_asset)
         (out/'target/ht1_map_data.h').write_text(map_header)
     if args.gm7:receipt['rc_check_site_encoding']='RC_CHECK_LINE12_EIO_V1'
     receipt['usb_awake_control'] = args.usb_awake_control
+    receipt['timing_checkpoint'] = args.timing_checkpoint
     receipt['rc1_preferred'] = args.prefer_rc1
     receipt['usb_power_policy'] = 'PHY_AWAKE_DIAGNOSTIC_BUS_SUSPEND_PRESERVED' if args.usb_awake_control else 'NORMAL_SUSPEND'
     receipt['time_zone'] = tz
@@ -355,6 +363,9 @@ def main():
              '-DR2_RC1_PREFERRED='+('ON' if args.prefer_rc1 else 'OFF'),
              '-DR2_SOURCE_DIRTY='+str(int(dirty)),
              *(['-DR2_HT1_MINIMAP=ON'] if map_asset is not None else []),
+             *(['-DR2_HT1_SAVER_TRIAL=ON'] if args.ht1_saver_trial else []),
+             *(['-DR2_TIMING_CHECKPOINT=ON','-DEXTRA_DTC_OVERLAY_FILE='+str(APP/'timing_checkpoint.overlay')]
+               if args.timing_checkpoint else []),
              '-DR2_IMAGE_PROFILE='+args.profile,
              '-DR2_LORA_PASSIVE_FAST='+('ON' if args.lora_passive_fast else 'OFF'),
              '-DR2_LORA_TX_DIAGNOSTIC='+('ON' if args.lora_tx_diagnostic else 'OFF'),
@@ -390,6 +401,7 @@ def main():
         if args.lora_boot_tx:private_hash=hashlib.sha256((private_hash+':lora-boot-tx:1').encode()).hexdigest()
         if args.usb_awake_control:private_hash=hashlib.sha256((private_hash+':usb-awake-control:1').encode()).hexdigest()
         if args.prefer_rc1:private_hash=hashlib.sha256((private_hash+':rc1-preferred:1').encode()).hexdigest()
+        if args.timing_checkpoint:private_hash=hashlib.sha256((private_hash+':timing-checkpoint:1').encode()).hexdigest()
         binding=hashlib.sha256((source_hash+':'+private_hash+':'+sha(target/'.config')).encode()).hexdigest()
         if '#define R2_WATCHDOG_BINDING "'+binding+'"' not in (out/'target/build_identity.h').read_text():
             raise ValueError('Watchdog binding mismatch')

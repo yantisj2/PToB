@@ -151,6 +151,13 @@ Use `--registry artifacts/local/registry.json` to compile your deployment’s sh
 Keep the real map ignored, alongside local enrollment; the receipt records its
 hash and preserves a private build snapshot.
 
+Normal T096 GM/RC builds include the portrait System page and boot-local timing
+diagnostics. To commission its optional timing checkpoints on a passive-slow
+build, verify the exact unit and a blank `0xe3000–0xe4000` page with the guarded
+bootloader readback, then use `--timing-checkpoint`. The build receipt binds
+this choice. This page has its own write owner and is outside the application,
+crash journal, and historical LoRa ledger. [USB diagnostic readout](diagnostics.md#system-timing-history)
+
 ## Optional LoRa configuration
 
 The radio selects SX1262 boosted RX gain (`0x08ac = 0x96`) with startup readback

@@ -45,6 +45,10 @@ static void record_event(unsigned k,int r,uint64_t p,uint32_t d,uint32_t a,uint3
   ++recovery_events;
  }
 }
+static bool settled=true;
+static bool precision_synced_at(uint64_t tick){
+ return settled && timing.bound && !holdover_expired && tick<timing.context_until;
+}
 #include "rc_publication_under_test.h"
 static uint64_t get(const uint8_t *p,unsigned n){uint64_t v=0;for(unsigned i=0;i<n;i++)v|=(uint64_t)p[i]<<(i*8);return v;}
 static uint8_t *read_source(uint64_t event,uint64_t now){
@@ -72,20 +76,25 @@ int main(void){
   * The former loop-end publication leaves this request busy/unavailable. */
  uint8_t *p=read_source(sampled.tick+16000,sampled.tick+16001);
  assert(get(p+36,4)&&get(p+100,4)==1&&get(p+144,8)==101000);
- assert(get(p+104,8)==8100000);
+ assert(get(p+104,8)==4100000);
  /* Causal reproduction of65's77s boundary: new discipline125us before old
   * expiry. Publication happens62.5us later, then unrelated control work takes
   *3.125ms. The already-published new map covers subsequent SOFs. */
- next_map(8098000,2);sampled.tick+=50000;
- p=read_source(8100000,8100100);assert(get(p+36,4)&&get(p+100,4)==2);
- assert(get(p+144,8)==8099000&&get(p+104,8)==16098000);
+ next_map(4098000,2);sampled.tick+=50000;
+ p=read_source(4100000,4100100);assert(get(p+36,4)&&get(p+100,4)==2);
+ assert(get(p+144,8)==4099000&&get(p+104,8)==8098000);
  struct r2_uc_clock c=clock_offer(sampled.tick);c.until_tick+=1000000;r2_usb_source_publish(&c);
- assert(maps[0].clock.until_tick==16098000); /* same generation never extends */
+ assert(maps[0].clock.until_tick==8098000); /* same generation never extends */
+ local_clock.map[0].age_us=RC5_LOCK_US-1;
+ assert(clock_offer(4098000).until_tick==4098016);
+ local_clock.map[0].age_us=RC5_LOCK_US;
+ assert(!clock_offer(4098000).valid);
+ local_clock.map[0].age_us=0;
  /* No retrospective authorization across the real begin/publication gap. */
- p=read_source(8098750,8100100);assert(!get(p+36,4)&&get(p+220,4)==7);
+ p=read_source(4098750,4100100);assert(!get(p+36,4)&&get(p+220,4)==7);
  /* A real correction gap remains a gap; commit does not backdate lo/expiry. */
  next_map(16100000,3);p=read_source(16099000,16102000);assert(!get(p+36,4));
- /* Original context is the tighter deadline. No new500ms lease is minted. */
+ /* Original context is the tighter deadline. No new250ms lease is minted. */
  timing.context_until=16200000;next_map(16110000,4);
  p=read_source(16150000,16150010);assert(get(p+36,4)&&get(p+104,8)==16200000);
  p=read_source(16200000,16200001);assert(!get(p+36,4));
@@ -100,6 +109,8 @@ int main(void){
  next_map(20100000,6);
  assert(current_origin.expires==timing.reference.origin.expires&&current_proof[0]==42);
  assert(source_recovered_events==1&&!delivery_source_lost);
+ settled=false;c=clock_offer(sampled.tick);assert(c.estimate&&!c.valid);
+ r2_usb_source_publish(&c);assert(!permission);settled=true;
  holdover_expired=true;c=clock_offer(sampled.tick);assert(!c.valid);r2_usb_source_publish(&c);assert(!permission);
  recovery_generation=7;next_map(28102000,recovery_generation);
  assert(recovery_events==1&&holdover_recoveries==1&&!holdover_expired);
@@ -116,5 +127,5 @@ int main(void){
  p=read_source(sampled.tick+16000,sampled.tick+16001);
  assert(get(p+36,4)&&get(p+100,4)==8);transmitter=true;
  holdover_expired=false;sampling=false;usb_offer_now();assert(!permission&&!maps[0].set);
- puts("PASS production immediateUSB commit before control delay; real500ms/source/context expiry, no backdating, no same-generation extension, capture failure withdrawal");
+ puts("PASS production immediateUSB commit before control delay; 250ms lock/source/context expiry, no backdating, no same-generation extension, capture failure withdrawal");
 }

@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "time_service.h"
 #include "rc_shadow.h"
+#ifdef R2_HT1
+#include "capture.h"
+#include "ui.h"
+#endif
 #ifdef R2_TZ_AUTO
 #include "time_zone_config.h"
 static struct r2_tz_selector tz_selector;
@@ -25,10 +29,6 @@ static struct r2_pps_precision precision;
 static struct r2_source_clock source;
 static int64_t last_capture;
 static struct r2_source_pps_view source_pps;
-#ifdef R2_HT1
-#define HT1_PPS_LED_PULSE_US INT64_C(250000)
-static int64_t pps_led_at=-1;
-#endif
 int64_t r2_time_now_us(void) { return k_ticks_to_us_floor64(k_uptime_ticks()); }
 static void put(const struct input *event)
 {
@@ -63,9 +63,6 @@ void r2_time_init(void)
   r2_clock_init(&clock_state,r2_time_now_us(),r2_gnss_association());
   r2_pps_precision_init(&precision);last_capture=0;
   r2_source_clock_init(&source);source_pps=(struct r2_source_pps_view){0};
-#ifdef R2_HT1
-  pps_led_at=-1;
-#endif
 }
 void r2_time_start(void)
 {
@@ -90,7 +87,6 @@ void r2_time_service(void)
     if(!have)break;
     if(event.pps){
 #ifdef R2_HT1
-      int64_t previous_pps=clock_state.last_pps;
       if(clock_state.pps_established&&(!r2_pps_precision_contiguous(&precision,event.capture)||
          event.at<0||event.at>now||now-event.at>=R2_INPUT_MAX_AGE_US)){
         r2_clock_fault(&clock_state,R2_INPUT_JUMP,now);r2_pps_precision_init(&precision);
@@ -98,13 +94,6 @@ void r2_time_service(void)
       }
 #endif
       r2_clock_pps(&clock_state,event.at,now);
-#ifdef R2_HT1
-      /* Use the accepted physical edge. A delayed dequeue or a duplicate
-       * never extends the flash, and BLE/LoRa cannot trigger it. */
-      if(clock_state.last_pps==event.at&&previous_pps!=event.at)
-        pps_led_at=(clock_state.view.fix_active||clock_state.view.state==R2_TIME_PPS_HOLD)&&event.capture.epoch&&
-          event.capture.kind==R2_CAPTURE_PPS?event.at:-1;
-#endif
       shadow_edge=event.capture;
       if(event.capture.epoch&&now>=event.at&&now-event.at<R2_INPUT_MAX_AGE_US){
         /* Evaluate the immutable prior source map before ingesting this PPS.
@@ -199,11 +188,9 @@ void r2_time_service(void)
 #endif
   }
 #ifdef R2_HT1
-  if((!clock_state.view.fix_active&&clock_state.view.state!=R2_TIME_PPS_HOLD)||
-     !clock_state.view.pps_present||clock_state.fatal)
-    pps_led_at=-1;
-  now=r2_time_now_us();
-  r2_gnss_pps_led_set(pps_led_at>=0&&now>=pps_led_at&&now-pps_led_at<HT1_PPS_LED_PULSE_US);
+  bool pulse=last_capture>0&&clock_state.view.pps_present&&!clock_state.fatal&&
+    (clock_state.view.fix_active||clock_state.view.state==R2_TIME_PPS_HOLD);
+  r2_capture_pps_led(pulse,!pulse&&r2_ui_screen_dark());
 #endif
 }
 void r2_time_stop(void)

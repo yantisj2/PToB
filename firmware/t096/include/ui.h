@@ -13,9 +13,19 @@
 #include "ui_framebuffer.h"
 #include "ui_menu.h"
 #ifdef R2_HT1
+#include "ht1_battery.h"
 #include "ui_ht1_proximity.h"
+#endif
+#if defined(R2_HT1) || defined(R2_TIMING_DIAGNOSTICS)
+#define R2_UI_SAVER_POWER 1
+#ifdef R2_HT1_SAVER_TRIAL
+#define R2_UI_IDLE_MS UINT64_C(120000)
+#define R2_UI_SAVER_DURATION_MS UINT64_C(300000)
+#else
 #define R2_UI_IDLE_MS UINT64_C(600000)
-#define HT1_UI_SAVER_DURATION_MS UINT64_C(1800000)
+#define R2_UI_SAVER_DURATION_MS UINT64_C(1800000)
+#endif
+#define R2_UI_SAVER_OUTAGE_MS UINT32_C(250)
 #else
 #define R2_UI_IDLE_MS UINT64_C(300000)
 #endif
@@ -137,7 +147,14 @@ struct r2_ui_status {
 #ifdef R2_TZ_WIRE
  struct r2_tz drawn_tz;uint8_t drawn_tz_flags;
 #endif
- uint8_t drawn_lamps[8]; uint64_t profile_flash_until;bool profile_target_rc;uint32_t profile_toggles; uint64_t drawn_model_ms;unsigned drawn_role;uint32_t poll_max_ms;bool drawn_scope,drawn_ble,drawn_pps,drawn_map;bool drawn_time,drawn_coarse,drawn_sync_grace;uint8_t logic_flags;int64_t drawn_utc_us;uint32_t frames,missed,buttons,max_frame_ms,last_frame_ms; int error; uint8_t page,drawn_page; bool ready,stopped,analog,help,poweroff; bool screensaver,drawn_screensaver;uint8_t screensaver_position,drawn_screensaver_position,brightness_percent; int16_t temperature_qc; bool temperature_valid; struct r2_shadow_session_view shadow; struct r2_ui_sync_display sync_display; struct r2_ui_holds holds;uint32_t logic_age_ms; struct r2_ui_menu menu;uint64_t menu_result_until;int menu_result;uint8_t menu_result_item;bool button_down,drawn_menu; };
+ uint8_t drawn_lamps[8]; uint64_t profile_flash_until;bool profile_target_rc;
+#ifdef R2_HT1
+ uint8_t battery_level; /* Optional local raster only. */
+#endif
+#ifdef R2_UI_SAVER_POWER
+ bool screen_off,saver_loss_pending;
+#endif
+ uint32_t profile_toggles; uint64_t drawn_model_ms;unsigned drawn_role;uint32_t poll_max_ms;bool drawn_scope,drawn_ble,drawn_pps,drawn_map;bool drawn_time,drawn_coarse,drawn_sync_grace;uint8_t logic_flags;int64_t drawn_utc_us;uint32_t frames,missed,buttons,max_frame_ms,last_frame_ms; int error; uint8_t page,drawn_page; bool ready,stopped,analog,help,poweroff; bool screensaver,drawn_screensaver;uint8_t screensaver_position,drawn_screensaver_position,brightness_percent; int16_t temperature_qc; bool temperature_valid; struct r2_shadow_session_view shadow; struct r2_ui_sync_display sync_display; struct r2_ui_holds holds;uint32_t logic_age_ms; struct r2_ui_menu menu;uint64_t menu_result_until;int menu_result;uint8_t menu_result_item;bool button_down,drawn_menu; };
 uint8_t r2_ui_menu_enabled(const struct r2_ui_model *);
 static inline uint8_t r2_ui_menu_controls(const struct r2_ui_model *m,const struct r2_ui_menu *menu){
  if(menu->open&&menu->ble){
@@ -148,7 +165,7 @@ static inline uint8_t r2_ui_menu_controls(const struct r2_ui_model *m,const stru
   return (1u<<R2_MENU_MODE)|(1u<<R2_MENU_EXIT)|(m->profile_rc?0u:(1u<<R2_MENU_POWER));
  return r2_ui_menu_enabled(m);
 }
-/* Volatile, bounded 120ms tap /2200ms hold for exact-device console checks.
+/* Volatile, bounded 120ms tap /2700ms hold for exact-device console checks.
  * Uses the physical debounce/gesture path; zero cancels pending injection. */
 int r2_ui_press(unsigned kind);
 bool r2_ui_take_ble_toggle(void);
@@ -186,7 +203,7 @@ static inline void r2_ui_ht1_track(struct r2_ui_model *next,const struct r2_ui_m
 bool r2_ui_face_locked(const struct r2_ui_model *,uint64_t now_ms);
 bool r2_ui_saver_allowed(const struct r2_ui_model *,uint64_t now_ms);
 #ifdef R2_HT1
-bool r2_ui_saver_expired(const struct r2_ui_model *,uint64_t now_ms,uint64_t since_ms);
+bool r2_ui_screen_dark(void);
 #endif
 bool r2_ui_analog(const struct r2_ui_model *m,uint64_t now);
 bool r2_ui_display_time(const struct r2_ui_model *,uint64_t now_ms,int64_t *utc_us,bool *coarse);

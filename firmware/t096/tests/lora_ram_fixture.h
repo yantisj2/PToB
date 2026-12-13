@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
  * Production owner with synthetic time/capture/storage/radio boundaries. */
 #include "lora_service.h"
+#include "console_formats.h"
 #include "rf_clock.h"
 #include "holdover.h"
 #include "lora_passive_core.h"

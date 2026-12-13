@@ -77,7 +77,7 @@ def fault_only_retention(gm7,version,symbols):
                 usb_observation_is_reset_cause=False,
                 observation_runtime_flash_writer=False)
 
-def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False,ht1=False,minimap=False,proximity_bytes=0):
+def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False,ht1=False,minimap=False,proximity_bytes=0,saver_power=False):
     """All new writable UI objects, independently of the old LoRa composite."""
     if not enabled:
         names={'ui_partial_state','ui_raster','ui_region_budget_mode','ui_rf_optional_cache','ui_shadow_observer','ui_query_scratch','ui_worker_phase','ui_critical_dirty','ui_read_owner','ui_control_revision','ui_policy_revision','ui_urgent_revision'}
@@ -91,8 +91,11 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
     units=baseline['units']
     scalar_names={'ui_worker_phase','ui_critical_dirty','ui_read_owner',
                   'ui_control_revision','ui_policy_revision','ui_urgent_revision'}
-    if 'unsigned r2_ui_take_ble_hop(void)' in (out/'source/src/ui_service.c').read_text():
+    service_source=(out/'source/src/ui_service.c').read_text()
+    if 'unsigned r2_ui_take_ble_hop(void)' in service_source:
         scalar_names.add('ble_hop')
+    if saver_power or ht1 and 'static atomic_t panel_dark;' in service_source:
+        scalar_names.update(('panel_dark','saver_loss_since'))
     expected={('ui_service.c',n):4 for n in scalar_names}
     expected.update({('ui_service.c','ui_partial_state'):None,
                      ('ui_service.c','ui_shadow_observer'):64,
@@ -299,6 +302,7 @@ def inspect(out,allow_development=False):
             rx_recovery_added+=after-before
     fault_retention=fault_only_retention(gm7,tuple(map(int,r['version'].split('.'))),allocations)
     boot_fault_store=None
+    timing_checkpoint=None
     causal_expected=gm7 and tuple(map(int,r['version'].split('.')))>=(0,15,302)
     causal_added=causal_mutable_bytes
     if causal_expected:
@@ -384,7 +388,8 @@ def inspect(out,allow_development=False):
     require(ui_partial_enabled==ui_partial_expected,'Production partial UI definition mismatch')
     compact_shadow=tuple(map(int,r['version'].split('.')))>=(0,15,366)
     ui_partial=ui_partial_accounting(out,ui_partial_enabled,ui_partial_objects,passive,compact_shadow,
-                                     tuple(map(int,r['version'].split('.')))>=(0,15,370),ht1=ht1,minimap=bool(minimap),proximity_bytes=proximity_bytes)
+                                     tuple(map(int,r['version'].split('.')))>=(0,15,370),ht1=ht1,minimap=bool(minimap),proximity_bytes=proximity_bytes,
+                                     saver_power='-DR2_TIMING_DIAGNOSTICS=1' in commands)
     # TZ1 wire/cache allocation is208B versus the inspected .201 GM/RC image.
     # Source205 adds a bounded64B for leased TZ snapshots used by the UI.
     # Charge it to its own bounded feature allocation, not the RC8 allowance.
@@ -740,11 +745,29 @@ def inspect(out,allow_development=False):
         else:
             require('/src/fault_boot.c' in commands and '/src/fault_store.c' in commands and
                     '-DR2_FAULT_DURABLE=1' in commands,'Missing startup-only fault store membership')
-            # This owner may READ/WRITE only; no erase/settings/runtime journal owner.
+            checkpoint=r.get('timing_checkpoint',False)
+            require(type(checkpoint) is bool and checkpoint==('-DR2_TIMING_CHECKPOINT=1' in commands),
+                    'Timing checkpoint build binding')
+            if checkpoint:
+                require(slow and not ht1 and '/src/timing_checkpoint.c' in commands and
+                        '/src/ht1_timing_store.c' in commands,'Dedicated timing checkpoint owner')
+                tree=(out/'target/zephyr/zephyr.dts').read_text()
+                require(re.search(r'partition@e3000\s*\{[^}]*reg\s*=\s*<\s*0xe3000\s+0x1000\s*>',tree),
+                        'Missing exact diagnostic checkpoint page')
+                require('CONFIG_SOC_FLASH_NRF_RADIO_SYNC_TICKER=y' in config,
+                        'Timing checkpoints require the radio-synchronized flash driver')
+                source=(Path(__file__).resolve().parents[1]/'src/timing_checkpoint.c').read_text()
+                require('||!nrf_flash_sync_is_required()' in source and 'flash_erase(' not in source,
+                        'Timing write must use the synchronized driver and never erase')
+                timing_checkpoint=dict(start_address='0xe3000',bytes=4096,slots=64,automatic_erase=False,
+                                       owner='timing_checkpoint.c',driver='RADIO_SYNC_TICKER')
+            # These owners may only read/program their independent diagnostic pages.
             owner_undefined=subprocess.check_output([nm,'-A','-u',str(archive)],text=True)
             for row in owner_undefined.splitlines():
                 hit=re.search(r'\b(?:z_impl_|z_vrfy_)?((?:flash_(?:read|write|erase)|nvs_(?:read|write|delete)|settings_(?:load|save|delete)))\b',row)
-                if hit:require('fault_boot.c.obj' in row and hit[1] in ('flash_read','flash_write'),'Unapproved NV owner/call: '+row)
+                if hit:
+                    known='fault_boot.c.obj' in row or checkpoint and 'timing_checkpoint.c.obj' in row
+                    require(known and hit[1] in ('flash_read','flash_write'),'Unapproved NV owner/call: '+row)
             require('flash_erase(' not in (Path(__file__).resolve().parents[1]/'src/fault_boot.c').read_text() and
                     'flash_write(' not in (Path(__file__).resolve().parents[1]/'src/fault_store.c').read_text(),'Boot-only no-erase boundary')
             metadata=object_mutable_bytes(out,'fault_boot.c')
@@ -834,9 +857,12 @@ def inspect(out,allow_development=False):
         private_sha=hashlib.sha256((private_sha+':usb-awake-control:1').encode()).hexdigest()
     if r.get('rc1_preferred', False):
         private_sha=hashlib.sha256((private_sha+':rc1-preferred:1').encode()).hexdigest()
+    if r.get('timing_checkpoint',False):
+        require(timing_checkpoint is not None,'Timing checkpoint audit missing')
+        private_sha=hashlib.sha256((private_sha+':timing-checkpoint:1').encode()).hexdigest()
     binding=hashlib.sha256((r['source_sha256']+':'+private_sha+':'+sha(out/'target/zephyr/.config')).encode()).hexdigest()
     require(binding==r['watchdog_binding_sha256'],'Watchdog binding')
-    return {'rx_recovery_added_bytes':rx_recovery_added,
+    return {'timing_checkpoint':timing_checkpoint,'rx_recovery_added_bytes':rx_recovery_added,
             'ht1_proximity_mutable_bytes':proximity_bytes,
             'lora_manual_role_added_bytes':manual_role_added,'lora_manual_role_allocations':manual_role_objects,'ui_partial':ui_partial,'ui_partial_build_definition':('R2_UI_PARTIAL_JOBS=1' if ui_partial_enabled else None),'ui_label_cache_mutable_bytes':ui_label_cache_added,'ui_label_cache_allocation':ui_label_cache_allocation,'ui_label_cache_budget_bytes':24 if ui_label_cache_added else 0,'fault_durable_NV_boundary':boot_fault_store,'boot_fault_store':boot_fault_store,'fault_only_retention':fault_retention,'rf_presentation_mutable_bytes':rf_added,'rf_presentation_mutable_budget_bytes':192 if rf_enabled else 0,'rf_presentation_owner_allocations':rf_objects,'rf_presentation_UI_copy_bytes':rf_ui_added,'rf_presentation_UI_model_bytes':rf_ui_model_bytes,'lora_stage2_total_including_rf_bytes':lora_stage2_total,'ble_causal_mutable_bytes':causal_mutable_bytes,'ble_causal_added_mutable_bytes':causal_added,'ble_causal_budget_bytes':1024 if causal_expected else 0,'lab_audit_mutable_bytes':lab_audit_bytes,'lab_audit_added_mutable_bytes':lab_audit_added,'lab_audit_increment_budget_bytes':lab_audit_allowance,'lora_enhanced_added_mutable_bytes':lora_enhanced_added,'lora_enhanced_mutable_budget_bytes':lora_enhanced_allowance,'audit_mutable_bytes':audit_mutable_bytes,'audit_mutable_budget_bytes':1108,'holdover_mutable_bytes':holdover_mutable_bytes,'holdover_mutable_budget_bytes':1280,'status':'PASS','flash_load_end':flash_end,'ram_allocated_end':ram_end,'static_unallocated_bytes':0x20040000-ram_end,'crash_diagnostic_static_allowance_bytes':crash_allowance,'rc8_incremental_static_budget_bytes':4096,'hot_diagnostic_static_budget_bytes':hot_allowance,'tz_static_budget_bytes':tz_allowance,'auto_tz_static_budget_bytes':auto_tz_allowance,'menu_static_budget_bytes':menu_allowance,'ui_mutable_symbol_bytes':ui_mutable_bytes,'lora_stage2_static_budget_bytes':lora_stage2_allowance,'lora_stage2_added_mutable_bytes':lora_stage2_added,'lora_display_static_budget_bytes':lora_display_allowance,'lora_display_added_mutable_bytes':lora_display_added,'lora_display_mutable_by_unit':lora_display_mutable,'lora_passive_fast':r.get('lora_passive_fast',False),'lora_passive_slow':slow,'executable_end_exclusive':executable_end,'hardware':'NOT_TESTED','deployment_authorized':False}
 

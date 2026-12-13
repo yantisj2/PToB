@@ -1,0 +1,9 @@
+/* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
+&flash0 {
+ partitions {
+  timing_checkpoint_partition: partition@e3000 {
+   label = "timing_checkpoint";
+   reg = <0xe3000 0x1000>;
+  };
+ };
+};

@@ -45,6 +45,10 @@ struct rc_stream_sample {
   bool previous, known;
   bool unstable;
 };
+/* A rolling sample can veto service. It never grants clock authority. */
+static inline bool rc_stream_settled(const struct rc_stream_sample *s) {
+  return s->count == RC_STREAM_WINDOW && s->total >= RC_STREAM_WINDOW * 90u;
+}
 _Static_assert(sizeof(struct rc_stream_row) == 32, "Fixed stream history row");
 _Static_assert(sizeof(struct rc_stream_history) +
                        sizeof(struct rc_stream_sample) <=
@@ -242,8 +246,7 @@ static inline void rc_stream_observe(struct rc_stream_history *h,
         rc_stream_ewma(&r->usable, &r->usable_samples, good);
         /* Audible but unusable packets cannot erase a failed-stream penalty. */
         if (good >= 900 && r->usable >= 900 &&
-            s->count == RC_STREAM_WINDOW &&
-            s->total >= RC_STREAM_WINDOW * 90u) {
+            rc_stream_settled(s)) {
           r->failures = 0;
           r->retry_at = 0;
         }

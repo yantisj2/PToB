@@ -76,6 +76,77 @@ static void fault(int rc) {
   atomic_clear(&accepting);
 }
 int r2_capture_error(void) { return atomic_get(&error); }
+#ifdef R2_HT1
+/* P0.16 is the active-low LED. TIMER2 belongs solely to this one-shot. */
+#define HT1_LED_NODE DT_NODELABEL(gnss_pps_led)
+#define HT1_LED_PIN DT_GPIO_PIN(HT1_LED_NODE,gpios)
+BUILD_ASSERT(DT_SAME_NODE(DT_GPIO_CTLR(HT1_LED_NODE,gpios),DT_NODELABEL(gpio0)));
+BUILD_ASSERT(DT_GPIO_FLAGS(HT1_LED_NODE,gpios)==GPIO_ACTIVE_LOW);
+BUILD_ASSERT(!DT_NODE_HAS_STATUS(DT_NODELABEL(timer2),okay));
+BUILD_ASSERT(EVENT_TIMER_ID!=2);
+static uint8_t led_channel=UINT8_MAX,led_start,led_end,led_mode;
+
+static void pps_led_attach(uint32_t event)
+{
+  nrf_ppi_channel_t start,end;
+  uint8_t output;
+  if(nrfx_gpiote_channel_alloc(&gpiote,&output)!=NRFX_SUCCESS)return;
+  if(nrfx_ppi_channel_alloc(&start)!=NRFX_SUCCESS)goto release_output;
+  if(nrfx_ppi_channel_alloc(&end)!=NRFX_SUCCESS)goto release_start;
+  nrf_timer_prescaler_set(NRF_TIMER2,4); /* 1 MHz from the capture domain. */
+  nrf_timer_bit_width_set(NRF_TIMER2,NRF_TIMER_BIT_WIDTH_32);
+  nrf_timer_cc_set(NRF_TIMER2,NRF_TIMER_CC_CHANNEL0,125000);
+  nrf_timer_shorts_set(NRF_TIMER2,NRF_TIMER_SHORT_COMPARE0_STOP_MASK|NRF_TIMER_SHORT_COMPARE0_CLEAR_MASK);
+  nrf_gpiote_task_configure(NRF_GPIOTE,output,HT1_LED_PIN,NRF_GPIOTE_POLARITY_TOGGLE,NRF_GPIOTE_INITIAL_VALUE_HIGH);
+  nrf_gpiote_task_enable(NRF_GPIOTE,output);
+  nrf_gpio_cfg_watcher(HT1_LED_PIN);
+  /* The very same event latches TIMER3 CC0 for the primary PPS timestamp. */
+  (void)nrfx_ppi_channel_assign(start,event,nrf_gpiote_task_address_get(NRF_GPIOTE,nrf_gpiote_clr_task_get(output)));
+  (void)nrfx_ppi_channel_fork_assign(start,nrf_timer_task_address_get(NRF_TIMER2,NRF_TIMER_TASK_START));
+  (void)nrfx_ppi_channel_assign(end,nrf_timer_event_address_get(NRF_TIMER2,NRF_TIMER_EVENT_COMPARE0),
+       nrf_gpiote_task_address_get(NRF_GPIOTE,nrf_gpiote_set_task_get(output)));
+  led_start=start;led_end=end;led_channel=output;
+  return;
+release_start:
+  (void)nrfx_ppi_channel_free(start);
+release_output:
+  (void)nrfx_gpiote_channel_free(&gpiote,output);
+}
+
+void r2_capture_pps_led(bool pulse,bool solid)
+{
+  bool owned=led_channel!=UINT8_MAX;
+  uint8_t mode=pulse&&owned&&atomic_get(&accepting)?1:solid?2:0;
+  if(led_mode==mode)return;
+  led_mode=mode;
+  if(!owned){nrf_gpio_pin_write(HT1_LED_PIN,!solid);return;}
+  uint32_t mask=BIT(led_start)|BIT(led_end);
+  nrf_ppi_channels_disable(NRF_PPI,mask);
+  nrf_timer_task_trigger(NRF_TIMER2,NRF_TIMER_TASK_STOP);
+  nrf_timer_task_trigger(NRF_TIMER2,NRF_TIMER_TASK_CLEAR);
+  nrf_gpiote_task_trigger(NRF_GPIOTE,mode==2?nrf_gpiote_clr_task_get(led_channel):nrf_gpiote_set_task_get(led_channel));
+  if(mode==1)nrf_ppi_channels_enable(NRF_PPI,mask);
+}
+
+bool r2_capture_pps_led_active(void)
+{
+  return led_channel==UINT8_MAX?led_mode==2:!nrf_gpio_pin_read(HT1_LED_PIN);
+}
+bool r2_capture_pps_led_available(void){return led_channel!=UINT8_MAX;}
+
+static void pps_led_release(void)
+{
+  r2_capture_pps_led(false,false);
+  if(led_channel==UINT8_MAX)return;
+  (void)nrfx_ppi_channel_fork_assign(led_start,0);
+  (void)nrfx_ppi_channel_free(led_end);
+  (void)nrfx_ppi_channel_free(led_start);
+  nrf_gpio_pin_set(HT1_LED_PIN);
+  nrf_gpiote_task_disable(NRF_GPIOTE,led_channel);
+  (void)nrfx_gpiote_channel_free(&gpiote,led_channel);
+  led_channel=UINT8_MAX;
+}
+#endif
 /* IRQ and thread reads share this lock; kernel time only detects lost counter
  * continuity. The event value itself always comes from hardware CC0. */
 static bool extend(uint32_t raw, int64_t now) {
@@ -240,6 +311,9 @@ void r2_capture_poll(int64_t now) {
       (void)r2_capture_stop();
       return;
     }
+#ifdef R2_HT1
+    pps_led_attach(event);
+#endif
   }
   if (atomic_get(&accepting)) {
     k_spinlock_key_t key = k_spin_lock(&lock);
@@ -270,6 +344,9 @@ bool r2_capture_pps(struct r2_capture *edge, int64_t now) {
   return valid;
 }
 int r2_capture_stop(void) {
+#ifdef R2_HT1
+  pps_led_release();
+#endif
 #if defined(R2_GM7_NATIVE)
   r2_gm7_clock_invalidate();
 #endif

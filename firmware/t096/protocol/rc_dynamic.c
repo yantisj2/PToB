@@ -1,6 +1,16 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #define RC_DYNAMIC_CODEC_IMPLEMENTATION
 #include "rc_dynamic.h"
+#include "../include/ht1_timing_diag.h"
+#ifdef R2_TIMING_DIAGNOSTICS
+static HT1_GAP_OUTLINE void ht1_match_note(struct rc7_receiver *s,uint32_t flags)
+{
+  HT1_GAP_OBSERVE(*s,flags);
+}
+#define HT1_MATCH_NOTE(flags) ht1_match_note(s,flags)
+#else
+#define HT1_MATCH_NOTE(flags) ((void)0)
+#endif
 #include <errno.h>
 #include <string.h>
 #define PUT r2_group_put
@@ -432,13 +442,22 @@ bool rc7_bind(struct rc7_receiver *s, const struct rc7_path *path,
   s->transmitter = tx;
   return true;
 }
-static bool fresh(const struct rc5_state *s, uint64_t tick, uint64_t ns,
+static bool fresh(struct rc7_receiver *s, uint64_t tick, uint64_t ns,
                   uint64_t expires) {
   uint64_t lo, hi;
-  if (!rc5_coarse_interval(s, tick, &lo, &hi) || hi > UINT64_MAX - 100000)
+  if (!rc5_coarse_interval(&s->clock, tick, &lo, &hi) || hi > UINT64_MAX - 100000) {
+    HT1_MATCH_NOTE(HT1_GAP_FRESHNESS);
     return false;
-  return ns >= (lo > 100000 ? lo - 100000 : 0) && ns <= hi + 100000 &&
-         expires > hi;
+  }
+  if (ns < (lo > 100000 ? lo - 100000 : 0) || ns > hi + 100000) {
+    HT1_MATCH_NOTE(HT1_GAP_FRESHNESS);
+    return false;
+  }
+  if (expires <= hi) {
+    HT1_MATCH_NOTE(HT1_GAP_SOURCE_EXPIRED);
+    return false;
+  }
+  return true;
 }
 bool rc7_receive(struct rc7_receiver *s, const struct rc7_packet *p,
                  uint64_t rx, uint16_t event, uint8_t channel, uint64_t now) {
@@ -446,8 +465,15 @@ bool rc7_receive(struct rc7_receiver *s, const struct rc7_packet *p,
   if (!c || !c->bound || !packet_valid(p, &s->path) ||
       now >= c->context_until || rx > now || now - rx >= 8000000 ||
       channel > 36 || p->publication < c->publication_high) {
-    if (c)
+    if (c) {
       ++c->rejected;
+#ifdef R2_TIMING_DIAGNOSTICS
+      const unsigned flags=(!c->bound || now >= c->context_until ? HT1_GAP_PERMISSION : 0) |
+          (rx > now || now - rx >= 8000000 ? HT1_GAP_TIMESTAMP_AGE : 0) |
+          (p && p->publication < c->publication_high ? HT1_GAP_PUBLICATION : 0);
+      HT1_MATCH_NOTE(flags ? flags : HT1_GAP_SCOPE);
+#endif
+    }
     return false;
   }
   bool accepted = false;
@@ -458,55 +484,65 @@ bool rc7_receive(struct rc7_receiver *s, const struct rc7_packet *p,
       if (!q->used || q->packet.publication != k->publication ||
           q->event != k->event || q->channel != k->channel)
         continue;
-      if (now < q->rx || now - q->rx >= 8000000 ||
-          !fresh(c, q->rx, k->tx_ns, q->packet.origin.expires)) {
+      const bool stale = now < q->rx || now - q->rx >= 8000000;
+      if (stale || !fresh(s, q->rx, k->tx_ns, q->packet.origin.expires)) {
         q->used = false;
         ++c->rejected;
+        HT1_MATCH_NOTE(stale ? HT1_GAP_TIMESTAMP_AGE : 0);
         continue;
       }
       uint64_t lo, hi;
-      if (!rc5_coarse_interval(c, now, &lo, &hi) ||
-          hi >= q->packet.origin.expires) {
+      const bool interval = rc5_coarse_interval(c, now, &lo, &hi);
+      if (!interval || hi >= q->packet.origin.expires) {
         q->used = false;
         ++c->rejected;
+        HT1_MATCH_NOTE(interval ? HT1_GAP_SOURCE_EXPIRED : HT1_GAP_FRESHNESS);
         continue;
       }
       if ((!c->reference.valid || q->rx > c->reference.rx) &&
           k->tx_ns >= c->last_parent_ns) {
-        c->reference =
-            (struct rc5_reference){.origin = q->packet.origin,
-                                   .rx = q->rx,
-                                   .completed_at = now,
-                                   .parent_tx_ns = k->tx_ns,
-                                   .generation = k->generation,
-                                   .age_us = k->age_us,
-                                   .bound = k->bound,
-                                   .valid = true,
-                                   .original_available = q->available,
-                                   .followup_rx = rx,
-                                   .publication = k->publication,
-                                   .event = k->event,
-                                   .channel = k->channel};
-        memcpy(c->reference.proof, q->packet.proof, 16);
+        struct rc5_reference *ref = &c->reference;
+        ref->origin = q->packet.origin;
+        ref->rx = q->rx;
+        ref->completed_at = now;
+        ref->generation = k->generation;
+        ref->age_us = k->age_us;
+        ref->parent_tx_ns = k->tx_ns;
+        ref->bound = k->bound;
+        ref->valid = true;
+        ref->original_available = q->available;
+        ref->followup_rx = rx;
+        ref->publication = k->publication;
+        ref->event = k->event;
+        ref->channel = k->channel;
+        memcpy(ref->proof, q->packet.proof, sizeof ref->proof);
         c->last_parent_ns = k->tx_ns;
         ++c->accepted;
         accepted = true;
+        HT1_MATCH_NOTE(HT1_GAP_PAIR);
+      } else {
+        HT1_MATCH_NOTE(HT1_GAP_NONMONOTONIC);
       }
       q->used = false;
     }
   /* A renewal floor governs new originals, never previously admitted captures.
    */
-  if (p->publication <= c->admission.publication_floor)
+  if (p->publication <= c->admission.publication_floor) {
+    HT1_MATCH_NOTE(HT1_GAP_PUBLICATION);
     return accepted;
+  }
   for (unsigned j = 0; j < RC5_HISTORY; j++) {
     struct rc5_pending *q = &c->pending[j];
     if (q->packet.publication == p->publication && q->event == event &&
-        q->channel == channel)
+        q->channel == channel) {
+      HT1_MATCH_NOTE(HT1_GAP_PUBLICATION);
       return accepted;
+    }
   }
   if (p->publication == c->publication_high && c->event_seen &&
       (uint16_t)(event - c->event_high) >= 32768) {
     ++c->rejected;
+    HT1_MATCH_NOTE(HT1_GAP_PUBLICATION);
     return accepted;
   }
   c->publication_high = p->publication;
@@ -523,8 +559,10 @@ bool rc7_receive(struct rc7_receiver *s, const struct rc7_packet *p,
       .channel = channel,
       .used = true};
   memcpy(q->packet.proof, p->proof, 16);
+  HT1_MATCH_NOTE(HT1_GAP_ORIGINAL);
   return accepted;
 }
+#undef HT1_MATCH_NOTE
 
 /* Deep connected capability uses fields that are zero in a capability.
  * Requests and responses carry its path MAC on the same authenticated ACL. */

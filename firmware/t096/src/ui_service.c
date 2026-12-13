@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "ui.h"
+#ifdef R2_TIMING_CHECKPOINT
+#include "timing_checkpoint.h"
+#endif
 #include "rc_shadow.h"
 #include "shadow_settle.h"
 #ifdef R2_GM7_NATIVE
@@ -49,6 +52,10 @@ static bool read_boundary(void *,unsigned,bool);
  * While the HT1 saver is visible, the idle stamp marks entry into the saver. */
 static atomic_t input_ready,input_error;
 static uint64_t input_due,input_changed,input_last_poll,input_idle_since,input_virtual_until;
+#ifdef R2_UI_SAVER_POWER
+static atomic_t panel_dark;
+static uint32_t saver_loss_since;
+#endif
 static int input_last,input_stable;
 static bool input_wake_press;
 #if defined(R2_DC_PROFILE) || defined(R2_PC_PROFILE)
@@ -72,6 +79,9 @@ static void ui_drop(unsigned key){
 }
 static atomic_t stop_requested,profile_toggle,ble_toggle,ble_hop,press_request;
 static atomic_t poweroff_request,close_state;
+#ifdef R2_HT1
+bool r2_ui_screen_dark(void){return atomic_get(&panel_dark)&&!atomic_get(&stop_requested);}
+#endif
 /* One pending visual job; replaced requests coalesce, never catch up. Only
  * main writes the context tuple. Worker reads its atomic revision/flags. */
 static atomic_t model_requested,context_revision=1,context_flags,source_hint;
@@ -448,18 +458,27 @@ void r2_ui_publish_owned(const struct r2_ui_model *m,uint64_t emitter,const stru
   /* Wake before urgent tiles observe this publication. The background
    * worker may be busy draining urgent jobs or finishing an old strip. */
   if(status.screensaver){
+#ifdef R2_UI_SAVER_POWER
+   bool allowed=r2_ui_saver_allowed(&next,now);
+   if(!allowed&&!status.saver_loss_pending)saver_loss_since=(uint32_t)now;
+   status.saver_loss_pending=!allowed;
+   bool lost=!allowed&&(uint32_t)now-saver_loss_since>=R2_UI_SAVER_OUTAGE_MS;
+   if(allowed&&!status.screen_off&&now>=input_idle_since&&now-input_idle_since>=R2_UI_SAVER_DURATION_MS){
+    control_change();status.screen_off=true;
+   }
+#else
    bool lost=!r2_ui_saver_allowed(&next,now)||
      revision!=model_context||projection_hint!=model_hint||next.role!=model.role||
      next.upstream_is_lora!=model.upstream_is_lora||
      ((logic_signature&~signature)&UI_SIGNATURE_LORA_TX_ACTIVE)||
      (next.upstream_is_lora&&emitter!=model_lora_emitter);
-   if(lost
-#ifdef R2_HT1
-      ||r2_ui_saver_expired(&next,now,input_idle_since)
 #endif
-     ){
+   if(lost){
     control_change();status.screensaver=false;status.screensaver_position=0;
-    if(lost){status.page=0;status.help=false;}
+#ifdef R2_UI_SAVER_POWER
+    status.screen_off=status.saver_loss_pending=false;
+#endif
+    status.page=0;status.help=false;
     input_idle_since=now;
     atomic_set(&model_requested,1);
    }
@@ -556,6 +575,9 @@ int r2_ui_page(unsigned page){
  if(page>=R2_UI_PAGES)return -EINVAL;
  unsigned key=ui_take();control_change();status.page=page;input_idle_since=k_uptime_get();
  status.help=false;status.menu.open=false;status.screensaver=false;status.screensaver_position=0;
+#ifdef R2_UI_SAVER_POWER
+ status.screen_off=status.saver_loss_pending=false;
+#endif
  if(!shadow_selected(page)){status.shadow.active=false;status.shadow.state=R2_SHADOW_OFF;}
  ui_drop(key);return 0;
 }
@@ -740,7 +762,7 @@ void __attribute__((noinline)) r2_ui_input_tick(uint64_t now){
   if(now-input_changed>=50&&input_stable!=input_last){
    input_stable=input_last;input_idle_since=now;
    if(input_stable){input_pressed=now;input_wake_press=status.screensaver;status.screensaver=false;if(input_wake_press)add(&status.buttons);input_held=input_wake_press;}
-   else {if(!input_held&&!input_wake_press){if(status.help)status.help=false;else status.page=(status.page+1)%R2_UI_PAGES;add(&status.buttons);}input_wake_press=false;}
+   else {if(!input_held&&!input_wake_press){if(status.help)status.help=false;else status.page=r2_ui_next_page(status.page);add(&status.buttons);}input_wake_press=false;}
   }
   if(input_stable)input_idle_since=now;
   if(input_stable&&!input_held&&now-input_pressed>=1500){input_held=true;
@@ -754,11 +776,15 @@ void __attribute__((noinline)) r2_ui_input_tick(uint64_t now){
 
   enum r2_ui_menu_action action=r2_ui_menu_sample_help(&status.menu,&input_button,button!=0,input_stable!=0,status.screensaver,r2_ui_menu_controls(&model,&status.menu),status.page==1&&!status.help,input_changed,now);
   status.button_down=input_stable!=0;
-  if(input_stable){status.screensaver=false;input_idle_since=now;}
+  if(input_stable){status.screensaver=false;input_idle_since=now;
+#ifdef R2_UI_SAVER_POWER
+   status.screen_off=status.saver_loss_pending=false;
+#endif
+  }
   if(action!=R2_MENU_NONE){
    add(&status.buttons);input_idle_since=now;
    if(action==R2_MENU_HELP)status.help=true;
-   else if(action==R2_MENU_PAGE){if(status.help)status.help=false;else status.page=(status.page+1)%R2_UI_PAGES;}
+   else if(action==R2_MENU_PAGE){if(status.help)status.help=false;else status.page=r2_ui_next_page(status.page);}
    else {status.help=false;}
    if(action==R2_MENU_OFF){status.poweroff=true;atomic_set(&poweroff_request,1);}
    else if(action==R2_MENU_PROFILE||action==R2_MENU_BLE_TOGGLE||action==R2_MENU_BLE_HOP||action==R2_MENU_RX_TOGGLE||action==R2_MENU_TX_TOGGLE){

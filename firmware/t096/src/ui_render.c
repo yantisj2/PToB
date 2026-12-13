@@ -630,7 +630,7 @@ bool r2_ui_saver_allowed(const struct r2_ui_model *m,uint64_t now)
 #endif
   ;
 #endif
- /* Saver has no dial loss grace: wake on actual source/map/PLL withdrawal.
+ /* Saver eligibility has no dial loss grace.
   * A follower's local GPS is a witness and cannot stand in for BLE sync. */
  if(!r2_ui_face_locked(m,now)||!r2_ui_analog(m,now)||!m->scope_active||
 #ifndef R2_DC_PROFILE
@@ -644,13 +644,6 @@ bool r2_ui_saver_allowed(const struct r2_ui_model *m,uint64_t now)
  return m->precision.authorized&&m->precision.map_valid&&
    (m->boundary_clock||(m->precision.locked&&m->follower_pps_valid));
 }
-#ifdef R2_HT1
-bool r2_ui_saver_expired(const struct r2_ui_model *m,uint64_t now,uint64_t since)
-{
- return now>=since&&now-since>=HT1_UI_SAVER_DURATION_MS&&
-  (m->clock.fix_active||m->clock.state==R2_TIME_PPS_HOLD)&&!m->clock.input_error&&local_pps_current(m,now);
-}
-#endif
 bool r2_ui_display_time(const struct r2_ui_model *m,uint64_t now,int64_t *utc,bool *coarse)
 {
  *coarse=false;
@@ -1037,6 +1030,8 @@ static bool lora_tx_page(uint8_t *fb,const struct r2_lora_view *v,bool fresh,boo
 
 #ifdef R2_HT1
 #include "ui_ht1.inc"
+#elif defined(R2_TIMING_DIAGNOSTICS)
+#include "ui_t096_system.inc"
 #endif
 
 static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *status,uint64_t now)
@@ -1292,6 +1287,9 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
   else R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"%s",why));
   R2_UI_BOOL_CALL(row_label4(fb,141,value,C_DIM));return true;
  }
+#if defined(R2_TIMING_DIAGNOSTICS) && !defined(R2_HT1)
+ return t096_system(fb,m,&s,now);
+#else
  R2_UI_BOOL_CALL(watch_panel(fb,1,13));R2_UI_BOOL_CALL(row_label7(fb,4,"SYSTEM",C_WHITE));
  char text[16];R2_UI_BOOL_CALL(row_label5(fb,23,"UPTIME",C_DIM));
  R2_UI_OPTIONAL_CALL(r2_ui_uptime_text(text,now));R2_UI_BOOL_CALL(row_label5(fb,35,text,C_WHITE));
@@ -1305,6 +1303,7 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
  R2_UI_BOOL_CALL(row_label5(fb,149,"HOLD: MENU",C_DIM));
 
  return true;
+#endif
 }
 
 bool r2_ui_local_pulse(const struct r2_ui_model *m,uint64_t now){

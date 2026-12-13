@@ -490,7 +490,7 @@ static void hold_phase_fit(struct lp_rx *r){
  }
  r->phase_offset_ns=lo;
 }
-#if defined(R2_HT1) && defined(R2_LORA_FIXED500_EXPERIMENT)
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
 /* Four contiguous Fixed500 samples cover about 90 seconds. Long secants
  * limit timestamp noise, and the two prior one-step predictions test the
  * short fit before it can replace the ordinary phase and rate. */
@@ -567,7 +567,7 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
 #ifdef R2_LORA_PASSIVE_SLOW
   /* FOLLOW has advanced the raw anchor even when this physical pair is too
    * close to enter history. Express the retained fit at that new anchor. */
-#if defined(R2_HT1) && defined(R2_LORA_FIXED500_EXPERIMENT)
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
   if(r->trained&&r->adaptive_hold_selected){
    r->adaptive_hold_selected=false;r->rate_ppb=r->baseline_rate_ppb;r->hold_selected=false;
    hold_sparse_select(r);
@@ -579,7 +579,7 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
  }
  if(n==LP_FIT_CAPACITY){memmove(r->fit,r->fit+1,(--n)*sizeof r->fit[0]);}
  r->fit[n++]=(struct lp_pair){tick,ns};r->fit_count=(uint8_t)n;r->trained=r->hold_selected=false;
-#if defined(R2_HT1) && defined(R2_LORA_FIXED500_EXPERIMENT)
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
  r->adaptive_hold_selected=false;
 #endif
  if(n<4||tick-r->fit[0].tick<LP_TRAIN_US*16)return;
@@ -608,7 +608,7 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
 #ifdef R2_LORA_PASSIVE_SLOW
  hold_sparse_select(r);
  hold_phase_fit(r);
-#if defined(R2_HT1) && defined(R2_LORA_FIXED500_EXPERIMENT)
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
  hold_recent_select(r);
 #endif
 #endif

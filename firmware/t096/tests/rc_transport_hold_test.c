@@ -1,10 +1,16 @@
 /* Copyright (c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
 #include <assert.h>
-#include <stdbool.h>
-#include <stdio.h>
 #include <string.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include "rc_stream_quality.h"
+#include <stdio.h>
 #include "rc_dynamic.h"
 #include "rc_transport_hold.h"
+static uint64_t parent_count0_at;
+static struct rc_stream_sample stream_sample = {
+ .count=RC_STREAM_WINDOW,.total=RC_STREAM_WINDOW*90u
+};
 #define RC_FIELD_HOLD_TICKS UINT64_C(8000000)
 #define BT_DATA_MANUFACTURER_DATA 255
 static bool transmitter=true,parent_known=true,parent_synced=true,holdover_expired;
@@ -93,6 +99,8 @@ int main(void){
  timing.bound=false;count0(&child,15,until);timing.bound=true;
  holdover_expired=true;count0(&child,16,until);holdover_expired=false;
  local_clock.map[0].continuous=false;count0(&child,17,until);local_clock.map[0].continuous=true;
+ // A continuous clock can already be HELD inside the local map deadline.
+ fake_tick=discipline_at+4000000;count0(&child,18,until);
  fake_tick=discipline_at+RC_FIELD_HOLD_TICKS;count0(&child,18,until);
  map_at(fake_tick,current_origin.expires);count0(&child,19,until);
  // A fresh valid map does not reuse history in the actual owner: loss clears

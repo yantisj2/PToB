@@ -111,7 +111,7 @@ struct lp_rx {
  int32_t display_rate_ppb,display_phase_ns,phase_offset_ns;
  uint32_t model_accepted;
  bool display_valid,display_acquiring;
-#if defined(R2_HT1) && defined(R2_LORA_FIXED500_EXPERIMENT)
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
  bool adaptive_hold_selected;
 #endif
 };

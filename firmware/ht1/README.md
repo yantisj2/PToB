@@ -23,12 +23,27 @@ The 160 × 80 landscape display puts the time, source, and reception at a glance
 | **GM · Grandmaster** | Serves BLE time from qualified GNSS PPS. [GM7 roles and operation](../../docs/t096/gm-operations.md) |
 | **RC · Relay clock** | Follows and can relay authenticated BLE time, with USB export and passive LoRa display fallback. [RC parent selection](../../docs/ht1/operation.md#mobile-rc-selection) · [USB timing contract](../../clients/macos/usb/README.md) · [LoRa timing](../../docs/t096/lora-protocol.md) |
 
+### When RC can serve time
+
+RC advertises to clients only after eight one-second samples average at
+least 90% usable time. Service also requires a live authenticated parent,
+a valid fit and a continuously tracking PLL with less than 250 ms of
+accumulated correction age. A relay must show a rooted path before selection.
+An idle relay can start its timing train on demand.
+
+A held clock can still drive the display. During an outage, an existing BLE
+train may carry packets with zero corrections while clients wait for recovery.
+Neither the display nor the train alone establishes timing authority. A lock
+does not establish an absolute UTC error bound.
+
 ## On the card
 
-Tap to cycle the screens. Clock shows BLE reception bars with LoRa signal
-strength as a fallback. BLE Proximity shows the card’s role. In RC it adds
-the timing parent, up to four observed timing devices, and the selected
-stream’s RSSI and packet loss.
+Tap to cycle the screens. The clock and analog saver show reception bars
+beside the dial when following a source. The four-segment battery meter sits
+in the top-right corner of the regular headers. BLE Proximity shows the card’s
+role. In RC it adds the timing parent, up to four observed timing devices, and
+the selected stream’s RSSI and packet loss. System shows UTC and the current
+timing path, with the most recent loss and its diagnostic counters.
 [Controls and screens](../../docs/ht1/operation.md#controls-and-screens) ·
 [HT1 USB status and controls](../../docs/ht1/build.md#exact-device-usb-controls)
 

@@ -106,6 +106,7 @@ bool rc6_occupancy_hint(const uint8_t *,size_t,const struct r2_group_config *,ui
 
 /* Functional state and precision qualification are distinct. UNKNOWN bounds
  * never become zero. A simulator error screen is not qualification. */
+#define RC5_LOCK_US 250000u
 enum rc5_clock_state {RC5_UNAVAILABLE,RC5_LOCKED,RC5_HELD};
 enum rc5_quality {RC5_UNQUALIFIED,RC5_BOUNDED};
 struct rc5_map {uint64_t effective,anchor_tick,anchor_ns;int32_t ppb,phase_ns;uint32_t generation,age_us,bound,rate_bound,capture_bound;bool continuous;};
