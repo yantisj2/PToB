@@ -50,7 +50,7 @@ static void clear(void) {
  memset(candidates,0,sizeof candidates);candidate_since=upstream_bad_since=0;
  parent_search=(struct rc_search){0};
  gm_failover=(struct rc_gm_failover){0};
- parent_selected_at=parent_stage_at=relay_usable_at=0;fake_now=0;
+ parent_selected_at=parent_stage_at=parent_usable_at=0;fake_now=0;
  upstream_usable=relay_fallback=startup_admitted=startup_attempted=prefer_rc1=false;
  exclude_direct=parent_known=parent_synced=parent_failed=parent_locked=parent_relay=parent_ineligible=false;
  forced_parent=parent_admission=parent_min_hop=0;delivery=(struct r2_link_quality){0};
@@ -67,7 +67,7 @@ static uint64_t choose(uint64_t now){
 static bool loss_due(uint64_t now){return parent_loss_due(now,now*16);}
 static void select_parent(uint64_t id,bool relay) {
  parent_selected_at=parent_stage_at=upstream_bad_since=fake_now;
- relay_usable_at=0;
+ parent_usable_at=0;
  parent_known=parent_synced=startup_attempted=startup_admitted=true;
  parent_failed=parent_locked=parent_ineligible=tracking=false;
  upstream_usable=relay_fallback=false;stream_sample=(struct rc_stream_sample){0};
@@ -154,7 +154,7 @@ int main(void) {
  CHECK(!parent_failover_candidate(fake_now)&&!choose(fake_now));
  parent_synced=false;
  CHECK(!parent_failover_candidate(fake_now)&&!choose(fake_now));
- CHECK(loss_due(relay_usable_at+RC_STREAM_RELAY_OUTAGE_US));
+ CHECK(loss_due(parent_usable_at+RC_STREAM_RELAY_OUTAGE_US));
  forced_parent=11;
  CHECK(!parent_failover_candidate(fake_now)&&!choose(fake_now));
  forced_parent=0;

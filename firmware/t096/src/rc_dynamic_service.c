@@ -436,7 +436,7 @@ _Static_assert(sizeof(struct candidate)<=32,"Fixed locator storage funds failove
 static struct rc_gm_failover gm_failover;
 static struct rc_search parent_search;
 static uint64_t candidate_since, upstream_bad_since, parent_selected_at,
-    parent_stage_at, relay_usable_at;
+    parent_stage_at, parent_usable_at;
 static bool upstream_usable, relay_fallback;
 static bool parent_relay, parent_failed, parent_locked, parent_ineligible;
 static struct rc_stream_history stream_history;
@@ -455,9 +455,9 @@ static bool parent_acquiring(uint64_t now) {
       (parent_admission < 2 ? now - parent_selected_at < admission
                             : now - parent_stage_at < allowance);
 }
-static bool __attribute__((noinline)) relay_recently_usable(uint64_t now) {
-  return parent_relay && relay_usable_at &&
-      (now < relay_usable_at || now - relay_usable_at < RC_SEARCH_RELAY_RECOVER_US);
+static bool __attribute__((noinline)) parent_recently_usable(uint64_t now) {
+  const uint64_t grace = parent_relay ? RC_SEARCH_RELAY_RECOVER_US : RC_SEARCH_MARGINAL_US;
+  return parent_usable_at && (now < parent_usable_at || now - parent_usable_at < grace);
 }
 #include "rc_ht1_proximity.inc"
 static void parent_wait(unsigned stage) {
@@ -600,9 +600,9 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
       parent_known ? routes.node[parent_index].id : 0, parent_relay,
       upstream_usable, parent_synced, now);
   bool acquiring = parent_acquiring(now);
-  if (parent_relay && upstream_usable)
-    relay_usable_at = now;
-  const bool has_timed = parent_locked || (parent_relay && relay_usable_at);
+  if (upstream_usable)
+    parent_usable_at = now;
+  const bool has_timed = parent_locked || (parent_relay && parent_usable_at);
   /* A single lock report cannot complete the trial or erase a failed source.
    * Require the same full usable-time window used for sustained recovery. */
   const bool settled = rc_stream_settled(&stream_sample);
@@ -639,9 +639,9 @@ static bool parent_loss_due(uint64_t now, uint64_t tick) {
       tick < timing.context_until && discipline_at && tick >= discipline_at &&
       tick - discipline_at < 2 * R2_CAPTURE_HZ)
     return false;
-  if (parent_relay && relay_usable_at)
-    return parent_ineligible || (!relay_recently_usable(now) &&
-        (relay_fallback || (!parent_synced && now - relay_usable_at >= RC_STREAM_RELAY_OUTAGE_US)));
+  if (parent_relay && parent_usable_at)
+    return parent_ineligible || (!parent_recently_usable(now) &&
+        (relay_fallback || (!parent_synced && now - parent_usable_at >= RC_STREAM_RELAY_OUTAGE_US)));
   return relay_fallback || (parent_locked && !parent_synced && upstream_bad_since &&
       now >= upstream_bad_since && now - upstream_bad_since >= RC_STREAM_OUTAGE_US);
 }
@@ -652,7 +652,7 @@ static bool __attribute__((noinline)) parent_mobile_search(uint64_t now) {
       !upstream_bad_since || now < upstream_bad_since)
     return false;
   const uint64_t elapsed = now - upstream_bad_since;
-  if (parent_relay && relay_usable_at)
+  if (parent_relay && parent_usable_at)
     return elapsed >= RC_SEARCH_RELAY_SCAN_US;
 #ifdef R2_RC_PROFILE
   if (parent_locked)
@@ -674,7 +674,7 @@ static void parent_failure_record(uint64_t now, unsigned reason) {
   uint64_t id = routes.node[parent_index].id;
 #ifdef R2_RC_PROFILE
   if (parent_relay)
-    rc_stream_record_failure(&stream_history, id, true, now, relay_usable_at ? 5u : 20u);
+    rc_stream_record_failure(&stream_history, id, true, now, parent_usable_at ? 5u : 20u);
   else
 #endif
   if (!parent_relay && (parent_admission >= 2 || parent_locked))
@@ -705,12 +705,17 @@ static struct candidate *__attribute__((noinline)) parent_failover_candidate(uin
  if(!c||!c->serving||now-c->seen>=2000000)
   return NULL;
  const bool keep_relay=parent_known&&parent_relay&&!relay_fallback;
- if(keep_relay&&(!parent_locked||!parent_synced||!upstream_usable||c->rssi<RC_GM_ROAM_MIN_RSSI_DBM||
-                gm_failover.observed_ms<RC_GM_ROAM_DWELL_MS))
-  return NULL;
  if(!keep_relay)
   return c;
- if(rc_stream_blocked(&stream_history,c->id,false,now))
+ if(gm_failover.observed_ms<RC_GM_ROAM_DWELL_MS ||
+    rc_stream_blocked(&stream_history,c->id,false,now))
+  return NULL;
+ /* A persistent bad window cannot require lock as a condition of escape.
+  * The signed GM locator authorizes only a fresh admission attempt. */
+ if(stream_sample.unstable && upstream_bad_since && now>=upstream_bad_since &&
+    now-upstream_bad_since>=RC_SEARCH_RELAY_MARGINAL_US)
+  return c;
+ if(!parent_locked||!parent_synced||!upstream_usable||c->rssi<RC_GM_ROAM_MIN_RSSI_DBM)
   return NULL;
  /* Compare fresh locator signal before giving up the relay's usable time. */
  const struct candidate *incumbent=candidate_find(routes.node[parent_index].id,true);
@@ -747,7 +752,7 @@ static void parent_handoff_reset(void) {
   coarse_tz=(struct r2_tz_lease){0};coarse_tz_sequence=0;
 #endif
   parent_count0_at=0;
-  relay_usable_at=0;
+  parent_usable_at=0;
   parent_ineligible=false;
 #if defined(R2_LORA) && !defined(R2_PC_PROFILE)
   last_display_rx=0;
@@ -862,7 +867,7 @@ static struct candidate *__attribute__((noinline)) candidate_choose(uint64_t now
   bool prefer_relay = seek && !startup && !rejected_nonroot;
   struct candidate *best = NULL;
   int best_score = INT32_MIN, best_rank = -1;
-  const bool marginal = mobile && (upstream_usable || relay_recently_usable(now));
+  const bool marginal = mobile && (upstream_usable || parent_recently_usable(now));
   const int score_floor = marginal ? parent_mobile_score_floor(now) : INT32_MIN;
   for (unsigned i = 0; i < 8; i++) {
     struct candidate *c = &candidates[i];
@@ -872,7 +877,7 @@ static struct candidate *__attribute__((noinline)) candidate_choose(uint64_t now
         now - c->seen >= (diagnostic ? 200000 : RC_SEARCH_LOCATOR_US) ||
         (c->cooling&&(int32_t)((uint32_t)(now/1000)-c->cooldown)<0) || !c->fresh ||
         (!diagnostic && rc_stream_blocked(&stream_history, c->id, c->relay, now)) ||
-        (mobile && (!c->relay || (marginal && parent_relay && relay_usable_at && !c->publishing))) ||
+        (mobile && (!c->relay || (marginal && parent_relay && parent_usable_at && !c->publishing))) ||
         ((exclude_direct || parent_min_hop) && !c->relay) ||
         (forced_parent && c->id != forced_parent) ||
         (parent_known && !diagnostic &&
@@ -2609,11 +2614,12 @@ static void owner(void *a, void *b, void *c) {
   k_mutex_unlock(&state_lock);
 }
 static bool __attribute__((noinline)) parent_mobile_handoff(uint64_t now, bool searching) {
-  if (searching && parent_relay && relay_usable_at)
-    return !relay_recently_usable(now) || (stream_sample.unstable &&
-        now - upstream_bad_since >= RC_SEARCH_RELAY_MARGINAL_US);
-  return searching && (!upstream_usable ||
-       now - upstream_bad_since >= RC_SEARCH_MARGINAL_US);
+  /* One stale sample closes service immediately. Keep a recently working
+   * parent through short fades, including the gap between two corrections. */
+  if (!searching || !parent_recently_usable(now))
+    return searching;
+  const uint64_t dwell = parent_relay ? RC_SEARCH_RELAY_MARGINAL_US : RC_SEARCH_MARGINAL_US;
+  return stream_sample.unstable && now - upstream_bad_since >= dwell;
 }
 static int parent_mobile_score_floor(uint64_t now) {
   const uint64_t parent_id = routes.node[parent_index].id;
@@ -2713,7 +2719,7 @@ int r2_service_configure(const struct r2_identity *id,
   upstream_usable = relay_fallback = false;
   parent_admission = 0;
   parent_failed = parent_locked = parent_ineligible = false;
-  relay_usable_at = 0;
+  parent_usable_at = 0;
   stream_sample = (struct rc_stream_sample){0};
   slot_target_ns = transmitter ? 15625000 : 0;
   parent_slot_delta_ns = slot_target_ns;

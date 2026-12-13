@@ -939,11 +939,16 @@ choosing a weaker relay merely because its advertisement arrived first or its
 publishing/history bonus outweighed signal strength. The candidate table remains
 bounded to eight entries; discovery is not proof that every physical neighbor
 was heard. GM ranking retains its existing history/signal policy.
+After a usable direct correction, short gaps retain the GM for up to eight
+seconds. A sustained unstable window allows a better relay to replace it.
+During that interval service still closes at each lock or freshness failure.
 Each chosen relay gets its own admission, clock acquisition and outage-recovery
 intervals. While a relay supplies usable time, an automatic handoff to a GM
 requires eight seconds of successive signed serving announcements from the same
 address. The GM's smoothed locator RSSI must be at least −70 dBm and at least as
-strong as the relay's recent locator. A GM's failure cooldown still applies. If no
+strong as the relay's recent locator. After 30 seconds of persistent instability,
+a fresh signed GM with the same dwell can be tried even if the relay never
+locked or has stronger RSSI. A GM's failure cooldown still applies. If no
 eligible relay is available, a fresh eligible GM can still be tried within its
 retry policy.
 

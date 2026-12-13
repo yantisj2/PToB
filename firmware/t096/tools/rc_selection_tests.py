@@ -23,7 +23,7 @@ assert indices,'Actual bounded owner index declaration'
 decl=indices[0]+'\n'+s[s.index('struct candidate {'):s.index('static bool parent_acquiring(')]
 decl+='\nstatic bool startup_admitted,startup_attempted;\n'
 (out/'selection_under_test.h').write_text(decl+'\n'+'\n'.join(function(n) for n in [
-    'parent_acquiring','relay_recently_usable','parent_wait','startup_complete','candidate_find','candidate_defer','candidate_nonroot',
+    'parent_acquiring','parent_recently_usable','parent_wait','startup_complete','candidate_find','candidate_defer','candidate_nonroot',
     'candidate_seen','delivery_tick','parent_loss_due','parent_mobile_search','parent_mobile_handoff',
     'parent_mobile_score_floor','parent_failure_record',
     'parent_failover_candidate','candidate_choose']))

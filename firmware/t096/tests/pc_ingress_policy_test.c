@@ -8,7 +8,7 @@ static bool upstream_usable,relay_fallback,parent_known=true,parent_synced=true;
 static bool parent_relay,parent_locked=true,parent_failed,parent_ineligible;
 static unsigned parent_admission=2,parent_index,rebinds;
 static uint64_t upstream_bad_since,last_context_progress,lt_attempts,lt_budget_until,lt_attempt_ready;
-static uint64_t discipline_at,relay_usable_at;
+static uint64_t discipline_at,parent_usable_at;
 static struct rc5_routes routes={.count=2,.node={{.id=42}}};
 static struct rc5_state timing;
 static struct rc5_rate_fit fit={.valid=true};
