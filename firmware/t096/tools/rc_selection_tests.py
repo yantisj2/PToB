@@ -29,7 +29,7 @@ decl+='\nstatic bool startup_admitted,startup_attempted;\n'
     'parent_failover_candidate','candidate_choose']))
 flags=[os.environ.get('CC','clang'),'-std=c11','-Wall','-Wextra','-Werror','-Wno-unused-parameter',
        '-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(out),'-I'+str(app/'include')]
-sources=[source,Path(__file__).resolve(),app/'include/rc_stream_quality.h',
+sources=[source,app/'src/rc_relay_channels.inc',app/'tests/rc_relay_channels_test.c',Path(__file__).resolve(),app/'include/rc_stream_quality.h',
          app/'include/link_quality.h',app/'include/rc_admission_policy.h',app/'include/rc_search.h',app/'include/rc_gm_failover.h',
          app/'tests/rc_startup_selection_test.c',app/'tests/rc_stream_quality_test.c',app/'tests/rc_mobile_selection_test.c',
          app/'src/watchdog_policy.c',app/'include/watchdog_policy.h']
@@ -38,6 +38,7 @@ passed=False
 try:
     for name, fixture, extra in [
         ('rc_startup_selection', 'rc_startup_selection', ['-DR2_RC_PROFILE=1']),
+        ('rc_relay_channels', 'rc_relay_channels', ['-DR2_RC_PROFILE=1']),
         ('rc_stream_quality', 'rc_stream_quality', []),
         ('rc_mobile_selection', 'rc_mobile_selection', ['-DR2_RC_PROFILE=1']),
         ('ht1_mobile_selection', 'rc_mobile_selection', ['-DR2_RC_PROFILE=1', '-DR2_HT1=1']),

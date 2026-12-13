@@ -164,8 +164,6 @@ static void check_relay_return_after_cooldown(void) {
 }
 #endif
 
-/* A sub-second fade can arrive while an earlier fade is still inside the
- * eight-second window. An isolated expired sample must not discard the GM. */
 static void check_relay_withdrawn_during_search(void) {
   bind(false);
   sample(10, false);
@@ -173,6 +171,9 @@ static void check_relay_withdrawn_during_search(void) {
   upstream_bad_since = fake_now - RC_SEARCH_MARGINAL_US;
   stream_sample.unstable = true;
   parent_usable_at = fake_now;
+  struct rc_stream_row *gm = rc_stream_find(&stream_history, 11, false, fake_now);
+  CHECK(gm);
+  gm->usable = gm->delivery = 650;
   candidate_since = fake_now;
   seen(11, false, false, -95, fake_now);
   seen(22, true, true, -20, fake_now);
@@ -187,6 +188,8 @@ static void check_relay_withdrawn_during_search(void) {
   CHECK(choose(fake_now) == 22);
 }
 
+/* A sub-second fade can arrive while an earlier fade is still inside the
+ * eight-second window. An isolated expired sample must not discard the GM. */
 static void check_direct_fades(void) {
   bind(false);
   sample(10,false);
