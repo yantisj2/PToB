@@ -34,7 +34,7 @@ int r2_service_configure(const struct r2_identity *id,const struct r2_enrollment
  if(identity_result!=0)return -EACCES;
  physical=*id;enrollment=*e;
  int rc=r2_dynamic_service_configure(id,e);
- return rc?rc:r2_dynamic_service_parent_target(e->rc7_boot_parent);
+ return rc?rc:r2_dynamic_service_parent_target(e->rc7_boot_parent,0);
 }
 void r2_service_clock(const struct r2_clock *c){(void)c;r2_service_supervise();}
 int r2_service_run(uint64_t at){return r2_dynamic_service_run(at);}
@@ -64,7 +64,7 @@ void r2_service_supervise(void){
  if(starts==65535){failure=-EOVERFLOW;return;}
  id.boot=r2_profile_incarnation(physical.boot,++starts);
  rc=r2_dynamic_service_configure(&id,&enrollment);
- if(!rc)rc=r2_dynamic_service_parent_target(enrollment.rc7_boot_parent);
+ if(!rc)rc=r2_dynamic_service_parent_target(enrollment.rc7_boot_parent,0);
  if(!rc)rc=r2_dynamic_service_run(k_uptime_get());
  if(rc)failure=rc;else paused=false;
 }

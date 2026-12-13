@@ -2162,17 +2162,14 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->gm7_active_ms = diagnostic.active_ms;
   m->gm7_pps_ms = diagnostic.pps_ms;
 #ifdef R2_HT1
-  /* On the active GM, the Precision page reports a current authenticated
-   * HOT peer. The local armed state still owns local standby presentation. */
-  bool peer_hot = false;
-  if (s->serving) {
-    for (unsigned i = 0; i < GM7_PEERS; i++)
-      if (peer_display[i].valid && peer_display[i].current &&
-          peer_display[i].report.role == GM7_W_HOT && now < peer_display[i].report.until) {
-        peer_hot = true;
-        break;
-      }
-  }
+  /* The preference can outlast a HOT report. Bind it to the active scope
+   * because the caller copied its service snapshot before taking this lock. */
+  if (s->serving && status.serving && !status.closing && !status.profile_pending &&
+      !status.error && !atomic_get(&stopping) &&
+      s->profile_changes == status.profile_changes && s->root_boot == status.root_boot &&
+      s->source_epoch == status.source_epoch &&
+      diagnostic.preferred_hot && diagnostic.preferred_hot_boot)
+    m->gm7_known |= R2_UI_GM7_HOT_SELECTED;
 #endif
   (void)k_mutex_unlock(&lock);
 
@@ -2230,11 +2227,7 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->gm_capable = s->gm_capable;
   m->gm_cold = s->gm_cold;
   m->admission_ms = s->admission_ms;
-#ifdef R2_HT1
-  m->hot_ready = s->serving ? peer_hot : s->hot_ready;
-#else
   m->hot_ready = s->hot_ready;
-#endif
   m->hot_refusal = s->hot_refusal;
   m->precision_beat_hz = s->active && !s->closing && !s->error &&
                                  (s->serving || s->follower_clock_valid)

@@ -207,7 +207,16 @@ void r2_radio_capture_complete(void *owner, bool done, bool crc) {
   r->channel = active.channel;
   r->tx = active.tx;
   r->length = ad_length;
-  r->pdu_length=(uint8_t)length;
+#ifdef R2_HT1
+  if (!active.tx) {
+    /* The controller already measures RSSI for periodic RX and clears the
+     * event after this hook. A missing sample must not reuse the register. */
+    uint8_t sample = nrf_radio_event_check(NRF_RADIO, NRF_RADIO_EVENT_RSSIEND)
+                         ? nrf_radio_rssi_sample_get(NRF_RADIO) : 0;
+    r->rssi_dbm = sample && sample <= INT8_MAX ? -(int)sample : INT8_MAX;
+  } else
+#endif
+    r->pdu_length=(uint8_t)length;
   memcpy(r->ad, ad, ad_length);
   __atomic_store_n(&head, h + 1, __ATOMIC_RELEASE);
   inc(&completed);

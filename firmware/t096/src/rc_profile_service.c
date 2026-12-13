@@ -19,6 +19,7 @@ static struct r2_enrollment enrollment;
 static atomic_t rc_active;
 static bool configured, pending, target, resuming, running;
 static bool rx_requested=true,rx_suspended;
+static uint8_t min_hop;
 static uint64_t until, incarnation, test_parent;
 static uint32_t changes;
 static int failure;
@@ -52,7 +53,7 @@ int r2_service_configure(const struct r2_identity *id,
   if (target) {
     rc = r2_dynamic_service_configure(id, e);
     if (!rc)
-      rc = r2_dynamic_service_parent_target(test_parent);
+      rc = r2_dynamic_service_parent_target(test_parent,min_hop);
     if (rc)
       return rc;
     atomic_set(&rc_active, 1);
@@ -159,7 +160,7 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->profile_supported = true;
   m->profile_rc = r2_switch_rc_active();
   m->profile_switching = pending;
-  m->ble_rx_supported=true;m->ble_rx_requested=rx_requested;
+  m->ble_rx_supported=true;m->ble_rx_requested=rx_requested;m->ble_min_hop=min_hop;
   if (pending || failure || !rx_requested) {
     m->scope_active = m->authenticated_gm = m->gm_source_fresh =
         m->ble_time_selected = false;
@@ -239,6 +240,15 @@ int r2_service_ble_rx(bool enabled,uint64_t arrival){
  return rc;
 }
 bool r2_service_ble_rx_requested(void){return rx_requested;}
+unsigned r2_service_ble_min_hop(void){return min_hop;}
+int r2_service_ble_hop(unsigned minimum,uint64_t arrival){
+ if(minimum>3)return -EINVAL;
+ if(!r2_switch_rc_active()||!rx_requested)return -EACCES;
+ if(minimum==min_hop)return pending||failure?-EBUSY:0;
+ int rc=transition(true,arrival);
+ if(!rc)min_hop=(uint8_t)minimum;
+ return rc;
+}
 int r2_service_test_parent(uint64_t parent, uint64_t arrival) {
   if (!r2_switch_rc_active() ||
       (parent && parent == strtoull(physical.silicon, NULL, 16)))
@@ -366,7 +376,7 @@ void r2_service_supervise(void) {
     id.boot = next;
     rc = r2_dynamic_service_configure(&id, &enrollment);
     if (!rc)
-      rc = r2_dynamic_service_parent_target(test_parent);
+      rc = r2_dynamic_service_parent_target(test_parent,min_hop);
     if (!rc) {
       atomic_set(&rc_active, 1);
       rc = r2_dynamic_service_run(now_us() / 1000);

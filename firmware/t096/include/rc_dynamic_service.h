@@ -19,7 +19,7 @@ void r2_dynamic_service_ui_logic(struct r2_ui_model *,const struct r2_service_st
 void r2_dynamic_service_ui_details(struct r2_ui_model *,const struct r2_service_status *);
 void r2_dynamic_service_supervise(void);
 int r2_dynamic_service_name(const char *);
-int r2_dynamic_service_parent_target(uint64_t);
+int r2_dynamic_service_parent_target(uint64_t,uint8_t);
 uint32_t r2_dynamic_service_stack_unused(void);
 int r2_service_restart(uint64_t arrival_ms);
 int r2_dynamic_service_holdover_json(char *,size_t,bool);

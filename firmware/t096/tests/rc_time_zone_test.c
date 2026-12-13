@@ -2,6 +2,7 @@
 #include "time_zone.h"
 #include "gm7_codec.h"
 #include "rc_dynamic.h"
+#include "rc_scan_ingress.h"
 #include "rc_gm_adapter.h"
 #include "role_announcement.h"
 #include <assert.h>

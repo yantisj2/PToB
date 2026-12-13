@@ -19,6 +19,10 @@ struct r2_link_quality_view {
  uint32_t samples,received;
  uint16_t delivery_per_mille;
  bool poor,healthy;
+#ifdef R2_HT1
+ int8_t rssi_dbm;
+ bool rssi_valid;
+#endif
 };
 struct r2_link_quality {
  struct r2_link_quality_view view;
@@ -56,15 +60,16 @@ static inline void r2_link_quality_tick(struct r2_link_quality *q,bool listening
  }else {q->bad=q->good=0;}
  q->listened=0;q->in_sample=0;
 }
-static inline void r2_link_quality_rx(struct r2_link_quality *q,uint32_t train,uint16_t event,uint64_t now){
- if(!q->parent||!q->boot||!q->epoch||!train||!q->listening)return;
+static inline bool r2_link_quality_rx(struct r2_link_quality *q,uint32_t train,uint16_t event,uint64_t now){
+ if(!q->parent||!q->boot||!q->epoch||!train||!q->listening)return false;
  if(q->event_seen&&q->train==train){
   uint16_t step=(uint16_t)(event-q->event);
-  if(!step||(step>=32768&&(now<q->view.last_rx||now-q->view.last_rx<2000000)))return;
+  if(!step||(step>=32768&&(now<q->view.last_rx||now-q->view.last_rx<2000000)))return false;
   /* A fresh authenticated capture after prolonged silence can reseed a
    * recreated controller counter; it grants no map or source authority. */
  }
  q->event_seen=true;q->train=train;q->event=event;q->view.last_rx=now;
  if(q->in_sample<UINT16_MAX)++q->in_sample;
  if(q->view.received<UINT32_MAX)++q->view.received;
+ return true;
 }

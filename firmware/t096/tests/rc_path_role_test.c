@@ -44,12 +44,12 @@ int main(void){
   assert(parent_path_usable(&p)&&layout_path(&p));
   assert(!phase_retry.until&&!phase_retry.shift);
   assert(routes.node[node].transmitter&&routes.node[node].depth==2&&routes.node[node].slot==first_slot+1);
-  assert(local_clock.hold_ticks==8000000);
+  assert(local_clock.hold_ticks==12000000);
   assert(make_publication_path()&&publication_path.depth==2&&publication_path.node[2].id==self_identity);
   /* An explicitly receive-only client accepts any eligible publisher. */
   struct rc7_path rc2=publication_path;reset();self_identity=4001;transmitter=false;
   assert(parent_path_usable(&rc2)&&layout_path(&rc2));
-  assert(node==3&&parent_index==2&&local_clock.hold_ticks==8000000);
+  assert(node==3&&parent_index==2&&local_clock.hold_ticks==12000000);
   assert(!routes.node[node].transmitter&&routes.node[node].depth==2&&routes.node[node].slot==255);
   assert(!make_publication_path());
  }
@@ -72,7 +72,8 @@ int main(void){
  assert(layout_path(&rc3)&&make_publication_path()&&publication_path.depth==4&&local_clock.hold_ticks==12000000);
  struct rc7_path rc4=publication_path;reset();self_identity=5001;
  assert(layout_path(&rc4)&&!routes.node[node].transmitter&&!make_publication_path()&&local_clock.hold_ticks==12000000);
- terminal=parent(1,1);assert(layout_path(&terminal)&&local_clock.hold_ticks==8000000);
+ reset();transmitter=false;terminal=parent(1,1);
+ assert(layout_path(&terminal)&&local_clock.hold_ticks==8000000);
  reset();terminal=parent(1,1);terminal.node[1].id=self_identity;
  assert(!parent_path_usable(&terminal)&&!layout_path(&terminal));
  puts("PASS actual RC1 through RC4 layout, phase wrap, terminal receive-only and loop refusal");

@@ -270,5 +270,8 @@ int main(void){
   drain();
  }
  assert(released==134&&transferred==2&&flushed==34&&count(R2_INIT_ABORT)>aborted);
+ assert(r2_init_diag_aux_edges()==(UINT64_C(64)<<32 | UINT64_C(4)<<16 | 68));
+ for(unsigned i=0;i<=UINT16_MAX;i++)r2_init_diag_aux_edge(R2_INIT_AUX_BELOW_MATCH);
+ assert((r2_init_diag_aux_edges()>>48)==UINT16_MAX);
  puts("PASS pinned production AUX reservation, response, active abort, queued abort and 64 exact-once pool reuse cycles; no RF");
 }

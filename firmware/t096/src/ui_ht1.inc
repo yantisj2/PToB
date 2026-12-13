@@ -116,6 +116,14 @@ static bool ht1_led(uint8_t *fb,int x,int y,int width,const char *legend,unsigne
  R2_UI_BOOL_CALL(ht1_center(fb,x,width,y+11,legend,C_DIM));
  return inset_badge(fb,x+(width-10)/2,y,10,10,color);
 }
+static bool ht1_hot_peer_selected(const struct r2_ui_model *m)
+{
+#ifdef R2_GM7_NATIVE
+ return (m->gm7_known&R2_UI_GM7_HOT_SELECTED)!=0;
+#else
+ return m->hot_ready;
+#endif
+}
 static bool ht1_panel_time(uint8_t *fb,int x,int y,const ui_rf_source_t *source,bool held)
 {
  char time[9]="--:--:--";
@@ -166,22 +174,29 @@ static bool ht1_compact_metric(uint8_t *fb,int x,int y,const char *value,unsigne
 static bool ht1_led_panel(uint8_t *fb,const struct r2_ui_model *m,const ui_snapshot_t *s,uint64_t now)
 {
  static const char *const packet[]={"GM7","TIM","RQ","CH","PF","CO","AD","RC7"};
- static const struct {const char *name;int width;} state[]={
-  {"BLE",18},{"AU",14},{"RN",14},{"MP",14},{"PL",14},{"PPS",17},{"FX",14},{"HOT",17},{"TZ",14},{"FL",14}
- };
+ static const int widths[]={18,14,14,14,14,17,14,17,14,14};
+ static const char *const rx_keys[]={"BLE","AU","RN","MP","PL","PPS","FX","HOT","TZ","FL"};
+ static const char *const gm_keys[]={"BLE","GM","SR","LR","RT","PPS","FX","HOT","TZ","FL"};
+ bool gm=!m->profile_rc&&m->role==R2_UI_GM;
+ bool active=gm&&active_gm_current(m,now);
+ const char *const *keys=gm?gm_keys:rx_keys;
  bool fresh=now>=m->sampled_ms&&now-m->sampled_ms<=2500;
  bool timed=fresh&&r2_ui_ble_current(m,now);
+ bool pps=!m->clock.input_error&&local_pps_current(m,now);
  bool meta=false;
 #ifdef R2_TZ_WIRE
  meta=fresh&&m->tz_until_us>now*1000&&r2_tz_valid(m->tz);
 #endif
- bool states[]={fresh&&m->ble_active,fresh&&m->scope_active&&m->precision.authorized,
-                timed&&m->precision.correction_age_valid&&m->precision.correction_age_ms<1500,
-                fresh&&m->scope_active&&m->precision.authorized&&m->precision.map_valid,
-                s->native_pll_locked,
-                !m->clock.input_error&&local_pps_current(m,now),
+ bool auth=fresh&&m->scope_active&&m->precision.authorized;
+ bool states[]={fresh&&m->ble_active,
+                gm?active:auth,
+                gm?fresh&&!m->profile_switching&&m->source_eligible:
+                   timed&&m->precision.correction_age_valid&&m->precision.correction_age_ms<1500,
+                gm?s->rf_sources.lora.available&&s->rf_sources.lora.fresh:auth&&m->precision.map_valid,
+                gm?pps&&m->pps_precision.rate_valid:s->native_pll_locked,
+                pps,
                 fresh&&!m->clock.input_error&&m->clock.fix_active,
-                hot_current(m,now)||(active_gm_current(m,now)&&m->hot_ready),
+                gm?active&&ht1_hot_peer_selected(m):hot_current(m,now),
                 meta,fresh&&!!(m->queue_drops
 #ifdef R2_GM7_NATIVE
                   ||(m->gm7_known&R2_UI_GM7_OWNER_FAULT)
@@ -208,7 +223,8 @@ static bool ht1_led_panel(uint8_t *fb,const struct r2_ui_model *m,const ui_snaps
   }else hold->delta.until_ms=hold->rate.until_ms=0;
  }
  bool holding=ble_held||lora_held||delta_held||rate_held;
- const char *state_label=m->profile_rc?(holding?"RC HOLD":"RC"):(holding?"GM HOLD":"GM");
+ const char *state_label=m->profile_rc?(holding?"RC HOLD":"RC"):
+                         holding?"GM HOLD":active?"ACTIVE GM":"GM";
  R2_UI_BOOL_CALL(ht1_mast(fb,s->rf_help?"PANEL KEY":"BLE / SYSTEM",state_label,holding?C_AMBER:C_DIM));
  R2_UI_BOOL_CALL(ht1_panel(fb,3,16,154,43));
  R2_UI_BOOL_CALL(fill(fb,5,18,150,1,C_BEZEL));
@@ -218,12 +234,12 @@ static bool ht1_led_panel(uint8_t *fb,const struct r2_ui_model *m,const ui_snaps
   R2_UI_BOOL_CALL(ht1_led(fb,8+(int)i*18,20,18,packet[i],color));
  }
  int x=5;
- for(unsigned i=0;i<sizeof state/sizeof state[0];i++){
-  unsigned color=states[i]?(i==sizeof state/sizeof state[0]-1?C_RED:C_WHITE):C_LCD;
-  int chars=(int)strlen(state[i].name),width=state[i].width;
-  R2_UI_BOOL_CALL(ht1_compact_metric(fb,x+(width-5*chars)/2,50,state[i].name,(unsigned)chars,C_DIM));
+ for(unsigned i=0;i<sizeof widths/sizeof widths[0];i++){
+  unsigned color=states[i]?(i==sizeof widths/sizeof widths[0]-1?C_RED:C_WHITE):C_LCD;
+  int chars=(int)strlen(keys[i]),width=widths[i];
+  R2_UI_BOOL_CALL(ht1_compact_metric(fb,x+(width-5*chars)/2,50,keys[i],(unsigned)chars,C_DIM));
   R2_UI_BOOL_CALL(inset_badge(fb,x+(width-10)/2,39,10,10,color));
-  x+=state[i].width;
+  x+=width;
  }
  if(s->rf_help){
   R2_UI_BOOL_CALL(label(fb,7,61,"BLUE RX / GREEN TX",1,C_WHITE));
@@ -267,7 +283,8 @@ static bool ht1_gnss_precision(uint8_t *fb,const struct r2_ui_model *m,bool fres
 static bool ht1_precision(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *st,
                           const ui_snapshot_t *s,uint64_t now,bool fresh)
 {
- bool gm=m->role==R2_UI_GM,active=active_gm_current(m,now),hot=hot_current(m,now);
+ bool gm=!m->profile_rc&&m->role==R2_UI_GM;
+ bool active=gm&&active_gm_current(m,now),hot=hot_current(m,now);
  bool gps=fresh&&m->clock.fix_active&&!m->clock.input_error;
  bool hold=fresh&&m->clock.state==R2_TIME_PPS_HOLD;
  bool edge=!m->clock.input_error&&local_pps_current(m,now),pps=(gps||hold)&&edge;
@@ -308,6 +325,10 @@ static bool ht1_precision(uint8_t *fb,const struct r2_ui_model *m,const struct r
  const char *role=active?"ACTIVE GM":hot?"HOT STANDBY":hot_title(m,fresh,false);
  R2_UI_OPTIONAL_CALL(hold_text(tmp,"",active?st->holds.active_since:hot?st->holds.hot_since:0,now));
  R2_UI_BOOL_CALL(ht1_value(fb,88,40,role,active||hot?tmp+1:"--",active||hot?C_GREEN:C_DIM));
+ if(active){
+  bool selected=ht1_hot_peer_selected(m);
+  return ht1_value(fb,88,59,"HOT PEER",selected?"SELECTED":"NONE",selected?C_GREEN:C_DIM);
+ }
  const char *reason=hot_reason(m,fresh,hot);
  if(!strcmp(reason,"SOURCE DWELL")){
   R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"DWELL %us",(m->admission_ms+999u)/1000u));
@@ -378,31 +399,28 @@ static bool ht1_lora(uint8_t *fb,const struct r2_ui_model *m,const ui_snapshot_t
 static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *st,uint64_t now)
 {
  const struct r2_ui_menu *menu=&st->menu;
- R2_UI_BOOL_CALL(ht1_mast(fb,menu->lora?"LoRa":"MENU",m->profile_rc?"HT1-1 RC":"HT1-1 GM",C_DIM));
+ R2_UI_BOOL_CALL(ht1_mast(fb,menu->ble?"BLE":menu->lora?"LoRa":"MENU",m->profile_rc?"HT1-1 RC":"HT1-1 GM",C_DIM));
  const char *items[]={m->profile_rc?"GM MODE":"RC MODE","POWER OFF",
-                      m->ble_rx_requested?"BLE RX OFF":"BLE RX ON","LoRa >","EXIT"};
- unsigned enabled=r2_ui_menu_enabled(m);
+                      "BLE >","LoRa >","EXIT"};
+ unsigned enabled=r2_ui_menu_controls(m,menu);
  if(menu->lora){
   items[R2_MENU_MODE]=!m->lora.transmitter&&m->lora.requested?"RX OFF":"RX ON";
   items[R2_MENU_POWER]=m->lora.transmitter&&m->lora.requested?"TX OFF":"TX ON";
   items[R2_MENU_EXIT]="BACK";
-  enabled=(1u<<R2_MENU_MODE)|(1u<<R2_MENU_EXIT)|(m->profile_rc?0u:(1u<<R2_MENU_POWER));
  }
  unsigned row=0;
- for(unsigned i=0;i<R2_MENU_ITEMS;i++){
+ if(menu->ble)R2_UI_BOOL_CALL(ble_menu_rows(fb,m,menu));
+ else for(unsigned i=0;i<R2_MENU_ITEMS;i++){
   if(!(enabled&(1u<<i)))continue;
-  int y=16+(int)row++*12;
-  bool selected=i==menu->item;
-  unsigned ink=i==R2_MENU_POWER&&!menu->lora?C_AMBER:C_CYAN;
-  if(selected)R2_UI_BOOL_CALL(round_panel(fb,3,y,81,12,ink,ink));
-  R2_UI_BOOL_CALL(label(fb,8,y+2,items[i],1,selected?C_BG:C_WHITE));
-  if(selected&&menu->hold_percent)
-   R2_UI_BOOL_CALL(fill(fb,7,y+10,73*menu->hold_percent/100,1,C_BG));
+  unsigned style=i==menu->item?MENU_FOCUS:0;
+  if(i==R2_MENU_POWER&&!menu->lora)style|=MENU_POWER_FOCUS;
+  R2_UI_BOOL_CALL(menu_row(fb,16+(int)row++*12,12,items[i],style,menu->hold_percent));
  }
  R2_UI_BOOL_CALL(ht1_panel(fb,88,16,69,59));
  R2_UI_BOOL_CALL(label(fb,93,21,"TAP NEXT",1,C_DIM));
- R2_UI_BOOL_CALL(label(fb,93,32,"HOLD SELECT",1,C_WHITE));
- const char *note=menu->lora&&m->profile_rc?"RX ONLY":m->lora.fault?"RADIO FAULT":
+ R2_UI_BOOL_CALL(label(fb,93,34,menu_hold_hint(st),1,C_WHITE));
+ const char *note=menu->ble?(!m->ble_rx_requested?"BLE RX OFF":m->profile_rc?"BLE RX ON":"RC ONLY"):
+                  menu->lora&&m->profile_rc?"RX ONLY":m->lora.fault?"RADIO FAULT":
                   m->lora.transmitter?(m->lora.active?"LoRa TX ON":"TX WAIT"):
                   m->lora.requested?(m->lora.active?"LoRa RX ON":"RX WAIT"):"LoRa OFF";
  unsigned ink=C_DIM;
@@ -410,22 +428,30 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
  else if(now<st->menu_result_until){
   if(st->menu_result){note="CHANGE FAIL";ink=C_AMBER;}
   else if(st->menu_result_item==R2_MENU_BLE){note=m->ble_rx_requested?"BLE RX ON":"BLE RX OFF";ink=C_GREEN;}
+  else if(st->menu_result_item==R2_MENU_HOP_RESULT){note=ble_hop_name(m->ble_min_hop);ink=C_GREEN;}
   else if(st->menu_result_item==R2_MENU_MODE){note=m->profile_rc?"RC MODE":"GM MODE";ink=C_GREEN;}
  }
- R2_UI_BOOL_CALL(label(fb,93,61,note,1,ink));
- char countdown[8];
- R2_UI_BOOL_CALL(snprintf(countdown,sizeof countdown,"%us",menu->seconds));
- return label(fb,93,49,countdown,1,C_DIM);
+ return label(fb,93,61,note,1,ink);
 }
 
 #include "ui_ht1_minimap.inc"
+#include "ui_ht1_proximity.inc"
 
 static bool ht1_render(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *st,
                        const ui_snapshot_t *s,uint64_t now,const char *zone,bool fresh)
 {
  if(st->page==R2_UI_MINIMAP_PAGE&&!st->menu.open&&!st->help&&
-    !(st->screensaver&&r2_ui_saver_allowed(m,now)))
+    !(st->screensaver&&r2_ui_saver_allowed(m,now))){
+  if(!m->profile_rc&&m->ble_rx_requested&&!m->profile_switching&&m->role==R2_UI_GM&&
+     m->scope_active&&!r2_ui_lora_primary(m,now))
+   return ht1_proximity(fb,m,now,false,false);
+  if(m->profile_rc&&m->ble_rx_requested){
+   bool live=r2_ui_ht1_ble_live(m,now),lora_selected=r2_ui_lora_primary(m,now);
+   if(live||!lora_selected||!m->proximity.map_after_ms||now<m->proximity.map_after_ms)
+    return ht1_proximity(fb,m,now,live,lora_selected);
+  }
   return ht1_minimap(fb,m,now);
+ }
  R2_UI_BOOL_CALL(fill(fb,0,0,R2_UI_WIDTH,R2_UI_HEIGHT,C_BG));
  if(st->menu.open)return ht1_menu(fb,m,st,now);
  if(st->screensaver&&r2_ui_saver_allowed(m,now))return ht1_watch(fb,m,st,s,zone,now);

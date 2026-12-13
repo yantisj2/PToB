@@ -13,12 +13,14 @@
 #include "ui_framebuffer.h"
 #include "ui_menu.h"
 #ifdef R2_HT1
+#include "ui_ht1_proximity.h"
 #define R2_UI_IDLE_MS UINT64_C(600000)
 #define HT1_UI_SAVER_DURATION_MS UINT64_C(1800000)
 #else
 #define R2_UI_IDLE_MS UINT64_C(300000)
 #endif
-/* UI-local high bit; the low three GM7 known bits remain duration validity. */
+/* UI-local high bits; the low three GM7 known bits remain duration validity. */
+#define R2_UI_GM7_HOT_SELECTED 0x40u
 #define R2_UI_GM7_OWNER_FAULT 0x80u
 #define R2_UI_SAVER_MOVE_MS UINT64_C(30000)
 /* Whole 92px watch assembly moves within equal4px top/bottom margins. */
@@ -75,6 +77,7 @@ struct r2_ui_model {
  unsigned role;
  bool profile_supported,profile_rc,profile_switching;
  bool ble_rx_supported,ble_rx_requested;
+ uint8_t ble_min_hop;
  bool platform_ready,bt_ready,scope_active,authenticated_gm,follower_pps_valid;
  bool gm_source_fresh,ble_time_selected,sync_attempt;
  uint32_t sync_age_ms,rx,authenticated;
@@ -101,10 +104,15 @@ struct r2_ui_model {
 #ifdef R2_HT1_MINIMAP
  struct r2_position map_position; /* Local GNSS, display only. */
 #endif
+#ifdef R2_HT1
+ struct r2_ht1_proximity proximity;
+#endif
 };
 #if defined(CONFIG_ARM) && defined(R2_GM7_NATIVE) && defined(R2_LORA) && defined(R2_TZ_WIRE)
 #ifdef R2_HT1_MINIMAP
-_Static_assert(sizeof(struct r2_ui_model)==752,"Bounded HT1 UI position snapshot");
+_Static_assert(sizeof(struct r2_ui_model)==784,"Bounded HT1 proximity and position snapshot");
+#elif defined(R2_HT1)
+_Static_assert(sizeof(struct r2_ui_model)==760,"Bounded HT1 proximity snapshot");
 #else
 _Static_assert(sizeof(struct r2_ui_model)==728,"UI label tag must use existing padding");
 #endif
@@ -131,16 +139,50 @@ struct r2_ui_status {
 #endif
  uint8_t drawn_lamps[8]; uint64_t profile_flash_until;bool profile_target_rc;uint32_t profile_toggles; uint64_t drawn_model_ms;unsigned drawn_role;uint32_t poll_max_ms;bool drawn_scope,drawn_ble,drawn_pps,drawn_map;bool drawn_time,drawn_coarse,drawn_sync_grace;uint8_t logic_flags;int64_t drawn_utc_us;uint32_t frames,missed,buttons,max_frame_ms,last_frame_ms; int error; uint8_t page,drawn_page; bool ready,stopped,analog,help,poweroff; bool screensaver,drawn_screensaver;uint8_t screensaver_position,drawn_screensaver_position,brightness_percent; int16_t temperature_qc; bool temperature_valid; struct r2_shadow_session_view shadow; struct r2_ui_sync_display sync_display; struct r2_ui_holds holds;uint32_t logic_age_ms; struct r2_ui_menu menu;uint64_t menu_result_until;int menu_result;uint8_t menu_result_item;bool button_down,drawn_menu; };
 uint8_t r2_ui_menu_enabled(const struct r2_ui_model *);
+static inline uint8_t r2_ui_menu_controls(const struct r2_ui_model *m,const struct r2_ui_menu *menu){
+ if(menu->open&&menu->ble){
+  unsigned hops=m->ble_rx_requested&&m->profile_rc?(1u<<R2_BLE_BACK)-(1u<<R2_BLE_AUTO):0u;
+  return (1u<<R2_BLE_RX)|hops|(1u<<R2_BLE_BACK);
+ }
+ if(menu->open&&menu->lora)
+  return (1u<<R2_MENU_MODE)|(1u<<R2_MENU_EXIT)|(m->profile_rc?0u:(1u<<R2_MENU_POWER));
+ return r2_ui_menu_enabled(m);
+}
 /* Volatile, bounded 120ms tap /2200ms hold for exact-device console checks.
  * Uses the physical debounce/gesture path; zero cancels pending injection. */
 int r2_ui_press(unsigned kind);
 bool r2_ui_take_ble_toggle(void);
+unsigned r2_ui_take_ble_hop(void);
 void r2_ui_menu_result(unsigned item,int result);
 void r2_ui_holds_update(struct r2_ui_holds *,const struct r2_ui_model *,uint64_t now_ms);
 bool r2_ui_witness_page(const struct r2_ui_model *,unsigned page);
 void r2_ui_identity_name(char out[25],uint64_t identity,const char *authenticated_name);
 void r2_ui_select_ble_time(struct r2_ui_model *m,uint64_t utc,uint64_t sampled_us,uint64_t now_us,uint64_t valid_until,bool valid);
 bool r2_ui_ble_current(const struct r2_ui_model *m,uint64_t now_ms);
+#ifdef R2_HT1
+static inline bool r2_ui_ht1_proximity_enabled(const struct r2_ui_model *m){
+ return m->profile_rc&&m->ble_rx_requested;
+}
+static inline bool r2_ui_ht1_ble_live(const struct r2_ui_model *m,uint64_t now){
+ return r2_ui_ht1_proximity_enabled(m)&&!m->profile_switching&&m->platform_ready&&m->ble_active&&m->clock.valid&&
+  !m->ble_local_holdover&&!m->rc_source_held&&now>=m->sampled_ms&&now-m->sampled_ms<=2500&&
+  r2_ui_ble_current(m,now);
+}
+/* Boot and RX re-enable start a search window. Only current BLE timing can
+ * end a loss window. A new parent or BLE context alone cannot restart it. */
+static inline void r2_ui_ht1_track(struct r2_ui_model *next,const struct r2_ui_model *prev,uint64_t now){
+ next->proximity.peers=NULL;
+ next->proximity.map_after_ms=0;
+ if(r2_ui_ht1_ble_live(next,now))return;
+ next->proximity.root=0;
+ if(!r2_ui_ht1_proximity_enabled(next))return;
+ if(r2_ui_ht1_proximity_enabled(prev)){
+  next->proximity.root=prev->proximity.root;
+  next->proximity.map_after_ms=prev->proximity.map_after_ms;
+ }
+ if(!next->proximity.map_after_ms)next->proximity.map_after_ms=now+R2_HT1_PROXIMITY_HOLD_MS;
+}
+#endif
 bool r2_ui_face_locked(const struct r2_ui_model *,uint64_t now_ms);
 bool r2_ui_saver_allowed(const struct r2_ui_model *,uint64_t now_ms);
 #ifdef R2_HT1

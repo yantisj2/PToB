@@ -1,5 +1,19 @@
 # T096 changelog
 
+## 0.15.426 — BLE proximity and receiver controls
+
+- HT1 shows its current relay depth, selected timing route, RSSI and estimated
+  packet loss. The passive scan can show four timing peers independently of
+  admission eligibility. Peer positions remain stable, with smoothed signal
+  strength and a short cache for scan gaps.
+- Preserve the HT1 proximity view through 90 seconds without usable BLE time.
+  BLE RX off opens the LoRa map immediately. Fixed500 uses compact USB format
+  storage and bounded scan timestamps within the existing application limits.
+- Add the BLE RX submenu and selectable upstream hop floor. Auto RC can try a
+  consistently observed direct GM from a live relay, with fresh admission.
+- Bound cold acquisition and renewal, and keep timing authority tied to the
+  current authenticated source and path.
+
 ## 0.15.415 — Fixed500 receive timing and HT1 Shadow PPS
 
 - T096 and HT1 Fixed500 RC share the guarded short-window holdover fit.

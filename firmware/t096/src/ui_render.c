@@ -129,15 +129,59 @@ uint8_t r2_ui_menu_enabled(const struct r2_ui_model *m){
 #endif
  return mask;
 }
+static const char *ble_hop_name(unsigned hop){
+ static const char *const names[]={"AUTO RC","MIN HOP 1","MIN HOP 2","MIN HOP 3"};
+ return names[hop<=3?hop:0];
+}
+enum {MENU_DISABLED=1,MENU_FOCUS=2,MENU_POWER_FOCUS=4,MENU_CURRENT=8};
+#ifdef R2_HT1
+enum {MENU_WIDTH=81};
+#else
+enum {MENU_WIDTH=74};
+#endif
+static bool menu_row(uint8_t *fb,int y,int height,const char *name,unsigned style,unsigned hold){
+ bool focus=style&MENU_FOCUS;
+ uint16_t ink=focus?C_BG:(style&MENU_DISABLED)?C_DIM:C_WHITE;
+ if(focus){
+  uint16_t accent=style&MENU_POWER_FOCUS?C_AMBER:C_CYAN;
+  R2_UI_BOOL_CALL(round_panel(fb,3,y,MENU_WIDTH,height,accent,accent));
+ }
+ R2_UI_BOOL_CALL(label(fb,8,y+(height-7)/2,name,1,ink));
+ if(style&MENU_CURRENT)
+  R2_UI_BOOL_CALL(fill(fb,MENU_WIDTH-4,y+(height-3)/2,3,3,ink==C_WHITE?C_GREEN:ink));
+ if(focus&&hold)R2_UI_BOOL_CALL(fill(fb,7,y+height-2,(MENU_WIDTH-8)*hold/100,1,C_BG));
+ return true;
+}
+static bool ble_menu_rows(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_menu *menu){
+#ifdef R2_HT1
+ enum {top=16,pitch=10,gap=3};
+#else
+ enum {top=35,pitch=14,gap=7};
+#endif
+ unsigned enabled=r2_ui_menu_controls(m,menu);
+ R2_UI_BOOL_CALL(fill(fb,5,top+pitch+gap/2,MENU_WIDTH-4,1,C_BEZEL));
+ for(unsigned i=0;i<R2_BLE_ITEMS;i++){
+  int y=top+(int)i*pitch+(i?gap:0);
+  unsigned style=enabled&(1u<<i)?(i==menu->item?MENU_FOCUS:0):MENU_DISABLED;
+  const char *name=i==R2_BLE_RX?(m->ble_rx_requested?"BLE RX OFF":"BLE RX ON"):
+                  i==R2_BLE_BACK?"BACK":ble_hop_name(i-R2_BLE_AUTO);
+  if(i>=R2_BLE_AUTO&&i<=R2_BLE_HOP3&&i-R2_BLE_AUTO==m->ble_min_hop)
+   style|=MENU_CURRENT;
+  R2_UI_BOOL_CALL(menu_row(fb,y,pitch,name,style,menu->hold_percent));
+ }
+ return true;
+}
+static const char *menu_hold_hint(const struct r2_ui_status *s){
+ return s->button_down&&!s->menu.hold_percent?"RELEASE":R2_UI_MENU_HOLD_LABEL;
+}
 static bool menu_render(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *s,uint64_t now){
  char text[24];
- R2_UI_BOOL_CALL(watch_panel(fb,1,13));R2_UI_BOOL_CALL(label(fb,28,4,s->menu.lora?"LoRa":"MENU",1,C_WHITE));
+ R2_UI_BOOL_CALL(watch_panel(fb,1,13));R2_UI_BOOL_CALL(label(fb,s->menu.ble?31:28,4,s->menu.ble?"BLE":s->menu.lora?"LoRa":"MENU",1,C_WHITE));
  R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%.5s %s",m->unit,m->profile_rc?"RC":"GM"));R2_UI_BOOL_CALL(row_label5(fb,20,text,C_DIM));
- R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%us",s->menu.seconds));R2_UI_BOOL_CALL(label(fb,63,20,text,1,C_DIM));
- R2_UI_BOOL_CALL(fill(fb,5,30,70,1,C_BEZEL));R2_UI_BOOL_CALL(fill(fb,5,30,14*s->menu.seconds,1,C_CYAN));
- unsigned row=0;uint8_t enabled=r2_ui_menu_enabled(m);
- if(s->menu.lora)enabled=(1u<<R2_MENU_MODE)|(1u<<R2_MENU_EXIT)|(!m->profile_rc?(1u<<R2_MENU_POWER):0);
- for(unsigned i=0;i<R2_MENU_ITEMS;i++){
+ R2_UI_BOOL_CALL(fill(fb,5,30,70,1,C_BEZEL));
+ unsigned row=0;uint8_t enabled=r2_ui_menu_controls(m,&s->menu);
+ if(s->menu.ble)R2_UI_BOOL_CALL(ble_menu_rows(fb,m,&s->menu));
+ else for(unsigned i=0;i<R2_MENU_ITEMS;i++){
   if(s->menu.lora&&i!=R2_MENU_MODE&&i!=R2_MENU_POWER&&i!=R2_MENU_EXIT)continue;
   if((i==R2_MENU_MODE&&!m->profile_supported)||(i==R2_MENU_BLE&&!m->ble_rx_supported))continue;
 #ifndef R2_LORA
@@ -154,37 +198,38 @@ static bool menu_render(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
   switch(i){
    case R2_MENU_MODE:name=m->profile_rc?"GM MODE":"RC MODE";break;
    case R2_MENU_POWER:name="POWER OFF";break;
-   case R2_MENU_BLE:name=m->ble_rx_requested?"BLE RX OFF":"BLE RX ON";break;
+   case R2_MENU_BLE:name="BLE >";break;
 #ifdef R2_LORA
    case R2_MENU_LORA:
     name="LoRa >";break;
 #endif
   }
-  int y=35+(int)row++*17;uint16_t ink=enabled&(1u<<i)?C_WHITE:C_DIM;
-  if(i==s->menu.item&&(enabled&(1u<<i))){uint16_t selected=i==R2_MENU_POWER&&!s->menu.lora?C_AMBER:C_CYAN;R2_UI_BOOL_CALL(round_panel(fb,3,y,74,16,selected,selected));ink=C_BG;}
-  R2_UI_BOOL_CALL(row_label7(fb,y+4,name,ink));
-  if(i==s->menu.item&&(enabled&(1u<<i))&&s->menu.hold_percent){R2_UI_BOOL_CALL(fill(fb,7,y+13,66,1,C_BEZEL));R2_UI_BOOL_CALL(fill(fb,7,y+13,66*s->menu.hold_percent/100,1,C_BG));}
+  unsigned style=enabled&(1u<<i)?(i==s->menu.item?MENU_FOCUS:0):MENU_DISABLED;
+  if(i==R2_MENU_POWER&&!s->menu.lora)style|=MENU_POWER_FOCUS;
+  R2_UI_BOOL_CALL(menu_row(fb,35+(int)row++*17,16,name,style,s->menu.hold_percent));
  }
  const char *result=NULL;uint16_t color=C_GREEN;
  if(m->profile_switching){result="SWITCHING";color=C_AMBER;}
  else if(now<s->menu_result_until){
   if(s->menu_result){result="CHANGE FAILED";color=C_AMBER;}
   else if(s->menu_result_item==R2_MENU_BLE)result=m->ble_rx_requested?"BLE RX ON":"BLE RX OFF";
+  else if(s->menu_result_item==R2_MENU_HOP_RESULT)result=ble_hop_name(m->ble_min_hop);
   else if(s->menu_result_item==R2_MENU_MODE)result=m->profile_rc?"RC MODE":"GM MODE";
 #ifdef R2_LORA
   else if(s->menu_result_item==R2_MENU_LORA){R2_UI_BOOL_CALL(snprintf(text,sizeof text,"LoRa %s %s",m->lora.transmitter?"TX":"RX",m->lora.requested?"ON":"OFF"));result=text;}
 #endif
  }
+ else if(s->menu.ble&&!m->profile_rc){result="RC MODE ONLY";color=C_DIM;}
 #ifdef R2_LORA
  else if(s->menu.lora&&m->profile_rc){result="GM ONLY";color=C_AMBER;}
- else if(s->menu.item==R2_MENU_LORA){
+ else if(!s->menu.ble&&s->menu.item==R2_MENU_LORA){
   if(m->lora.fault){result="RADIO FAULT";color=C_AMBER;}
   else if(m->lora.requested&&!m->lora.active){result=m->lora.transmitter?"TX WAIT":"RX INHIBITED";color=C_AMBER;}
   else if(!m->lora.requested&&m->lora.active){result="STOPPING";color=C_AMBER;}
  }
 #endif
- if(result)R2_UI_BOOL_CALL(label(fb,(80-((int)strlen(result)*6-1))/2,126,result,1,color));
- R2_UI_BOOL_CALL(label(fb,16,139,"TAP NEXT",1,C_DIM));R2_UI_BOOL_CALL(row_label7(fb,150,"HOLD SELECT",C_DIM));
+ if(result)R2_UI_BOOL_CALL(label(fb,(80-((int)strlen(result)*6-1))/2,s->menu.ble?129:126,result,1,color));
+ R2_UI_BOOL_CALL(label(fb,16,139,"TAP NEXT",1,C_DIM));R2_UI_BOOL_CALL(row_label7(fb,150,menu_hold_hint(s),C_WHITE));
 
  return true;
 }
@@ -726,6 +771,10 @@ void r2_ui_reception(struct r2_ui_model *m,const struct r2_link_quality_view *q,
  m->ble_rx_age_ms=age>UINT32_MAX?UINT32_MAX:(uint32_t)age;
  m->ble_delivery_per_mille=q->delivery_per_mille>1000?1000:q->delivery_per_mille;
  m->ble_reception_valid=q->samples&&q->last_rx&&now>=q->last_rx;
+#ifdef R2_HT1
+ m->proximity.rssi_dbm=q->rssi_dbm;
+ m->proximity.rssi_valid=q->rssi_valid&&q->last_rx&&now>=q->last_rx;
+#endif
 }
 static void shadow_value(char out[16],uint32_t ns,bool valid){
  if(!valid)snprintf(out,16,"--");

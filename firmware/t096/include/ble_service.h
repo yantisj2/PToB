@@ -132,6 +132,8 @@ int r2_service_profile(unsigned mode,uint64_t arrival_ms);
 #ifdef R2_GM7_NATIVE
 int r2_service_ble_rx(bool enabled,uint64_t arrival_ms);
 bool r2_service_ble_rx_requested(void);
+int r2_service_ble_hop(unsigned minimum,uint64_t arrival_ms);
+unsigned r2_service_ble_min_hop(void);
 #endif
 void r2_service_profile_status(uint32_t out[5]);
 #ifdef R2_RC_PROFILE

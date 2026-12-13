@@ -70,7 +70,7 @@ static void ui_drop(unsigned key){
 #endif
  (void)k_mutex_unlock(&ui_lock);
 }
-static atomic_t stop_requested,profile_toggle,ble_toggle,press_request;
+static atomic_t stop_requested,profile_toggle,ble_toggle,ble_hop,press_request;
 static atomic_t poweroff_request,close_state;
 /* One pending visual job; replaced requests coalesce, never catch up. Only
  * main writes the context tuple. Worker reads its atomic revision/flags. */
@@ -285,6 +285,9 @@ static uint32_t logical_signature(const struct r2_ui_model *m,uint64_t now){
   bits|=UI_SIGNATURE_LORA_TX_ACTIVE;
 #endif
 #endif
+#ifdef R2_HT1
+ if(m->ble_rx_requested)bits|=UINT32_C(1)<<26;
+#endif
  return bits;
 }
 static unsigned logical_flags(const struct r2_ui_model *m,const struct r2_ui_sync_display *c,uint64_t now){
@@ -305,6 +308,7 @@ static unsigned logical_flags(const struct r2_ui_model *m,const struct r2_ui_syn
 }
 
 bool r2_ui_take_ble_toggle(void){return atomic_cas(&ble_toggle,1,0);}
+unsigned r2_ui_take_ble_hop(void){return (unsigned)atomic_set(&ble_hop,0);}
 int r2_ui_press(unsigned kind){
  if(kind>2)return -EINVAL;
  unsigned key=ui_take();
@@ -493,6 +497,9 @@ void r2_ui_publish_owned(const struct r2_ui_model *m,uint64_t emitter,const stru
   }
   sync_update(&sync,&next,now,false,projection_hint);
   status.sync_display=sync;status.holds=holds;history_context=revision;
+#ifdef R2_HT1
+  r2_ui_ht1_track(&next,&model,now);
+#endif
   if(labels){
    struct r2_ui_label_ids resolved=*labels;
    if(!resolved.root)resolved.root=model_labels.root;
@@ -722,10 +729,11 @@ void __attribute__((noinline)) r2_ui_input_tick(uint64_t now){
  uint64_t gap=now-input_last_poll;input_last_poll=now;
  if(gap>status.poll_max_ms)status.poll_max_ms=gap>UINT32_MAX?UINT32_MAX:(uint32_t)gap;
  unsigned before=status.page|(status.help<<8)|(status.menu.open<<9)|
-  ((unsigned)status.menu.item<<10)|(status.screensaver<<16)|(status.poweroff<<17);
+  ((unsigned)status.menu.item<<10)|(status.screensaver<<16)|(status.poweroff<<17)|
+  (status.menu.ble<<18)|(status.menu.lora<<19);
  int prior_stable=input_stable;
   unsigned inject=(unsigned)atomic_get(&press_request);
-  if(inject&&atomic_cas(&press_request,(int)inject,0))input_virtual_until=now+(inject==1?120:2200);
+  if(inject&&atomic_cas(&press_request,(int)inject,0))input_virtual_until=now+(inject==1?120:R2_UI_MENU_HOLD_MS+200);
   if(now<input_virtual_until)button=1;
   if(button!=input_last){input_last=button;input_changed=now;}
 #if defined(R2_DC_PROFILE) || defined(R2_PC_PROFILE)
@@ -744,7 +752,7 @@ void __attribute__((noinline)) r2_ui_input_tick(uint64_t now){
 #else
   if(now-input_changed>=50)input_stable=input_last;
 
-  enum r2_ui_menu_action action=r2_ui_menu_sample_help(&status.menu,&input_button,button!=0,input_stable!=0,status.screensaver,(uint8_t)(r2_ui_menu_enabled(&model)&~(status.menu.lora&&model.profile_rc?(1u<<R2_MENU_MODE):0)),status.page==1&&!status.help,input_changed,now);
+  enum r2_ui_menu_action action=r2_ui_menu_sample_help(&status.menu,&input_button,button!=0,input_stable!=0,status.screensaver,r2_ui_menu_controls(&model,&status.menu),status.page==1&&!status.help,input_changed,now);
   status.button_down=input_stable!=0;
   if(input_stable){status.screensaver=false;input_idle_since=now;}
   if(action!=R2_MENU_NONE){
@@ -753,12 +761,13 @@ void __attribute__((noinline)) r2_ui_input_tick(uint64_t now){
    else if(action==R2_MENU_PAGE){if(status.help)status.help=false;else status.page=(status.page+1)%R2_UI_PAGES;}
    else {status.help=false;}
    if(action==R2_MENU_OFF){status.poweroff=true;atomic_set(&poweroff_request,1);}
-   else if(action==R2_MENU_PROFILE||action==R2_MENU_BLE_TOGGLE||action==R2_MENU_RX_TOGGLE||action==R2_MENU_TX_TOGGLE){
-    status.menu_result_item=status.menu.lora?R2_MENU_LORA:status.menu.item;status.menu_result_until=now+1500;
+   else if(action==R2_MENU_PROFILE||action==R2_MENU_BLE_TOGGLE||action==R2_MENU_BLE_HOP||action==R2_MENU_RX_TOGGLE||action==R2_MENU_TX_TOGGLE){
+    status.menu_result_item=status.menu.ble?(action==R2_MENU_BLE_HOP?R2_MENU_HOP_RESULT:R2_MENU_BLE):status.menu.lora?R2_MENU_LORA:status.menu.item;status.menu_result_until=now+1500;
     status.menu_result=(!model.platform_ready||model.profile_switching||((unsigned)atomic_get(&context_flags)&(R2_UI_CONTEXT_SWITCH|R2_UI_CONTEXT_STOP)))?-EBUSY:0;
     if(!status.menu_result){
      if(action==R2_MENU_PROFILE){atomic_set(&profile_toggle,1);add(&status.profile_toggles);}
      else if(action==R2_MENU_BLE_TOGGLE)atomic_set(&ble_toggle,1);
+     else if(action==R2_MENU_BLE_HOP)atomic_set(&ble_hop,status.menu.item-R2_BLE_AUTO+1);
 #ifdef R2_LORA
      else atomic_set(&lora_toggle,action==R2_MENU_RX_TOGGLE?2:3);
 #endif
@@ -769,7 +778,8 @@ void __attribute__((noinline)) r2_ui_input_tick(uint64_t now){
 #endif
 
  unsigned after=status.page|(status.help<<8)|(status.menu.open<<9)|
-  ((unsigned)status.menu.item<<10)|(status.screensaver<<16)|(status.poweroff<<17);
+  ((unsigned)status.menu.item<<10)|(status.screensaver<<16)|(status.poweroff<<17)|
+  (status.menu.ble<<18)|(status.menu.lora<<19);
  if(before!=after||prior_stable!=input_stable){
   control_change();atomic_set(&model_requested,1);
  }
@@ -913,6 +923,9 @@ static void worker(void *a,void *b,void *c)
  uint32_t observed_control=control_serial;ui_drop(key);
  /* Match original GPIO sampling lifetime even if LCD init failed. */
  atomic_set(&input_ready,atomic_get(&stop_requested)?0:1);
+#ifdef R2_HT1
+ struct r2_ht1_peers peers={0};
+#endif
  while(!atomic_get(&stop_requested)){
   uint64_t now=k_uptime_get();
   int input_rc=atomic_get(&input_error);if(input_rc){terminal_error=rc=input_rc;break;}
@@ -977,7 +990,15 @@ static void worker(void *a,void *b,void *c)
    transmitter_age(&m,now,s.page==1&&!s.screensaver?R2_UI_RF_INTERVAL_MS:250);
 #endif
 #ifdef R2_GM7_NATIVE
+#ifdef R2_HT1
+   if(!r2_ui_ht1_proximity_enabled(&m))peers=(struct r2_ht1_peers){0};
+   else if(s.page==R2_UI_MINIMAP_PAGE&&!s.menu.open&&!s.screensaver&&!s.help)
+    m.proximity.peers=&peers;
+#endif
    (void)optional_details(&m,revision,hint,emitter);
+#ifdef R2_HT1
+   now=k_uptime_get();
+#endif
 #if defined(R2_LORA_PASSIVE_SLOW)||defined(R2_LORA_PASSIVE_FAST)
    if(s.page==1&&!s.help&&!s.screensaver&&!s.menu.open){
     optional_rf_view(&m);

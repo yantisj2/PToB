@@ -14,6 +14,7 @@
 #include "rc_boundary.h"
 #include "rc_direct_calibration.h"
 #include "rc_dynamic.h"
+#include "rc_scan_ingress.h"
 #ifdef R2_TZ_WIRE
 #include "../protocol/gm7_codec.h"
 static struct r2_tz_lease coarse_tz;
@@ -261,7 +262,7 @@ static void check_at(bool ok,const char *why,unsigned site){
 #define RC_CHECK_LINE_MAX 2559u
 #define check(ok,why) do{ \
  _Static_assert(__LINE__<=RC_CHECK_LINE_MAX,"RC check source domain exhausted"); \
- if (!(ok)) check_at(false,(why),RC_CHECK_BASE+__LINE__); \
+ check_at((ok),(why),RC_CHECK_BASE+__LINE__); \
 }while(0)
 
 static struct rc_slots slot_state;
@@ -367,7 +368,7 @@ static bool layout_path(const struct rc7_path *path) {
 #endif
   /* All ancestors belong to the map scope, including changes that leave
    * the final sender's boot/train tuple unchanged. */
-  reset_local_fit(own_depth >= 3 ? RC7_DEEP_HOLD_TICKS : RC_FIELD_HOLD_TICKS);
+  reset_local_fit(own_depth >= 2 ? RC7_DEEP_HOLD_TICKS : RC_FIELD_HOLD_TICKS);
   current_origin = (struct rc5_origin){0};
   memset(current_proof, 0, sizeof current_proof);
   sent_count = 0;
@@ -443,15 +444,16 @@ struct candidate {
   uint64_t id, seen;
   uint32_t cooldown;
   bt_addr_le_t address;
-  int8_t rssi;
-  bool relay : 1, publishing : 1, fresh : 1, cooling : 1, rc1 : 1, serving : 1;
+  int8_t rssi;uint8_t depth;
+  bool relay : 1, publishing : 1, fresh : 1, cooling : 1, serving : 1;
 };
 static struct candidate candidates[8];
+static uint8_t parent_min_hop;
 _Static_assert(sizeof(struct candidate)<=32,"Fixed locator storage funds failover state");
 static struct rc_gm_failover gm_failover;
 static struct rc_search parent_search;
 static uint64_t candidate_since, upstream_bad_since, parent_selected_at,
-    parent_stage_at;
+    parent_stage_at, relay_usable_at;
 static bool upstream_usable, relay_fallback;
 static bool parent_relay, parent_failed, parent_locked, parent_ineligible;
 static struct rc_stream_history stream_history;
@@ -471,6 +473,11 @@ static bool parent_acquiring(uint64_t now) {
       (parent_admission < 2 ? now - parent_selected_at < admission
                             : now - parent_stage_at < allowance);
 }
+static bool __attribute__((noinline)) relay_recently_usable(uint64_t now) {
+  return parent_relay && relay_usable_at &&
+      (now < relay_usable_at || now - relay_usable_at < RC_SEARCH_RELAY_RECOVER_US);
+}
+#include "rc_ht1_proximity.inc"
 static void parent_wait(unsigned stage) {
   if (stage > parent_admission) {
     parent_admission = stage;
@@ -562,6 +569,12 @@ static void candidate_seen(const bt_addr_le_t *address, uint64_t id, bool relay,
   rssi = r2_rc7_fixture_rssi(self_identity, id, rssi);
 #endif
   struct candidate *c = candidate_find(id, relay);
+  /* A cold relay can need a request before it can advertise its path.
+   * Its locator is only a hint. Admission still requires the signed depth. */
+  if(depth<parent_min_hop && (!relay || depth || publishing)){
+    if(c)c->fresh=false;
+    return;
+  }
   if (!c) {
     c = &candidates[0];
     for (unsigned i = 0; i < 8; i++) {
@@ -584,7 +597,7 @@ static void candidate_seen(const bt_addr_le_t *address, uint64_t id, bool relay,
   c->fresh = true;
   c->relay = relay;
   c->publishing = publishing;
-  c->rc1 = depth == 1;
+  c->depth = depth;
   c->address = *address;
   if (!candidate_since &&
       (!parent_known || relay_fallback || forced_parent || exclude_direct))
@@ -607,6 +620,9 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
       parent_known ? routes.node[parent_index].id : 0, parent_relay,
       upstream_usable, parent_synced, now);
   bool acquiring = parent_acquiring(now);
+  if (parent_relay && upstream_usable)
+    relay_usable_at = now;
+  const bool has_timed = parent_locked || (parent_relay && relay_usable_at);
   /* A single lock report cannot complete the trial or erase a failed source.
    * Require the same full usable-time window used for sustained recovery. */
   const bool settled = stream_sample.count == RC_STREAM_WINDOW &&
@@ -617,7 +633,7 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
       parent_failed = false;
   }
   bool unhealthy = !upstream_usable || stream_sample.unstable ||
-      (RC_SEARCH_MOBILE_RECOVERY && parent_locked && upstream_bad_since && !settled);
+      (RC_SEARCH_HT1_RECOVERY && parent_locked && upstream_bad_since && !settled);
   if (unhealthy) {
     if (!upstream_bad_since || now < upstream_bad_since)
       upstream_bad_since = now;
@@ -628,7 +644,7 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
    * Retention never grants time: expired maps still withdraw output at once. */
   uint64_t loss = parent_relay ? RC_STREAM_RELAY_LOSS_US : RC_STREAM_LOSS_US;
   relay_fallback = parent_ineligible || (!acquiring &&
-      (!parent_locked || (unhealthy && now >= upstream_bad_since &&
+      (!has_timed || (unhealthy && now >= upstream_bad_since &&
                          now - upstream_bad_since >= loss)));
 #ifdef R2_PC_PROFILE
   upstream_usable=map_usable;
@@ -644,34 +660,42 @@ static bool parent_loss_due(uint64_t now, uint64_t tick) {
       tick < timing.context_until && discipline_at && tick >= discipline_at &&
       tick - discipline_at < 2 * R2_CAPTURE_HZ)
     return false;
+  if (parent_relay && relay_usable_at)
+    return parent_ineligible || (!relay_recently_usable(now) &&
+        (relay_fallback || (!parent_synced && now - relay_usable_at >= RC_STREAM_RELAY_OUTAGE_US)));
   return relay_fallback || (parent_locked && !parent_synced && upstream_bad_since &&
       now >= upstream_bad_since && now - upstream_bad_since >= RC_STREAM_OUTAGE_US);
 }
 /* Advisory search keeps the current trial when no alternate qualifies.
  * Each acquisition stage has its own grace before a handoff is considered. */
-static bool parent_mobile_search(uint64_t now) {
-#ifdef R2_RC_PROFILE
+static bool __attribute__((noinline)) parent_mobile_search(uint64_t now) {
   if (forced_parent || exclude_direct || !parent_known || parent_ineligible ||
       !upstream_bad_since || now < upstream_bad_since)
     return false;
   const uint64_t elapsed = now - upstream_bad_since;
+  if (parent_relay && relay_usable_at)
+    return elapsed >= RC_SEARCH_RELAY_SCAN_US;
+#ifdef R2_HT1
   if (parent_locked)
     return elapsed >= UINT64_C(750000);
+  if (parent_relay && parent_admission >= 2 &&
+      now >= parent_stage_at && now - parent_stage_at < RC_SEARCH_RELAY_SYNC_US)
+    return false;
   return rc_search_stage_ready(parent_admission, parent_stage_at, now, elapsed);
 #else
   (void)now;
   return false;
 #endif
 }
-static bool parent_mobile_handoff(uint64_t now, bool searching);
+static bool __attribute__((noinline)) parent_mobile_handoff(uint64_t now, bool searching);
 static int parent_mobile_score_floor(uint64_t now);
 static void parent_failure_record(uint64_t now, unsigned reason) {
   if (parent_failed)
     return;
   uint64_t id = routes.node[parent_index].id;
-#ifdef R2_RC_PROFILE
+#ifdef R2_HT1
   if (parent_relay)
-    rc_stream_record_failure(&stream_history, id, true, now, 5u);
+    rc_stream_record_failure(&stream_history, id, true, now, relay_usable_at ? 5u : 20u);
   else
 #endif
   if (!parent_relay && (parent_admission >= 2 || parent_locked))
@@ -688,26 +712,27 @@ static bool parent_failover_start(void){
  return !forced_parent&&!exclude_direct&&parent_known&&!parent_relay&&routes.node[parent_index].id==gm_failover.id&&
    rc_gm_expedited(&gm_failover,(uint32_t)(mono_us()/1000));
 }
-static struct candidate *parent_failover_candidate(uint64_t now){
- if(forced_parent||exclude_direct||
+static struct candidate *__attribute__((noinline)) parent_failover_candidate(uint64_t now){
+ if(forced_parent||exclude_direct||parent_min_hop||
     !rc_gm_hint_fresh(&gm_failover,(uint32_t)(now/1000))||
     (gm_failover.flags&RC_GM_SELECTED))
   return NULL;
- /* Keep a settled direct path through brief correction gaps. For a live
-  * relay, require repeated serving observations; a lost sync can recover
-  * using the first verified report. */
+ /* Keep a settled direct path through brief correction gaps. An admitted
+  * relay also owns its existing acquisition and loss-recovery allowances. */
  if(parent_known&&!parent_relay&&!parent_ineligible&&
     (upstream_usable||(parent_locked&&parent_synced&&!relay_fallback)))
   return NULL;
- if(parent_relay&&parent_synced&&(parent_locked||upstream_usable)&&
-    !relay_fallback&&gm_failover.observed_ms<RC_GM_ROAM_DWELL_MS)
+ struct candidate *c=candidate_find(gm_failover.id,false);
+ if(!c||!c->serving||now-c->seen>=2000000)
   return NULL;
- for(unsigned i=0;i<8;i++){
-  struct candidate *c=&candidates[i];
-  if(c->id==gm_failover.id&&c->serving&&!c->relay&&now>=c->seen&&now-c->seen<2000000)
-   return c;
- }
- return NULL;
+ if(!parent_known||!parent_relay||relay_fallback)return c;
+ if(!parent_locked||!parent_synced||!upstream_usable||c->rssi<RC_GM_ROAM_MIN_RSSI_DBM||
+    gm_failover.observed_ms<RC_GM_ROAM_DWELL_MS||rc_stream_blocked(&stream_history,c->id,false,now))
+  return NULL;
+ /* Compare fresh locator signal before giving up the relay's usable time. */
+ const struct candidate *incumbent=candidate_find(routes.node[parent_index].id,true);
+ return incumbent&&now-incumbent->seen<RC_SEARCH_LOCATOR_US&&c->rssi>=incumbent->rssi
+    ?c:NULL;
 }
 static bool parent_failover_waiting(void){return parent_failover_candidate(mono_us())!=NULL;}
 static void parent_failover_attempt(bool extra){
@@ -739,6 +764,7 @@ static void parent_handoff_reset(void) {
   coarse_tz=(struct r2_tz_lease){0};coarse_tz_sequence=0;
 #endif
   parent_count0_at=0;
+  relay_usable_at=0;
   parent_ineligible=false;
 #if defined(R2_LORA) && !defined(R2_PC_PROFILE)
   last_display_rx=0;
@@ -825,7 +851,10 @@ static void parent_recovery_poll(uint64_t tick) {
        tick - last_context_progress >= UINT64_C(32000000)))
     parent_rebind_request(tick);
 }
-static struct candidate *candidate_choose(uint64_t now) {
+#if defined(CONFIG_ARM) && defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("no-guess-branch-probability")))
+#endif
+static struct candidate *__attribute__((noinline)) candidate_choose(uint64_t now) {
   bool diagnostic = forced_parent || exclude_direct;
   bool startup = !startup_admitted && !startup_attempted && !diagnostic;
   bool mobile = parent_mobile_handoff(now, !relay_fallback && parent_mobile_search(now));
@@ -850,7 +879,8 @@ static struct candidate *candidate_choose(uint64_t now) {
   bool prefer_relay = seek && !startup && !rejected_nonroot;
   struct candidate *best = NULL;
   int best_score = INT32_MIN, best_rank = -1;
-  const int score_floor = mobile && upstream_usable ? parent_mobile_score_floor(now) : INT32_MIN;
+  const bool marginal = mobile && (upstream_usable || relay_recently_usable(now));
+  const int score_floor = marginal ? parent_mobile_score_floor(now) : INT32_MIN;
   for (unsigned i = 0; i < 8; i++) {
     struct candidate *c = &candidates[i];
     /* Locators are advisory. Retain the bounded full search plus margin; the subsequent live capability/admission still owns
@@ -859,27 +889,30 @@ static struct candidate *candidate_choose(uint64_t now) {
         now - c->seen >= (diagnostic ? 200000 : RC_SEARCH_LOCATOR_US) ||
         (c->cooling&&(int32_t)((uint32_t)(now/1000)-c->cooldown)<0) || !c->fresh ||
         (!diagnostic && rc_stream_blocked(&stream_history, c->id, c->relay, now)) ||
-        (mobile && !c->relay) ||
-        (exclude_direct && !c->relay) ||
+        (mobile && (!c->relay || (marginal && parent_relay && relay_usable_at && !c->publishing))) ||
+        ((exclude_direct || parent_min_hop) && !c->relay) ||
         (forced_parent && c->id != forced_parent) ||
-        (parent_known && !diagnostic &&
+        (parent_known && (relay_fallback || mobile) && !diagnostic &&
          c->id == routes.node[parent_index].id && c->relay == parent_relay) ||
         (c->relay && !seek))
       continue;
     int rank = startup || !prefer_relay ? (c->relay ? 0 : 1)
         : c->relay ? 1
         : rc_stream_proven(&stream_history, c->id, false, now) ? 2 : 0;
+    /* Prefer signed publishing and a recent history of usable timing within the hop floor. */
+    if (parent_min_hop && !diagnostic && !marginal && c->relay && c->publishing)
+      ++rank;
     int score = rc_stream_score(&stream_history, c->id, c->relay, c->rssi, now);
     if (score < score_floor) continue;
-    bool rc1_bonus = R2_RC1_PREFERRED && !diagnostic && c->relay && c->rc1;
-#ifdef R2_RC_PROFILE
+    bool rc1_bonus = R2_RC1_PREFERRED && !diagnostic && c->relay && c->depth == 1;
+#ifdef R2_HT1
     if (rc1_bonus)
       score += 3;
 #else
     rank = 2 * rank + rc1_bonus;
 #endif
     if (c->relay && c->publishing)
-      score += mobile ? 3 : 8;
+      score += RC_SEARCH_HT1_RECOVERY && mobile ? 3 : 8;
     /* Retain GM preference when backed by sustained usable time. Otherwise a
      * fresh relay outranks an unproved/failed GM during recovery; audible G1
      * cannot steal that relay's acquisition trial. GMs remain retry candidates. */
@@ -905,7 +938,7 @@ struct discovery {
   bt_addr_le_t address;
   uint8_t len;
 #ifdef R2_TZ_WIRE
-  uint64_t received_us;
+  rc_discovery_stamp received_us;
 #endif
   int8_t rssi;
   bool connectable;
@@ -926,12 +959,13 @@ K_MSGQ_DEFINE(discovery_queue, sizeof(struct discovery), 4, 4);
 static bool scan_data(struct bt_data *d, void *user) {
   struct discovery *p = user;
   if (d->type == BT_DATA_MANUFACTURER_DATA &&
-      (d->data_len == RC_DYNAMIC_CAPABILITY_BYTES || d->data_len == 23 ||
+      ((d->data_len == RC_DYNAMIC_CAPABILITY_BYTES && ht1_discovery_cap(d->data)) ||
+       (d->data_len == 23 && ht1_discovery_g1(d->data)) ||
 #ifdef R2_TZ_WIRE
        (d->data_len==GM7_TZ_MAX_AD_BYTES-2 && d->data[0]==255 && d->data[1]==255 &&
         !memcmp(d->data+2,"G7V4",4) && d->data[7]==GM7_ANNOUNCE) ||
 #endif
-       d->data_len == R2_ROLE_AD_BYTES-2)) {
+       (d->data_len == R2_ROLE_AD_BYTES-2 && ht1_discovery_role(d->data)))) {
     p->len = d->data_len;
 #ifdef R2_TZ_WIRE
     p->received_us=mono_us();
@@ -1166,28 +1200,28 @@ static void gm_role_observed(const struct discovery *d,uint64_t now){
  uint8_t wire[R2_ROLE_AD_BYTES];wire[0]=R2_ROLE_AD_BYTES-1;wire[1]=0xff;
  memcpy(wire+2,d->data,R2_ROLE_AD_BYTES-2);struct r2_role_record r;
  if(r2_role_decode(&r,wire,sizeof wire,&group))return;
- for(unsigned i=0;i<8;i++)if(candidates[i].id==r.sender&&!candidates[i].relay&&
-     !bt_addr_le_cmp(&candidates[i].address,&d->address)&&now>=candidates[i].seen&&now-candidates[i].seen<2000000){
+ struct candidate *c=candidate_find(r.sender,false);
+ if(c&&!bt_addr_le_cmp(&c->address,&d->address)&&now-c->seen<2000000){
    bool current=parent_known&&!parent_relay&&routes.node[parent_index].id==r.root&&
      gm_context.authenticated&&gm_context.source.root_boot==r.root_boot&&gm_context.source.source_epoch==r.source_epoch;
    bool retry=parent_known&&parent_relay&&
      !rc_stream_blocked(&stream_history,r.root,false,now);
-   bool same_endpoint=candidates[i].serving;
+   bool same_endpoint=c->serving;
    if(rc_gm_hint_observe(&gm_failover,r.root,r.root_boot,r.source_epoch,r.sequence,
        d->role.received_ms,(uint32_t)(now/1000),r.valid_us,current,retry)){
      if(!same_endpoint){
        gm_failover.observed_ms=0;
-       candidates[i].serving=true;
+       c->serving=true;
        if(gm_failover.flags&RC_GM_PENDING)
          r2_timing_event(R2_TIMING_GM_CONTROL,0,r.root,19,r.source_epoch,r.sequence);
      }
    }
-   break;
  }
 }
 #ifdef R2_TZ_WIRE
 static void gm_tz_observed(const struct discovery *input,uint64_t tick,uint64_t now){
   const struct discovery *d=input;
+  uint64_t received=discovery_received(now,d->received_us);
     if(d->len==GM7_TZ_MAX_AD_BYTES-2 && parent_known && !parent_relay &&
        gm_context.authenticated && !bt_addr_le_cmp(&d->address,&parent)){
       struct gm7_packet p;
@@ -1198,8 +1232,8 @@ static void gm_tz_observed(const struct discovery *input,uint64_t tick,uint64_t 
         if(c->sender==routes.node[parent_index].id && c->sender==c->active &&
            c->boot==c->active_boot && c->boot==gm_context.source.root_boot &&
            c->timing_epoch==gm_context.source.source_epoch &&
-           c->sequence>coarse_tz_sequence && d->received_us<=now &&
-           now-d->received_us<3*R2_TZ_GM_PERIOD_US &&
+           c->sequence>coarse_tz_sequence && received<=now &&
+           now-received<3*R2_TZ_GM_PERIOD_US &&
            tick>=gm_context.at_tick){
           uint64_t elapsed=(tick-gm_context.at_tick)/16;
           uint64_t utc=gm_context.time.utc_us;
@@ -1207,7 +1241,7 @@ static void gm_tz_observed(const struct discovery *input,uint64_t tick,uint64_t 
             utc+=elapsed;
             uint64_t age=utc>=c->sent_utc_us?utc-c->sent_utc_us:c->sent_utc_us-utc;
             if(age<3*R2_TZ_GM_PERIOD_US &&
-               r2_tz_observe(&coarse_tz,c->tz,d->received_us,now,R2_TZ_GM_PERIOD_US))
+               r2_tz_observe(&coarse_tz,c->tz,received,now,R2_TZ_GM_PERIOD_US))
               coarse_tz_sequence=c->sequence;
           }
         }
@@ -1221,18 +1255,14 @@ static void relay_tz_observed(const struct rc7_control *packet,const uint8_t dig
     (c->next_challenge>coarse_tz_sequence ||
      (c->next_challenge==coarse_tz_sequence && c->tz.id==coarse_tz.value.id &&
       c->tz.offset_min==coarse_tz.value.offset_min)) &&
-    r2_tz_observe(&coarse_tz,c->tz,d->received_us,now,R2_TZ_RC_PERIOD_US))
+    r2_tz_observe(&coarse_tz,c->tz,discovery_received(now,d->received_us),now,R2_TZ_RC_PERIOD_US))
    coarse_tz_sequence=c->next_challenge;
 }
-#endif
-#if defined(R2_RC_PROFILE) && !defined(R2_HT1) && defined(__GNUC__) && !defined(__clang__)
-/* Keep the T096 discovery dispatcher within its fixed application partition. */
-__attribute__((optimize("no-guess-branch-probability")))
 #endif
 static void discover(uint64_t tick) {
   sync_events();
   struct discovery d;
-  while (!k_msgq_get(&discovery_queue, &d, K_NO_WAIT)) {
+  for (unsigned count=0;ht1_discovery_budget(count)&&!k_msgq_get(&discovery_queue,&d,K_NO_WAIT);++count) {
     uint64_t now = mono_us();
     gm_role_observed(&d,now);
 #ifdef R2_TZ_WIRE
@@ -1241,9 +1271,11 @@ static void discover(uint64_t tick) {
     if (d.len == 23 && d.data[0] == 'G' && d.data[1] == '1' &&
         rc_admission_g1_direct(d.data[2],d.connectable) &&
         r2_group_get(d.data + 3, 8) == group.id &&
-        r2_group_get(d.data + 11, 4) == group.epoch && !exclude_direct)
-      candidate_seen(&d.address, r2_group_get(d.data + 15, 8), false, false, 0, d.rssi,
-                     now);
+        r2_group_get(d.data + 11, 4) == group.epoch) {
+      uint64_t id=r2_group_get(d.data+15,8);
+      ht1_observe_peer(id,d.rssi,0,0);
+      if(!exclude_direct)candidate_seen(&d.address,id,false,false,0,d.rssi,now);
+    }
     if (d.len == RC_DYNAMIC_CAPABILITY_BYTES) {
       if (cap_received != UINT32_MAX)
         ++cap_received;
@@ -1255,6 +1287,7 @@ static void discover(uint64_t tick) {
       const int decoded = rc7_capability_decode(&c, d.data, d.len, &group);
 #endif
       if (!decoded && c.type == RC7_CAPABILITY) {
+        ht1_observe_peer(c.sender,d.rssi,c.path.depth,R2_HT1_PEER_RELAY|(c.publishing?R2_HT1_PEER_PUBLISHING:0));
         const bool deep = c.path.depth > RC7_LEGACY_DEPTH;
 #ifdef R2_TZ_WIRE
         relay_tz_observed(&c,digest,&d,now);
@@ -1849,7 +1882,7 @@ static void captures(struct r2_capture now) {
                                           .crc = r2_crc32(r.ad, r.length)};
         r2_radio_audit_put(&q);
       }
-      r2_link_quality_rx(&delivery, packet.train, r.event, mono_us());
+      rc_delivery_packet(&packet,&r);
       if (parent_receive_packet(&packet,physical.tick,r.event,r.channel,
                                 available.tick)) {
         if (fit_parent_boot != timing.parent_boot ||
@@ -2181,6 +2214,7 @@ static void snapshot_publish(struct r2_capture now) {
   status.relay.map_valid = valid;
   status.relay.utc_us = utc;
   status.relay.bound_ns = RC5_UNKNOWN;
+  ht1_observe_publish();
 #ifdef R2_LORA
   rf_clock_publish(now,valid,&stamp);
 #endif
@@ -2214,6 +2248,9 @@ static void pc_management_scan(bool window) {
   }
 }
 #endif
+static inline void check_owner_closed(bool closed) {
+  check(closed, "native owners drained");
+}
 static void owner(void *a, void *b, void *c) {
   (void)a;
   (void)b;
@@ -2263,7 +2300,7 @@ static void owner(void *a, void *b, void *c) {
     bool search=(!parent_known || relay_fallback || parent_mobile_search(search_at)) &&
         !forced_parent && !exclude_direct;
     bool scan_owned=search && scanning && !creating && !lt_conn && !lt_paused;
-#ifdef R2_RC_PROFILE
+#ifdef R2_HT1
     if (!search && !forced_parent && !exclude_direct) {
       candidate_since=0;
       parent_search=(struct rc_search){0};
@@ -2549,14 +2586,18 @@ static void owner(void *a, void *b, void *c) {
     else
       closed = false;
   }
-  if (!lt_close()) closed = false;
-  if (transmitter && !r2_uc_close_until(acl_until,cleanup_progress)) closed = false;
-  if (!uc_closed) closed = false;
+  if (!lt_close())
+    closed = false;
+  if (transmitter && !r2_uc_close_until(acl_until,cleanup_progress))
+    closed = false;
+  if (!uc_closed)
+    closed = false;
   k_sleep(K_MSEC(75));
   struct r2_radio_capture_stats capture;
   r2_radio_capture_stats(&capture);
-  if (capture.armed) closed = false;
-  check(closed, "native owners drained");
+  if (capture.armed)
+    closed = false;
+  check_owner_closed(closed);
   k_mutex_lock(&state_lock, K_FOREVER);
   status.error = atomic_get(&fault);
   status.active = !closed;
@@ -2565,15 +2606,25 @@ static void owner(void *a, void *b, void *c) {
   status.closed_at = closed ? mono_us() : 0;
   k_mutex_unlock(&state_lock);
 }
-static bool parent_mobile_handoff(uint64_t now, bool searching) {
-  return searching && (!upstream_usable ||
-       now - upstream_bad_since >= RC_SEARCH_MARGINAL_US);
+static bool __attribute__((noinline)) parent_mobile_handoff(uint64_t now, bool searching) {
+  if (searching && parent_relay && relay_usable_at)
+    return !relay_recently_usable(now) || (stream_sample.unstable &&
+        now - upstream_bad_since >= RC_SEARCH_RELAY_MARGINAL_US);
+  return searching && (!upstream_usable || (RC_SEARCH_HT1_RECOVERY &&
+       now - upstream_bad_since >= RC_SEARCH_MARGINAL_US));
 }
 static int parent_mobile_score_floor(uint64_t now) {
   const uint64_t parent_id = routes.node[parent_index].id;
   /* The parent may still be delivering PA without a fresh capability. */
-  const struct candidate *c = candidate_find(parent_id, parent_relay);
-  int rssi = c && now >= c->seen && now - c->seen < RC_SEARCH_LOCATOR_US ? c->rssi : -75;
+  int rssi = -75;
+  for (unsigned i = 0; i < 8; ++i) {
+    const struct candidate *c = &candidates[i];
+    if (c->id == parent_id && c->relay == parent_relay && now >= c->seen &&
+        now - c->seen < RC_SEARCH_LOCATOR_US) {
+      rssi = c->rssi;
+      break;
+    }
+  }
   return rc_stream_score(&stream_history, parent_id, parent_relay, rssi, now) +
          RC_SEARCH_MARGINAL_MARGIN;
 }
@@ -2593,6 +2644,7 @@ int r2_service_configure(const struct r2_identity *id,
   if(group.id!=e->group.id || group.epoch!=e->group.epoch ||
       memcmp(group.psk,e->group.psk,sizeof group.psk))
     {stream_history=(struct rc_stream_history){0};gm_failover=(struct rc_gm_failover){0};
+     ht1_observe_clear();
 #ifdef R2_TZ_WIRE
      coarse_tz=(struct r2_tz_lease){0};coarse_tz_sequence=0;
 #endif
@@ -2605,6 +2657,7 @@ int r2_service_configure(const struct r2_identity *id,
   transmitter = !e->rc7_leaf;
   exclude_direct = e->rc7_exclude_direct_gm;
   forced_parent = 0;
+  parent_min_hop = 0;
   node = 1;
   parent_index = 0;
   receiver = (struct rc7_receiver){0};
@@ -2665,6 +2718,7 @@ int r2_service_configure(const struct r2_identity *id,
   upstream_usable = relay_fallback = false;
   parent_admission = 0;
   parent_failed = parent_locked = parent_ineligible = false;
+  relay_usable_at = 0;
   stream_sample = (struct rc_stream_sample){0};
   slot_target_ns = transmitter ? 15625000 : 0;
   parent_slot_delta_ns = slot_target_ns;
@@ -2685,6 +2739,10 @@ int r2_service_configure(const struct r2_identity *id,
   rf_rc=(struct rf_rc_map){0};
 #endif
   k_mutex_lock(&state_lock,K_FOREVER);
+#ifdef R2_HT1
+  if(mono_us()-status.at>=R2_HT1_PEER_CACHE_MS*1000u)
+    ht1_sightings=(struct ht1_peer_scan){0};
+#endif
   status = (struct r2_service_status){.configured = true,
                                       .closed = true,
                                       .normal = true,
@@ -2702,10 +2760,11 @@ int r2_service_configure(const struct r2_identity *id,
 }
 /* Called only between configure and start by the dispatcher. Admission still
  * requires the full authenticated path and current root evidence. */
-int r2_dynamic_service_parent_target(uint64_t parent) {
-  if (atomic_get(&started) || parent == self_identity)
+int r2_dynamic_service_parent_target(uint64_t parent,uint8_t minimum) {
+  if (atomic_get(&started) || parent == self_identity || minimum>3)
     return -EINVAL;
   forced_parent = parent;
+  parent_min_hop = minimum;
   return 0;
 }
 void r2_service_clock(const struct r2_clock *clock) {
@@ -2900,7 +2959,15 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->gm_capable = false;
   m->source_eligible = s->source_eligible;
   m->relay_selected = parent_known;
+#ifdef R2_HT1
+  m->time_relay_hops=s->relay.time_relay_hops;
+  m->proximity.root=s->relay.root_identity;
+  m->proximity.parent=s->relay.parent_identity;
+  if(s->relay.role==1&&s->relay.active&&s->relay.phase_admitted&&s->relay.tx_corrections)
+    m->proximity.relay_depth=(uint8_t)(m->time_relay_hops+1);
+#else
   m->time_relay_hops = parent_known ? routes.node[parent_index].depth : 0;
+#endif
   m->relay_upstream = s->relay.parent;
   m->boundary_clock = true;
   m->rc_source_held = s->relay.held_time;
@@ -2950,6 +3017,9 @@ static bool ui_details_copy(struct r2_ui_model *m,const struct r2_service_status
  else (void)k_mutex_lock(&state_lock,K_FOREVER);
   root=routes.node[0].id;
   upstream=node&&s->relay.selected?routes.node[s->relay.parent].id:0;
+#ifdef R2_HT1
+  if(m->proximity.peers)ht1_scan_copy(&ht1_sightings,m->proximity.peers,k_uptime_get_32());
+#endif
   if(boundary)(void)boundary(context,R2_UI_READ_RC,false);
  (void)k_mutex_unlock(&state_lock);
  if(boundary&&!boundary(context,R2_UI_READ_RC,true))return false;

@@ -1,6 +1,5 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
 #include "pc_experiment.h"
-#include "rc_search.h"
 #include "rc_stream_quality.h"
 #include <assert.h>
 #include <stdio.h>

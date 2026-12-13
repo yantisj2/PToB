@@ -111,7 +111,7 @@ int main(void){
  parent_relay=true;startup_admitted=false;lt_retry_after(until,0,0);
  assert(lt_renew_at==until+rc_admission_retry_us(lt_attempts,nonce)*16);
  startup_admitted=true;timing.bound=false;lt_retry_after(until,0,0);
-#ifdef R2_RC_PROFILE
+#ifdef R2_HT1
  assert(lt_renew_at==until+rc_admission_retry_us(lt_attempts,nonce)*16);
  for(uint64_t n=0;n<225;n++){
   struct rc_admission_scan scan=rc_admission_relay_seek_scan(n);

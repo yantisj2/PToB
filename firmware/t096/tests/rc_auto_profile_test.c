@@ -23,7 +23,7 @@ int r2_normal_service_configure(const struct r2_identity *id,const struct r2_enr
 {gm=(struct r2_service_status){.configured=true,.closed=true,.profile_incarnation=id->boot};return 0;}
 int r2_dynamic_service_configure(const struct r2_identity *id,const struct r2_enrollment *e)
 {assert(joined);rc_configures++;rc_state=(struct r2_service_status){.configured=true,.closed=true,.profile_incarnation=id->boot};return 0;}
-int r2_dynamic_service_parent_target(uint64_t parent){applied_parent=parent;++target_calls;return 0;}
+int r2_dynamic_service_parent_target(uint64_t parent,uint8_t minimum){applied_parent=parent;++target_calls;return 0;}
 void r2_normal_service_clock(const struct r2_clock *c){}
 void r2_dynamic_service_clock(const struct r2_clock *c){}
 int r2_normal_service_run(uint64_t at){gm.active=gm.normal=true;gm.closed=false;return 0;}

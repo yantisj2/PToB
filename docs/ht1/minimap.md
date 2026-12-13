@@ -65,18 +65,20 @@ from the HT1 preview fixture. The renderer labels the example `DEMO`. The sample
 is for previews and is rejected as a device build input. [Fictional map asset](../../firmware/ht1/tools/sample-minimap.json)
 
 With Clang and FFmpeg available, use a fresh output directory to render the
-frames. The remaining commands assemble the three README PNGs from those frames.
+frames. The remaining commands assemble the README PNGs from those frames.
 
 ```sh
 preview=artifacts/ht1-showcase-preview
 python3 -B firmware/ht1/tools/preview.py --sample-map --out "$preview"
 ffmpeg -i "$preview/clock-gm.ppm" -vf 'scale=640:320:flags=neighbor' \
   -frames:v 1 -update 1 docs/ht1/images/grandmaster.png
-ffmpeg -i "$preview/ble-panel.ppm" -i "$preview/precision-active.ppm" \
+ffmpeg -i "$preview/ble-panel-gm.ppm" -i "$preview/precision-active.ppm" \
   -filter_complex '[0:v]scale=320:160:flags=neighbor[a];[1:v]scale=320:160:flags=neighbor[b];[a][b]hstack' \
   -frames:v 1 -update 1 docs/ht1/images/diagnostics.png
 ffmpeg -i "$preview/map-live.ppm" -vf 'scale=640:320:flags=neighbor' \
   -frames:v 1 -update 1 docs/ht1/images/minimap.png
+ffmpeg -i "$preview/proximity-direct.ppm" -vf 'scale=640:320:flags=neighbor' \
+  -frames:v 1 -update 1 docs/ht1/images/proximity.png
 ```
 
 Copyright (c) 2026 Jonathan Yantis. The fictional map and interface screenshots

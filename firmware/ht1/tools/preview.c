@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../../t096/src/ht1_peer_scan.inc"
 #ifdef R2_HT1_MINIMAP
 #include "ht1_map_data.h"
 #include "lora_passive.h"
@@ -13,7 +14,7 @@
 static uint8_t frame[R2_UI_FRAME_BYTES];
 static uint64_t now=125000;
 
-static void save(const char *dir,const char *name,struct r2_ui_model *m,struct r2_ui_status *s)
+static void save(const char *dir,const char *name,const struct r2_ui_model *m,const struct r2_ui_status *s)
 {
  char path[512];
  int n=snprintf(path,sizeof path,"%s/%s.ppm",dir,name);
@@ -50,6 +51,54 @@ static void verify_regions(const struct r2_ui_model *m,struct r2_ui_status *s)
    assert(tile[i]==frame[i]);
   else assert(tile[i]==255);
  }
+}
+
+static void rf_example(struct r2_ui_model *m)
+{
+ m->lamps[0]=1;m->lamps[1]=2;m->lamps[5]=1;m->lamps[7]=2;
+ m->lora.state=RC8_AVAILABLE;m->lora.time_valid=true;m->lora.quality_known=true;m->lora.context_known=true;
+ m->lora.until_us=130000000;m->lora.sampled_us=125000000;m->lora.utc_us=36642750002LL;
+ m->rf_comparison=(struct r2_ui_rf_comparison){.sampled_us=125000000,.until_us=126000000,
+  .delta_ns=-1840,.drift_ppb=42,.flags=R2_UI_RF_DELTA|R2_UI_RF_RATE};
+}
+
+static bool selected_text_lit(void)
+{
+ for(unsigned y=68;y<75;y++)for(unsigned x=88;x<153;x++)
+  if(frame[y*R2_UI_WIDTH+x]==R2_UI_COLOR_GREEN)return true;
+ return false;
+}
+
+static void preview_gm_status(const char *dir,struct r2_ui_model m,struct r2_ui_status s)
+{
+ const size_t gm_lamp=44*R2_UI_WIDTH+30,src_lamp=44*R2_UI_WIDTH+44;
+ const size_t lr_lamp=44*R2_UI_WIDTH+58,rt_lamp=44*R2_UI_WIDTH+72;
+ const size_t hot_lamp=44*R2_UI_WIDTH+118,fl_lamp=44*R2_UI_WIDTH+148;
+ rf_example(&m);
+ m.gm7_known|=R2_UI_GM7_HOT_SELECTED;
+ m.precision.authorized=m.precision.correction_age_valid=m.precision.map_valid=m.precision.locked=false;
+ s.page=1;
+ save(dir,"ble-panel-gm",&m,&s);
+ assert(frame[gm_lamp]==R2_UI_COLOR_WHITE&&frame[src_lamp]==R2_UI_COLOR_WHITE&&
+        frame[lr_lamp]==R2_UI_COLOR_WHITE&&frame[rt_lamp]==R2_UI_COLOR_WHITE&&
+        frame[hot_lamp]==R2_UI_COLOR_WHITE&&frame[fl_lamp]==R2_UI_COLOR_LCD);
+ m.gm7_known&=~R2_UI_GM7_HOT_SELECTED;
+ save(dir,"ble-panel-gm-no-hot",&m,&s);
+ assert(frame[gm_lamp]==R2_UI_COLOR_WHITE&&frame[lr_lamp]==R2_UI_COLOR_WHITE&&
+        frame[hot_lamp]==R2_UI_COLOR_LCD);
+ m.lora.until_us=now*1000;
+ m.pps_precision.rate_valid=m.source_eligible=false;
+ m.queue_drops=1;
+ r2_ui_render(frame,&m,&s,now);
+ assert(frame[src_lamp]==R2_UI_COLOR_LCD&&frame[lr_lamp]==R2_UI_COLOR_LCD&&frame[rt_lamp]==R2_UI_COLOR_LCD&&
+        frame[fl_lamp]==R2_UI_COLOR_RED);
+ m.gm7_known|=R2_UI_GM7_HOT_SELECTED;
+ m.profile_switching=true;
+ r2_ui_render(frame,&m,&s,now);
+ assert(frame[gm_lamp]==R2_UI_COLOR_LCD&&frame[hot_lamp]==R2_UI_COLOR_LCD);
+ m.profile_switching=false;
+ r2_ui_render(frame,&m,&s,now+2501);
+ assert(frame[gm_lamp]==R2_UI_COLOR_LCD&&frame[hot_lamp]==R2_UI_COLOR_LCD);
 }
 
 static void verify_watch_bars(const struct r2_ui_model *m,uint64_t at,unsigned bars)
@@ -98,12 +147,163 @@ static void verify_watch_reception(struct r2_ui_model m)
  for(unsigned x=84;x<156;x++)assert(frame[44*R2_UI_WIDTH+x]==R2_UI_COLOR_PANEL);
 }
 
+static bool cyan_in_plot_half(unsigned low,unsigned high)
+{
+ for(unsigned y=17;y<66;++y)for(unsigned x=low;x<high;++x)
+  if(frame[y*R2_UI_WIDTH+x]==R2_UI_COLOR_CYAN)return true;
+ return false;
+}
+
+static void verify_scan_wrap(void)
+{
+ struct ht1_peer_scan scan={0};
+ struct r2_ht1_peers heard={0};
+ const uint32_t first=(UINT32_C(1)<<23)-128;
+ ht1_scan_note(&scan,3,first,-60,0,0,false);
+ ht1_scan_copy(&scan,&heard,first+256);
+ assert(heard.peers[0].id==3&&heard.peers[0].seen_ms==first);
+ ht1_scan_expire(&scan,first+R2_HT1_PEER_CACHE_MS-1);
+ ht1_scan_copy(&scan,&heard,first+R2_HT1_PEER_CACHE_MS-1);
+ assert(heard.peers[0].id==3);
+ ht1_scan_expire(&scan,first+R2_HT1_PEER_CACHE_MS);
+ ht1_scan_copy(&scan,&heard,first+R2_HT1_PEER_CACHE_MS);
+ assert(!heard.peers[0].id);
+}
+
+static void verify_proximity(const char *dir,struct r2_ui_model m)
+{
+ verify_scan_wrap();
+ const uint64_t start=now;
+ const struct r2_ui_status s={.page=R2_UI_MINIMAP_PAGE};
+ const struct r2_ui_model empty={0};
+ /* IDs are synthetic keys from the public registry example. */
+ struct ht1_peer_scan scan={0};
+ struct r2_ht1_peers heard={0};
+ ht1_scan_note(&scan,3,start,-60,0,0,true);
+ ht1_scan_note(&scan,4,start,-79,0,0,false);
+ ht1_scan_note(&scan,5,start,-88,2,R2_HT1_PEER_RELAY,false);
+ ht1_scan_note(&scan,6,start,-73,1,R2_HT1_PEER_RELAY|R2_HT1_PEER_PUBLISHING,false);
+ ht1_scan_note(&scan,0,start,-55,0,0,false);
+ ht1_scan_note(&scan,4,start,127,0,0,false);
+ ht1_scan_note(&scan,5,start,0,0,0,false);
+ ht1_scan_note(&scan,7,start,-43,0,0,false);
+ ht1_scan_copy(&scan,&heard,start);
+ for(unsigned i=0;i<R2_HT1_PEERS;++i)assert(heard.peers[i].id==3+i);
+ assert(heard.peers[1].rssi_dbm==-79&&heard.peers[2].depth==2);
+ m.profile_rc=m.ble_rx_requested=m.ble_active=m.clock.valid=m.ble_time_selected=true;
+ m.sampled_ms=start;m.ble_valid_until_us=(start+1000)*1000;
+ m.time_relay_hops=0;
+ m.lora=(struct r2_lora_view){0};
+ m.proximity=(struct r2_ht1_proximity){.root=3,.parent=3,.relay_depth=1};
+ struct r2_link_quality_view quality={.last_rx=start*1000,.samples=5,.received=78,
+  .delivery_per_mille=977,.rssi_valid=true,.rssi_dbm=-60};
+ r2_ui_reception(&m,&quality,start*1000);
+ r2_ui_ht1_track(&m,&empty,start);
+ assert(m.proximity.root==3&&!m.proximity.map_after_ms);
+ m.proximity.peers=&heard;
+ save(dir,"proximity-direct",&m,&s);
+ assert(frame[40*R2_UI_WIDTH+46]==R2_UI_COLOR_WHITE);
+ assert(frame[72*R2_UI_WIDTH+6]==R2_UI_COLOR_PANEL);
+ uint8_t loss_row[24];
+ memcpy(loss_row,frame+73*R2_UI_WIDTH+132,sizeof loss_row);
+ assert(cyan_in_plot_half(47,91)&&!cyan_in_plot_half(4,46));
+ /* Update in reverse report order while a candidate filter is selected. */
+ m.ble_min_hop=2;
+ for(unsigned i=R2_HT1_PEERS;i>0;--i){
+  const struct r2_ht1_peer *p=&heard.peers[i-1];
+  ht1_scan_note(&scan,p->id,start+10,(int8_t)(p->rssi_dbm-2),p->depth,p->flags,false);
+ }
+ ht1_scan_copy(&scan,&heard,start+10);
+ for(unsigned i=0;i<R2_HT1_PEERS;++i)assert(heard.peers[i].id==3+i);
+ now=start+11;
+ r2_ui_render(frame,&m,&s,now);
+ assert(cyan_in_plot_half(47,91)&&!cyan_in_plot_half(4,46));
+ assert(heard.peers[0].rssi_dbm==-60);
+ struct r2_ui_model handoff=m;
+ handoff.proximity.parent=6;
+ r2_ui_render(frame,&handoff,&s,now);
+ assert(!cyan_in_plot_half(47,91)&&cyan_in_plot_half(4,46));
+
+ struct r2_ui_model lost=m;
+ now=start+1000;lost.sampled_ms=now;
+ lost.ble_local_holdover=true;lost.ble_valid_until_us=(now+1000)*1000;
+ lost.lora=(struct r2_lora_view){.requested=true,.active=true,.sampled_us=now*1000,
+  .choice=RC8_SELECT_LORA,.state=RC8_AVAILABLE,.until_us=(now+100000)*1000,
+  .utc_us=36642750000LL,.time_valid=true,.quality_known=true,.context_known=true,
+  .rssi_valid=true,.rssi_half_dbm=-172,.rx_age_ms=50,.link_samples=7,.link_rms_ns=1840};
+ assert(r2_ui_lora_primary(&lost,now));
+ r2_ui_ht1_track(&lost,&m,now);
+ uint64_t deadline=now+90000;
+ assert(lost.proximity.map_after_ms==deadline&&lost.proximity.root==3);
+ lost.proximity.peers=&heard;
+ save(dir,"proximity-roam",&lost,&s);
+ assert(frame[72*R2_UI_WIDTH+6]==R2_UI_COLOR_BG);
+
+ struct r2_ui_model still_lost=lost;
+ still_lost.profile_switching=true;
+ now=deadline-1;
+ still_lost.sampled_ms=now;still_lost.lora.sampled_us=now*1000;
+ still_lost.ble_local_holdover=still_lost.ble_time_selected=false;
+ r2_ui_ht1_track(&still_lost,&lost,now);
+ assert(still_lost.proximity.map_after_ms==deadline);
+ r2_ui_render(frame,&still_lost,&s,now);
+ assert(frame[40*R2_UI_WIDTH+46]==R2_UI_COLOR_WHITE);
+ still_lost.profile_switching=false;
+ ++now;
+ r2_ui_render(frame,&still_lost,&s,now);
+ uint8_t map[R2_UI_FRAME_BYTES];
+ memcpy(map,frame,sizeof map);
+ struct r2_ui_model off=still_lost;
+ off.ble_rx_requested=false;
+ r2_ui_ht1_track(&off,&still_lost,now);
+ assert(!off.proximity.root&&!off.proximity.map_after_ms);
+ save(dir,"proximity-ble-off",&off,&s);
+ assert(!memcmp(map,frame,sizeof map));
+ off.proximity.map_after_ms=now+90000;
+ r2_ui_render(frame,&off,&s,now);
+ assert(!memcmp(map,frame,sizeof map));
+
+ struct r2_ui_model enabled=still_lost;
+ r2_ui_ht1_track(&enabled,&off,now);
+ assert(enabled.proximity.map_after_ms==now+90000&&!enabled.proximity.root);
+ r2_ui_render(frame,&enabled,&s,now);
+ assert(frame[40*R2_UI_WIDTH+46]==R2_UI_COLOR_WHITE);
+
+ now=start+17000;m.sampled_ms=now;m.ble_valid_until_us=(now+1000)*1000;
+ m.proximity.parent=6;m.proximity.relay_depth=2;m.time_relay_hops=1;
+ quality=(struct r2_link_quality_view){.last_rx=now*1000,.received=1,.rssi_valid=true,.rssi_dbm=-67};
+ r2_ui_reception(&m,&quality,now*1000);
+ r2_ui_ht1_track(&m,&lost,now);
+ assert(!m.proximity.map_after_ms&&m.proximity.root==3);
+ r2_ui_render(frame,&m,&s,now);
+ assert(memcmp(loss_row,frame+73*R2_UI_WIDTH+132,sizeof loss_row));
+ quality.samples=3;quality.delivery_per_mille=917;
+ r2_ui_reception(&m,&quality,now*1000);
+ /* The previous observations expired. A new authenticated timing report
+  * can also enter without a preceding discovery advertisement. */
+ ht1_scan_expire(&scan,now);
+ ht1_scan_note(&scan,6,now,-67,1,R2_HT1_PEER_RELAY|R2_HT1_PEER_PUBLISHING,true);
+ ht1_scan_copy(&scan,&heard,now);
+ assert(heard.peers[0].id==6);
+ m.proximity.peers=&heard;
+ save(dir,"proximity-relay",&m,&s);
+ assert(frame[72*R2_UI_WIDTH+6]==R2_UI_COLOR_PANEL);
+ m.proximity.relay_depth=0;
+ save(dir,"proximity-rx",&m,&s);
+ m.profile_rc=false;m.scope_active=true;m.role=R2_UI_GM;
+ m.proximity.peers=NULL;
+ save(dir,"proximity-gm",&m,&s);
+ assert(frame[40*R2_UI_WIDTH+46]==R2_UI_COLOR_WHITE);
+ now=start;
+}
+
 #ifdef R2_HT1_MINIMAP
 static void verify_minimap(const char *dir,struct r2_ui_model m)
 {
  assert(sizeof ht1_map_runs>0);
  const struct r2_ui_status status={.page=R2_UI_MINIMAP_PAGE};
  struct r2_ui_status s=status;
+ m.ble_rx_requested=false;
  m.clock.fix_active=true;
  m.clock.mono_us=now*1000;
  m.map_position=(struct r2_position){.valid=true,.received_us=m.clock.mono_us-100000,
@@ -184,7 +384,7 @@ int main(int argc,char **argv)
   .scope_active=true,.ble_active=true,.ble_rx_supported=true,.ble_rx_requested=true,
   .profile_supported=true,.role=R2_UI_GM,.gm7_owner=true,.gm7_known=6,.gm7_at_ms=125000,
   .gm7_active_ms=75000,.gm7_pps_ms=113000,.gm_source_fresh=true,.gm_capable=true,
-  .source_eligible=true,.hot_ready=true,.precision_beat_hz=16,.temperature_valid=true,.temperature_qc=93,.gnss_dimension=3,
+  .source_eligible=true,.precision_beat_hz=16,.temperature_valid=true,.temperature_qc=93,.gnss_dimension=3,
   .clock={.valid=true,.utc_us=36642750000LL,.source_available=true,.fix_active=true,
     .sats_used=18,.pps_present=true,.pps_age_us=100000,.gps_age_us=100000,
     .rx_age_us=50000,.gga_age_us=100000,.state=R2_TIME_SYNCED},
@@ -212,8 +412,16 @@ int main(int argc,char **argv)
  assert(!r2_ui_local_pulse(&pulse,now));
  save(dir,"clock-gm",&m,&s);
  verify_regions(&m,&s);
+ preview_gm_status(dir,m,s);
  s.page=R2_UI_PRECISION_PAGE;
+ m.gm7_known|=R2_UI_GM7_HOT_SELECTED;
  save(dir,"precision-active",&m,&s);
+ assert(selected_text_lit());
+ r2_ui_render(frame,&m,&s,now+2501);
+ assert(!selected_text_lit());
+ m.gm7_known&=~R2_UI_GM7_HOT_SELECTED;
+ save(dir,"precision-active-no-hot",&m,&s);
+ assert(!selected_text_lit());
 
  m.role=R2_UI_FOLLOWER;
  m.authenticated_gm=true;
@@ -241,11 +449,7 @@ int main(int argc,char **argv)
  s.screensaver=false;
 
  s.page=1;
- m.lamps[0]=1;m.lamps[1]=2;m.lamps[5]=1;m.lamps[7]=2;
- m.lora.state=RC8_AVAILABLE;m.lora.time_valid=true;m.lora.quality_known=true;m.lora.context_known=true;
- m.lora.until_us=130000000;m.lora.sampled_us=125000000;m.lora.utc_us=36642750002LL;
- m.rf_comparison=(struct r2_ui_rf_comparison){.sampled_us=125000000,.until_us=126000000,
-  .delta_ns=-1840,.drift_ppb=42,.flags=R2_UI_RF_DELTA|R2_UI_RF_RATE};
+ rf_example(&m);
  const size_t pps_lamp=44*R2_UI_WIDTH+87;
  const size_t fix_lamp=44*R2_UI_WIDTH+105;
  r2_ui_render(frame,&m,&s,now);
@@ -318,6 +522,11 @@ int main(int argc,char **argv)
  save(dir,"shadow-pps-no-fix",&acquiring,&s);
  s.menu=(struct r2_ui_menu){.open=true,.item=R2_MENU_LORA,.seconds=4};
  save(dir,"menu-rc",&m,&s);
+ s.menu.item=R2_MENU_BLE;save(dir,"menu-ble",&m,&s);
+ s.menu.ble=true;s.menu.item=R2_BLE_RX;save(dir,"ble-menu-auto",&m,&s);
+ m.ble_min_hop=2;s.menu.item=R2_BLE_HOP3;s.menu.hold_percent=54;save(dir,"ble-menu-hop",&m,&s);
+ m.ble_rx_requested=false;s.menu.item=R2_BLE_RX;s.menu.hold_percent=0;save(dir,"ble-menu-off",&m,&s);
+ m.ble_rx_requested=true;m.ble_min_hop=0;s.menu.ble=false;
  s.menu.lora=true;s.menu.item=R2_MENU_MODE;
  save(dir,"menu-lora-rc",&m,&s);
  m.profile_rc=false;
@@ -331,9 +540,11 @@ int main(int argc,char **argv)
  verify_minimap(dir,m);
 #else
  s.page=R2_UI_MINIMAP_PAGE;
- save(dir,"map-not-loaded",&m,&s);
+ struct r2_ui_model map_off=m;map_off.ble_rx_requested=false;
+ save(dir,"map-not-loaded",&map_off,&s);
  s.page=R2_UI_LORA_PAGE;
 #endif
+ verify_proximity(dir,m);
  m.lora.transmitter=true;
  m.lora.active=false;
  save(dir,"lora-tx",&m,&s);

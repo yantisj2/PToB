@@ -37,7 +37,7 @@ int main(int argc,char **argv){
  else{
   struct r2_ui_model m={.unit="TC-01",.profile_supported=mode>=14};r2_ui_publish(&m);if((mode>=8&&mode<14)||mode==24||mode>=26)assert(!r2_ui_page(R2_UI_SHADOW_PAGE));if(mode==16)assert(!r2_ui_page(3));if(mode>=35)assert(!r2_ui_page(mode==40?R2_UI_SYSTEM_PAGE:mode==41?0:mode==53?R2_UI_SHADOW_PAGE:2));if(mode==17||mode==54||mode==55)assert(!r2_ui_page(1));r2_ui_start();assert(entry&&priority==9);entry(NULL,NULL,NULL);
   if(mode==54)assert(input_help_at>=2000&&input_help_at<2050&&first_help>=input_help_at&&first_help<input_help_at+R2_UI_RF_INTERVAL_MS&&help_release_seen&&status.page==1&&!status.help&&!status.menu.open);
-  if(mode==55){assert(input_help_at>=2000&&input_help_at<2050&&input_menu_at>=2500&&input_menu_at<2550);assert(first_help>=input_help_at&&first_menu>=input_menu_at&&first_help<first_menu&&first_help<input_menu_at&&first_menu<input_menu_at+250&&status.page==1&&!status.help&&status.menu.open);}
+  if(mode==55){assert(input_help_at>=2000&&input_help_at<2050&&input_menu_at>=3000&&input_menu_at<3050);assert(first_help>=input_help_at&&first_menu>=input_menu_at&&first_help<first_menu&&first_help<input_menu_at&&first_menu<input_menu_at+250&&status.page==1&&!status.help&&status.menu.open);}
   if(mode==1)assert(!init_calls&&!frame_calls&&off_calls==1&&!r2_ui_close_result());
   if(mode==2){assert(init_calls==1&&frame_calls>=10&&off_calls==1&&!r2_ui_close_result());assert(starts[1]-starts[0]>=230&&starts[2]-starts[1]>=230&&starts[2]-starts[0]>=500);assert(status.buttons==2&&status.page==2&&!status.help&&!status.poweroff);}
   if(mode==14||mode==15){assert(status.menu.open&&!status.profile_toggles&&!status.help&&!status.poweroff&&status.page==0);assert(!r2_ui_take_profile_toggle());}

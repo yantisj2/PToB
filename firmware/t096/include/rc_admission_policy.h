@@ -33,24 +33,22 @@ static inline uint64_t rc_admission_gm_renew_ticks(void)
 static inline uint64_t rc_admission_relay_renew_ticks(void)
 {return UINT64_C(180000000)*16;}
 /* Let an established publisher answer after a short source-permission gap.
- * Four existing 62.5ms frames, with 150ms reserved on the original ACL to reply. */
-#define RC_ADMISSION_REPLY_WAIT_TICKS UINT64_C(4000000)
+ * Ten existing 62.5ms frames, with 150ms reserved on the original ACL to reply. */
+#define RC_ADMISSION_REPLY_WAIT_TICKS UINT64_C(10000000)
 #define RC_ADMISSION_EXCHANGE_TICKS UINT64_C(32000000)
-#ifdef R2_HT1
+#define RC_ADMISSION_COLD_CONNECT_MS 4000u
+#define RC_ADMISSION_COLD_CONNECT_TICKS (UINT64_C(16000)*RC_ADMISSION_COLD_CONNECT_MS)
 #define RC_ADMISSION_RENEW_CONNECT_MS 12000u
 #define RC_ADMISSION_RENEW_CONNECT_TICKS (UINT64_C(16000)*RC_ADMISSION_RENEW_CONNECT_MS)
-/* The management window is independent of authority. The old binding must
- * still be current when either stage completes. */
+#define RC_ADMISSION_RENEW_RESERVE_US (UINT64_C(1000)*RC_ADMISSION_RENEW_CONNECT_MS+UINT64_C(3000000))
+/* A connected exchange has its own deadline. Renewal remains inside the
+ * original live binding, while cold admission has no prior lease. */
 static inline uint64_t rc_admission_renew_deadline(uint64_t tick,
                                                 uint64_t context_until,
                                                 uint64_t budget){
  if(context_until<=tick||context_until-tick<=budget)return context_until;
  return tick+budget;
 }
-#define RC_ADMISSION_RENEW_RESERVE_US (UINT64_C(1000)*RC_ADMISSION_RENEW_CONNECT_MS+UINT64_C(3000000))
-#else
-#define RC_ADMISSION_RENEW_RESERVE_US UINT64_C(3000000)
-#endif
 static inline bool rc_admission_reply_wait(uint64_t tick,uint64_t wait_until,
                                            uint64_t deadline){
  return tick<wait_until&&deadline>tick&&deadline-tick>UINT64_C(2400000);
@@ -86,6 +84,13 @@ static inline bool rc_admission_start_allowed(const uint64_t starts[2],uint64_t 
  if(starts[0]&&(tick<starts[0]||tick-starts[0]<UINT64_C(960000000)))return false;
  return !starts[1]||tick-starts[1]>=UINT64_C(320000000);
 }
+/* Reserve one extra cold relay acquisition per minute. Keep at least ten
+ * seconds between starts and count the extra start in the ordinary history. */
+static inline bool rc_admission_cold_reserve(const uint64_t starts[2],
+                                             uint64_t used,uint64_t tick){
+ if(!starts[1]||tick<starts[1]||tick-starts[1]<UINT64_C(160000000))return false;
+ return !used||(tick>=used&&tick-used>=UINT64_C(960000000));
+}
 /* Connected links may complete teardown through their negotiated supervision
  * timeout. Add a finite callback margin. A create/cancel has no live ACL and
  * uses the shared callback allowance; explicit shutdown retains a bounded outer budget. */
@@ -96,7 +101,7 @@ struct rc_admission_scan {uint16_t interval,window;};
 /* GAP units of 625 us. Every attempt gets a fresh non-continuous scan pattern
  * to avoid repeatedly sampling the same phase of a busy timing chain.
  * Non-continuous scanning retains the split LL's cancel-on-preemption path.
- * This never changes the owner's original 2s absolute deadline. */
+ * A scan pattern never changes the owner's selected deadline. */
 static inline struct rc_admission_scan rc_admission_scan(uint64_t nonce){
  return (struct rc_admission_scan){.interval=(uint16_t)(80u+nonce%81u),
   .window=(uint16_t)(16u+(nonce/81u)%17u)};

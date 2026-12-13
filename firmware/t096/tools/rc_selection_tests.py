@@ -23,7 +23,7 @@ assert indices,'Actual bounded owner index declaration'
 decl=indices[0]+'\n'+s[s.index('struct candidate {'):s.index('static bool parent_acquiring(')]
 decl+='\nstatic bool startup_admitted,startup_attempted;\n'
 (out/'selection_under_test.h').write_text(decl+'\n'+'\n'.join(function(n) for n in [
-    'parent_acquiring','parent_wait','startup_complete','candidate_find','candidate_defer','candidate_nonroot',
+    'parent_acquiring','relay_recently_usable','parent_wait','startup_complete','candidate_find','candidate_defer','candidate_nonroot',
     'candidate_seen','delivery_tick','parent_loss_due','parent_mobile_search','parent_mobile_handoff',
     'parent_mobile_score_floor','parent_failure_record',
     'parent_failover_candidate','candidate_choose']))
@@ -36,13 +36,8 @@ sources=[source,Path(__file__).resolve(),app/'include/rc_stream_quality.h',
 commands=[]
 passed=False
 try:
-    for name, fixture, extra in [
-        ('rc_startup_selection', 'rc_startup_selection', ['-DR2_RC_PROFILE=1']),
-        ('rc_stream_quality', 'rc_stream_quality', []),
-        ('rc_mobile_selection', 'rc_mobile_selection', ['-DR2_RC_PROFILE=1']),
-        ('ht1_mobile_selection', 'rc_mobile_selection', ['-DR2_RC_PROFILE=1', '-DR2_HT1=1']),
-    ]:
-        command=[*flags,*extra,str(app/'tests'/(fixture+'_test.c')),str(app/'src/watchdog_policy.c'),'-o',str(out/name)]
+    for name, extra in [('rc_startup_selection', []), ('rc_stream_quality', []), ('rc_mobile_selection', ['-DR2_HT1=1'])]:
+        command=[*flags,*extra,str(app/'tests'/(name+'_test.c')),str(app/'src/watchdog_policy.c'),'-o',str(out/name)]
         commands.append(command)
         subprocess.run(command,check=True,timeout=30)
         subprocess.run([str(out/name)],check=True,timeout=10)

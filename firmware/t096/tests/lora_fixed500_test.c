@@ -17,12 +17,12 @@ static void drive_to(uint64_t end){
   step();
  }
 }
-#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+#ifdef R2_LORA_RX_DONE_WITNESS
 static uint64_t simulated_clock(uint64_t seconds,int32_t rate,bool warming){
  return (uint64_t)(INT64_C(1800000000000000000)+(int64_t)seconds*1000000000+
                    (int64_t)seconds*rate+(warming?(int64_t)(seconds*seconds/2):0));
 }
-static void fixed500_holdover_case(unsigned mode){
+static void ht1_holdover_case(unsigned mode){
  struct lp_rx r={.observed_deadline_us=600000000,.cached=true};
  const int32_t rate=mode==55?-3500:3500;
  const bool warming=mode!=52;
@@ -59,8 +59,8 @@ int main(int argc,char **argv){
  assert(LP_SCHEDULE==8&&LP_CAP_US==90000000&&LP_DISC_BEATS==0);
  assert(LP_SYNC_OFFSET_US+LP_LAUNCH_PAD_US+lp_duration(LP_SYNC)+
         LP_FOLLOW_LATEST_US+lp_duration(LP_FOLLOW)<LP_FRAME_END_US);
-#ifdef R2_LORA_FIXED500_RX_REFINEMENT
- if(mode>=51&&mode<=55){fixed500_holdover_case(mode);return 0;}
+#ifdef R2_LORA_RX_DONE_WITNESS
+ if(mode>=51&&mode<=55){ht1_holdover_case(mode);return 0;}
 #endif
  if(mode==50){
   init(true);struct rc8_export m=source();m.scope.kind=RC8_SELECTED_BLE;

@@ -48,10 +48,10 @@ static void clear(void) {
  memset(candidates,0,sizeof candidates);candidate_since=upstream_bad_since=0;
  parent_search=(struct rc_search){0};
  gm_failover=(struct rc_gm_failover){0};
- parent_selected_at=parent_stage_at=0;fake_now=0;
+ parent_selected_at=parent_stage_at=relay_usable_at=0;fake_now=0;
  upstream_usable=relay_fallback=startup_admitted=startup_attempted=prefer_rc1=false;
  exclude_direct=parent_known=parent_synced=parent_failed=parent_locked=parent_relay=parent_ineligible=false;
- forced_parent=parent_admission=0;delivery=(struct r2_link_quality){0};
+ forced_parent=parent_admission=parent_min_hop=0;delivery=(struct r2_link_quality){0};
  stream_history=(struct rc_stream_history){0};stream_sample=(struct rc_stream_sample){0};
  captured=tracking=fit.valid=false;current_origin.expires=UINT64_MAX;
  timing.bound=false;timing.context_until=discipline_at=0;
@@ -65,6 +65,7 @@ static uint64_t choose(uint64_t now){
 static bool loss_due(uint64_t now){return parent_loss_due(now,now*16);}
 static void select_parent(uint64_t id,bool relay) {
  parent_selected_at=parent_stage_at=upstream_bad_since=fake_now;
+ relay_usable_at=0;
  parent_known=parent_synced=startup_attempted=startup_admitted=true;
  parent_failed=parent_locked=parent_ineligible=tracking=false;
  upstream_usable=relay_fallback=false;stream_sample=(struct rc_stream_sample){0};
@@ -149,8 +150,9 @@ int main(void) {
  CHECK(!choose(fake_now)); // The signed locator has expired.
  CHECK(rc_gm_hint_observe(&gm_failover,22,100,1,3,fake_now/1000,fake_now/1000,2000000,false,false));
  CHECK(!parent_failover_candidate(fake_now)&&!choose(fake_now));
- parent_synced=false; // An actual PA outage can use the existing urgent path.
- CHECK(parent_failover_candidate(fake_now)&&choose(fake_now)==22);
+ parent_synced=false;
+ CHECK(!parent_failover_candidate(fake_now)&&!choose(fake_now));
+ CHECK(loss_due(relay_usable_at+RC_STREAM_RELAY_OUTAGE_US));
  forced_parent=11;
  CHECK(!parent_failover_candidate(fake_now)&&!choose(fake_now));
  forced_parent=0;
@@ -221,8 +223,8 @@ int main(void) {
  bind(true);sample(10,false);CHECK(parent_locked);
  parent_synced=captured=tracking=false;delivery_tick(fake_now,fake_now);
  uint64_t lost=fake_now;
- CHECK(parent_acquiring(lost)&&!loss_due(lost+9999999));
- fake_now=lost+10000000;delivery_tick(fake_now,fake_now);
+ CHECK(parent_acquiring(lost)&&!loss_due(lost+RC_STREAM_RELAY_OUTAGE_US-1));
+ fake_now=lost+RC_STREAM_RELAY_OUTAGE_US;delivery_tick(fake_now,fake_now);
  CHECK(!relay_fallback&&loss_due(fake_now));
  // A single later PA establishment/admission stage cannot restart this loss.
  parent_wait(3);parent_synced=false;
@@ -294,6 +296,22 @@ int main(void) {
  // Explicit relay-only diagnostics retain their fast collection and role fence.
  clear();exclude_direct=true;seen(11,false,false,-20,1000000);
  seen(22,true,false,-40,1000000);CHECK(choose(1040000)==22);
+ // A known shallow path is excluded. An authenticated cold locator can be probed.
+ for(unsigned floor=1;floor<=3;floor++){
+  clear();parent_min_hop=floor;
+  bt_addr_le_t address={{0}};
+  for(unsigned depth=0;depth<=4;depth++){
+   candidate_seen(&address,21+depth,true,true,depth,-40,1000000);
+   CHECK(!!candidate_find(21+depth,true)==(depth>=floor));
+  }
+  seen(11,false,false,-20,1000000);CHECK(!candidate_find(11,false));
+  collect(1000000);
+  CHECK(choose(1000000+RC_SEARCH_COLLECT_US)>=21+floor);
+  candidate_seen(&address,21+floor,true,true,floor-1,-40,1000001);
+  CHECK(!candidate_find(21+floor,true)->fresh);
+  candidate_seen(&address,41,true,false,0,-40,1000002);
+  CHECK(candidate_find(41,true)->fresh);
+ }
  printf("PASS %u production field-selection assertions\n",checks);
  return 0;
 }

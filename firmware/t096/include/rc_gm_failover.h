@@ -8,7 +8,8 @@
 #define RC_GM_SELECTED 2u
 #define RC_GM_TRIED 4u
 #define RC_GM_RESERVE_USED 8u
-#define RC_GM_ROAM_DWELL_MS 1000u
+#define RC_GM_ROAM_DWELL_MS 8000u
+#define RC_GM_ROAM_MIN_RSSI_DBM (-70)
 #define RC_GM_ROAM_GAP_MS 4000u
 #define RC_GM_ROAM_RETRY_MS 60000u
 /* Scheduling evidence only. No map, authentication or source permission. */

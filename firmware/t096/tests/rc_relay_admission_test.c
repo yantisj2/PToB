@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Jonathan Yantis. Actual relay admission refusal body. */
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include "rc_dynamic.h"
@@ -22,13 +23,14 @@ static struct rc7_control lt_request;
 static uint64_t self_identity=99,local_boot=88,lt_next,lt_deadline,lt_renew_at,
   lt_request_at,lt_budget_until,last_context_progress,deferred,deferral_at;
 static uint64_t now=UINT64_C(16000000);
+static uint64_t mono_us(void){return now/16+UINT64_C(30000000);}
 #ifdef R2_TZ_WIRE
 static struct r2_tz_lease coarse_tz;
 static uint64_t coarse_tz_sequence;
-static uint64_t mono_us(void){return now/16;}
 #endif
 static uint64_t parent_count0_at;
 static uint32_t lt_sequence;
+static uint8_t parent_min_hop;
 static unsigned parent_index,node,lt_phase,lt_rejects,lt_bindings,lt_attempts,
   stops,pending,admissions;
 static bool parent_known=true,faulted;
@@ -57,6 +59,37 @@ static void read_signed_control(const struct rc7_control *control) {
   assert(!rc7_control_decode(&decoded,wire,sizeof wire,&group));
 #endif
   lt_apply_read(&decoded);
+}
+
+static void check_hop_floor(struct rc7_control offer){
+  parent_min_hop=offer.path.depth;
+  routes.node[parent_index].id=offer.sender;
+  struct rc7_control cold=offer;
+  cold.path=(struct rc7_path){0};cold.publishing=false;
+  lt_phase=LT_CAP;parent_known=true;
+  unsigned initial_bindings=lt_bindings;
+  read_signed_control(&cold);
+  assert(lt_phase==LT_WRITE&&lt_bindings==initial_bindings&&parent_known);
+  lt_phase=LT_CAP;parent_known=true;
+  read_signed_control(&offer);
+  assert(lt_phase==LT_WRITE);
+
+  struct rc7_control ready={.type=RC7_RESPONSE,.ready=true,
+    .sender=lt_request.target,.sender_boot=lt_request.target_boot,.target=self_identity,.target_boot=local_boot,
+    .challenge=lt_request.challenge,.next_challenge=lt_request.challenge+1,.nonce=lt_request.nonce,
+    .sequence=lt_request.sequence,.lease_us=lt_request.lease_us,.path=offer.path,.publication_floor=6,
+    .root_lo_ns=UINT64_C(1000000000),.root_hi_ns=UINT64_C(1001000000),.source_expires_ns=UINT64_C(1600000000)};
+  const unsigned rejected=lt_rejects,old_bindings=lt_bindings;
+  ready.path.node[1]=ready.path.node[ready.path.depth];
+  ready.path.node[1].slot=1;ready.path.depth=1;
+  memset(&ready.path.node[2],0,sizeof ready.path.node-sizeof ready.path.node[0]*2);
+  lt_phase=LT_REPLY;lt_request_at=now;lt_deadline=now+32000000;
+  read_signed_control(&ready);
+  assert(lt_rejects==rejected+1&&lt_bindings==old_bindings&&!parent_known&&!timing.bound);
+  parent_known=true;lt_phase=LT_CAP;offer.path=ready.path;
+  read_signed_control(&offer);
+  assert(lt_rejects==rejected+2&&!parent_known&&deferred==offer.sender);
+  parent_min_hop=0;
 }
 
 #ifdef R2_HT1
@@ -110,6 +143,7 @@ static void check_reply_wait(struct rc7_control offer) {
 
   now=lt_next;
   const uint64_t root_hi=UINT64_C(1001000000);
+  rc_stream_record_failure(&stream_history,11,false,mono_us(),60);
   const struct rc7_control ready={.type=RC7_RESPONSE,.ready=true,
     .sender=request.target,.sender_boot=request.target_boot,.target=self_identity,.target_boot=local_boot,
     .challenge=request.challenge,.next_challenge=request.challenge+1,.nonce=request.nonce,
@@ -117,6 +151,7 @@ static void check_reply_wait(struct rc7_control offer) {
     .root_lo_ns=UINT64_C(1000000000),.root_hi_ns=root_hi,.source_expires_ns=UINT64_C(1600000000)};
   read_signed_control(&ready);
   assert(lt_bindings==1&&timing.bound&&!lt_deadline&&lt_rejects==rejects);
+  assert(rc_stream_blocked(&stream_history,11,false,mono_us()));
   assert(timing.admission.root_hi_ns>=root_hi+(now-started)*125/2);
 #ifdef R2_HT1
   check_coarse_original();
@@ -145,8 +180,9 @@ int main(void){
    * never spends the reply reserve or extends the original ACL. */
   const uint64_t wait_until=1000+RC_ADMISSION_REPLY_WAIT_TICKS;
   assert(rc_admission_reply_wait(999,wait_until,8001000));
-  assert(rc_admission_reply_wait(4000999,wait_until,8001000));
-  assert(!rc_admission_reply_wait(4001000,wait_until,8001000));
+  const uint64_t ample_deadline=wait_until+4000000;
+  assert(rc_admission_reply_wait(wait_until-1,wait_until,ample_deadline));
+  assert(!rc_admission_reply_wait(wait_until,wait_until,ample_deadline));
   assert(rc_admission_reply_wait(1000,wait_until,2401001));
   assert(!rc_admission_reply_wait(1000,wait_until,2401000));
   assert(!rc_admission_reply_wait(1000,wait_until,1000));
@@ -163,7 +199,7 @@ int main(void){
   c.path.node[0].id=self_identity;lt_phase=LT_CAP;lt_deadline=100;
   assert(rc7_path_valid(&c.path));lt_apply_read(&c);
   assert(lt_rejects==1&&!lt_deadline&&!parent_known&&!timing.bound&&stops==1);
-  assert(deferred==22&&deferral_at==1000000&&!faulted);
+  assert(deferred==22&&deferral_at==mono_us()&&!faulted);
   // The idle RC2 capability produces a request carrying its authenticated path.
   c.path.node[0].id=11;c.path.node[1].id=33;c.path.node[1].boot=34;
   c.path.depth=2;c.path.node[2]=(struct rc7_node){.id=22,.boot=23,.train=1,.epoch=4,.slot=3,.role=1};
@@ -188,6 +224,7 @@ int main(void){
 #endif
   assert(pending==1&&!admissions&&!lt_bindings&&!timing.bound&&parent_known&&!faulted);
   check_reply_wait(offer);
+  check_hop_floor(offer);
 #ifdef R2_TZ_WIRE
   offer.path.depth=4;
   offer.path.node[3]=(struct rc7_node){.id=55,.boot=56,.train=1,.epoch=4,.slot=1,.role=1};

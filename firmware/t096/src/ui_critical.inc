@@ -522,6 +522,9 @@ static void worker(void *a,void *b,void *c){
  key=ui_take();input_changed=input_last_poll=input_idle_since=due;
  uint32_t observed_control=control_serial;ui_drop(key);
  atomic_set(&input_ready,atomic_get(&stop_requested)?0:1);
+#ifdef R2_HT1
+ struct r2_ht1_peers peers={0};
+#endif
  while(!atomic_get(&stop_requested)){
   /* Urgent arbitration contains only the already bounded try-copy/scalars.
    * A forced9 interval here can donate a whole GM item before WAIT8. Actual
@@ -637,7 +640,15 @@ static void worker(void *a,void *b,void *c){
    }
    if(!job_current(&job))continue;
    transmitter_age(&m,now,s.page==1&&!s.screensaver?R2_UI_RF_INTERVAL_MS:250);
+#ifdef R2_HT1
+   if(!r2_ui_ht1_proximity_enabled(&m))peers=(struct r2_ht1_peers){0};
+   else if(s.page==R2_UI_MINIMAP_PAGE&&!s.menu.open&&!s.screensaver&&!s.help)
+    m.proximity.peers=&peers;
+#endif
    (void)optional_details(&m,job.context,job.hint,0);
+#ifdef R2_HT1
+   now=k_uptime_get();
+#endif
    if(!optional_enter())continue;
 #if defined(R2_LORA_PASSIVE_SLOW)||defined(R2_LORA_PASSIVE_FAST)
    if(s.page==1&&!s.help&&!s.screensaver&&!s.menu.open){

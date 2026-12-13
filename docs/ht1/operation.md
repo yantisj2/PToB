@@ -7,22 +7,46 @@ roles, admission, LoRa timing, and source expiry. [Set up a group](../GETTING_ST
 
 ## Controls and screens
 
-Tap either front button to advance or wake the saver. Hold for two seconds to
-open the menu. In the menu, tap to advance and hold to select. On BLE / System,
-release after at least 1.5 seconds and before two seconds to show the LED key.
+Tap either front button to advance or wake the saver. Hold for 2.5 seconds to
+open the menu. In the menu, tap to advance and hold for 2.5 seconds to select.
+When the menu says **RELEASE**, let go before starting another hold.
+On BLE / System, release after at least 1.5 seconds and before 2.5 seconds to show the LED key.
 Use the primary button to wake from System OFF.
 
 | Screen | What to read |
 | --- | --- |
 | Clock | Local time and source, analog dial and beat badge, local PPS lamp, RMS, PLL lock, and reception bars. The bars prefer recent selected-parent BLE delivery and fall back to fresh LoRa RSSI. |
 | BLE / System | Packet and system lights, each input’s UTC, their same-tick offset in ns, and drift in ppb. Amber `HOLD` retains the last readings briefly. Expired comparisons show dashes. |
-| Precision | Source, servo, RMS, GNSS fix dimension, satellites used, physical PPS or qualified hold, ACTIVE or HOT time, and the current qualification reason. Local GNSS and PPS stay visible during LoRa fallback. |
+| Precision | Source, servo, RMS, GNSS fix dimension, satellites used, physical PPS or qualified hold, and ACTIVE or HOT time. Active GM shows `HOT PEER` with `SELECTED` or `NONE`. Local GNSS and PPS stay visible during LoRa fallback. |
 | Shadow PPS | Local GNSS PPS compared with the received BLE clock. The screen reports session state, elapsed time, signed mean, RMS, P95, P99, maximum, and sample counts. |
 | LoRa | RX timing and inferred quality, or TX permission, status, and airtime. |
-| Minimap | Position relative to the configured TX site, LoRa signal or last RX age, and RMS. [Set up a minimap](minimap.md) |
+| BLE Proximity / Minimap | View your current GM, relay depth, or receive-only role. In RC, see the BLE timing path and nearby devices. In LoRa, see position relative to the configured TX site, signal or last RX age, and RMS. [Set up a minimap](minimap.md) |
 
 LoRa starts in RX. GM can request TX manually under the configured transmitter
 binding and source gates. The RC LoRa submenu offers RX and Back.
+
+The **BLE** submenu puts the RX toggle above **Auto RC** and **Min Hop 1**
+through **Min Hop 3**. Auto RC can use a GM or an eligible relay. Min Hop
+requires an authenticated upstream path at that depth or deeper. The hop
+choices are dimmed and skipped while BLE RX is off or the card is in GM mode.
+Changing the minimum in RC starts fresh admission. Reboot restores Auto RC.
+
+BLE Proximity uses the shared display aliases. A diamond marks a grandmaster,
+a filled square marks a publishing relay, and a hollow square marks an idle
+relay. Stronger signals plot closer to the receiver. The cyan link identifies
+the selected parent. The chart tracks up to four devices from the existing
+passive scan, including peers below the configured minimum hop. Each peer
+keeps its quadrant while observed. Its signal is smoothed, and the marker
+dims after about eight seconds without a report and expires after about 16.
+The footer shows the current parent's timing-packet RSSI and estimated packet
+loss. Loss uses smoothed delivery during eligible listening and stays unknown
+until a sample completes on the new parent.
+
+The page stays on BLE Proximity during a roam, with the time source shown
+in the right panel. After 90 continuous seconds without usable BLE timing,
+the page shows the LoRa minimap if LoRa supplies time. Turning BLE RX off
+selects the minimap immediately on that page. Fresh BLE timing restores
+proximity. Clock selection and expiry operate independently of the page timer.
 
 The clock’s PPS lamp and white LED follow fresh physical edges after positioning.
 After qualification, `PPS HOLD` can retain the established mapping while the PPS
@@ -46,11 +70,22 @@ wakes the clock and starts a new idle interval. Loss of usable timing wakes the
 clock at any point.
 
 The BLE / System lights redraw at a target of 4 Hz. Blue shows RX, green TX,
-white a current state, and red a fault. The lower row tracks BLE enablement,
-authorization, recent renewal, a usable map, PLL lock, physical PPS, GNSS fix
-(`FX`), HOT, current time-zone metadata, and owner or queue faults. During a
-brief gap the readout can hold for up to three seconds. The lights continue to
-show current reception and timing state.
+white a current state, and red a fault. During a brief gap the readout can hold
+for up to three seconds. The lights continue to show current reception and
+timing state.
+
+| Lower-row position | Active GM | Following or acquiring |
+| --- | --- | --- |
+| 2 | `GM` · serving as active GM | `AU` · timing authorized |
+| 3 | `SR` · local timing source qualified | `RN` · recent correction on live BLE timing |
+| 4 | `LR` · fresh LoRa comparison input | `MP` · usable timing map |
+| 5 | `RT` · current local PPS rate | `PL` · BLE PLL locked |
+| 8 | `HOT` · the active GM has selected a successor | `HOT` · this card is qualified as HOT standby |
+
+`BLE`, `PPS`, `FX`, `TZ`, and `FL` show BLE enablement, physical PPS, GNSS fix,
+current time-zone metadata, and owner or queue faults in either role. A HOT
+selection can persist while the peer's readiness report is missing. See the
+[GM7 operations guide](../t096/gm-operations.md#2-establish-active-and-confirm-hot).
 
 ## Mobile RC selection
 
@@ -69,16 +104,26 @@ if another relay has a clear quality advantage. A healthy path keeps its parent,
 and the current trial continues if no alternate qualifies. The controller drains
 its current periodic sync before admitting a replacement.
 
-Failed relay trials can be retried after five, ten, then twenty seconds. After
-cooldown, a fresh signal can outweigh past failures. RC1 preference weighs in
+Failed admission exchanges retry the selected relay within its acquisition
+trial and the rolling start budget. If HT1 leaves that relay, it can select it
+again after a cooldown of 20, 40 or 80 seconds for a relay that never supplied
+usable timing in that trial, or 5, 10 or 20 seconds for one that did. After
+cooldown, fresh signal can outweigh past failures. RC1 preference weighs in
 alongside signal strength and delivery history. Every new parent requires fresh
-admission and a usable timing map. Unadmitted relays use acquisition retries and
-more frequent initiation windows within the connection deadline and start
-budget. The USB event journal records early handoffs as RC retry detail 6.
+admission and a usable timing map. The USB event journal records early handoffs
+as RC retry detail 6.
 
-An established relay renews in the background while periodic timing continues.
-After three minutes the receiver starts renewal, allowing up to twelve seconds
-to connect and up to two seconds after connection for authenticated exchange.
-The original lease expiry caps both windows. Retries use the rolling start budget.
+Cold relay setup has one extra start per minute when the ordinary start budget
+is full, with at least ten seconds since the last start. The extra start
+requires fresh admission. The USB event journal records its use as RC retry
+detail 7.
+
+Cold relay admission allows four seconds to connect and two seconds for the
+authenticated exchange. After three minutes an established relay starts renewal
+in the background while periodic timing continues. Renewal allows up to twelve
+seconds to connect and two seconds to exchange, both capped by the original
+lease. An established publisher can wait up to 625 ms for fresh source permission
+before replying, with time reserved for the reply on the current connection.
+Retries use the rolling start budget.
 
 Copyright (c) 2026 Jonathan Yantis. [MIT](../../LICENSE).

@@ -5,6 +5,9 @@
 #include <stdint.h>
 #define R2_LORA_HW_BYTES 128u
 #define R2_LORA_HW_LAUNCH_MARGIN_US 1000u
+#if defined(R2_HT1) && defined(R2_LORA_FIXED500_EXPERIMENT)
+#define R2_LORA_RX_DONE_WITNESS 1
+#endif
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 /* Software observation of completed TX only. RF admission uses its original
  * physical budget and FOLLOW/slot deadlines. */
@@ -21,7 +24,7 @@ struct r2_lora_hw_event {
  int8_t snr_quarter_db;
  bool packet_status_valid;
  uint8_t length,frame[R2_LORA_HW_BYTES];
-#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+#ifdef R2_LORA_RX_DONE_WITNESS
  uint32_t rx_done_after_header_ticks; /* Optional second DIO1 edge in the PPS time domain. */
 #endif
 #if defined(R2_LORA_PASSIVE_FAST)||defined(R2_LORA_PASSIVE_SLOW)

@@ -4,7 +4,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
-#define RC7_DEEP_HOLD_TICKS UINT64_C(12000000) /* RC3/RC4 local oscillator ticks at 16 MHz */
+#define RC7_DEEP_HOLD_TICKS UINT64_C(12000000) /* RC2–RC4 local oscillator ticks at 16 MHz */
 #define RC_PHASE_START_SPIN_US 2000u
 #define RC_PHASE_START_LATE_TICKS UINT64_C(4000)
 #define RC_PHASE_FRAME_TICKS UINT64_C(1000000)

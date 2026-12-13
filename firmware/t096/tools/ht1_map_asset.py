@@ -3,6 +3,7 @@
 
 import base64
 import binascii
+from collections import Counter
 import itertools
 import json
 import math
@@ -40,6 +41,59 @@ def encode(pixels):
     return base64.b64encode(runs).decode('ascii')
 
 
+def pack_pairs(runs):
+    """Use the unused four-bit palette entry 15 for frequent pairs of runs."""
+    pairs = [pair for pair, _ in Counter(zip(runs, runs[1:])).most_common(16)]
+    indices = {pair: index for index, pair in enumerate(pairs)}
+    packed = bytearray()
+    offset = 0
+    while offset < len(runs):
+        pair = tuple(runs[offset:offset + 2])
+        if pair in indices:
+            packed.append(indices[pair] * 16 + 15)
+            offset += 2
+        else:
+            packed.append(runs[offset])
+            offset += 1
+    if len(packed) + 2 * len(pairs) >= len(runs):
+        return runs, []
+    return packed, [first | second << 8 for first, second in pairs]
+
+
+def pack_rows(pixels):
+    """Encode spans from the previous row, including small horizontal shifts."""
+    packed = bytearray()
+    references = ((0, 9, 48), (-1, 12, 16), (1, 13, 16), (-2, 14, 16), (2, 15, 16))
+    for y in range(HEIGHT):
+        start = y * WIDTH
+        row = pixels[start:start + WIDTH]
+        above = pixels[start - WIDTH:start] if y else None
+        costs = [0] * (WIDTH + 1)
+        moves = [(0, 1)] * WIDTH
+        for x in range(WIDTH - 1, -1, -1):
+            span = 1
+            while span < 16 and x + span < WIDTH and row[x + span] == row[x]:
+                span += 1
+            choices = [(costs[x + n], -n, (n - 1) * 16 + row[x]) for n in range(1, span + 1)]
+            if above is not None:
+                for shift, tag, limit in references:
+                    span = 0
+                    while (span < limit and x + span < WIDTH and 0 <= x + shift + span < WIDTH
+                           and row[x + span] == above[x + shift + span]):
+                        span += 1
+                    choices.extend((costs[x + n], -n, ((n - 1) % 16) * 16 + tag + (n - 1) // 16)
+                                   for n in range(1, span + 1))
+            cost, negative_span, token = min(choices)
+            costs[x] = cost + 1
+            moves[x] = token, -negative_span
+        x = 0
+        while x < WIDTH:
+            token, span = moves[x]
+            packed.append(token)
+            x += span
+    return packed
+
+
 def header(asset_bytes, *, sample=False):
     source = 'PToB fictional preview' if sample else 'OpenStreetMap'
     asset = json.loads(asset_bytes)
@@ -56,12 +110,14 @@ def header(asset_bytes, *, sample=False):
     except (KeyError, ValueError, TypeError, binascii.Error) as error:
         raise ValueError('Missing or invalid map pixels') from error
     x = rows = 0
+    pixels = bytearray()
     bits = 3 if legacy else 4
     for run in runs:
         material = run & ((1 << bits) - 1)
         width = (run >> bits) + 1
         if material >= len(MATERIALS):
             raise ValueError('Unknown map palette entry')
+        pixels.extend([material] * width)
         x += width
         if x == WIDTH:
             x = 0
@@ -74,6 +130,15 @@ def header(asset_bytes, *, sample=False):
                       LAT_SPAN_E7=lat_span, LON_SPAN_E7=lon_span)
     if not legacy:
         parameters.update(HEIGHT_MILLIMILES=height_millimiles, RUN_BITS=bits)
+        runs, pairs = pack_pairs(runs)
+    else:
+        pairs = []
+    row_runs = pack_rows(pixels)
+    if len(row_runs) < len(runs) + 2 * len(pairs):
+        runs, pairs = row_runs, []
+        parameters.update(ROW_COPY=1, RUN_BITS=4)
+    elif pairs:
+        parameters['PAIR_TAG'] = 15
     if sample:
         parameters['SAMPLE'] = 1
     credit = ('Fictional PToB preview map.' if sample else
@@ -81,6 +146,7 @@ def header(asset_bytes, *, sample=False):
     return (
         f'/* {credit} */\n'
         + ''.join(f'#define HT1_MAP_{key} ({value})\n' for key, value in parameters.items())
+        + ('static const uint16_t ht1_map_pairs[] = {' + ','.join(map(str, pairs)) + '};\n' if pairs else '')
         + 'static const uint8_t ht1_map_runs[] = {\n'
         + ''.join(' ' + ','.join(map(str, runs[i:i+20])) + ',\n' for i in range(0, len(runs), 20))
         + '};\n'

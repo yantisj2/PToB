@@ -20,7 +20,7 @@ endif()
 set(R2_USB_SOURCE_STREAM ON)
 set(R2_USB_SOF_PROBE ON)
 set(R2_USB_REFERENCE_PROBE ON)
-project(ptob_t096 VERSION 0.15.415)
+project(ptob_t096 VERSION 0.15.426)
 if(R2_HT1_MINIMAP)
  if(NOT CONFIG_BOARD_HT1 OR NOT EXISTS "${CMAKE_CURRENT_BINARY_DIR}/ht1_map_data.h")
   message(FATAL_ERROR "The HT1 minimap requires a generated local map asset")
@@ -34,6 +34,14 @@ if(CONFIG_BOARD_HT1)
   message(FATAL_ERROR "HT1 requires normal GM/RC with LoRa RX boot; Fixed500 requires RC")
  endif()
  target_compile_definitions(app PRIVATE R2_HT1=1)
+ if(R2_LORA_FIXED500_EXPERIMENT)
+  set(console_formats_source "${CMAKE_CURRENT_SOURCE_DIR}/src/main.c")
+  set(console_formats_tool "${CMAKE_CURRENT_SOURCE_DIR}/tools/ht1_console_formats.py")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${console_formats_source}" "${console_formats_tool}")
+  execute_process(COMMAND "${Python3_EXECUTABLE}" "${console_formats_tool}" "${console_formats_source}"
+    "${CMAKE_CURRENT_BINARY_DIR}/ht1_console_formats_data.h" COMMAND_ERROR_IS_FATAL ANY)
+  target_compile_definitions(app PRIVATE R2_COMPACT_CONSOLE_FORMATS=1)
+ endif()
  target_sources(app PRIVATE src/uc6580_setup.c)
 endif()
 option(R2_RC1_PREFERRED "Prefer a locally discovered RC1 among relay parents" OFF)
@@ -166,9 +174,6 @@ if(R2_LORA_FIXED500_EXPERIMENT)
  string(SHA256 R2_PRIVATE_CONFIG_SHA "${R2_PRIVATE_CONFIG_SHA}:fixed500:922400000_SF11_CR8_P30_M300")
  string(SHA256 R2_PRIVATE_CONFIG_SHA "${R2_PRIVATE_CONFIG_SHA}:event-delay-ns:${R2_LORA_FIXED500_EVENT_DELAY_NS}")
  target_compile_definitions(app PRIVATE R2_LORA_FIXED500_EXPERIMENT=1 R2_LORA_FIXED500_EVENT_DELAY_NS=${R2_LORA_FIXED500_EVENT_DELAY_NS})
- if(R2_IMAGE_PROFILE STREQUAL "RC")
-  target_compile_definitions(app PRIVATE R2_LORA_FIXED500_RX_REFINEMENT=1)
- endif()
 endif()
 if(R2_LORA_BW_EXPERIMENT)
  if(R2_LORA_PASSIVE_SLOW)
@@ -335,7 +340,7 @@ set_property(SOURCE src/rc_dynamic_service.c APPEND PROPERTY COMPILE_OPTIONS
 # Keep the manual LoRa role controls within the unchanged app partition.
 # Preserve renderer helper calls; radio/interrupt compilation is unchanged.
 set_source_files_properties(src/ui_render.c PROPERTIES
- COMPILE_OPTIONS "-fno-inline;-fno-tree-dominator-opts;-fno-schedule-insns2;-fno-if-conversion;-fno-if-conversion2")
+ COMPILE_OPTIONS "-Oz;-fno-inline;-fno-tree-dominator-opts;-fno-schedule-insns2;-fno-if-conversion;-fno-if-conversion2")
 set_source_files_properties(src/ui_service.c PROPERTIES
  COMPILE_OPTIONS "-fno-inline;-fno-tree-dominator-opts;-fno-tree-vrp;-fno-thread-jumps")
 # Keep USB observation capture within the same application boundary by limiting
@@ -344,6 +349,10 @@ set_property(SOURCE src/ui_render.c APPEND PROPERTY COMPILE_OPTIONS
  -fno-reorder-blocks -fno-expensive-optimizations -fno-tree-tail-merge)
 set_property(SOURCE src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS
  -fno-reorder-blocks -fno-tree-tail-merge)
+if(CONFIG_BOARD_HT1 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+ set_property(SOURCE src/ui_service.c src/main.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
+ set_property(SOURCE src/ui_render.c src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS -finline)
+endif()
 # Bound branch duplication in the console owner while retaining all controls.
 set_property(SOURCE src/main.c APPEND PROPERTY COMPILE_OPTIONS
  -fno-tree-dominator-opts -fno-thread-jumps)

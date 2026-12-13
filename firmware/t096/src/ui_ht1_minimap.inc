@@ -16,7 +16,9 @@ static bool ht1_map_micro(uint8_t *fb,int x,int y,const uint8_t glyphs[][3],unsi
 /* Maps created before the zoom was configurable span two miles vertically. */
 #ifndef HT1_MAP_HEIGHT_MILLIMILES
 #define HT1_MAP_HEIGHT_MILLIMILES 2000
+#ifndef HT1_MAP_RUN_BITS
 #define HT1_MAP_RUN_BITS 3
+#endif
 #endif
 
 _Static_assert(HT1_MAP_WIDTH==R2_UI_WIDTH&&HT1_MAP_HEIGHT==HT1_MAP_H,"HT1 map dimensions");
@@ -45,10 +47,35 @@ static bool ht1_map_background(uint8_t *fb)
  const unsigned mask=(1u<<HT1_MAP_RUN_BITS)-1;
  unsigned x=0,y=0;
  for(unsigned i=0;i<sizeof ht1_map_runs;i++){
-  unsigned run=ht1_map_runs[i],width=(run>>HT1_MAP_RUN_BITS)+1;
-  R2_UI_BOOL_CALL(fill(fb,x,y,width,1,colors[run&mask]));
-  x+=width;
+#ifdef HT1_MAP_ROW_COPY
+  unsigned token=ht1_map_runs[i],material=token&mask,width=(token>>4)+1;
+  if(material<sizeof colors){
+   R2_UI_BOOL_CALL(fill(fb,x,y,width,1,colors[material]));
+   x+=width;
+  }else{
+   static const int8_t shifts[]={-1,1,-2,2};
+   int shift=material<12?0:shifts[material-12];
+   if(material<12)width+=(material-9)*16;
+   for(unsigned end=x+width;x<end;++x)
+    R2_UI_BOOL_CALL(pixel(fb,(int)x,(int)y,fb[(y-1)*R2_UI_WIDTH+(int)x+shift]));
+  }
   if(x==R2_UI_WIDTH){x=0;++y;}
+#else
+  unsigned runs=ht1_map_runs[i],count=1;
+#ifdef HT1_MAP_PAIR_TAG
+  if((runs&mask)==HT1_MAP_PAIR_TAG){
+   runs=ht1_map_pairs[runs>>HT1_MAP_RUN_BITS];
+   count=2;
+  }
+#endif
+  do {
+   unsigned run=runs&UINT8_MAX,width=(run>>HT1_MAP_RUN_BITS)+1;
+   R2_UI_BOOL_CALL(fill(fb,x,y,width,1,colors[run&mask]));
+   x+=width;
+   if(x==R2_UI_WIDTH){x=0;++y;}
+   runs>>=8;
+  } while(--count);
+#endif
  }
  return true;
 }

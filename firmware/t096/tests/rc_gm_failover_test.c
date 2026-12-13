@@ -20,42 +20,76 @@ static struct discovery announcement(uint64_t id,uint64_t boot,uint32_t sequence
  assert(!memcmp(d.data,wire+2,sizeof wire-2));return d;
 }
 int main(void){
- /* A known-good relay is only a fallback when a verified GM stays in range,
-  * even in an image built with the RC1 tie-breaker. */
+ /* Prefer a consistently heard direct GM with comparable signal. Retain the
+  * already usable relay when the GM lacks either condition. */
  bind(true);prefer_rc1=true;sample(10,false);
  uint64_t heard=fake_now;
- seen(22,false,false,-65,heard);
+ seen(11,true,true,-55,heard);
+ seen(22,false,false,-70,heard);
  struct discovery nearby=announcement(22,200,1,heard);
  gm_role_observed(&nearby,heard);assert(!choose(heard));
  nearby.role.received_ms=(uint32_t)(heard/1000)+1000;
  gm_role_observed(&nearby,heard+1000000);
  assert(!choose(heard+1000000)); /* A duplicate cannot meet the dwell. */
- seen(22,false,false,-65,heard+1000000);
- nearby=announcement(22,200,2,heard+1000000);
- gm_role_observed(&nearby,fake_now);assert(choose(fake_now)==22);
+ for(unsigned elapsed=1;elapsed<=8;elapsed++){
+  uint64_t at=heard+(uint64_t)elapsed*1000000;
+  seen(11,true,true,-55,at);
+  seen(22,false,false,-70,at);
+  nearby=announcement(22,200,elapsed+1,at);
+  gm_role_observed(&nearby,at);
+  assert(!choose(at));
+ }
+ struct rc_stream_row *direct=rc_stream_obtain(&stream_history,22,false,fake_now);
+ direct->usable_samples=RC_STREAM_WINDOW;direct->usable=950;
+ assert(!choose(fake_now)); /* Prior direct timing cannot override weak signal. */
+ struct candidate *relay=candidate_find(11,true);
+ struct candidate *gm=candidate_find(22,false);
+ relay->rssi=-80;gm->rssi=-71;
+ assert(!choose(fake_now)); /* The minimum applies even with a weaker relay. */
+ gm->rssi=-70;
+ assert(choose(fake_now)==22);
+ relay->rssi=-55;
+ assert(!choose(fake_now)); /* Clearing the minimum cannot displace a stronger relay. */
+ gm->rssi=-55;
+ assert(choose(fake_now)==22);
  bt_addr_le_t changed={{1}};
  candidate_seen(&changed,22,false,false,false,-64,fake_now);
  assert(!choose(fake_now)); /* A G1 update cannot move an authenticated hint. */
- nearby=announcement(22,200,3,heard+2000000);nearby.address=changed;
+ uint64_t endpoint_changed=fake_now+1000000;
+ nearby=announcement(22,200,10,endpoint_changed);nearby.address=changed;
  gm_role_observed(&nearby,fake_now);assert(!choose(fake_now));
- candidate_seen(&changed,22,false,false,false,-64,heard+3000000);
- nearby=announcement(22,200,4,heard+3000000);nearby.address=changed;
- gm_role_observed(&nearby,fake_now);assert(choose(fake_now)==22);
+ for(unsigned elapsed=1;elapsed<=8;elapsed++){
+  uint64_t at=endpoint_changed+(uint64_t)elapsed*1000000;
+  seen(11,true,true,-55,at);
+  candidate_seen(&changed,22,false,false,false,-48,at);
+  nearby=announcement(22,200,10+elapsed,at);nearby.address=changed;
+  gm_role_observed(&nearby,at);assert(choose(at)==(elapsed==8?22:0));
+ }
  uint64_t tried=fake_now;
  rc_gm_attempted(&gm_failover,(uint32_t)(tried/1000),false);
  rc_stream_admission_failed(&stream_history,22,false,tried);
  rc_stream_admission_failed(&stream_history,22,false,tried);
- const unsigned after_s[]={59,60,61,118,119,120,121};
+ const unsigned after_s[]={59,60,61,118,119,120,121,122,123,124,125,126,127};
  for(unsigned i=0;i<sizeof after_s/sizeof after_s[0];i++){
   uint64_t at=tried+(uint64_t)after_s[i]*1000000;
+  seen(11,true,true,-55,at);
   candidate_seen(&changed,22,false,false,false,-30,at);
-  nearby=announcement(22,200,5+i,at);nearby.address=changed;
-  gm_role_observed(&nearby,at);assert(choose(at)==(after_s[i]>=120?22:0));
+  nearby=announcement(22,200,19+i,at);nearby.address=changed;
+  gm_role_observed(&nearby,at);assert(choose(at)==(after_s[i]>=126?22:0));
  }
- /* A new serving GM beats a protected relay trial and its 10s collection. */
+ /* A signed GM must leave the chosen relay's admission and clock retry
+  * windows intact, including a failed PA create followed by another attempt. */
  bind(true);parent_admission=0;parent_synced=false;candidate_since=0;
- seen(22,false,false,-65,fake_now);struct discovery d=announcement(22,200,1,fake_now);
- gm_role_observed(&d,fake_now);assert(choose(fake_now)==22&&rc_gm_hint_fresh(&gm_failover,1000));
+ seen(22,false,false,-45,fake_now);struct discovery d=announcement(22,200,1,fake_now);
+ gm_role_observed(&d,fake_now);assert(rc_gm_hint_fresh(&gm_failover,1000));
+ assert(!choose(fake_now)&&!parent_failover_waiting());
+ for(unsigned stage=1;stage<=3;stage++){
+  uint64_t at=fake_now+1000000;
+  parent_wait(stage);
+  seen(22,false,false,-45,at);d=announcement(22,200,stage+1,at);
+  gm_role_observed(&d,at);
+  assert(parent_acquiring(at)&&!choose(at)&&!parent_failover_waiting());
+ }
  assert(!upstream_usable&&!tracking); /* role reports grant no time */
  /* A settled direct GM survives another serving hint and a brief output gap. */
  bind(false);sample(10,false);assert(parent_locked&&upstream_usable);
@@ -103,5 +137,5 @@ int main(void){
  seen(11,false,false,-30,start+4000000);assert(candidates[0].cooling);
  seen(11,false,false,-30,start+5000000);assert(!candidates[0].cooling);
  assert(sizeof(struct candidate)==32&&sizeof(struct rc_gm_failover)==48);
- puts("PASS signed active-GM ingress/endpoint/MAC/replay/age; immediate direct preference/protected relay/nonroot cooldown; one extra admission per60s; no timing authority; fixed RAM");
+ puts("PASS signed GM dwell, relay admission protection, RSSI floor and comparison, cooldown, overrides, and one reserve admission per minute");
 }

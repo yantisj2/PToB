@@ -12,6 +12,7 @@ static unsigned irq_lock(void){return 0;}
 static void irq_unlock(unsigned key){(void)key;}
 #endif
 static volatile struct r2_init_diag state;
+static volatile uint16_t aux_edges[R2_INIT_AUX_EDGES];
 struct r2_init_last {struct r2_init_diag delta;uint32_t saturated;uint64_t peer;uint32_t serial;int32_t result;};
 static struct r2_init_last last;
 _Static_assert(sizeof last<=80,"Bounded last initiation evidence");
@@ -35,6 +36,18 @@ void r2_init_diag_aux_rsp(bool done,bool crc,bool valid)
 {
  r2_init_diag_count(!done?R2_INIT_AUX_RSP_NO_DONE:!crc?R2_INIT_AUX_RSP_BAD_CRC:
                     !valid?R2_INIT_AUX_RSP_INVALID:R2_INIT_AUX_RSP_OK);
+}
+void r2_init_diag_aux_edge(enum r2_init_aux_edge edge)
+{
+ if((unsigned)edge<R2_INIT_AUX_EDGES&&aux_edges[edge]!=UINT16_MAX)++aux_edges[edge];
+}
+uint64_t r2_init_diag_aux_edges(void)
+{
+ unsigned key=irq_lock();
+ uint64_t snapshot=0;
+ for(unsigned i=0;i<R2_INIT_AUX_EDGES;i++)snapshot|=(uint64_t)aux_edges[i]<<(16*i);
+ irq_unlock(key);
+ return snapshot;
 }
 void r2_init_diag_snapshot(struct r2_init_diag *out)
 {
@@ -71,6 +84,8 @@ void r2_init_diag_emit(uint64_t peer,int result,const struct r2_init_diag *befor
   unsigned at=R2_INIT_AUX_NO_CONTEXT+2*i;
   r2_timing_event(R2_TIMING_INIT_AUX,result,peer,i,d[at],at+1<R2_INIT_COUNTERS?d[at+1]:0);
  }
+ uint64_t owners=r2_init_diag_aux_edges();
+ if(owners)r2_timing_event(R2_TIMING_INIT_AUX,result,peer,3,(uint32_t)owners,(uint32_t)(owners>>32));
 }
 int r2_init_diag_append(char *out,size_t capacity,int n)
 {

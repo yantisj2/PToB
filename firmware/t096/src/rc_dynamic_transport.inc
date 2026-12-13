@@ -26,17 +26,16 @@ static uint32_t lt_diagnostic[20];
 static uint64_t lt_attempt_started;
 /* Rolling two-start budget persists across rebinds; control never owns PA. */
 static uint64_t lt_start_history[2];
+static uint64_t lt_cold_reserve_used;
 static uint64_t lt_close_until;
 static uint64_t gm_sequence, lt_challenge, lt_deadline, lt_renew_at,
     lt_request_at, lt_next, lt_budget_until, lt_attempt_ready, lt_adv_check_at;
 static uint32_t lt_sequence, lt_requests, lt_responses, lt_bindings, lt_rejects,
     lt_attempts, lt_initiations, lt_disconnects, lt_adv_recoveries;
 static unsigned lt_cap_retries;
-static bool lt_paused, lt_acquiring, lt_advertising, lt_dead,
+static bool lt_paused, lt_acquiring, lt_advertising, lt_dead, lt_cold_relay_connecting,
     lt_server, lt_server_pending, lt_reply_ready, gm_write_busy;
-#ifdef R2_HT1
 static bool lt_renew_connecting;
-#endif
 static struct rc5_demand lt_demand;
 static struct bt_le_ext_adv *lt_adv;
 static struct bt_conn *lt_conn;
@@ -230,9 +229,8 @@ static bool lt_reset(void) {
       lt_cap_retries = 0;
   parent_relay = lt_paused = lt_acquiring = lt_advertising = lt_dead =
       lt_server = lt_server_pending = lt_reply_ready = gm_write_busy = false;
-#ifdef R2_HT1
+  lt_cold_relay_connecting = false;
   lt_renew_connecting = false;
-#endif
   lt_adv = NULL;
   lt_conn = NULL;
   lt_phase = LT_IDLE;
@@ -518,7 +516,7 @@ static bool gm_accept(const struct r2_join_record *r, uint64_t proof,
 #ifdef R2_TZ_WIRE
     coarse_tz=(struct r2_tz_lease){0};coarse_tz_sequence=0;
 #endif
-    rc_stream_scope_changed(&stream_history,r->sender,false,tick/16);
+    rc_stream_scope_changed(&stream_history,r->sender,false,mono_us());
     stream_sample=(struct rc_stream_sample){0};
   }
   gm_context = (struct rc5_gm_context){.source = *r,
@@ -561,8 +559,9 @@ static void gm_apply(const uint8_t *wire) {
        * direct root timing. Try other locators after the existing cooldown. */
       ++lt_rejects;
       unsigned refusal=gm_refusal(&r);
-      if(refusal!=6)candidate_defer(r.sender, now);
-      if(refusal==3)candidate_nonroot(r.sender,now);
+      const uint64_t observed=mono_us();
+      if(refusal!=6)candidate_defer(r.sender,observed);
+      if(refusal==3)candidate_nonroot(r.sender,observed);
       /* Existing context, fit, replay floors and PA sync remain untouched. */
     }
     lt_renew_at = tick + (bound ? rc_admission_gm_renew_ticks() : 16000000);
@@ -760,22 +759,39 @@ static void lt_apply_connected(struct bt_conn *conn, uint8_t error) {
     lt_reply.path = cap.path;
     lt_publish_reply(&cap);
   } else {
-#ifdef R2_HT1
+    bool relay_connecting = lt_cold_relay_connecting;
+    uint64_t exchange_ceiling = UINT64_MAX;
     if (lt_renew_connecting) {
+      relay_connecting = true;
+      exchange_ceiling = timing.context_until;
       lt_renew_connecting = false;
+    }
+    if (relay_connecting) {
+      lt_cold_relay_connecting = false;
       const uint64_t tick = lt_now();
       if (tick >= lt_deadline) {
         lt_disconnect(6);
         return;
       }
-      lt_deadline = rc_admission_renew_deadline(tick, timing.context_until,
-                                              RC_ADMISSION_EXCHANGE_TICKS);
+      /* A valid relay connection gets its own bounded RC7 exchange. Time
+       * spent initiating must not consume the relay's READY wait window. */
+      lt_deadline = rc_admission_renew_deadline(tick,
+          exchange_ceiling, RC_ADMISSION_EXCHANGE_TICKS);
     }
-#endif
     lt_handle = 0;
     lt_cap_retries = 0;
     lt_phase = LT_MTU;
   }
+}
+static void lt_refuse_parent(uint64_t sender,uint64_t tick){
+  ++lt_rejects;
+  lt_deadline = 0;
+  lt_renew_at = tick + 16000000;
+  candidate_defer(sender,mono_us());
+  parent_known = false;
+  timing.bound = false;
+  rc5_withdraw(&timing);
+  (void)stop();
 }
 static void lt_apply_read(const struct rc7_control *c) {
   uint64_t tick = lt_now();
@@ -784,15 +800,10 @@ static void lt_apply_read(const struct rc7_control *c) {
       c->sender == routes.node[parent_index].id) {
     /* The path can change after discovery. A loop or an exhausted RC depth
      * is a refused candidate, not a fatal codec/controller failure. */
-    if (!parent_path_usable(&c->path)) {
-      ++lt_rejects;
-      lt_deadline = 0;
-      lt_renew_at = tick + 16000000;
-      candidate_defer(c->sender, tick / 16);
-      parent_known = false;
-      timing.bound = false;
-      rc5_withdraw(&timing);
-      (void)stop();
+    if ((c->path.depth && c->path.depth<parent_min_hop) ||
+        !parent_path_usable(&c->path)) {
+      r2_timing_event(R2_TIMING_RC_ADMISSION,-ERANGE,c->sender,1,c->path.depth,parent_min_hop);
+      lt_refuse_parent(c->sender,tick);
       return;
     }
     if (lt_sequence == UINT32_MAX) {
@@ -824,6 +835,11 @@ static void lt_apply_read(const struct rc7_control *c) {
              c->challenge == lt_request.challenge &&
              c->nonce == lt_request.nonce &&
              c->sequence == lt_request.sequence) {
+    if ((c->path.depth||c->ready)&&c->path.depth<parent_min_hop) {
+      r2_timing_event(R2_TIMING_RC_ADMISSION,-ERANGE,c->sender,2,c->path.depth,parent_min_hop);
+      lt_refuse_parent(c->sender,tick);
+      return;
+    }
     uint64_t age_ns =
         (((tick - lt_request_at) * 125 / 2) * 1000000000 + 999699999) /
         999700000;
@@ -856,7 +872,7 @@ static void lt_apply_read(const struct rc7_control *c) {
 #endif
         parent_count0_at=0;
         if(changed_scope){
-          rc_stream_scope_changed(&stream_history,c->sender,true,tick/16);
+          rc_stream_scope_changed(&stream_history,c->sender,true,mono_us());
           stream_sample=(struct rc_stream_sample){0};
         }
         ++lt_bindings;
@@ -898,6 +914,9 @@ static void lt_apply_read(const struct rc7_control *c) {
            (unsigned long long)c->source_expires_ns,
            (unsigned long long)age_ns);
 #endif
+    r2_timing_event(R2_TIMING_RC_ADMISSION,
+        bound?0:c->ready?-ENODATA:-EAGAIN,c->sender,3,
+        c->path.depth,c->publication_floor);
     lt_deadline = 0;
   } else if (lt_phase == LT_REPLY && c->type == RC7_CAPABILITY &&
              c->sender == lt_request.target &&
@@ -985,7 +1004,10 @@ static void lt_drain(void) {
       break;
     case LT_READ: {
       struct rc7_control c;
-      if (lt_decode_control(&c, e.wire, &lt_request.path)) {
+      int decoded = lt_decode_control(&c, e.wire, &lt_request.path);
+      if (decoded) {
+        r2_timing_event(R2_TIMING_RC_ADMISSION,decoded,
+            routes.node[parent_index].id,4,lt_phase,0);
         ++lt_rejects;
         lt_deadline = 0;
         break;
@@ -1040,9 +1062,8 @@ static bool lt_closed_poll(uint64_t tick) {
     bt_conn_unref(lt_conn);
     lt_conn = NULL;
     gm_write_busy = lt_dead = lt_server = false;
-#ifdef R2_HT1
+    lt_cold_relay_connecting = false;
     lt_renew_connecting = false;
-#endif
     lt_close_until = 0;
     lt_phase = LT_IDLE;
     lt_next = tick + 320000;
@@ -1312,11 +1333,14 @@ static void lt_poll(uint64_t tick, bool window) {
      * transaction, reset retry/batch/start jitter or consume a rolling start. */
     return;
   }
-  if(need&&startup_admitted){
-    /* Ordinary starts retain the rolling60s budget across failed batches.
-     * A signed new-GM event has one additional reserve per receiver/60s. */
-    if(!rc_admission_start_allowed(lt_start_history,tick)&&!fast)return;
-  }
+  bool start_limited = need && startup_admitted &&
+      !rc_admission_start_allowed(lt_start_history,tick);
+  /* A cold relay with no live admission or PA can retry once when the
+   * ordinary budget is full. The reserve survives parent and mode changes. */
+  bool cold_reserve = start_limited && parent_relay && !parent_synced &&
+      (!timing.bound || tick >= timing.context_until) &&
+      rc_admission_cold_reserve(lt_start_history,lt_cold_reserve_used,tick);
+  if(start_limited&&!fast&&!cold_reserve)return;
   if (need && (tick >= lt_budget_until || fast)) {
     if (!lt_attempt_ready) {
       /* Finish an accepted client first, then reserve this short admission
@@ -1347,7 +1371,11 @@ static void lt_poll(uint64_t tick, bool window) {
     }
     ++lt_attempts;
     ++lt_initiations;
-    parent_failover_attempt(startup_admitted&&!rc_admission_start_allowed(lt_start_history,tick));
+    parent_failover_attempt(start_limited);
+    if(cold_reserve){
+      lt_cold_reserve_used=tick;
+      r2_timing_event(R2_TIMING_RC_RETRY,0,routes.node[parent_index].id,7,0,lt_attempts);
+    }
     lt_start_history[0]=lt_start_history[1];lt_start_history[1]=tick;
     lt_attempt_started = mono_us();
     lt_deadline = tick + RC_ADMISSION_EXCHANGE_TICKS;
@@ -1368,22 +1396,24 @@ static void lt_poll(uint64_t tick, bool window) {
     const uint64_t scan_nonce=lt_random();
     struct rc_admission_scan scan;
 #ifdef R2_RC_PROFILE
-    if(parent_relay&&!timing.bound&&!parent_synced)
+    if(parent_relay&&!parent_synced)
       scan=rc_admission_relay_seek_scan(scan_nonce);
     else
 #endif
       scan=rc_admission_scan(scan_nonce);
     struct bt_conn_le_create_param create = {
         .options = BT_CONN_LE_OPT_NONE, .interval = scan.interval, .window = scan.window};
-#ifdef R2_HT1
-    lt_renew_connecting = parent_relay && parent_synced && timing.bound &&
+    lt_renew_connecting = parent_relay && timing.bound &&
                           tick < timing.context_until;
+    lt_cold_relay_connecting = parent_relay && !lt_renew_connecting;
     if (lt_renew_connecting) {
       lt_deadline = rc_admission_renew_deadline(tick, timing.context_until,
                                               RC_ADMISSION_RENEW_CONNECT_TICKS);
       create.timeout = RC_ADMISSION_RENEW_CONNECT_MS / 10;
+    } else if (lt_cold_relay_connecting) {
+      lt_deadline = tick + RC_ADMISSION_COLD_CONNECT_TICKS;
+      create.timeout = RC_ADMISSION_COLD_CONNECT_MS / 10;
     }
-#endif
     unsigned interval = rc_admission_interval(renewing,parent_relay);
     r2_init_diag_snapshot(&lt_radio_before);
     int rc = bt_conn_le_create(&parent, &create,
@@ -1397,9 +1427,8 @@ static void lt_poll(uint64_t tick, bool window) {
     lt_record(1, rc, lt_phase);
     if (rc) {
       lt_conn = NULL;
-#ifdef R2_HT1
+      lt_cold_relay_connecting = false;
       lt_renew_connecting = false;
-#endif
       lt_phase = LT_IDLE;
       lt_retry_after(tick,rc,3);
     }

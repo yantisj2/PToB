@@ -40,6 +40,7 @@ void lll_scan_aux_cancel_conn_rx(struct lll_scan *scan, struct lll_scan_aux *aux
 	}
 
 	aux->node_conn_rx = NULL;
+	r2_init_diag_aux_edge(R2_INIT_AUX_RELEASED_ON_ABORT);
 	if (scan->conn) {
 		scan->conn->central.initiated = 0U;
 		/* Leave a cancelled scan stopped until native teardown completes. */
@@ -69,7 +70,19 @@ void lll_scan_aux_cancel_conn_rx(struct lll_scan *scan, struct lll_scan_aux *aux
  source = source[:begin]+done+source[end:]
  source = change(source, '\t\tlll_aux_to_use->node_conn_rx = rx;',
                  '\t\tLL_ASSERT(!lll_aux_to_use->node_conn_rx);\n'
-                 '\t\tlll_aux_to_use->node_conn_rx = rx;')
+                 '\t\tlll_aux_to_use->node_conn_rx = rx;\n'
+                 '\t\tr2_init_diag_aux_edge(R2_INIT_AUX_RESERVED);')
+ source = change(source, '\tlll_aux->node_conn_rx = NULL;\n\n#if defined(CONFIG_BT_CTLR_PRIVACY)',
+                 '\tlll_aux->node_conn_rx = NULL;\n'
+                 '\tr2_init_diag_aux_edge(R2_INIT_AUX_RESPONSE);\n\n#if defined(CONFIG_BT_CTLR_PRIVACY)')
+ source = change(source, '\tnode_rx = ull_pdu_rx_alloc_peek(3);\n\tif (!node_rx) {\n\t\terr = -ENOBUFS;',
+                 '\tnode_rx = ull_pdu_rx_alloc_peek(3);\n\tif (!node_rx) {\n'
+                 '#if defined(CONFIG_BT_CENTRAL)\n'
+                 '\t\tif (lll->conn && !lll->conn->central.cancelled) {\n'
+                 '\t\t\tr2_init_diag_aux_edge(R2_INIT_AUX_BELOW_MATCH);\n'
+                 '\t\t}\n'
+                 '#endif /* CONFIG_BT_CENTRAL */\n'
+                 '\t\terr = -ENOBUFS;')
  source = change(source, 'if (unlikely(!trx_done)) {\n\t\tstruct node_rx_ftr *ftr;\n\n'
                  '\t\t/* Try again with connection initiation */',
                  'if (unlikely(!trx_done)) {\n\t\t/* Try again with connection initiation */')

@@ -16,8 +16,9 @@ int r2_dynamic_service_configure(const struct r2_identity *i,
   rc_closed = true;
   return 0;
 }
-int r2_dynamic_service_parent_target(uint64_t parent) {
+int r2_dynamic_service_parent_target(uint64_t parent,uint8_t minimum) {
   (void)parent;
+  (void)minimum;
   return 0;
 }
 int r2_dynamic_service_run(uint64_t at) {

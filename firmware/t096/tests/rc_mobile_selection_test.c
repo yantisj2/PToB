@@ -7,8 +7,10 @@ static void check_marginal_handoff(void) {
   bind(true);
   sample(10, false);
   CHECK(parent_locked && upstream_usable);
+  fake_now += RC_SEARCH_RELAY_MARGINAL_US;
   stream_sample.unstable = true;
-  upstream_bad_since = fake_now - 5000000;
+  upstream_bad_since = fake_now - RC_SEARCH_RELAY_MARGINAL_US + RC_SEARCH_COLLECT_US;
+  relay_usable_at = fake_now;
   struct rc_stream_row *current = rc_stream_find(&stream_history, 11, true, fake_now);
   CHECK(current);
   current->usable = current->delivery = 750;
@@ -30,7 +32,7 @@ static void check_marginal_handoff(void) {
   bt_addr_le_t address = {{0}};
   candidate_seen(&address, 55, true, false, 2, -50, fake_now);
   collect(fake_now);
-  CHECK(choose(fake_now + RC_SEARCH_COLLECT_US) == 55);
+  CHECK(choose(fake_now + RC_SEARCH_COLLECT_US) == 33); /* Only the active better relay qualifies. */
   stream_sample.unstable = false;
   upstream_bad_since = 0;
   CHECK(!parent_mobile_search(fake_now + RC_SEARCH_COLLECT_US));
@@ -50,7 +52,96 @@ static void check_marginal_handoff(void) {
   CHECK(upstream_usable && !upstream_bad_since);
 }
 
-#ifdef R2_HT1
+static void check_relay_recovery_window(void) {
+  bind(true);
+  /* Even a relay that has delivered time for less than a full lock window
+   * gets time to repair an isolated sync loss. */
+  sample(2, false);
+  CHECK(!parent_locked && relay_usable_at && upstream_usable);
+  const uint64_t last_worked = relay_usable_at;
+  parent_synced = captured = tracking = false;
+  delivery_tick(fake_now, fake_now);
+  CHECK(!upstream_usable && !parent_mobile_search(last_worked + RC_SEARCH_RELAY_SCAN_US - 1));
+  CHECK(parent_mobile_search(last_worked + RC_SEARCH_RELAY_SCAN_US));
+  const uint64_t recover = last_worked + RC_SEARCH_RELAY_RECOVER_US;
+  CHECK(!parent_mobile_handoff(recover - 1, true));
+  CHECK(parent_mobile_handoff(recover, true));
+  CHECK(!loss_due(last_worked + RC_STREAM_RELAY_OUTAGE_US - 1));
+  CHECK(loss_due(last_worked + RC_STREAM_RELAY_OUTAGE_US));
+  fake_now = recover - 1;
+  parent_synced = captured = tracking = true;
+  delivery_tick(fake_now, fake_now);
+  CHECK(upstream_usable && relay_usable_at == fake_now);
+  parent_synced = captured = tracking = false;
+  delivery_tick(fake_now, fake_now);
+  CHECK(!parent_mobile_handoff(recover + 1, true));
+  CHECK(!loss_due(last_worked + RC_STREAM_RELAY_OUTAGE_US));
+}
+
+static void check_mixed_relay_trace(uint64_t period, uint64_t fade, unsigned floor,
+                                    uint64_t expected_handoff) {
+  bind(true);
+  sample(10, false);
+  CHECK(parent_locked && upstream_usable);
+  parent_min_hop = floor;
+  const uint64_t start = fake_now;
+  bt_addr_le_t address = {{0}};
+  uint64_t switched = 0;
+  for (unsigned i = 1; i <= 48u * 16u; i++) {
+    fake_now = start + i * UINT64_C(62500);
+    const uint64_t age = fake_now - start;
+    tracking = (period ? age % period : age) >= fade;
+    if (tracking)
+      r2_link_quality_rx(&delivery, 1, (uint16_t)i, fake_now);
+    delivery_tick(fake_now, fake_now);
+    CHECK(upstream_usable == tracking);
+    const bool search = parent_mobile_search(fake_now);
+    if (search && !candidate_since)
+      candidate_since = fake_now;
+    if (!search) {
+      candidate_since = 0;
+      parent_search = (struct rc_search){0};
+    }
+    rc_search_observe(&parent_search, search, fake_now);
+    candidate_seen(&address, 11, true, true, 2, -72, fake_now);
+    candidate_seen(&address, 22, true, true, 1, -42, fake_now);
+    CHECK(!loss_due(fake_now)); /* PA may remain up without supplying a map. */
+    if (choose(fake_now)==22) {
+      switched = age;
+      break;
+    }
+  }
+  if (expected_handoff)
+    CHECK(switched >= expected_handoff && switched <= expected_handoff + 2000000);
+  else
+    CHECK(!switched);
+}
+
+static void check_loud_rc1_does_not_cycle(void) {
+  bt_addr_le_t address = {{0}};
+  clear();
+  parent_min_hop = 1;
+  prefer_rc1 = true;
+  fake_now = 1000000;
+  const uint64_t selection_at = fake_now + RC_SEARCH_COLLECT_US;
+  candidate_seen(&address, 11, true, false, 1, -28, fake_now);
+  candidate_seen(&address, 22, true, true, 2, -74, fake_now);
+  collect(fake_now);
+  CHECK(choose(selection_at)==22);
+
+  candidate_seen(&address, 11, true, true, 1, -28, selection_at);
+  struct rc_stream_row *good=rc_stream_obtain(&stream_history,22,true,selection_at);
+  good->usable=good->delivery=970;
+  good->usable_samples=good->delivery_samples=8;
+  CHECK(choose(selection_at)==22);
+
+  select_parent(11,true);
+  parent_failure_record(fake_now,6);
+  CHECK(rc_stream_blocked(&stream_history,11,true,fake_now+19999999));
+  CHECK(!rc_stream_blocked(&stream_history,11,true,fake_now+20000000));
+}
+
+#if defined(R2_HT1) && !defined(R2_RC_PROFILE)
 static void check_relay_return_after_cooldown(void) {
   clear();
   startup_attempted = true;
@@ -74,7 +165,7 @@ static void check_relay_return_after_cooldown(void) {
 #endif
 
 int main(void) {
-  const uint32_t grace_us[] = {12000000, 35000000, 12000000, 8000000};
+  const uint32_t grace_us[] = {12000000, 35000000, RC_SEARCH_RELAY_SYNC_US, RC_SEARCH_RELAY_SYNC_US};
   for (unsigned stage = 0; stage < sizeof grace_us / sizeof grace_us[0]; ++stage) {
     bind(true);
     parent_admission = stage;
@@ -91,9 +182,10 @@ int main(void) {
   fake_now += 15000000;
   CHECK(!parent_mobile_search(fake_now));
   upstream_usable = false;
+  relay_usable_at = fake_now;
   upstream_bad_since = fake_now;
-  CHECK(!parent_mobile_search(fake_now + 749999));
-  fake_now += 750000;
+  CHECK(!parent_mobile_search(fake_now + RC_SEARCH_RELAY_SCAN_US - 1));
+  fake_now += RC_SEARCH_RELAY_SCAN_US;
   CHECK(parent_mobile_search(fake_now) && !loss_due(fake_now));
   forced_parent = 11;
   CHECK(!parent_mobile_search(fake_now));
@@ -101,6 +193,9 @@ int main(void) {
   exclude_direct = true;
   CHECK(!parent_mobile_search(fake_now));
   exclude_direct = false;
+  CHECK(!parent_mobile_handoff(fake_now,true));
+  fake_now=relay_usable_at+RC_SEARCH_RELAY_RECOVER_US;
+  CHECK(parent_mobile_handoff(fake_now,true));
 
   /* Early recovery ignores the current, direct and stale candidates. */
   prefer_rc1 = true;
@@ -127,6 +222,7 @@ int main(void) {
   collect(fake_now);
   CHECK(choose(fake_now + RC_SEARCH_COLLECT_US) == 55);
   upstream_usable = true;
+  relay_usable_at = fake_now + RC_SEARCH_COLLECT_US;
   stream_sample.unstable = true; /* Eight-second quality window is still unhealthy. */
   CHECK(parent_mobile_search(fake_now + RC_SEARCH_COLLECT_US));
   CHECK(!choose(fake_now + RC_SEARCH_COLLECT_US));
@@ -142,6 +238,7 @@ int main(void) {
   CHECK(choose(1000000 + RC_SEARCH_COLLECT_US) == 66);
 
   bind(true);
+  relay_usable_at=fake_now;
   for (unsigned failure = 0; failure < 3; ++failure) {
     uint64_t delay = UINT64_C(5000000) << failure;
     parent_failed = false;
@@ -155,7 +252,13 @@ int main(void) {
   CHECK(rc_stream_blocked(&stream_history, 11, false, fake_now + 9999999));
   CHECK(!rc_stream_blocked(&stream_history, 11, false, fake_now + 10000000));
   check_marginal_handoff();
-#ifdef R2_HT1
+  check_relay_recovery_window();
+  check_mixed_relay_trace(6000000, 1000000, 1, 0); /* Brief fades, louder RC1 available. */
+  check_mixed_relay_trace(20000000, 4500000, 1, 0); /* A fade long enough to trigger the old fast roam. */
+  check_mixed_relay_trace(0, 60000000, 1, RC_SEARCH_RELAY_RECOVER_US);
+  check_mixed_relay_trace(0, 60000000, 2, 0); /* The same RC1 is below the floor. */
+  check_loud_rc1_does_not_cycle();
+#if defined(R2_HT1) && !defined(R2_RC_PROFILE)
   check_relay_return_after_cooldown();
 #endif
   puts("PASS RC mobile recovery tries stronger idle RC2-RC4 during sustained marginal timing and retains healthy parents");

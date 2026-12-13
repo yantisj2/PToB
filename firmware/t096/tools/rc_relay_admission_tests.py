@@ -25,7 +25,7 @@ def function(path,name):
     return text[start:end]
 service=app/'src/rc_dynamic_service.c';transport=app/'src/rc_dynamic_transport.inc'
 (out/'rc_relay_admission_under_test.h').write_text(
-    function(service,'parent_path_usable')+'\n'+function(transport,'lt_apply_read'))
+    function(service,'parent_path_usable')+'\n'+function(transport,'lt_refuse_parent')+'\n'+function(transport,'lt_apply_read'))
 tiny=a.deps.resolve()/'modules/crypto/tinycrypt/lib'
 sources=[app/'tests/rc_relay_admission_test.c',app/'src/rc_boundary.c',
          app/'protocol/rc_dynamic.c',app/'protocol/group_auth.c',

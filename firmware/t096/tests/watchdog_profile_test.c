@@ -28,7 +28,8 @@ int r2_normal_service_configure(const struct r2_identity *id,const struct r2_enr
 {gm=(struct r2_service_status){.configured=true,.closed=true,.profile_incarnation=id->boot};return 0;}
 int r2_dynamic_service_configure(const struct r2_identity *id,const struct r2_enrollment *e)
 {assert(joined);rc_configures++;rc_state=(struct r2_service_status){.configured=true,.closed=true,.profile_incarnation=id->boot};return 0;}
-int r2_dynamic_service_parent_target(uint64_t parent){return 0;}
+static uint8_t applied_min_hop;
+int r2_dynamic_service_parent_target(uint64_t parent,uint8_t minimum){assert(joined);applied_min_hop=minimum;return 0;}
 void r2_normal_service_clock(const struct r2_clock *c){++gm_clocks;}
 void r2_dynamic_service_clock(const struct r2_clock *c){++rc_clocks;}
 int r2_normal_service_run(uint64_t at){gm.active=gm.normal=true;gm.closed=false;return 0;}
@@ -90,6 +91,13 @@ int main(void)
  before=incarnation;assert(!r2_service_ble_rx(true,k_uptime_get()));
  r2_service_supervise();assert(!pending&&!rx_suspended&&receive_policy&&changes==4&&incarnation!=before&&watchdog_enabled);
  assert(r2_service_ble_rx(false,k_uptime_get()-R2_REPLY_MS)==-EINVAL);
+ assert(r2_service_ble_hop(4,k_uptime_get())==-EINVAL);
+ assert(r2_service_ble_hop(2,k_uptime_get()-R2_REPLY_MS)==-EINVAL);
+ assert(!r2_service_ble_hop(2,k_uptime_get())&&pending&&!applied_min_hop);
+ r2_service_supervise();assert(pending&&!applied_min_hop);
+ rc_state.closed=true;rc_state.active=false;joined=true;r2_service_supervise();
+ assert(!pending&&applied_min_hop==2&&r2_service_ble_min_hop()==2);
+ assert(!r2_service_ble_hop(2,k_uptime_get())&&!pending);
  /* Reproduce operator's GM OFF: no GM resume/election, no new RC configure,
   * no old GNSS/BLE UI time and no recovery while deliberately parked. */
  assert(!r2_service_profile(0,k_uptime_get()));
@@ -97,6 +105,7 @@ int main(void)
  assert(resuming&&gm_resumes==2);gm_ack();r2_service_supervise();
  unsigned configurations=rc_configures,resumes=gm_resumes;before=incarnation;
  uint32_t change=changes;assert(!r2_service_ble_rx(false,k_uptime_get())&&!watchdog_enabled);
+ assert(r2_service_ble_hop(1,k_uptime_get())==-EACCES&&r2_service_ble_min_hop()==2);
  gm.serving=gm.source_eligible=true;r2_service_snapshot(&s);assert(!s.serving&&!s.source_eligible);
  gm_closed();r2_service_supervise();assert(rx_suspended&&!pending&&changes==change&&incarnation==before);
  unsigned polls=gm_polls+rc_polls,clocks=gm_clocks+rc_clocks;

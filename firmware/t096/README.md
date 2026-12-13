@@ -22,11 +22,11 @@ received time and can make it available to downstream clients.
 | Profile | What it does |
 | --- | --- |
 | **GM** | GNSS-backed grandmaster. One serving **ACTIVE** nominates a preferred **HOT** successor; standbys arm locally after independent qualification and physical shadow preparation. |
-| **RC** | Receives authenticated BLE time from a GM or relay, displays it and exports it over USB. The [RC7 depth extension](../../protocol/rc7-depth/README.md) supports bench paths through RC4. A receiver following RC4 stays a leaf. |
+| **RC** | Receives authenticated BLE time from a GM or relay, displays it and exports it over USB. Supports RC7 relay depths through RC4. A receiver following RC4 stays a leaf. RC3 and RC4 remain bench candidates. |
 | **DC** | Dedicated GNSS-to-USB image with Bluetooth disabled and no enrollment. Includes a second GNSS serial/correction bridge. [DC guide](../../docs/t096/direct-connect.md). |
 
 The ordinary mesh image switches between **GM and RC**. DC requires a separate
-flash. ACTIVE/HOT/COLD are GM states; RC1/RC2 describe relay depth. A GM needs
+flash. ACTIVE/HOT/COLD are GM states; RC1 through RC4 describe publisher relay depth. A GM needs
 local GNSS fix, live PPS and source qualification, including a **60-second dwell**,
 before serving time. COLD can receive BLE timing while qualifying locally.
 After a previously qualified GM BLE/local source fails, its old LoRa timing
@@ -47,8 +47,9 @@ its independent LoRa fallback and HOLD display.
    and allow the nominated standby to finish local shadow preparation.
 3. **Add receivers.** Select RC in range of the source. Check the actual selected
    parent, fresh timing and relative clock lock before adding another hop.
-   Automatic parent selection considers delivery as well as signal strength
-   and searches again when usable time is lost.
+   Automatic parent selection considers delivery as well as signal strength.
+   While following a relay, RC keeps listening for a direct serving GM and
+   tries fresh admission when that GM is heard consistently.
 4. **Connect USB if needed.** Use **GM → BLE → T096 RC → USB → macOS**, or
    **GNSS → T096 DC → USB → macOS**. Follow the
    [macOS guide](../../clients/macos/README.md). Normal RC images include USB
@@ -248,20 +249,29 @@ independent UTC/optical accuracy claim.
 | Action | Result |
 | --- | --- |
 | Short press outside the menu | Next page. A short press from the screensaver only wakes the display. |
-| Hold **2.0 s** on any ordinary page | Open the menu. Release before selecting an item. |
-| Hold **1.5 s** on the RF page | Show RF help; release to keep it visible, then tap to return. Continuing to **2.0 s** opens the menu. |
+| Hold **2.5 s** on any ordinary page | Open the menu. Release before selecting an item. |
+| Hold **1.5 s** on the RF page | Show RF help. Release to keep it visible, then tap to return. Continuing to **2.5 s** opens the menu. |
 | Short press in the menu | Next enabled item; wrap after Exit. |
-| Hold **2.0 s** in the menu | Select the highlighted item once. A continued hold cannot select again. |
+| Hold **2.5 s** in the menu | Select the highlighted item once. A continued hold cannot select again. |
 | Select **Exit**, or leave the button alone for **5 s** | Close the menu and return to the invoking page. Each press restarts the idle interval; a held button cannot time out. |
 
-Except for the RF help gesture, releases before **2.0 s** are short presses; the hold duration uses the
+Except for the RF help gesture, releases before **2.5 s** are short presses. The hold duration uses the
 observed button edges so release debounce cannot turn it into a selection.
+When the menu says **RELEASE**, let go before starting another hold.
 
-The ordinary GM/RC menu contains **GM Mode / RC Mode**, **Power Off**, **BLE RX
-Off / On**, **LoRa**, and **Exit**. Rows name the next action; the
+The ordinary GM/RC menu contains **GM Mode / RC Mode**, **Power Off**, **BLE**,
+**LoRa**, and **Exit**. Action rows name the next action. The
 header shows the current mode. Changes keep the menu open and show a brief
 result. Power Off requires its own selection hold and uses orderly shutdown.
 The separate DC/PC images retain their own controls.
+
+The **BLE** submenu puts **BLE RX OFF / ON** first. Below the divider,
+**Auto RC** lets the RC select a GM or an eligible relay. **Min Hop 1**,
+**Min Hop 2**, and **Min Hop 3** require an authenticated upstream path with
+at least that many relay hops. For example, **Min Hop 2** accepts RC2 and
+deeper parents. The depth choices are dimmed and skipped while BLE RX is off
+or the device is in GM mode. The RC drains and authenticates a fresh parent
+when the minimum changes. The setting returns to **Auto RC** at reboot.
 
 The **LoRa** submenu contains **RX OFF / ON**, **TX OFF / ON**, and **Back**.
 Rows describe the next action. TX is available only in GM mode and still needs

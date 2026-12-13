@@ -13,6 +13,10 @@ hardware review from a clean source snapshot. An image built from a dirty tree
 exposes diagnostic USB, but its source-integrity gate prevents display, GNSS
 and radio startup.
 
+Fixed500 builds store long USB reply format strings in a generated lossless
+byte-pair dictionary to fit the application partition. The formatter and USB
+field schema are shared with other profiles.
+
 ```sh
 artifacts/deps/venv/bin/python firmware/ht1/tools/build.py \
   --deps artifacts/deps --profile GM --out artifacts/ht1-dev-gm
@@ -30,8 +34,10 @@ python3 firmware/ht1/tools/preview.py --out artifacts/ht1-preview
 The preview tool runs the firmware renderer against synthetic clock, radio,
 role and menu states. It also checks PPS tile/full-frame pixel parity and that
 the moved saver tiles write only their reserved rectangle. It emits native
-160×80 PNGs plus enlarged watch, timing and controls boards. Add `--sample-map`
-to include the fictional minimap.
+160×80 PNGs plus enlarged watch, timing, GM status, proximity and controls
+boards. The proximity fixture checks four-peer discovery, stable quadrants,
+the 90-second hold, parent handoff and immediate BLE RX off path. Add
+`--sample-map` to include the fictional minimap.
 
 ## Build a local minimap
 

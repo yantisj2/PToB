@@ -11,7 +11,13 @@ struct r2_radio_record {
   uint32_t reservation_us, prepare_us, widening_us, receive_window_us;
   uintptr_t owner;
   uint16_t event;
-  uint8_t channel, length, pdu_length;
+  uint8_t channel, length;
+#ifdef R2_HT1
+  /* The TX length and RX signal are needed on disjoint paths. */
+  union { uint8_t pdu_length; int8_t rssi_dbm; };
+#else
+  uint8_t pdu_length;
+#endif
   bool tx;
   uint8_t ad[R2_RADIO_CAPTURE_AD_MAX];
 };

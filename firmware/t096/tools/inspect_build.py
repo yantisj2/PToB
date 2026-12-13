@@ -77,7 +77,7 @@ def fault_only_retention(gm7,version,symbols):
                 usb_observation_is_reset_cause=False,
                 observation_runtime_flash_writer=False)
 
-def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False,ht1=False,minimap=False):
+def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False,ht1=False,minimap=False,proximity_bytes=0):
     """All new writable UI objects, independently of the old LoRa composite."""
     if not enabled:
         names={'ui_partial_state','ui_raster','ui_region_budget_mode','ui_rf_optional_cache','ui_shadow_observer','ui_query_scratch','ui_worker_phase','ui_critical_dirty','ui_read_owner','ui_control_revision','ui_policy_revision','ui_urgent_revision'}
@@ -91,6 +91,8 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
     units=baseline['units']
     scalar_names={'ui_worker_phase','ui_critical_dirty','ui_read_owner',
                   'ui_control_revision','ui_policy_revision','ui_urgent_revision'}
+    if 'unsigned r2_ui_take_ble_hop(void)' in (out/'source/src/ui_service.c').read_text():
+        scalar_names.add('ble_hop')
     expected={('ui_service.c',n):4 for n in scalar_names}
     expected.update({('ui_service.c','ui_partial_state'):None,
                      ('ui_service.c','ui_shadow_observer'):64,
@@ -119,7 +121,8 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
                 require(allocation['bytes']==4272 and actual==dict(allocation,bytes=3616),
                         'Compact shadow session must save exactly656B')
             elif unit=='ui_service.c' and name=='model' and compact_ui:
-                require(allocation['bytes']==752 and actual==dict(allocation,bytes=752 if minimap else 728),
+                size=(752 if minimap else 728)+proximity_bytes
+                require(allocation['bytes']==752 and actual==dict(allocation,bytes=size),
                         'UI model must preserve its exact base and optional HT1 position bounds')
             else:require(actual==allocation,'Existing UI allocation changed/missing: '+unit+':'+name)
         for name,allocation in current.items():
@@ -149,6 +152,8 @@ def inspect(out,allow_development=False):
     executable_end=0xd7000 if passive else 0xdf000
     require(type(gm7) is bool and not (gm7 and (dc or pc)),'Invalid GM7 profile selection')
     ht1 = r['artifact_class'] == 'PTOB_HT1_GMRC'
+    proximity = ht1 and (out/'source/src/ui_ht1_proximity.inc').is_file()
+    proximity_bytes = 32 if proximity else 0
     minimap = r.get('ht1_minimap_sha256')
     minimap_bytes = 24 if minimap else 0
     if minimap:
@@ -379,7 +384,7 @@ def inspect(out,allow_development=False):
     require(ui_partial_enabled==ui_partial_expected,'Production partial UI definition mismatch')
     compact_shadow=tuple(map(int,r['version'].split('.')))>=(0,15,366)
     ui_partial=ui_partial_accounting(out,ui_partial_enabled,ui_partial_objects,passive,compact_shadow,
-                                     tuple(map(int,r['version'].split('.')))>=(0,15,370),ht1=ht1,minimap=bool(minimap))
+                                     tuple(map(int,r['version'].split('.')))>=(0,15,370),ht1=ht1,minimap=bool(minimap),proximity_bytes=proximity_bytes)
     # TZ1 wire/cache allocation is208B versus the inspected .201 GM/RC image.
     # Source205 adds a bounded64B for leased TZ snapshots used by the UI.
     # Charge it to its own bounded feature allocation, not the RC8 allowance.
@@ -427,20 +432,20 @@ def inspect(out,allow_development=False):
         manual_role_added=(manual_role_objects.get('role',0)-1280 if slow and r.get('lora_fixed500_experiment') else 0)+4+manual_role_objects.get('replay',0)-96+manual_role_objects.get('replay_emitters',0)
         require(0<manual_role_added<=1792,'Separate RX/TX role storage and emitter replay exceed1792B')
     lora_stage2_total=max(0,sum(lora_display_mutable.values())-23795)
-    lora_stage2_added=max(0,sum(lora_display_mutable.values())-23795-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added-minimap_bytes)
+    lora_stage2_added=max(0,sum(lora_display_mutable.values())-23795-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added-minimap_bytes-proximity_bytes)
     lora_enhanced_added=max(0,lora_stage2_added-1510-lab_audit_added) if lora_enhanced_allowance else 0
     require(lora_enhanced_added<=lora_enhanced_allowance,'Sparse LoRa servo exceeds128B added native state')
     if lora_stage2_allowance:
         require(lora_stage2_added<=lora_stage2_allowance+lora_enhanced_allowance+lab_audit_allowance,'LoRa runtime exceeds its bounded mutable state allocation: '+str(lora_display_mutable))
         require((({'lp_decode','lp_tx_reserve_control','lp_rx_follow','lp_tx_start','r2_lora_hw_passive_configure','r2_lora_shadow_publish'}| (set() if r.get('lora_tx_diagnostic') else {'lp_encode'})) if passive else {'rc8_probe_encode','rc8_probe_decode','r2_lora_hw_idle','r2_lora_tz_publish'})<=linked_names,'Missing selected LoRa integration')
-    lora_display_added=max(0,sum(lora_display_mutable.values())-23606-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added-minimap_bytes)
+    lora_display_added=max(0,sum(lora_display_mutable.values())-23606-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added-minimap_bytes-proximity_bytes)
     if lora_display_allowance:
         require(({'r2_lora_name_publish','lp_context'} if passive else {'r2_lora_name_publish','rc8_name_encode','rc8_name_decode'})<=linked_names,'Missing authenticated LoRa metadata')
         require(all(lora_display_mutable.values()),'Missing linked LoRa display allocation accounting')
         require(lora_display_added<=lora_display_allowance+lora_stage2_allowance+lora_enhanced_allowance+lab_audit_allowance,'LoRa name/display state exceeds bounded addition')
     if menu_allowance:
         require({'r2_ui_press','r2_ui_menu_result','r2_service_ble_rx'}<=linked_names,'Missing ordinary menu/receive controls')
-        require(0<ui_mutable_bytes-ui_partial['composite_bytes']<=18145+menu_allowance+lora_stage2_allowance+rf_ui_added,'Menu exceeds128B added mutable UI state')
+        require(0<ui_mutable_bytes-ui_partial['composite_bytes']-proximity_bytes<=18145+menu_allowance+lora_stage2_allowance+rf_ui_added,'Menu exceeds128B added mutable UI state')
     if auto_tz_allowance:
         require(tuple(map(int,r['version'].split('.')))>=(0,15,206),'Unexpected automatic TZ version')
         data=allocations.get('r2_tz_data',[]);state=allocations.get('tz_selector',[])
@@ -456,7 +461,7 @@ def inspect(out,allow_development=False):
         require(hashlib.sha256(image).hexdigest()==r.get('time_zone',{}).get('database_sha256'),'Linked TZ image identity mismatch')
         # .205 same normal configuration leaves4372B. Charge at most256B for
         # the complete auto feature, including position, queue and snapshots.
-        require(0x20040000-ram_end+menu_allowance+lora_display_allowance+lora_stage2_allowance+rf_added+manual_role_added+rx_recovery_added>=4372-256,'Automatic TZ exceeds256B added static state')
+        require(0x20040000-ram_end+menu_allowance+lora_display_allowance+lora_stage2_allowance+rf_added+manual_role_added+rx_recovery_added+proximity_bytes>=4372-256,'Automatic TZ exceeds256B added static state')
         require(r.get('time_zone',{}).get('mode') in ('auto','manual-zone','manual-offset'),'Missing TZ build binding')
         tz=r['time_zone']
         require(tz['mode_number']=={'manual-offset':0,'manual-zone':1,'auto':2}[tz['mode']],'TZ mode binding disagreement')
@@ -832,6 +837,7 @@ def inspect(out,allow_development=False):
     binding=hashlib.sha256((r['source_sha256']+':'+private_sha+':'+sha(out/'target/zephyr/.config')).encode()).hexdigest()
     require(binding==r['watchdog_binding_sha256'],'Watchdog binding')
     return {'rx_recovery_added_bytes':rx_recovery_added,
+            'ht1_proximity_mutable_bytes':proximity_bytes,
             'lora_manual_role_added_bytes':manual_role_added,'lora_manual_role_allocations':manual_role_objects,'ui_partial':ui_partial,'ui_partial_build_definition':('R2_UI_PARTIAL_JOBS=1' if ui_partial_enabled else None),'ui_label_cache_mutable_bytes':ui_label_cache_added,'ui_label_cache_allocation':ui_label_cache_allocation,'ui_label_cache_budget_bytes':24 if ui_label_cache_added else 0,'fault_durable_NV_boundary':boot_fault_store,'boot_fault_store':boot_fault_store,'fault_only_retention':fault_retention,'rf_presentation_mutable_bytes':rf_added,'rf_presentation_mutable_budget_bytes':192 if rf_enabled else 0,'rf_presentation_owner_allocations':rf_objects,'rf_presentation_UI_copy_bytes':rf_ui_added,'rf_presentation_UI_model_bytes':rf_ui_model_bytes,'lora_stage2_total_including_rf_bytes':lora_stage2_total,'ble_causal_mutable_bytes':causal_mutable_bytes,'ble_causal_added_mutable_bytes':causal_added,'ble_causal_budget_bytes':1024 if causal_expected else 0,'lab_audit_mutable_bytes':lab_audit_bytes,'lab_audit_added_mutable_bytes':lab_audit_added,'lab_audit_increment_budget_bytes':lab_audit_allowance,'lora_enhanced_added_mutable_bytes':lora_enhanced_added,'lora_enhanced_mutable_budget_bytes':lora_enhanced_allowance,'audit_mutable_bytes':audit_mutable_bytes,'audit_mutable_budget_bytes':1108,'holdover_mutable_bytes':holdover_mutable_bytes,'holdover_mutable_budget_bytes':1280,'status':'PASS','flash_load_end':flash_end,'ram_allocated_end':ram_end,'static_unallocated_bytes':0x20040000-ram_end,'crash_diagnostic_static_allowance_bytes':crash_allowance,'rc8_incremental_static_budget_bytes':4096,'hot_diagnostic_static_budget_bytes':hot_allowance,'tz_static_budget_bytes':tz_allowance,'auto_tz_static_budget_bytes':auto_tz_allowance,'menu_static_budget_bytes':menu_allowance,'ui_mutable_symbol_bytes':ui_mutable_bytes,'lora_stage2_static_budget_bytes':lora_stage2_allowance,'lora_stage2_added_mutable_bytes':lora_stage2_added,'lora_display_static_budget_bytes':lora_display_allowance,'lora_display_added_mutable_bytes':lora_display_added,'lora_display_mutable_by_unit':lora_display_mutable,'lora_passive_fast':r.get('lora_passive_fast',False),'lora_passive_slow':slow,'executable_end_exclusive':executable_end,'hardware':'NOT_TESTED','deployment_authorized':False}
 
 def main():

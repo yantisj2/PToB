@@ -27,8 +27,10 @@ static bool startup_admitted,parent_locked,parent_known,parent_relay,parent_sync
     upstream_usable,lt_acquiring,lt_paused;
 static void *lt_conn;
 static unsigned lt_phase;
+static uint8_t parent_min_hop;
 enum {LT_CAP,LT_WRITE,LT_REPLY};
 static uint64_t lt_now(void){return fake_tick;}
+static uint64_t mono_us(void){return fake_tick/16;}
 static uint64_t lt_random(void){return 7;}
 static bool upstream_admitted(uint64_t tick){return timing.bound&&tick<timing.context_until;}
 static void lt_quiesce(bool p){lt_paused=p;}

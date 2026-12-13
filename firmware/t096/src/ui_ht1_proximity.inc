@@ -1,0 +1,142 @@
+/* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
+
+static void ht1_alias(char out[7],uint64_t id)
+{
+ char name[25];
+ r2_ui_identity_name(name,id,NULL);
+ for(unsigned i=0;i<6;++i){
+  char c=name[i];
+  out[i]=c>='a'&&c<='z'?(char)(c-'a'+'A'):c;
+  if(!c)return;
+ }
+ out[6]=0;
+}
+
+static bool ht1_link_recent(const struct r2_ui_model *m,uint64_t now)
+{
+ return now>=m->sampled_ms&&m->ble_rx_age_ms<1500&&
+        now-m->sampled_ms<1500-m->ble_rx_age_ms;
+}
+
+static bool ht1_proximity_peer(uint8_t *fb,const struct r2_ht1_peer *peer,unsigned slot,bool selected,bool faded)
+{
+ const bool east=!(slot&1),south=(slot&2)!=0,relay=(peer->flags&R2_HT1_PEER_RELAY)!=0;
+ const bool publishing=(peer->flags&R2_HT1_PEER_PUBLISHING)!=0;
+ int weakness=-peer->rssi_dbm-52;
+ if(weakness<0)weakness=0;
+ if(weakness>44)weakness=44;
+ int radius=10+(weakness*14+22)/44;
+ int dx=(radius*4+2)/5,dy=(radius*3+2)/5;
+ int x=46+(east?dx:-dx),y=40+(south?dy:-dy);
+ unsigned ink=selected?C_CYAN:faded||(relay&&!publishing)?C_DIM:C_WHITE;
+ if(selected)R2_UI_BOOL_CALL(line(fb,46,40,x,y,C_CYAN));
+ if(relay){
+  R2_UI_BOOL_CALL(fill(fb,x-2,y-2,5,5,ink));
+  if(!publishing&&!selected)R2_UI_BOOL_CALL(fill(fb,x-1,y-1,3,3,C_BG));
+ }else{
+  for(int i=0;i<4;++i){
+   R2_UI_BOOL_CALL(pixel(fb,x-2+i,y-(i<2?i:4-i),ink));
+   R2_UI_BOOL_CALL(pixel(fb,x+2-i,y+(i<2?i:4-i),ink));
+  }
+ }
+ char name[7],role[4]="GM";
+ R2_UI_OPTIONAL_CALL(ht1_alias(name,peer->id));
+ if(relay){
+  role[0]='R';role[1]='C';
+  role[2]=peer->depth&&peer->depth<10?(char)('0'+peer->depth):0;
+ }
+ int name_x=east?89-(int)strlen(name)*6:5,role_x=east?89-(int)strlen(role)*6:5;
+ R2_UI_BOOL_CALL(label(fb,name_x,south?58:17,name,1,ink));
+ return label(fb,role_x,south?49:26,role,1,C_DIM);
+}
+
+static bool ht1_proximity_plot(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,bool live)
+{
+ for(int radius=10;radius<=24;radius+=7)
+  R2_UI_BOOL_CALL(circle(fb,46,40,radius,UI_COLOR(BUTTON_SHADOW)));
+ bool any=false;
+ const struct r2_ht1_peers *observed=m->proximity.peers;
+ for(unsigned i=0;observed&&i<R2_HT1_PEERS;++i){
+  struct r2_ht1_peer peer=observed->peers[i];
+  uint32_t age=(uint32_t)now-peer.seen_ms;
+  if(!peer.id||age>=R2_HT1_PEER_CACHE_MS)continue;
+  bool selected=live&&peer.id==m->proximity.parent;
+  any=true;
+  R2_UI_BOOL_CALL(ht1_proximity_peer(fb,&peer,i,selected,age>=R2_HT1_PEER_FRESH_MS));
+ }
+ R2_UI_BOOL_CALL(fill(fb,44,38,5,5,C_WHITE));
+ R2_UI_BOOL_CALL(fill(fb,45,39,3,3,C_BG));
+ R2_UI_BOOL_CALL(pixel(fb,46,40,C_WHITE));
+ if(!any&&m->profile_rc){
+  R2_UI_BOOL_CALL(fill(fb,20,56,51,10,C_BG));
+  return label(fb,22,57,"NO PEERS",1,C_DIM);
+ }
+ return true;
+}
+
+static bool ht1_proximity_path(uint8_t *fb,const struct r2_ui_model *m,bool live,bool lora_selected,
+                               bool relaying)
+{
+ const struct r2_ht1_proximity *v=&m->proximity;
+ char alias[7],relay_role[4]={'R','C',(char)('0'+v->relay_depth),0};
+ const char *role=!m->profile_rc?"GM":relaying?relay_role:"RX";
+ R2_UI_BOOL_CALL(label(fb,98,18,role,2,C_WHITE));
+ if(!m->profile_rc)return label(fb,98,41,"LOCAL GNSS",1,C_WHITE);
+ if(live){
+  R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->root));
+  R2_UI_BOOL_CALL(label(fb,98,41,"GM",1,C_WHITE));
+  R2_UI_BOOL_CALL(label(fb,116,41,alias,1,C_WHITE));
+  if(v->parent&&v->parent==v->root)return label(fb,98,53,"DIRECT",1,C_CYAN);
+  R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->parent));
+  R2_UI_BOOL_CALL(label(fb,98,53,"VIA",1,C_CYAN));
+  return label(fb,122,53,alias,1,C_CYAN);
+ }
+ const char *source=lora_selected?"LoRa TIME":m->ble_local_holdover?"HOLDOVER":"WAIT TIME";
+ R2_UI_BOOL_CALL(label(fb,98,37,source,1,C_AMBER));
+ if(!v->root){
+  char waiting[]="MIN HOP 0";
+  waiting[8]=(char)('0'+m->ble_min_hop);
+  return label(fb,98,50,m->ble_min_hop?waiting:"NO PARENT",1,C_DIM);
+ }
+ R2_UI_BOOL_CALL(label(fb,98,48,"LAST GM",1,C_DIM));
+ R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->root));
+ return label(fb,98,58,alias,1,C_DIM);
+}
+
+static bool ht1_proximity_footer(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,bool live,bool lora_selected)
+{
+ const struct r2_ht1_proximity *v=&m->proximity;
+ char text[12]="--";
+ R2_UI_BOOL_CALL(fill(fb,3,67,154,1,C_BEZEL));
+ if(!live&&lora_selected&&now<v->map_after_ms){
+  unsigned seconds=(unsigned)((v->map_after_ms-now+999)/1000);
+  R2_UI_BOOL_CALL(snprintf(text,sizeof text,"MAP IN %us",seconds));
+  return label(fb,157-(int)strlen(text)*6,71,text,1,C_AMBER);
+ }
+ bool recent=live&&ht1_link_recent(m,now);
+ R2_UI_BOOL_CALL(fill(fb,3,68,154,12,C_PANEL));
+ R2_UI_BOOL_CALL(fill(fb,93,70,1,8,C_BEZEL));
+ R2_UI_BOOL_CALL(label(fb,8,71,"RSSI",1,C_DIM));
+ if(recent&&v->rssi_valid)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%d dBm",(int)v->rssi_dbm));
+ R2_UI_BOOL_CALL(label(fb,37,71,text,1,C_WHITE));
+ R2_UI_BOOL_CALL(label(fb,98,71,"LOSS",1,C_DIM));
+ if(recent&&m->ble_reception_valid){
+  unsigned loss=m->ble_delivery_per_mille<=1000?1000-m->ble_delivery_per_mille:0;
+  if(loss%10)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%u.%u%%",loss/10,loss%10));
+  else R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%u%%",loss/10));
+ }else memcpy(text,"--",3);
+ return label(fb,157-(int)strlen(text)*6,71,text,1,C_WHITE);
+}
+
+static bool ht1_proximity(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,bool live,bool lora_selected)
+{
+ bool relaying=live&&m->proximity.relay_depth>0&&m->proximity.relay_depth<=4;
+ const char *status=!m->profile_rc?"SERVING":m->profile_switching?"SWITCHING":live?(relaying?"RELAYING":"RX ONLY"):
+                    m->ble_local_holdover?"HOLDOVER":m->proximity.root?"REACQUIRE":"SEARCHING";
+ R2_UI_BOOL_CALL(fill(fb,0,0,R2_UI_WIDTH,R2_UI_HEIGHT,C_BG));
+ R2_UI_BOOL_CALL(ht1_mast(fb,"BLE PROXIMITY",status,!m->profile_rc||relaying?C_GREEN:live?C_WHITE:C_AMBER));
+ R2_UI_BOOL_CALL(fill(fb,93,17,1,49,C_BEZEL));
+ R2_UI_BOOL_CALL(ht1_proximity_plot(fb,m,now,live));
+ R2_UI_BOOL_CALL(ht1_proximity_path(fb,m,live,lora_selected,relaying));
+ return !m->profile_rc||ht1_proximity_footer(fb,m,now,live,lora_selected);
+}
