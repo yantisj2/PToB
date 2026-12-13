@@ -23,6 +23,18 @@ def re_crc(raw):
  body,end=raw.split(b'W12_V12_END ',1);end=b'W12_V12_END '+end.rstrip(b'\n').rsplit(b' end_crc32=',1)[0]
  end=re.sub(rb' crc32=[0-9a-f]{8}',b' crc32='+f'{zlib.crc32(body):08x}'.encode(),end)
  return body+end+b' end_crc32='+f'{zlib.crc32(end,zlib.crc32(body)):08x}'.encode()+b'\n'
+deep_manifest={**m,'relay_path_diagnostic':'RC7_ADMITTED_PATH_SNAPSHOT_V2'}
+parent=mesh['parent0'].split('/')
+parent[8],parent[14]='3','4'
+deep_wire=wire.replace(b'parent_depth=2',b'parent_depth=4').replace(
+    ('parent0='+mesh['parent0']).encode(),('parent0='+'/'.join(parent)).encode())
+deep_mesh=Parser('0000000000000abc',deep_manifest,'0000000000001234').feed(re_crc(deep_wire))[0]['rows']['W12_R2_STATUS']
+assert deep_mesh['parent_depth']=='4' and deep_mesh['parent_events'][0]['from_depth']=='3'
+assert deep_mesh['parent_events'][0]['depth']=='4'
+for manifest,invalid_wire in ((m,deep_wire),(deep_manifest,deep_wire.replace(b'parent_depth=4',b'parent_depth=5'))):
+ try:Parser('0000000000000abc',manifest,'0000000000001234').feed(re_crc(invalid_wire))
+ except RuntimeError:pass
+ else:raise AssertionError('Route depth outside manifest contract accepted')
 for old,new in ((b'wd_no_time_limit_us=720000000',b'wd_no_time_limit_us=300000000'),(b'absence_expected=0',b'absence_expected=2'),(b'authority=BLE_ONLY',b'authority=GRANTED'),(b'parent_view=RING8',b'parent_view=COMPLETE_HISTORY'),(b'parent_returned=8',b'parent_returned=9'),(b'common_mode=0',b'common_mode=4'),(b'lora_bias_ns=0',b'lora_bias_ns=20000001'),(('ble_refusal='+mesh['ble_refusal']).encode(),b'ble_refusal=4096')):
  assert old in wire
  try:Parser('0000000000000abc',m,'0000000000001234').feed(re_crc(wire.replace(old,new)))
