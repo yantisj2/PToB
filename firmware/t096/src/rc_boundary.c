@@ -175,6 +175,10 @@ uint32_t rc5_upstream_lease(uint64_t remaining){
  remaining-=2001000;return (uint32_t)remaining;
 }
 bool rc5_demand_live(const struct rc5_demand *d,uint64_t now){return d&&d->deadline&&now<d->deadline;}
+/* Shared arithmetic domain: 32-bit elapsed ticks cover over four minutes.
+ * At 300 ppm the product of elapsed ns and ppb fits in signed 64 bits. */
+#define RC5_FIT_MAX_NS UINT64_C(300000000000)
+#define RC5_FIT_MAX_PPB 300000
 bool rc5_rate_add(struct rc5_rate_fit *f,const struct rc5_reference *r){
  if(!f||!r||!r->valid)return false;
  unsigned last=(f->head+15)%16;
@@ -187,7 +191,7 @@ bool rc5_rate_add(struct rc5_rate_fit *f,const struct rc5_reference *r){
  unsigned first=(f->head+16-f->count)%16;
  if(f->count<4)return false;
  uint64_t duration=r->parent_tx_ns-f->ns[first],delta=r->rx-f->rx[first];
- if(duration<500000000 || duration>UINT64_C(300000000000) || delta>UINT32_MAX)return false;
+ if(duration<500000000 || duration>RC5_FIT_MAX_NS || delta>UINT32_MAX)return false;
  /* Keep the endpoint sanity test independent of the fitted rate. */
  int64_t offset=(int64_t)(delta*125/2)-(int64_t)duration;
  if(offset*10000 > (int64_t)duration*3 || offset*10000 < -(int64_t)duration*3)return false;
@@ -208,7 +212,7 @@ bool rc5_rate_add(struct rc5_rate_fit *f,const struct rc5_reference *r){
  int64_t error=(int64_t)(ticks*125)-(int64_t)(span*2);
  if(error>INT64_C(18000000000)||error< -INT64_C(18000000000))return false;
  int64_t ppb=error*500000000/(int64_t)span;
- if(ppb< -300000||ppb>300000)return false;
+ if(ppb< -RC5_FIT_MAX_PPB||ppb>RC5_FIT_MAX_PPB)return false;
  f->ppb=(int32_t)ppb;
  f->valid=true;
  return true;
@@ -222,23 +226,17 @@ bool rc5_rate_rms(const struct rc5_rate_fit *f,uint32_t *ns){
   unsigned i=(first+j)%16;
   if(f->rx[i]<f->rx[first]||f->ns[i]<f->ns[first])return false;
   uint64_t ticks=f->rx[i]-f->rx[first],d=f->ns[i]-f->ns[first];
-  if(ticks>(uint64_t)INT64_MAX/125||d>INT64_MAX)return false;
-  int64_t local=(int64_t)(ticks*125/2),remote=(int64_t)d;
-  uint64_t rate=f->ppb<0?(uint64_t)(-(int64_t)f->ppb):(uint64_t)f->ppb;
-  if(rate&&d/1000000000>(uint64_t)INT64_MAX/rate)return false;
-  uint64_t magnitude=d/1000000000*rate+(d%1000000000)*rate/1000000000;
-  if(magnitude>INT64_MAX)return false;
-  int64_t correction=f->ppb<0?-(int64_t)magnitude:(int64_t)magnitude,error=local-remote;
-  if((correction>0&&error<INT64_MIN+correction)||(correction<0&&error>INT64_MAX+correction))return false;
-  residual[j]=error-correction;
-  if((residual[j]>0&&sum>INT64_MAX-residual[j])||(residual[j]<0&&sum<INT64_MIN-residual[j]))return false;
+  if(ticks>UINT32_MAX || d>RC5_FIT_MAX_NS ||
+     f->ppb< -RC5_FIT_MAX_PPB || f->ppb>RC5_FIT_MAX_PPB)return false;
+  int64_t correction=(int64_t)d*f->ppb/1000000000;
+  residual[j]=(int64_t)(ticks*125/2)-(int64_t)d-correction;
   sum+=residual[j];
  }
  int64_t mean=sum/(int64_t)f->count;uint64_t squares=0;
  for(unsigned j=0;j<f->count;j++){
-  if((mean>0&&residual[j]<INT64_MIN+mean)||(mean<0&&residual[j]>INT64_MAX+mean))return false;
-  int64_t e=residual[j]-mean;uint64_t a=e<0?(uint64_t)(-(e+1))+1:(uint64_t)e;
-  if(a&&a>UINT64_MAX/a)return false;
+  int64_t e=residual[j]-mean;
+  uint64_t a=e<0?(uint64_t)-e:(uint64_t)e;
+  if(a>UINT32_MAX)return false;
   uint64_t square=a*a;if(squares>UINT64_MAX-square)return false;squares+=square;
  }
  uint64_t value=squares/f->count,root=0,bit=UINT64_C(1)<<62;
