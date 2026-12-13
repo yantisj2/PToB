@@ -30,7 +30,7 @@ static bool lt_acquiring,lt_paused,phase_admitted,start_prepared,awaiting_first_
 static bool parent_known,parent_synced,creating,running,stop_fails,faulted;
 static bool parent_ineligible;
 static bool parent_relay,parent_locked,parent_failed,startup_admitted,slot_selected;
-static uint64_t parent_selected_at,parent_stage_at,upstream_bad_since;
+static uint64_t parent_selected_at,parent_stage_at,upstream_bad_since,relay_usable_at;
 static bool relay_fallback,outage_due;
 static struct rc_stream_sample stream_sample;
 static struct {struct {uint64_t id;} node[1];} routes;
@@ -135,7 +135,7 @@ static void sync_close_races(void){
 }
 int main(void){
  parent_ineligible=lt_acquiring=lt_paused=phase_admitted=start_prepared=awaiting_first_tx=holdover_expired=fit_rms_valid=true;
- discipline_at=phase_rx=requested=restart_at=start_delay=upstream_retry_at=123;
+ discipline_at=phase_rx=requested=restart_at=start_delay=upstream_retry_at=relay_usable_at=123;
  rc_phase_retry_failed(&phase_retry,123);
  receiver.clock.bound=true;local_clock.count=2;sent_count=2;lt_attempts=3;current_origin.expires=100;
  memset(current_proof,1,sizeof current_proof);
@@ -143,7 +143,7 @@ int main(void){
  parent_handoff_reset();
  assert(!phase_retry.until&&!phase_retry.shift);
  assert(!downstream_hold.armed&&!downstream_hold.deadline&&!downstream_hold.original&&!downstream_hold.last);
- assert(!parent_ineligible);
+ assert(!parent_ineligible&&!relay_usable_at);
  assert(!lt_acquiring&&!lt_paused&&!phase_admitted&&!start_prepared&&!awaiting_first_tx&&!holdover_expired&&!fit_rms_valid);
  assert(!discipline_at&&!phase_rx&&!requested&&!restart_at&&!start_delay&&!upstream_retry_at&&!receiver.clock.bound&&!local_clock.count&&!sent_count&&!lt_attempts&&!current_origin.expires);
  for(unsigned i=0;i<sizeof current_proof;i++)assert(!current_proof[i]);
