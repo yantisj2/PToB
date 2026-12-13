@@ -168,15 +168,17 @@ and `0x89abcdef` in `DEVICEID[1]` yield `89abcdef01234567` as the build input.
 
 After exact identity is verified, build a device-bound review image with the
 local deployment registry, local trust enrollment and the deployment's existing
-LoRa transmitter ID. The builder adds HT1-1 to the registry copy in its
-artifact bundle and rejects alias or factory collisions. Trust comes from the
+LoRa transmitter ID. Pass the device's assigned unit name with `--label`.
+The builder adds that binding to the registry copy in its artifact bundle and
+rejects alias or factory collisions. Trust comes from the
 enrollment file, and mesh selection is still discovered and authenticated at
 runtime. This command performs a native build and inspection only.
 
 ```sh
 artifacts/deps/venv/bin/python firmware/ht1/tools/build.py \
-  --deps artifacts/deps --profile RC --out artifacts/ht1-1-rc-review \
-  --factory-id "$ht1_verified_id" --registry artifacts/local/registry.json \
+  --deps artifacts/deps --profile RC --out artifacts/ht1-rc-review \
+  --factory-id "$ht1_verified_id" --label "$ht1_unit" \
+  --registry artifacts/local/registry.json \
   --enrollment artifacts/local/enrollment.json \
   --lora-transmitter-factory "$existing_lora_transmitter_id"
 ```

@@ -192,16 +192,17 @@ def inspect(out,allow_development=False):
                 0x26000 <= (reset_vector & ~1) < 0x26000+len(binary), 'HT1 application vector table')
         header = (out/'target/ptob_device.h').read_text().splitlines()
         device = json.loads((out/'device.json').read_text())
-        identity = device['device_id']
+        identity, label = device['device_id'], device['label']
         fixture = r['enrollment_mode'] == ht1_inputs.FIXTURE_MODE
-        require((identity == ht1_inputs.OFFLINE_ID) == fixture and device == ht1_inputs.device_config(identity) and
+        require((identity == ht1_inputs.OFFLINE_ID) == fixture and (not fixture or label == ht1_inputs.LABEL) and
+                device == ht1_inputs.device_config(identity, label) and
                 f'#define PTOB_DEVICE_ID "{identity}"' in header and
                 f'#define PTOB_DEVICE_OFFLINE {int(fixture)}' in header and
-                f'#define PTOB_DEVICE_LABEL "{ht1_inputs.LABEL}"' in header,
+                f'#define PTOB_DEVICE_LABEL "{label}"' in header,
                 'HT1 compiled identity differs from the review mode or device receipt')
         entries = json.loads((out/'registry.json').read_text())['devices']
         entry = entries.get(identity, {})
-        require((entry.get('target'), entry.get('alias')) == ('ht1', ht1_inputs.LABEL) and
+        require((entry.get('target'), entry.get('alias')) == ('ht1', label) and
                 (ht1_inputs.OFFLINE_ID in entries) == fixture, 'HT1 registry identity mismatch')
     else:
         image=out/'t096.uf2';verify(image,0x26000)

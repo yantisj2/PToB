@@ -31,6 +31,18 @@ class BuildInputs(unittest.TestCase):
         with self.assertRaises(ValueError):
             enrollment_mode(build.device_config(self.local), self.trust, self.existing, self.emitter)
 
+    def test_second_unit_has_its_own_binding(self):
+        first = build.review_registry(self.existing, self.local)
+        second_id = '1111222233334445'
+        both = build.review_registry(first, second_id, 'HT1-2')
+        self.assertEqual(both['devices'][self.local], first['devices'][self.local])
+        self.assertEqual(both['devices'][second_id], dict(target='ht1', alias='HT1-2'))
+        second = build.device_config(second_id, 'HT1-2')
+        self.assertEqual(enrollment_mode(second, self.trust, both, self.emitter), BOUND_MODE)
+        for identity, label in ((self.local, 'HT1-2'), (second_id, 'HT1-1'), (second_id, 'TC-02')):
+            with self.subTest(identity=identity, label=label), self.assertRaises(ValueError):
+                build.review_registry(both, identity, label)
+
     def test_fixture_and_real_enrollment_cannot_mix(self):
         sentinel = build.OFFLINE_ID
         offline = dict(schema=1, devices={sentinel: dict(target='ht1', alias='HT1-1')})
@@ -42,6 +54,9 @@ class BuildInputs(unittest.TestCase):
             enrollment_mode(build.device_config(self.local), FIXTURE, candidate, self.emitter)
         with self.assertRaises(ValueError):
             enrollment_mode(build.device_config(sentinel), FIXTURE, offline, self.emitter)
+        renamed = dict(schema=1, devices={sentinel: dict(target='ht1', alias='HT1-2')})
+        with self.assertRaises(ValueError):
+            enrollment_mode(build.device_config(sentinel, 'HT1-2'), FIXTURE, renamed, sentinel)
 
     def test_fixed500_receive_delay_reaches_shared_builder(self):
         args = ['build.py', '--deps', 'deps', '--out', 'artifacts/test', '--profile', 'RC',

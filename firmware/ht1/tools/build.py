@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a synthetic or device-bound HT1-1 GM/RC review binary."""
+"""Build a synthetic or device-bound HT1 GM/RC review binary."""
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 
 import argparse
@@ -23,6 +23,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--profile', choices=['GM', 'RC'], required=True)
     parser.add_argument('--factory-id', help='Verified 16-digit factory ID in Zephyr hwinfo display order')
+    parser.add_argument('--label', default=LABEL, help='Device-bound unit name, HT1-1 through HT1-9')
     parser.add_argument('--registry', type=Path, help='Ignored local deployment map to use as the base')
     parser.add_argument('--enrollment', type=Path, help='Ignored local deployment trust input')
     parser.add_argument('--lora-transmitter-factory', help='Existing designated LoRa transmitter ID')
@@ -41,6 +42,8 @@ def main():
     bound = (args.factory_id, args.registry, args.enrollment, args.lora_transmitter_factory)
     if any(bound) and not all(bound):
         parser.error('Device-bound review requires --factory-id, --registry, --enrollment and --lora-transmitter-factory')
+    if args.label != LABEL and not args.factory_id:
+        parser.error('An alternate unit name requires a verified factory ID')
     os.umask(0o077)
     artifacts = REPO / 'artifacts'
     artifacts.mkdir(exist_ok=True)
@@ -53,13 +56,13 @@ def main():
                 if subprocess.run(['git', 'check-ignore', '--quiet', str(path.resolve())], cwd=REPO).returncode:
                     parser.error('Enrollment and registry must be ignored local files')
             try:
-                registry = review_registry(load(args.registry), identity)
+                registry = review_registry(load(args.registry), identity, args.label)
             except ValueError as error:
                 parser.error(str(error))
         else:
             enrollment.write_text(json.dumps(FIXTURE) + '\n')
             registry = dict(schema=1, devices={OFFLINE_ID: dict(target='ht1', alias=LABEL)})
-        for name, value in [('device', device_config(identity)), ('registry', registry)]:
+        for name, value in [('device', device_config(identity, args.label)), ('registry', registry)]:
             (fixture / f'{name}.json').write_text(json.dumps(value) + '\n')
         command = [
             sys.executable, str(APP / 'tools/build.py'), '--target', 'ht1',
