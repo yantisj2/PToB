@@ -274,11 +274,24 @@ transport integrity, not authenticity or timing accuracy.
 | 24 | Per-attempt connection request preparation | prepared requests / insufficient window refusals / RX-node refusals |
 | 25 | Per-attempt initiating scan preemptions | native abort count / reserved / reserved |
 | 26 | RC close completion; result0 confirms callback-observed drain, timeout is a failure | reserved / remaining original drain budget ms / reserved |
-| 27 | RC control retry scheduled | reason:0 failed attempt,1 PENDING,2 exhausted batch,3 create API error / delay ms / attempt count |
+| 27 | RC control retry scheduled | reason:0 failed attempt,1 PENDING,2 exhausted batch,3 create API error,7 cold relay reserve used / delay ms / attempt count |
 | 28 | RC advertising/gate transition | flags / requested discovery interval in625us units / reserved |
 | 29 | Native RX reserve at a legacy or AUX initiating refusal | required nodes / last free nodes / lowest free nodes seen at a refusal in this MCU boot |
 | 32 | Native GM control progress; signed result retains API/protocol error | stage / stage value / stage value |
 | 33 | Per-attempt AUX initiation reasons | pair index / first reason count / second reason count |
+| 39 | RC7 admission outcome | stage / stage value / stage value |
+
+Cold RC7 setup allows up to four seconds for BLE initiation and a separate
+two-second exchange after the connection succeeds. Warm relay renewal can
+take up to twelve seconds to connect and two seconds to exchange, both
+capped by the original lease. Late connection callbacks drain the old owner.
+
+Kind 39 stage 1 reports a refused capability path and stage 2 reports a
+response below the minimum hop. Both carry the offered depth and current
+minimum. Stage 3 carries the response depth and publication floor. Result
+zero means the receiver bound the offer, `-EAGAIN` means authenticated
+PENDING and `-ENODATA` means READY could not establish a binding. Stage 4
+reports control decode failure and the transport phase.
 
 Kind32 stages are: 1 create accepted (ACL interval in1.25ms units / local
 connect budget ms; zero means no local cap), 2 local connect-deadline cancellation
@@ -313,6 +326,15 @@ Kind33 pairs are: detail0 unavailable AUX context / native accepted response;
 detail1 radio not DONE / bad CRC; detail2 invalid response / reserved zero.
 No-DONE takes precedence over CRC, which takes precedence over response
 validation, so each observed response ISR contributes exactly one outcome.
+
+Kind33 detail3 adds four boot-local AUX counters, packed low half first in
+each word. Word `a` counts reserved connection pairs and pairs taken by the
+response ISR. Word `b` counts pairs released by active abort completion and
+CRC-valid AUX receives suppressed below the three-node entry gate during
+initiation. Each 16-bit count saturates. Read deltas within the same physical
+boot and retain saturation as incomplete evidence. Compare pair totals after
+the attempt has drained. The below-gate count includes packets whose target
+address could not be checked.
 
 Kinds22–25 carry the same connected/create-error result and per-attempt baseline.
 The target in22 is meaningful only if23 reports a prepared scan window; otherwise
@@ -480,6 +502,12 @@ successful discipline. Do not reinterpret that detail2 as the previous pair.
 The ring's existing overwritten/exhausted/missed fields retain any missing event
 population. These stage snapshots cannot alone establish missing GM RF TX.
 
+On the T096 dynamic RC7 service, `route.experimental_hold_us` reports the
+local correction deadline for the accepted layout. It is 750000 for RC3
+and RC4 and 500000 for shallower layouts. An expiry event reports the actual
+elapsed microseconds since discipline. The local deadline and signed source
+expiry are measured separately.
+
 Version0.15.66 publishes a newly disciplined USB map immediately, before
 read-only witness/audit work, GATT/control polling and owner sleep. The offer
 uses the same minimum of original map-effective+500ms, discipline+500ms and
@@ -618,9 +646,9 @@ and renewal under load after changing this cadence.
 Healthy T096 RCs have no per-second context renewal. Version60 introduced
 2–3s,5–7.5s and10–15s waits plus30–45s between three-attempt batches; version62
 replaces that compounded schedule as described above. Authenticated
-PENDING waits5–7.5s, without rearming its original parent trial. Each schedule
-is journaled separately from the steady renewal. The original
-two-second transaction still bounds acquisition. Normal connected teardown
+PENDING waits 5–7.5 s within the original parent trial. Each schedule is
+journaled separately from the steady renewal. The connected exchange has a
+two-second deadline. Normal connected teardown
 allows its negotiated supervision timeout plus500ms for callback delivery;
 create cancellation and explicit profile/update shutdown retain their500ms
 budgets. Thus a recoverable peer loss on a one-second-supervision ACL is not
@@ -636,9 +664,9 @@ live periodic timing, leaving too few successful retries before binding expiry.
 This gives the dependent JOIN exchanges more opportunities to meet the unchanged
 100 ms initial coarse-uncertainty gate through 0.15.106. From 0.15.107 RC uses
 the coarse RC7 envelope described below. Each attempt randomizes a finite scan
-interval (50–100ms) and window (10–20ms), preserving the split controller's
-non-continuous scan path and original two-second attempt deadline. This reduces
-repeated phase collisions; it does not guarantee reception.
+interval (50–100 ms) and window (10–20 ms). Relay acquisition without active
+periodic sync uses a denser non-continuous scan. Both retain the split
+controller's cancel-on-preemption path.
 
 From **0.15.107**, initial direct-GM RC admission and renewal use the same RC7
 coarse replay envelope (at most 1.2 s wide). The normal GM/control adapter keeps
@@ -876,9 +904,13 @@ choosing a weaker relay merely because its advertisement arrived first or its
 publishing/history bonus outweighed signal strength. The candidate table remains
 bounded to eight entries; discovery is not proof that every physical neighbor
 was heard. GM ranking retains its existing history/signal policy.
-Each chosen relay gets its own acquisition interval. Once it supplies stable
-usable time, stronger peers and a returning GM cannot evict it. If no eligible
-relay is available, a fresh eligible GM can still be tried within its retry policy.
+Each chosen relay gets its own admission, clock acquisition and outage-recovery
+intervals. While a relay supplies usable time, an automatic handoff to a GM
+requires eight seconds of successive signed serving announcements from the same
+address. The GM's smoothed locator RSSI must be at least −70 dBm and at least as
+strong as the relay's recent locator. A GM's failure cooldown still applies. If no
+eligible relay is available, a fresh eligible GM can still be tried within its
+retry policy.
 
 A relay path rejected during capability read is deferred before clearing the
 selected parent. Recovery keeps other relays eligible; it does not fall into a
@@ -897,6 +929,10 @@ begins at first authenticated admission; an unadmitted relay is bounded by its
 Use journal kind 4 to identify actual parent changes. Kind 8 records PA
 cancellation and does not by itself mean a parent switch. The RC1/RC2 time-source
 label and its loss likewise do not establish which selection deadline expired.
+Kinds 9 and 10 record connection starts and completions. For an MTU error,
+kind 32 detail 21 retains the observed ATT MTU and whether the connection was
+still live. These observations distinguish an MTU refusal on a live link from
+an exchange interrupted by connection loss.
 
 A failed admitted timing source is deferred for 300, 600, then 1200 seconds on
 repeated failures. Version 0.15.89 uses 60, 120, then 240 seconds for a GM that
