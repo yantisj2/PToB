@@ -591,6 +591,23 @@ armed, completed, no DONE and bad CRC. The final page covers channel 36 and
 three zero rows. Compare deltas within one stable parent and capture scope.
 Pages are read independently, so events can land between replies.
 
+Before creating its local periodic advertising set, an RC relay can ask the
+controller to avoid groups of four adjacent data channels. A group needs at
+least 12 completed outcomes. The relay excludes a group when more than 25%
+of those outcomes are missing DONE or failing CRC. It checks channels 0–35
+in order and excludes at most four groups, keeping at least 21 channels.
+Channel 36 remains available. The host classification is advisory and also
+affects local secondary advertising and central connections. It uses boot-local
+observations that may span parents. It cannot change the upstream transmitter's
+map or predict a child's reception. A failed read leaves the controller map alone.
+
+For a direct-link comparison, check the selected upstream, root boot and sync
+state throughout the interval. Compare the increase in armed windows per second
+with the 16 Hz train, then compare completions, bad CRCs and missing DONE.
+A completed packet may still need a later follow-up to form a correction.
+Fit RMS describes the retained pairs. Check correction age and map validity
+separately, including samples where the fit still contains all 16 pairs.
+
 Counter/flag changes alone do not increase the existing one-minute console cadence;
 retry/enable/reset transitions keep their existing prompt reports.
 
@@ -881,6 +898,13 @@ cyclic locator invalidates a cached candidate. Admission checks the path
 again on the connection. PENDING grants no time. A changed path needs
 fresh admission and a new quality window. Local map retention, retry
 budgets and leases never extend the PLL deadline.
+
+After periodic sync establishes, the RC owner retires its acquisition scan
+and uses the 5 ms per 20 ms watch for management and slot surveys. A survey
+counts only owned listening intervals. When a direct GM supplied usable time
+within the last eight seconds, AUTO requires a relay observation less than
+one second old before handing off to that relay. Cold discovery keeps its
+full collection window. Every new parent still requires fresh admission.
 
 Journal parent-change kind4 now includes collected host-owned scan milliseconds
 in its final argument. Retry reason4 records an exhausted parent episode, its
