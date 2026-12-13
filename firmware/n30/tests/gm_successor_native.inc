@@ -130,6 +130,7 @@ int main(int argc,char** argv){
   if(which.starts_with("startup-slow")){startup_slow_case(which);return 0;}
   if(which=="startup-unusable"){startup_unusable_case();return 0;}
   if(which.starts_with("ble-acquisition-")){acquisition_case(which);return 0;}
+  if(which.starts_with("periodic-drain-")){periodic_drain_case(which);return 0;}
   if(which=="dual-coupled"){dual_coupled_case();return 0;}
 #endif
 #if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)

@@ -1,5 +1,10 @@
 # W12 changelog
 
+## Host console
+
+Accept RC3 and RC4 in the LoRa mesh diagnostics when the build receipt declares
+the depth-four RC7 path contract. Earlier receipts retain their RC2 limit.
+
 ## 0.2.72 — Warm relay renewal and RC9 recovery
 
 - Separate the warm RC7 connection budget from the GATT exchange budget.

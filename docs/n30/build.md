@@ -513,6 +513,11 @@ delay, independent UTC/output accuracy and availability require separate tests.
 
 ## Parent acquisition and recovery
 
+When a cancelled periodic sync establishes late, N30 fences receive work and
+retires that handle within the original drain deadline. If the controller has
+already lost an established sync, the matching loss callback closes the owner.
+A loss callback arriving after the deadline still records a drain timeout.
+
 On an estimated N30 relay, controller error `0x207` on RC7 or RC9 timing
 advertising retires the affected downstream publication. The worker waits
 one second before retrying with a current map and the original child lease.

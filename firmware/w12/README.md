@@ -24,7 +24,7 @@ profile or USB timing stream.
 | Fine clock | Optional continuous **80 MHz counter**, **12.5 ns ticks**, timestamps rounded to a **50 ns grid**; W12-specific capture routing and calibration. |
 | Holdover | BLE-only causal rate consensus and continuous entry/return. Local HOLD estimates do not extend authenticated source or relay permission. |
 | Shadow diagnostics | **48** offset frozen clocks plus long probes; sampled P99 sub-1 µs duration. Temperature learning stays shadow-only. |
-| Time zone | Front clock follows fresh GM time-zone/DST metadata, then falls back to UTC. LoRa/RC9 and timing diagnostics retain UTC. |
+| Time zone | Clock and screensaver retain the last authenticated zone in RAM through brief reception gaps and radio fallback. A new zone or DST offset applies immediately. Timing diagnostics use UTC. |
 | Optional LoRa | LR2021 passive wire3/schedule8 receiver at 922.4 MHz, SF11/BW500/CR4/8. Discovers authenticated transmitters and keeps a warm timing model for common-clock fallback. Disabled by default. |
 | Optional GNSS | Explicit L76K indicator/PPS-shadow profile with verified RX39/PPS41 wiring. Disabled by default; it does not train the normal BLE clock or make W12 a GM. |
 | Host interface | Diagnostic console; no T096-compatible USB timing stream. Wi-Fi and PTS are disabled. |

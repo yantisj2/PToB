@@ -59,6 +59,8 @@ def main():
   run([out/'deferred-native','relay-pinned-repeated-bank'],'deferred-repeated-bank')
   for case in ('startup','stall','progress','busy','off','fault','absence','pin','relay-only','drain-failure'):
    run([out/'native','ble-acquisition-'+case],'native-ble-acquisition-'+case)
+  for case in ('cancelled-create','matching-loss','late-loss'):
+   run([out/'native','periodic-drain-'+case],'native-periodic-drain-'+case)
  (out/'receipt.json').write_text(json.dumps({'status':'PASS','checks':records,'native_source_sha256':sha(W12/'main/native_g1.cpp'),'policy_sha256':sha(W12/'main/g1_gm_successor.hpp'),'wire_revision':3,'target':'W12' if a.w12 else 'N30','hardware_access':False,'precision':'UNQUALIFIED'},indent=2)+'\n')
  print('PASS N30 GM7 successor policy and production owner schedules; no hardware access')
 if __name__=='__main__':main()

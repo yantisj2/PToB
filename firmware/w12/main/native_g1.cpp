@@ -770,7 +770,7 @@ void cancel_sync_worker(uint64_t now){
       }
       if(micros()>=deadline)error(BLE_HS_ETIMEOUT,R2Api::SyncTerminate,4);
     }
-#if defined(PTOB_TWATCH) || (defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30))
+#if defined(PTOB_TWATCH) || defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
     else if(rc==BLE_HS_HCI_ERR(0x0c)){
       // A stopped transmitter can make the controller lose sync before the
       // host dispatches LOST. The refusal alone proves no retirement. Give
@@ -1008,7 +1008,7 @@ int gap(ble_gap_event* e,void* arg){
       }
 #endif
     }else{
-#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30) && !defined(PTOB_TWATCH)
+#if !defined(PTOB_TWATCH) && (defined(PTOB_W12_BLE_RECOVERY) || defined(PTOB_N30))
       // Establishment may arrive after the pending-create cancellation worker
       // returned. Hand this unadmitted handle back to the same bounded drain.
       // The GAP callback only fences RX and queues work for the host.
@@ -1024,7 +1024,7 @@ int gap(ble_gap_event* e,void* arg){
     sync_trace(20,e->periodic_sync_lost.sync_handle,0);
     if(reinterpret_cast<uintptr_t>(arg)==sync_capture_epoch&&e->periodic_sync_lost.sync_handle==sync_handle){
       const auto completion_context=sync_context();sync_quiet_return(completion_context);
-#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+#if !defined(PTOB_TWATCH) && (defined(PTOB_W12_BLE_RECOVERY) || defined(PTOB_N30))
       // A late callback can retire the exact owner, but it cannot make its
       // original drain timely by arriving before the next worker poll.
       if(sync_terminating&&sync_drain_until&&now>=sync_drain_until)

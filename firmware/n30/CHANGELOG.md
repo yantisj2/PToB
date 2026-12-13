@@ -1,5 +1,12 @@
 # N30 changelog
 
+## 0.2.97 — Bound periodic receive cleanup
+
+Use the existing periodic-advertising drain deadline when a cancelled create
+finishes late or the controller reports the train lost before its callback.
+Regressions cover a late establishment, a matching loss, and a loss callback
+after the original deadline.
+
 ## 0.2.96 — Memory reserve and relay recovery
 
 - Omit unused legacy ACL and public observer workers from the N30 image.

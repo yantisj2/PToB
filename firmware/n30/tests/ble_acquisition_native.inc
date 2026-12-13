@@ -110,3 +110,60 @@ void acquisition_case(const std::string& which){
  assert(v12::peer.connecting&&v12::peer.identity==501&&!v12::following(fake_now));
  std::puts("PASS actual BLE-only bounded rebind; old PA closed, history retired, pin/rate gates retained, fresh admission required");
 }
+
+void periodic_drain_case(const std::string& which){
+  fake_now=100000000;
+  constexpr uint32_t epoch=7;
+  constexpr uint16_t handle=9;
+  v12::sync_capture_epoch=epoch;
+  v12::sync_identity=777;
+  v12::sync_selected_sid=12;
+  v12::sync_owner_address=v12::canonical(777);
+  void* const owner=reinterpret_cast<void*>(uintptr_t(epoch));
+
+  if(which=="periodic-drain-cancelled-create"){
+    v12::sync_pending=true;
+    sync_cancel_disallowed=true;
+    v12::cancel_sync(fake_now);
+    const auto deadline=v12::sync_drain_until;
+    fake_now+=v12::G1Window::SyncCancelGrace;
+    pump_cleanup();
+    assert(v12::sync_pending&&v12::sync_cancelled&&!cleanup_scheduled);
+
+    ble_gap_event established{};
+    established.type=BLE_GAP_EVENT_PERIODIC_SYNC;
+    established.periodic_sync.adv_addr=v12::sync_owner_address;
+    established.periodic_sync.sid=12;
+    established.periodic_sync.per_adv_ival=50;
+    established.periodic_sync.sync_handle=handle;
+    fake_now=deadline-1000;
+    v12::gap(&established,owner);
+    assert(cleanup_scheduled&&v12::sync_cleanup_requested);
+    assert(v12::sync_drain_until==deadline&&!v12::following(fake_now));
+    pump_cleanup();
+    assert(!v12::fault&&!v12::synced&&v12::sync_handle==v12::None);
+    return;
+  }
+
+  v12::synced=true;
+  v12::sync_handle=handle;
+  sync_terminate_error=BLE_HS_HCI_ERR(0x0c);
+  v12::cancel_sync(fake_now);
+  const auto deadline=v12::sync_drain_until;
+  pump_cleanup();
+  assert(!v12::fault&&v12::synced&&v12::sync_terminating);
+  assert(v12::sync_drain_until==deadline&&!v12::periodic_rx::armed);
+
+  ble_gap_event lost{};
+  lost.type=BLE_GAP_EVENT_PERIODIC_SYNC_LOST;
+  lost.periodic_sync_lost.sync_handle=handle;
+  v12::gap(&lost,reinterpret_cast<void*>(uintptr_t(epoch-1)));
+  assert(v12::synced&&v12::sync_handle==handle);
+  fake_now=which=="periodic-drain-late-loss"?deadline:deadline-1;
+  v12::gap(&lost,owner);
+  assert(!v12::synced&&v12::sync_handle==v12::None);
+  assert(v12::sync_drain_until==deadline&&!v12::following(fake_now));
+  assert(v12::fault==(which=="periodic-drain-late-loss"));
+  if(v12::fault)
+    assert(v12::first_error_api==v12::R2Api::SyncTerminate&&v12::first_fault_site==5);
+}

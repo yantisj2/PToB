@@ -38,7 +38,8 @@ class Parser(base.Parser):
      base.require(mesh.get('permission_gap_limit_us')=='1500000','Permission pause limit')
      for key in ('first_root','first_boot'):base.require(base.HEX16.fullmatch(mesh.get(key,'')),'Dual source identity '+key)
     reasons=('SCOPE_CHANGE','STARTUP','HOLD_GM','RECOVER_GM','RETURN_GM','LINK_POOR','CLOCK_UNAVAILABLE','CLOCK_STEP','SOURCE_CHANGE','REPLAY_EXPIRED','ROOT_HINT','MANUAL_PARENT','RELAY_ONLY','STOP','BEST_CANDIDATE','LOCK_TRIAL_EXPIRED','PERMISSION_GAP','REPLAY_CONTEXT','SUCCESSOR','PACKET_SCOPE')
-    parent=num('parent_reason',8);base.require(parent<len(reasons) and num('parent_depth',8)<=2 and mesh.get('parent_why')==(reasons[parent] if int(mesh['parent_seq']) else 'NONE'),'Parent withdrawal reason')
+    max_depth=4 if m.get('relay_path_diagnostic')=='RC7_ADMITTED_PATH_SNAPSHOT_V2' else 2
+    parent=num('parent_reason',8);base.require(parent<len(reasons) and num('parent_depth',8)<=max_depth and mesh.get('parent_why')==(reasons[parent] if int(mesh['parent_seq']) else 'NONE'),'Parent withdrawal reason')
     if mesh['dual_schema'] in ('2','3'):
      for key in ('wd_sampled_us','wd_main_at_us','wd_host_at_us','wd_sync_until_us','wd_last_sync_us','wd_fault_since_us','wd_fault_elapsed_us','wd_no_time_since_us','wd_no_time_elapsed_us','wd_previous_elapsed_us'):num(key)
      for key in ('wd_mask','wd_first_mask','wd_previous_mask','wd_restarts','ble_recoveries'):num(key,32)
@@ -59,7 +60,7 @@ class Parser(base.Parser):
       for key in ('from_peer','from_root','from_boot','peer','root','boot'):base.require(base.HEX16.fullmatch(event[key]),'Parent vector identity')
       for key in ('sequence','at_us','reason','from_epoch','from_train','from_depth','epoch','train','depth'):
        value=event[key];base.require(re.fullmatch(r'(?:0|[1-9][0-9]*)',value) and int(value)<2**(64 if key=='at_us' else 32),'Parent vector integer')
-      base.require(int(event['reason'])<20 and int(event['depth'])<=2 and int(event['from_depth'])<=2,'Parent vector reason/depth')
+      base.require(int(event['reason'])<len(reasons) and int(event['depth'])<=max_depth and int(event['from_depth'])<=max_depth,'Parent vector reason/depth')
       seq=int(event['sequence'])
       if index<count:
        base.require(previous<seq<=int(mesh['parent_seq']),'Parent vector ordering');previous=seq;events.append(event)
