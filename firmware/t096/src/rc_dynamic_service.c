@@ -399,9 +399,7 @@ static bool set_local_slot(uint8_t slot) {
   parent_slot_delta_ns = rc7_phase_steps(routes.node[parent_index].slot, slot) * (int64_t)RC7_PHASE_NS;
   return true;
 }
-/* Precision/READY authority is independent of transport/discovery presence.
- * Do not require downstream publication/demand: an otherwise synchronized
- * idle relay still has a usable clock. */
+/* Idle relays do not need child demand to establish clock authority. */
 static bool precision_synced_at(uint64_t tick) {
   struct rc5_stamp st;
   return rc_stream_settled(&stream_sample) && !parent_count0_at &&
@@ -867,12 +865,14 @@ static struct candidate *__attribute__((noinline)) candidate_choose(uint64_t now
   const int score_floor = marginal ? parent_mobile_score_floor(now) : INT32_MIN;
   for (unsigned i = 0; i < 8; i++) {
     struct candidate *c = &candidates[i];
-    /* Locators are advisory. Retain the bounded full search plus margin; the subsequent live capability/admission still owns
-     * all original source, proof, map and transaction validity gates. */
+    /* A fading GM still delivers corrections. Do not drain it for a relay
+     * that stopped advertising during collection. Cold search retains its full window. */
     if (!c->id || now < c->seen ||
         now - c->seen >= (diagnostic ? 200000 : RC_SEARCH_LOCATOR_US) ||
         (c->cooling&&(int32_t)((uint32_t)(now/1000)-c->cooldown)<0) || !c->fresh ||
         (!diagnostic && rc_stream_blocked(&stream_history, c->id, c->relay, now)) ||
+        (c->relay && parent_known && !parent_relay && !diagnostic &&
+         parent_recently_usable(now) && now-c->seen >= UINT64_C(1000000)) ||
         (mobile && (!c->relay || (marginal && parent_relay && parent_usable_at && !c->publishing))) ||
         ((exclude_direct || parent_min_hop) && !c->relay) ||
         (forced_parent && c->id != forced_parent) ||
@@ -1021,6 +1021,14 @@ static void sync_events(void) {
     } else if (creating && sync == e.sync && parent_known &&
                !bt_addr_le_cmp(&e.address, &parent)) {
       parent_synced = true;
+#ifdef R2_RC_PROFILE
+      /* Sync creation uses the acquisition scan. Restart at the lower
+       * management duty cycle once the controller owns the periodic RX. */
+      if (scanning && !slot_state.scanning) {
+        check(!bt_le_scan_stop(), "scan stop");
+        scanning = false;
+      }
+#endif
       if(parent_relay)parent_wait(3); /* First relay PA only; no renewal rearm. */
       r2_timing_event(R2_TIMING_SYNC_READY,0,routes.node[parent_index].id,sync_sid,
                      sync_started?(uint32_t)((mono_us()-sync_started)/1000):0,0);
@@ -1440,7 +1448,11 @@ static bool prepare_start(void) {
     start_prepared = pa && publish();
   return start_prepared;
 }
+#include "rc_relay_channels.inc"
 static void create(void) {
+#ifdef R2_RC_PROFILE
+  rc_relay_channels();
+#endif
   struct bt_le_adv_param p = {.id = 0,
                               .sid = 12,
                               .options = BT_LE_ADV_OPT_EXT_ADV |
@@ -2326,12 +2338,9 @@ static void owner(void *a, void *b, void *c) {
       }
     }
 #endif
-    /* Sync_Timeout is supervision AFTER establishment, not an acquisition
-     * timeout. Reserve the last500ms of this2s attempt for proven cancellation.
-     * No GATT initiation may compete with this bounded cold PA acquisition. */
+    /* Keep the last 500ms of acquisition for cancellation before GATT. */
     if (!sync_acquisition_poll())
       continue;
-    /* Phase 1: RC owners and diagnostic leaf listen continuously. */
     bool window = true;
     lt_guard(now.tick, window);
     if(!publication_demand_poll(now.tick)||!advertising_withdraw(now.tick))continue;
@@ -2341,7 +2350,6 @@ static void owner(void *a, void *b, void *c) {
     pc_management_scan(window);
 #else
 #ifdef R2_TZ_WIRE
-    /* Keep the existing passive scan for TZ updates and direct-GM roaming. */
     const bool management_listen=parent_known;
 #else
     /* Ordinary relay followers also need to hear a newly reachable GM. */
@@ -2364,9 +2372,7 @@ static void owner(void *a, void *b, void *c) {
         check(false, "scan start");
     }
 #endif
-    /* Invalid time withdraws output, not an established radio synchronization.
-     * Native PA supervision owns RF loss. Reacquire the same authenticated
-     * scope before requesting another JOIN; neither path extends permission. */
+    /* Native supervision owns RF loss. Time withdrawal preserves PA sync. */
     if (node && holdover_expired && lt_acquiring) {
       lt_acquiring = false;
       lt_quiesce(false);
@@ -2532,8 +2538,6 @@ static void owner(void *a, void *b, void *c) {
         start_at_phase(deadline);
       }
     }
-    /* Read-only PPS witness evaluates frozen BLE maps; never estimator input.
-     */
     r2_shadow_poll();
     if (r2_capture_now(&now)) {
       hold_tick(now.tick);
@@ -2547,8 +2551,7 @@ static void owner(void *a, void *b, void *c) {
     lt_guard(now.tick, window);
     lt_poll(now.tick, window);
 #ifdef R2_USB_SOURCE_STREAM
-    /* USB consumes the accepted BLE map independently of relay TX ownership.
-     * The common publisher ignores repeated immutable generations, as in DC. */
+    /* USB consumes the map independently of relay TX ownership. */
     usb_offer_now();
 #endif
     if (transmitter) {
