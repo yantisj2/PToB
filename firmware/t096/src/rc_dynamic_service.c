@@ -1024,7 +1024,7 @@ static void sync_events(void) {
 #ifdef R2_RC_PROFILE
       /* Sync creation uses the acquisition scan. Restart at the lower
        * management duty cycle once the controller owns the periodic RX. */
-      if (scanning && !slot_state.scanning) {
+      if (scanning) {
         check(!bt_le_scan_stop(), "scan stop");
         scanning = false;
       }
@@ -2350,7 +2350,9 @@ static void owner(void *a, void *b, void *c) {
     pc_management_scan(window);
 #else
 #ifdef R2_TZ_WIRE
-    const bool management_listen=parent_known;
+    /* Time-zone updates require a passive watch even on a direct GM.
+     * Acquisition without a parent already requires the same scanner. */
+    const bool management_listen=true;
 #else
     /* Ordinary relay followers also need to hear a newly reachable GM. */
     const bool management_listen=parent_known&&parent_relay&&!forced_parent&&!exclude_direct;
@@ -2400,15 +2402,9 @@ static void owner(void *a, void *b, void *c) {
           slot_scan_failed = false;
         }
       }
-      if (slot_state.scanning && !scanning && !creating && !lt_paused) {
-        struct bt_le_scan_param q = {
-            .type = BT_LE_SCAN_TYPE_PASSIVE, .interval = 32, .window = 32};
-        int rc = bt_le_scan_start(&q, NULL);
-        if (!rc)
-          scanning = true;
-        else
-          slot_scan_failed = true;
-      }
+      /* The shared scan owner starts a finite window on the next poll.
+       * Do not request continuous scanning while the slot survey starts.
+       * rc_slots_listen counts only intervals actually owned. */
       uint32_t slot_random = 0;
       if (slot_state.scanning) {
         slot_random = (uint32_t)lt_random();

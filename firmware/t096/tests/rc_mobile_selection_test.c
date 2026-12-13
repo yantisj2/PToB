@@ -166,6 +166,27 @@ static void check_relay_return_after_cooldown(void) {
 
 /* A sub-second fade can arrive while an earlier fade is still inside the
  * eight-second window. An isolated expired sample must not discard the GM. */
+static void check_relay_withdrawn_during_search(void) {
+  bind(false);
+  sample(10, false);
+  fake_now += RC_SEARCH_MARGINAL_US;
+  upstream_bad_since = fake_now - RC_SEARCH_MARGINAL_US;
+  stream_sample.unstable = true;
+  parent_usable_at = fake_now;
+  candidate_since = fake_now;
+  seen(11, false, false, -95, fake_now);
+  seen(22, true, true, -20, fake_now);
+  collect(fake_now);
+  fake_now += RC_SEARCH_COLLECT_US;
+  CHECK(parent_mobile_handoff(fake_now, true));
+  CHECK(!choose(fake_now));
+  candidate_since = fake_now;
+  collect(fake_now);
+  fake_now += RC_SEARCH_COLLECT_US;
+  seen(22, true, true, -20, fake_now);
+  CHECK(choose(fake_now) == 22);
+}
+
 static void check_direct_fades(void) {
   bind(false);
   sample(10,false);
@@ -206,6 +227,7 @@ static void check_stranded_relay(void) {
 
 int main(void) {
   check_direct_fades();
+  check_relay_withdrawn_during_search();
   check_stranded_relay();
   const uint32_t grace_us[] = {12000000, 35000000, RC_SEARCH_RELAY_SYNC_US, RC_SEARCH_RELAY_SYNC_US};
   for (unsigned stage = 0; stage < sizeof grace_us / sizeof grace_us[0]; ++stage) {
