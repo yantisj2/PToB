@@ -1,6 +1,7 @@
 /* Copyright(c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT
  * Actual matcher/control/recovery functions; simulated owner time, no radio. */
 #include <assert.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>

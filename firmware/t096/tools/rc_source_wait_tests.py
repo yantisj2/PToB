@@ -21,7 +21,7 @@ parts.extend(function(transport,n)for n in('lt_source_wait','lt_refuse_parent','
 s=texts[service];t=texts[transport]
 assert 'if (parent_receive_packet(&packet,physical.tick,r.event,r.channel,'in s
 assert 'parent_scope_observed(&c,digest,tick);'in s
-assert t.index('if (lt_conn) {',t.index('static void lt_poll('))<t.index('if(lt_source_wait(tick,need))')<t.index('if(!rc_admission_start_allowed(lt_start_history,tick)&&!fast)return;')
+assert t.index('if (lt_conn) {',t.index('static void lt_poll('))<t.index('if(lt_source_wait(tick,need))')<t.index('bool start_limited =')
 assert 'bool fast=parent_failover_start();'in t and 'if(parent_failover_waiting())return;'in t
 assert 'lt_deadline = tick + RC_ADMISSION_EXCHANGE_TICKS;'in t and 'lt_start_history[0]=lt_start_history[1];lt_start_history[1]=tick;'in t
 tiny=a.deps.resolve()/'modules/crypto/tinycrypt/lib'

@@ -4,6 +4,7 @@
 #include "rc_startup_selection_test.c"
 #undef main
 #include "role_announcement.h"
+#include "rc_scan_ingress.h"
 static struct r2_group_config group={.id=5,.epoch=1,.psk={1}};
 static struct {bool authenticated;struct {uint64_t root_boot;uint32_t source_epoch;} source;} gm_context;
 #define RC_DYNAMIC_CAPABILITY_BYTES 144u
