@@ -161,6 +161,14 @@ association can leave the exact accepted set ambiguous even with matching
 window metadata. No local PPS or an unavailable independent reference means no
 precision result. A serving GM cannot compare its own clock against itself.
 
+The RC clock estimates frequency from up to 16 completed pairs. It fits local
+and remote time against the same centered sample index, then takes the ratio
+of the slopes. A gap between packets contributes its measured elapsed time.
+The fit needs four pairs spanning at least 500 ms. Both endpoint and fitted
+rates must be within 300 ppm. The RMS remains the unsmoothed, demeaned
+relative residual across the window. It does not measure absolute accuracy
+or grant permission to relay time.
+
 The read-only `precision` reply includes cumulative `rx_capture` counts in this
 order: armed, completed, aborted, no-DONE, no-ADDRESS, bad-CRC, malformed and
 overflow. `rx_last` reports the last arm, completion and abort tuples, packed as

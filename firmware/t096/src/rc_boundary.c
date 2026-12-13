@@ -177,17 +177,41 @@ uint32_t rc5_upstream_lease(uint64_t remaining){
 bool rc5_demand_live(const struct rc5_demand *d,uint64_t now){return d&&d->deadline&&now<d->deadline;}
 bool rc5_rate_add(struct rc5_rate_fit *f,const struct rc5_reference *r){
  if(!f||!r||!r->valid)return false;
- unsigned last=(f->head+15)%16;if(f->count&&r->rx<=f->rx[last])return false;
- f->rx[f->head]=r->rx;f->ns[f->head]=r->parent_tx_ns;f->head=(f->head+1)%16;if(f->count<16)++f->count;
+ unsigned last=(f->head+15)%16;
+ if(f->count && (r->rx<=f->rx[last] || r->parent_tx_ns<=f->ns[last]))return false;
+ f->valid=false;
+ f->rx[f->head]=r->rx;
+ f->ns[f->head]=r->parent_tx_ns;
+ f->head=(f->head+1)%16;
+ if(f->count<16)++f->count;
  unsigned first=(f->head+16-f->count)%16;
- if(f->count<4||r->rx<=f->rx[first]||r->parent_tx_ns<=f->ns[first])return false;
- uint64_t d=r->parent_tx_ns-f->ns[first];if(d<500000000)return false;
- uint64_t l=(r->rx-f->rx[first])*125/2;
- int64_t error=(int64_t)l-(int64_t)d;
- if(error>100000000||error<-100000000)return false;
- int64_t ppb=error*1000000000/(int64_t)d;
- if(ppb<-300000||ppb>300000)return false;
- f->ppb=(int32_t)ppb;f->valid=true;return true;
+ if(f->count<4)return false;
+ uint64_t duration=r->parent_tx_ns-f->ns[first],delta=r->rx-f->rx[first];
+ if(duration<500000000 || duration>UINT64_C(300000000000) || delta>UINT32_MAX)return false;
+ /* Keep the endpoint sanity test independent of the fitted rate. */
+ int64_t offset=(int64_t)(delta*125/2)-(int64_t)duration;
+ if(offset*10000 > (int64_t)duration*3 || offset*10000 < -(int64_t)duration*3)return false;
+
+ /* Fit both clocks against centered sample index. Symmetric pairs cancel
+  * the intercept. The ratio uses actual intervals, even after dropped PA
+  * events. With uniform spacing this is the least-squares rate. */
+ uint64_t ticks=0,span=0;
+ for(unsigned i=0;i<f->count/2;i++){
+  unsigned lo=(first+i)%16,hi=(f->head+15-i)%16;
+  unsigned weight=f->count-1-2*i;
+  uint64_t dt=f->rx[hi]-f->rx[lo],dn=f->ns[hi]-f->ns[lo];
+  /* At most 64 total weight. Bound both products before converting to
+   * half nanoseconds, including pathological or stale clock histories. */
+  ticks+=dt*weight;
+  span+=dn*weight;
+ }
+ int64_t error=(int64_t)(ticks*125)-(int64_t)(span*2);
+ if(error>INT64_C(18000000000)||error< -INT64_C(18000000000))return false;
+ int64_t ppb=error*500000000/(int64_t)span;
+ if(ppb< -300000||ppb>300000)return false;
+ f->ppb=(int32_t)ppb;
+ f->valid=true;
+ return true;
 }
 
 bool rc5_rate_rms(const struct rc5_rate_fit *f,uint32_t *ns){
