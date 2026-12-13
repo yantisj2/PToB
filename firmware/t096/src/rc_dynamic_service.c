@@ -850,14 +850,10 @@ static struct candidate *__attribute__((noinline)) candidate_choose(uint64_t now
       (diagnostic ? now-candidate_since<40000
                   : !rc_search_ready(&parent_search,candidate_since,now)))
     return NULL;
-  /* Protect every chosen parent through admission and clock acquisition.
-   * Its locator cooldown must not hand the next poll back to the failed GM. */
+  /* Protect the selected parent during admission and acquisition. */
   if (parent_known && !relay_fallback && !diagnostic && !mobile)
     return NULL;
-  /* First-source collection tries a fresh GM before an eligible idle relay,
-   * including when the older cold-loss fallback timer has already elapsed. */
-  /* A refused relay path clears parent_known before the next delivery poll.
-   * That is still recovery, not a new GM-only startup. */
+  /* A refused path clears parent_known but preserves recovery ranking. */
   bool recovery = startup_attempted && !parent_known;
   bool seek = diagnostic || relay_fallback || startup || recovery || mobile;
   /* Normal HOT/follower participants also emit G1. Their authenticated
