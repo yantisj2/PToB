@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Jonathan Yantis.
  */
 #include "rc_boundary.h"
-#include "rc_stream_quality.h"
+#include "rc_age_shadow.h"
 #include <assert.h>
 #include <stdio.h>
 static void run(unsigned hz, unsigned skip) {
@@ -47,7 +47,38 @@ static void delivery(bool relay, unsigned hz, unsigned delivered) {
  /* The independent usable-time gate does not count radio packets. */
  assert(rc_stream_settled(&sample));
 }
+static void shadow(void) {
+ struct rc_age_shadow trial={0};
+ struct rc_stream_sample live={0};
+ struct rc_stream_history history={0};
+ struct r2_link_quality q={0};
+ r2_link_quality_bind(&q,1,2,3);
+ for(unsigned i=0;i<=16*9;i++){
+  struct r2_link_quality copy=q;
+  rc_stream_observe(NULL,&trial.window,&copy,1,true,true,true,62500*i);
+  assert(!history.clock_seen || history.at<62500*i);
+  rc_stream_observe(&history,&live,&q,1,true,i%4!=0,true,62500*i);
+ }
+ assert(!rc_stream_settled(&live) && rc_stream_settled(&trial.window));
+ rc_age_sample(&trial,&live,1,true,249999);
+ assert(trial.stats.flags==6);
+ live=trial.window;
+ rc_age_sample(&trial,&live,10,true,249999);
+ assert(trial.stats.flags==7);
+ rc_age_sample(&trial,&live,20,true,250000);
+ assert(trial.stats.flags==6);
+ rc_age_sample(&trial,&live,30,true,274999);
+ assert(trial.stats.flags==6);
+ rc_age_sample(&trial,&live,40,true,275000);
+ assert(trial.stats.flags==4 && trial.stats.live_drops==1 && trial.stats.shadow_drops==1);
+ assert(trial.stats.live_us==10 && trial.stats.shadow_us==39 && trial.stats.extra_us==29);
+ rc_age_sample(&trial,&live,50,false,100000);
+ assert(!trial.stats.flags);
+ rc_age_sample(&trial,&live,300000,true,100000);
+ assert(trial.stats.skipped==1 && trial.stats.observed_us==49);
+}
 int main(void){
+ shadow();
  delivery(false,16,16);
  delivery(false,16,8);
  assert(RC5_LOCK_US==250000);

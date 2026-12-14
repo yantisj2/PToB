@@ -285,6 +285,10 @@ void r2_radio_capture_complete(void *owner, bool done, bool crc) {
   inc(&completed);
   if(!active.tx){inc(&rx_stats.completed);inc(&channels[active.channel].completed);rx_stats.last_complete=rx_tuple(0);}
 }
+bool r2_radio_capture_pending(void) {
+  uint32_t t = __atomic_load_n(&tail, __ATOMIC_RELAXED);
+  return t != __atomic_load_n(&head, __ATOMIC_ACQUIRE);
+}
 bool r2_radio_capture_pop(struct r2_radio_record *out) {
   uint32_t t = __atomic_load_n(&tail, __ATOMIC_RELAXED),
            h = __atomic_load_n(&head, __ATOMIC_ACQUIRE);

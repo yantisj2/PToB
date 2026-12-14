@@ -287,6 +287,16 @@ static bool make_publication_path(void) {
   return rc7_path_valid(&publication_path);
 }
 static struct rc_stream_sample stream_sample;
+#ifdef R2_RC_AGE_SHADOW
+#include "rc_age_shadow.h"
+static struct rc_age_shadow age_trial;
+static struct rc_age_stats age_view;
+void r2_dynamic_age_snapshot(uint8_t out[64]) {
+  k_mutex_lock(&state_lock, K_FOREVER);
+  memcpy(out, &age_view, sizeof age_view);
+  k_mutex_unlock(&state_lock);
+}
+#endif
 static void reset_local_fit(uint64_t hold_ticks) {
   stream_sample = (struct rc_stream_sample){0};
   fit = (struct rc5_rate_fit){0};
@@ -584,10 +594,19 @@ static void candidate_seen(const bt_addr_le_t *address, uint64_t id, bool relay,
     candidate_since = now;
 }
 static void delivery_tick(uint64_t now, uint64_t tick) {
-  struct rc5_stamp stamp;
-  upstream_usable = parent_known && parent_synced && fit.valid &&
-      rc5_clock_capture(&local_clock, &timing, tick, &stamp) &&
-      stamp.state == RC5_LOCKED && stamp.pll_tracking && stamp.ns < current_origin.expires;
+  struct rc5_stamp stamp = {0};
+  const bool captured = parent_known && parent_synced && fit.valid &&
+      rc5_clock_capture(&local_clock, &timing, tick, &stamp);
+  const bool tracking = captured && stamp.pll_tracking && stamp.ns < current_origin.expires;
+  upstream_usable = tracking && stamp.state == RC5_LOCKED;
+#ifdef R2_RC_AGE_SHADOW
+  if (!stream_sample.known)
+    age_trial.window = (struct rc_stream_sample){0};
+  struct r2_link_quality copy = delivery;
+  rc_stream_observe(NULL, &age_trial.window, &copy,
+      parent_known ? routes.node[parent_index].id : 0, parent_relay,
+      tracking && stamp.age_us < RC_SHADOW_LIMIT_US, parent_synced, now);
+#endif
 #ifdef R2_PC_PROFILE
   /* This worker alone reads upstream_usable. Parent-health accounting uses
    * fresh authenticated ingress while PC deliberately suppresses training.
@@ -599,6 +618,13 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
   rc_stream_observe(&stream_history, &stream_sample, &delivery,
       parent_known ? routes.node[parent_index].id : 0, parent_relay,
       upstream_usable, parent_synced, now);
+#ifdef R2_RC_AGE_SHADOW
+  rc_age_sample(&age_trial, &stream_sample, now,
+      tracking && !parent_count0_at && !holdover_expired && timing.bound &&
+      tick < timing.context_until && discipline_at && tick >= discipline_at &&
+      tick - discipline_at < local_clock.hold_ticks,
+      captured ? stamp.age_us : UINT32_MAX);
+#endif
   bool acquiring = parent_acquiring(now);
   if (upstream_usable)
     parent_usable_at = now;
@@ -2070,6 +2096,9 @@ static void snapshot_publish(struct r2_capture now) {
         advertising_flags,RC_DISCOVERY_ADV_INTERVAL,gate_evidence(&stamp,valid));
   }
   k_mutex_lock(&state_lock, K_FOREVER);
+#ifdef R2_RC_AGE_SHADOW
+  age_view = age_trial.stats;
+#endif
   memcpy(status.lamps, lamps, sizeof lamps);
   const uint32_t control[13] = {lt_requests,
                                 lt_responses,
@@ -2553,7 +2582,10 @@ static void owner(void *a, void *b, void *c) {
       struct r2_uc_clock offered=clock_offer(now.tick);
       check(!r2_uc_poll(&offered,offered.valid),"UCS1 advertising gate");
     }
-    k_sleep(K_USEC(1000));
+    /* A capture that arrived during control work is already queued.
+     * Drain it at loop entry without imposing another polling period. */
+    if (!r2_radio_capture_pending())
+      k_sleep(K_USEC(1000));
   }
   r2_service_stop();
   r2_shadow_normal_withdraw();
@@ -2718,6 +2750,9 @@ int r2_service_configure(const struct r2_identity *id,
   memset(current_proof, 0, 16);
   sent_count = publication = rx = tx = restarts = wire_rejected = stale_tx =
       capture_epoch = 0;
+#ifdef R2_RC_AGE_SHADOW
+  age_trial = (struct rc_age_shadow){0};
+#endif
   train = 1;
   running = scanning = creating = parent_synced = parent_known =
       phase_admitted = start_prepared = awaiting_first_tx = slot_selected =

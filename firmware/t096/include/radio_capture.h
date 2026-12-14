@@ -52,6 +52,7 @@ int r2_radio_capture_disable(void);
 /* Serialized owner transition only. Refuses while the RADIO capture is armed;
  * an old queued owner pointer cannot cross the new public lifecycle. */
 int r2_radio_capture_flush(void);
+bool r2_radio_capture_pending(void);
 bool r2_radio_capture_pop(struct r2_radio_record *out);
 void r2_radio_capture_stats(struct r2_radio_capture_stats *out);
 #define R2_RADIO_RX_CHANNEL_PAGE_BASE 0x300u

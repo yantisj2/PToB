@@ -216,7 +216,7 @@ static inline void rc_stream_observe(struct rc_stream_history *h,
                                      struct r2_link_quality *q, uint64_t id,
                                      bool relay, bool usable, bool receiving,
                                      uint64_t now) {
-  rc_stream_advance(h, now);
+  if (h) rc_stream_advance(h, now);
   uint64_t elapsed = q->clock_seen && now >= q->at ? now - q->at : 0;
   bool eligible = q->clock_seen && q->listening && receiving && now >= q->at &&
                   elapsed <= 250000;
@@ -236,15 +236,18 @@ static inline void rc_stream_observe(struct rc_stream_history *h,
   int delivery = r2_link_quality_sample(q, receiving, now, interval_us);
   if (eligible && delivery >= 0) {
     if (id && listened) {
-      struct rc_stream_row *r = rc_stream_obtain(h, id, relay, now);
-      r->observed = (uint32_t)(now / 1000000);
-      rc_stream_ewma(&r->delivery, &r->delivery_samples, (unsigned)delivery);
+      /* A shadow window uses a copy of q and has no advisory history. */
+      struct rc_stream_row *r = h ? rc_stream_obtain(h, id, relay, now) : NULL;
+      if (r) {
+        r->observed = (uint32_t)(now / 1000000);
+        rc_stream_ewma(&r->delivery, &r->delivery_samples, (unsigned)delivery);
+      }
       if (s->owned == listened) {
         unsigned good = (unsigned)(s->usable * 1000 / listened);
         rc_stream_window(s, good);
-        rc_stream_ewma(&r->usable, &r->usable_samples, good);
+        if (r) rc_stream_ewma(&r->usable, &r->usable_samples, good);
         /* Audible but unusable packets cannot erase a failed-stream penalty. */
-        if (good >= 900 && r->usable >= 900 &&
+        if (r && good >= 900 && r->usable >= 900 &&
             rc_stream_settled(s)) {
           r->failures = 0;
           r->retry_at = 0;

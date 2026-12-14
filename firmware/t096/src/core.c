@@ -176,6 +176,9 @@ int r2_parse(const char *line, struct r2_request *out)
   if (out->op == R2_DIAG) {
    uint64_t chunk=0;if(count!=7||!hex(parts[6],4,&chunk))return -EINVAL;
    bool valid=chunk<264;
+#ifdef R2_RC_AGE_SHADOW
+   valid=valid||chunk==0x30c;
+#endif
 #ifdef R2_FAULT_DURABLE
    valid=valid||(chunk>=512&&chunk<640); /* additive128x64B read-only journal */
 #endif
