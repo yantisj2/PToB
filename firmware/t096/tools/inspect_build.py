@@ -78,7 +78,7 @@ def fault_only_retention(gm7,version,symbols):
                 usb_observation_is_reset_cause=False,
                 observation_runtime_flash_writer=False)
 
-def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False,ht1=False,minimap=False,proximity_bytes=0,saver_power=False,zephyr45=False):
+def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False,ht1=False,minimap=False,proximity_bytes=0,saver_power=False,zephyr45=False,always_visible=False):
     """All new writable UI objects, independently of the old LoRa composite."""
     if not enabled:
         names={'ui_partial_state','ui_raster','ui_region_budget_mode','ui_rf_optional_cache','ui_shadow_observer','ui_query_scratch','ui_worker_phase','ui_critical_dirty','ui_read_owner','ui_control_revision','ui_policy_revision','ui_urgent_revision'}
@@ -96,7 +96,10 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
     if 'unsigned r2_ui_take_ble_hop(void)' in service_source:
         scalar_names.add('ble_hop')
     if saver_power or ht1 and 'static atomic_t panel_dark;' in service_source:
-        scalar_names.update(('panel_dark','saver_loss_since'))
+        scalar_names.add('saver_loss_since')
+        # T096 keeps outage detection but has no idle panel power state.
+        if ht1 or not always_visible:
+            scalar_names.add('panel_dark')
     expected={('ui_service.c',n):4 for n in scalar_names}
     expected.update({('ui_service.c','ui_partial_state'):None,
                      ('ui_service.c','ui_shadow_observer'):64,
@@ -401,6 +404,7 @@ def inspect(out,allow_development=False):
     ui_partial=ui_partial_accounting(out,ui_partial_enabled,ui_partial_objects,passive,compact_shadow,
                                      tuple(map(int,r['version'].split('.')))>=(0,15,370),ht1=ht1,minimap=bool(minimap),proximity_bytes=proximity_bytes,
                                      saver_power='-DR2_TIMING_DIAGNOSTICS=1' in commands,
+                                     always_visible=not ht1 and tuple(map(int,r['version'].split('.')))>=(0,15,469),
                                      zephyr45=tuple(map(int,r['version'].split('.')))>=(0,15,447))
     # TZ1 wire/cache allocation is208B versus the inspected .201 GM/RC image.
     # Source205 adds a bounded64B for leased TZ snapshots used by the UI.
