@@ -527,7 +527,7 @@ requirements. This mode measures TX mechanics, not client timing or UTC accuracy
 
 The optional `--rc-diversity` switch on the T096 and HT1 RC builders
 requires a matching test cohort. The GM remains on SID 12 at 16 Hz.
-Relays and their receivers use SID 14 at 32 Hz, with four 7.8125 ms phases
+Relays and their receivers use SID 15 at 32 Hz, with four 7.8125 ms phases
 per 31.25 ms frame. This adds independent physical transmissions between
 ordinary correction opportunities, with higher radio and processing load.
 Each relay transmission needs its own captured TX and authenticated follow-up.
@@ -541,20 +541,3 @@ election, the 500 ms minimum fit span, inherited age limit, rolling quality
 requirement and grant deadlines are unchanged. At 32 Hz the four-entry RX
 diagnostic ring covers 125 ms. Record missing observations and keep the
 per-channel counter deltas for totals.
-
-The isolated SID 14 cohort uses RD1 timing packets. Replace both ends
-together. Earlier SID 15 receivers cannot decode them. The GM continues
-to send GR3. Each 190-byte RD1 packet includes the variable 40 bytes of
-the original source envelope and its complete 16-byte proof. Root ID,
-boot, source epoch and sender fields come from the authenticated path.
-The packet MAC covers the path MAC and the first 174 bytes under domain
-`RC7DIV01`. A path change still requires fresh admission.
-
-The last four eligible physical transmissions are listed newest first.
-Each 25-byte entry carries publication, event, inherited age in microseconds
-and channel packed as `age << 6 | channel` in three little-endian bytes,
-generation, TX nanoseconds and bound. Age must be below 250000 at TX.
-The receiver charges elapsed time from the matched original and checks
-its own expiry. A late match can still be too old to qualify. Diagnostic
-030b shows only the two newest references. Use accepted original and
-follow-up pairs to measure recovery across longer gaps.

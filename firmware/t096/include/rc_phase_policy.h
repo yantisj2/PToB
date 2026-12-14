@@ -9,7 +9,7 @@
  * half-width phases, including an empty root phase between GM events.
  * Retry backoff and the RF drift step limit retain their wall-clock units. */
 #ifdef R2_RC_DIVERSITY
-#define RC_RELAY_SID 14
+#define RC_RELAY_SID 15
 #define RC_RELAY_PA_UNITS 25
 #else
 #define RC_RELAY_SID 12

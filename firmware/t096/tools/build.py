@@ -83,7 +83,7 @@ def main():
     parser.add_argument('--ble-tx-dbm', type=int, choices=(0, 4, 8),
                         help='Optional controller TX setting in dBm for BLE link tests')
     parser.add_argument('--rc-diversity', action='store_true',
-                        help='Isolated RC cohort with 32 Hz relay trains on SID 14')
+                        help='Isolated RC cohort with 32 Hz relay trains on SID 15')
     parser.add_argument('--ble-channel-map', type=channel_map, help='Optional five-byte BLE host classification in HCI order')
     parser.add_argument('--ht1-saver-trial', action='store_true', help='Use shortened HT1 screensaver timers')
     parser.add_argument('--timing-checkpoint', action='store_true', help='Enable the commissioned T096 diagnostic flash page')

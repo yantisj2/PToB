@@ -106,7 +106,7 @@ static uint32_t fit_parent_epoch, fit_root_epoch;
 static struct rc7_packet published;
 static struct rc5_origin current_origin;
 static uint8_t current_proof[16];
-static struct rc5_correction sent[RC7_REFERENCES];
+static struct rc5_correction sent[2];
 static unsigned sent_count, publication, train = 1, rx, tx, restarts,
                                          wire_rejected, stale_tx;
 static uint32_t reservation_max, prepare_max, window_max;
@@ -1824,10 +1824,11 @@ static void captures(struct r2_capture now) {
       if (!usable)
         sent_count = 0;
       else {
-        if (sent_count < RC7_REFERENCES)
-          ++sent_count;
-        memmove(sent + 1, sent, (sent_count - 1) * sizeof *sent);
+        if (sent_count)
+          sent[1] = sent[0];
         sent[0] = c;
+        if (sent_count < 2)
+          ++sent_count;
       }
       if (running && publish() && sent_count == 1)
         slot_hint_update();
