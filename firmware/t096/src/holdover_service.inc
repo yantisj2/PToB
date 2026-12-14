@@ -1,3 +1,4 @@
+#include "console_formats.h"
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
  * Included once by the RC owner. Fitting and witnesses are single-owner work;
  * main reads only the bounded published snapshot under the existing mutex.
@@ -221,14 +222,14 @@ int r2_dynamic_service_holdover_json(char *out,size_t size,bool data_only){
  k_mutex_lock(&state_lock,K_FOREVER);
  struct r2_capture now={0};bool captured=r2_capture_now(&now);
  if(data_only){
-  int n=snprintf(out,size,"{\"schema\":2,\"now_tick\":%llu,\"epoch\":%u,\"resets\":%u,\"raw_pair\":[%llu,%llu,%llu,%u],\"pair\":[%llu,%llu,%llu],\"channel\":%u,\"fit_at\":%llu}",
+  int n=r2_console_snprintf(out,size,hold_pair,"{\"schema\":2,\"now_tick\":%llu,\"epoch\":%u,\"resets\":%u,\"raw_pair\":[%llu,%llu,%llu,%u],\"pair\":[%llu,%llu,%llu],\"channel\":%u,\"fit_at\":%llu}",
    (unsigned long long)now.tick,hold_view.epoch,hold_view.resets,
    (unsigned long long)hold_view.raw_pair[0],(unsigned long long)hold_view.raw_pair[1],(unsigned long long)hold_view.raw_pair[2],hold_view.raw_sequence,
    (unsigned long long)hold_view.pair_tick,(unsigned long long)hold_view.pair_ns,(unsigned long long)hold_view.available,hold_view.channel,(unsigned long long)hold_view.fit_at);
   k_mutex_unlock(&state_lock);return n<0||(size_t)n>=size?-ENOSPC:n;
  }
  bool available=captured&&hold_view.valid&&now.epoch==hold_view.epoch&&now.tick>=hold_view.map.effective&&now.tick-hold_view.map.effective<=R2_HOLD_MAX_TICKS;
- int n=snprintf(out,size,"{\"schema\":2,\"policy\":\"BLE_RATE_ONLY_T096_V3\",\"now_tick\":%llu,\"available\":%s,\"selected\":%s,\"resets\":%u,\"epoch\":%u,\"pair\":[%llu,%llu,%llu],\"raw_pair\":[%llu,%llu,%llu,%u],\"channel\":%u,\"fit_at\":%llu,\"test_last\":%llu,\"rates\":[%d,%d,%d,%u,%d,%u],\"map\":[%llu,%llu,%d,%d,%u],\"trials\":[",
+ int n=r2_console_snprintf(out,size,hold_status,"{\"schema\":2,\"policy\":\"BLE_RATE_ONLY_T096_V3\",\"now_tick\":%llu,\"available\":%s,\"selected\":%s,\"resets\":%u,\"epoch\":%u,\"pair\":[%llu,%llu,%llu],\"raw_pair\":[%llu,%llu,%llu,%u],\"channel\":%u,\"fit_at\":%llu,\"test_last\":%llu,\"rates\":[%d,%d,%d,%u,%d,%u],\"map\":[%llu,%llu,%d,%d,%u],\"trials\":[",
   (unsigned long long)now.tick,available?"true":"false",hold_view.selected?"true":"false",hold_view.resets,hold_view.epoch,
   (unsigned long long)hold_view.pair_tick,(unsigned long long)hold_view.pair_ns,(unsigned long long)hold_view.available,
   (unsigned long long)hold_view.raw_pair[0],(unsigned long long)hold_view.raw_pair[1],(unsigned long long)hold_view.raw_pair[2],hold_view.raw_sequence,
@@ -241,7 +242,7 @@ int r2_dynamic_service_holdover_json(char *out,size_t size,bool data_only){
  }
  if(n>0&&(size_t)n<size){
   const uint32_t *v=hold_view.test;
-  int k=snprintf(out+n,size-(size_t)n,"],\"trial_models\":[[%llu,%llu,%d,%d,%d],[%llu,%llu,%d,%d,%d]],\"test\":[%u,%u,%u,%u,%u,%d,%d],\"bound_known\":false,\"temperature_steering\":false}",
+  int k=r2_console_snprintf(out+n,size-(size_t)n,hold_models,"],\"trial_models\":[[%llu,%llu,%d,%d,%d],[%llu,%llu,%d,%d,%d]],\"test\":[%u,%u,%u,%u,%u,%d,%d],\"bound_known\":false,\"temperature_steering\":false}",
    (unsigned long long)hold_view.trial_start[0],(unsigned long long)hold_view.trial_anchor[0],hold_view.trial_model[0][0],hold_view.trial_model[0][1],hold_view.trial_model[0][2],
    (unsigned long long)hold_view.trial_start[1],(unsigned long long)hold_view.trial_anchor[1],hold_view.trial_model[1][0],hold_view.trial_model[1][1],hold_view.trial_model[1][2],
    v[0],v[1],v[2],v[3],v[4],(int32_t)v[5],(int32_t)v[6]);

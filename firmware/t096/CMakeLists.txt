@@ -48,6 +48,8 @@ if(NOT R2_DC_PROFILE AND NOT R2_PC_PROFILE AND NOT R2_LEGACY_GM_REGRESSION AND
   "${CMAKE_CURRENT_SOURCE_DIR}/src/main.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/timing_events.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/ui_critical.inc" "${CMAKE_CURRENT_SOURCE_DIR}/src/initiator_diag.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/lora_passive_service.c")
+ list(APPEND console_formats_source "${CMAKE_CURRENT_SOURCE_DIR}/src/holdover_service.inc"
+   "${CMAKE_CURRENT_SOURCE_DIR}/src/watchdog.c")
  set(console_formats_tool "${CMAKE_CURRENT_SOURCE_DIR}/tools/ht1_console_formats.py")
  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${console_formats_source} "${console_formats_tool}")
  execute_process(COMMAND "${Python3_EXECUTABLE}" "${console_formats_tool}" ${console_formats_source}
