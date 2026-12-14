@@ -47,6 +47,7 @@ static uint64_t identity = 1;
 static bool takeover_preparing;
 typedef int nrf_ppi_channel_t;
 #define NRFX_SUCCESS 0
+#define MIN(a,b) ((a)<(b)?(a):(b))
 #define nrfx_ppi_channel_alloc(p) (*(p)=3,0)
 #define nrfx_ppi_channel_assign(c,e,t) ((c)!=3)
 #define nrfx_ppi_channel_free(c) assert((c)==3)

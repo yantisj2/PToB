@@ -1162,6 +1162,8 @@ static bool routed, pending;
 static uint64_t next_sample, completed_dwell;
 static uint32_t submitted_ms, attempts, received, busy_samples;
 static unsigned survey_channel;
+static uint32_t survey_skipped, survey_late, survey_no_rssi;
+static uint8_t distribution[19];
 static uint8_t scan_page[64], chosen[5], map_kind;
 
 void r2_gm7_survey_snapshot(uint8_t out[64]) {
@@ -1175,6 +1177,10 @@ static void survey_report(uint32_t ms) {
   unsigned key = irq_lock();
   memcpy(scan_page, words, sizeof words);
   memcpy(scan_page + sizeof words, chosen, 5);
+  memcpy(scan_page + 32, &survey_skipped, 4);
+  memcpy(scan_page + 36, &survey_late, 4);
+  memcpy(scan_page + 40, &survey_no_rssi, 4);
+  memcpy(scan_page + 44, distribution, sizeof distribution);
   irq_unlock(key);
 }
 
@@ -1247,11 +1253,21 @@ static void survey_poll(uint64_t now) {
       return;
     gm7_survey_begin(&survey, token);
     attempts = received = busy_samples = survey_channel = 0;
+    survey_skipped = survey_late = survey_no_rssi = 0;
+    memset(distribution, 0, sizeof distribution);
     next_sample = now;
   }
   uint32_t ms = (now - token) / 1000;
   if (ms >= 60000) {
     uint8_t map[5];
+    /* Low nibble first. 0..14 in 2% bins, 15 means too few samples. */
+    for (unsigned i = 0; i < 37; ++i) {
+      unsigned n = survey.heard[0][i] + survey.heard[1][i];
+      unsigned count = survey.busy[0][i] + survey.busy[1][i];
+      unsigned bin = survey.heard[0][i] < 12 || survey.heard[1][i] < 12
+                         ? 15 : MIN(14u, 50 * count / n);
+      distribution[i / 2] |= bin << (4 * (i % 2));
+    }
     if (gm7_survey_finish(&survey, token, true, ms, map))
       survey_map(1, map);
     completed_dwell = token;
@@ -1270,6 +1286,12 @@ static void survey_poll(uint64_t now) {
       gm7_survey_observe(&survey, token, submitted_ms, survey_channel, busy);
       ++received;
       busy_samples += busy;
+    } else if (level == -ETIME) {
+      ++survey_late;
+    } else if (level == -EBUSY || level == -ECANCELED) {
+      ++survey_skipped;
+    } else {
+      ++survey_no_rssi;
     }
   }
   if (now < next_sample || ms >= 59980)
@@ -1280,7 +1302,7 @@ static void survey_poll(uint64_t now) {
     if (nrfx_ppi_channel_alloc(&survey_route) != NRFX_SUCCESS)
       return;
     if (nrfx_ppi_channel_assign(survey_route,
-        (uint32_t)(uintptr_t)&NRF_RADIO->EVENTS_READY,
+        r2_gm7_energy_trigger(),
         (uint32_t)(uintptr_t)&NRF_RADIO->TASKS_RSSISTART) != NRFX_SUCCESS) {
       nrfx_ppi_channel_free(survey_route);
       return;
@@ -1291,6 +1313,8 @@ static void survey_poll(uint64_t now) {
   submitted_ms = ms;
   ++attempts;
   pending = r2_gm7_energy_request(survey_channel, survey_route);
+  if (!pending)
+    ++survey_skipped;
   survey_report(ms);
 }
 #endif

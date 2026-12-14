@@ -10,6 +10,7 @@ int r2_gm7_controller_submit(unsigned slot, struct gm7_scheduler *,
 int r2_gm7_controller_drain(unsigned slot, uint64_t now);
 #ifdef R2_GM7_SURVEY
 void r2_gm7_primary_owner(void *lll);
+uint32_t r2_gm7_energy_trigger(void);
 bool r2_gm7_energy_request(unsigned channel, unsigned ppi);
 int r2_gm7_energy_collect(bool cancel);
 void r2_gm7_train_map(const uint8_t map[5]);

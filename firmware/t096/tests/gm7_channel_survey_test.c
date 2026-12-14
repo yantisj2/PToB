@@ -8,6 +8,12 @@ static void observe(struct gm7_survey *s, unsigned ch, unsigned n, unsigned bad)
       gm7_survey_observe(s, 7, 30000 * half + j, ch, j < bad);
 }
 int main(void) {
+  /* nRF52840 RTC at 32768 Hz. 1400 us of HFXO startup precedes the
+   * passive yield. Both immediate and deferred preparations are valid. */
+  assert(gm7_survey_has_lead(54, 4, 54));
+  assert(gm7_survey_has_lead(9, 4, 54));
+  assert(!gm7_survey_has_lead(3, 4, 54));
+  assert(!gm7_survey_has_lead(0xffffff, 4, 54));
   struct gm7_survey s;
   const uint8_t existing[] = {0xc0,15,0xc0,255,31};
   uint8_t map[5];
@@ -40,6 +46,15 @@ int main(void) {
   assert(gm7_survey_finish(&s, 7, true, 60000, map));
   assert(map[4] == 15 && map[0] == 255);
   assert(!gm7_survey_finish(&s, 7, true, 60000, map));
+  gm7_survey_begin(&s, 7);
+  observe(&s, 0, 32, 0);
+  for (unsigned i = 9; i <= 11; ++i)
+    observe(&s, i, 32, 2);
+  for (unsigned i = 28; i <= 30; ++i)
+    observe(&s, i, 32, 2);
+  observe(&s, 34, 32, 2);
+  assert(gm7_survey_finish(&s, 7, true, 60000, map));
+  assert(map[1] == 255 && map[3] == 0x8f && map[4] == 31);
   gm7_survey_begin(&s, 9);
   for (unsigned j = 0; j < 2; ++j)
     for (unsigned ch = 0; ch < 37; ++ch)

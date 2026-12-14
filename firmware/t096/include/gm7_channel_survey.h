@@ -4,7 +4,14 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Offline cold-start policy. Owned by a single worker, no controller calls.
+/* lead is the controller's modulo counter difference. A past deadline
+ * wraps to a large value and must never arm the receive timer. */
+static inline bool gm7_survey_has_lead(uint32_t lead, uint32_t minimum,
+                                       uint32_t maximum) {
+  return lead >= minimum && lead <= maximum;
+}
+
+/* Cold-start policy. Owned by a single worker, no controller calls.
  * A token identifies one uninterrupted cold dwell, never a mesh or a grant.
  * Call cancel on scope change, leader observation, standby or role exit.
  * Missing/aborted observations are never submitted as quiet samples. */
@@ -60,6 +67,20 @@ static inline bool gm7_survey_finish(struct gm7_survey *s, uint64_t token,
     if (s->heard[0][i] >= 12 && s->heard[1][i] >= 12 && minimum < quietest)
       quietest = minimum;
   }
+  /* A persistently busy band can be missed by a per-channel threshold.
+   * Require three consecutive well-sampled channels, each at least 6%
+   * busy in both halves. Do not bridge BLE primary 38 between 10 and 11,
+   * infer missing neighbours or penalize a sparse channel. */
+  uint64_t supported = 0;
+  for (unsigned i = 0; i < 37; ++i)
+    if (score[i] >= 60 && s->heard[0][i] >= 24 && s->heard[1][i] >= 24)
+      supported |= UINT64_C(1) << i;
+  uint64_t starts = supported & (supported >> 1) & (supported >> 2);
+  starts &= ~(UINT64_C(3) << 9);
+  uint64_t band = starts | (starts << 1) | (starts << 2);
+  for (unsigned i = 0; i < 37; ++i)
+    if (score[i] < 125 && !(band & (UINT64_C(1) << i)))
+      score[i] = 0;
   gm7_survey_cancel(s);
   uint8_t candidate[5] = {255,255,255,255,31};
   for (unsigned removed = 0; removed < 16; ++removed) {
@@ -68,7 +89,7 @@ static inline bool gm7_survey_finish(struct gm7_survey *s, uint64_t token,
       if (score[i] > score[worst])
         worst = i;
     /* Uniform congestion offers no evidence to narrow the hopping set. */
-    if (score[worst] < 125 || score[worst] < quietest + 50) {
+    if (!score[worst] || score[worst] < quietest + 50) {
       if (!removed)
         return false;
       break;

@@ -11,6 +11,7 @@
 #include <string.h>
 #ifdef R2_GM7_SURVEY
 #include <hal/nrf_ppi.h>
+#include "gm7_channel_survey.h"
 #endif
 #include "hal/cpu.h"
 #include "hal/ccm.h"
@@ -286,7 +287,7 @@ static struct gm7_native_job energy;
 static void *passive_primary;
 static uint8_t energy_rx[16] __aligned(4);
 static uint32_t energy_ppi, energy_value, cancelling;
-static uint64_t energy_expiry;
+static int energy_status;
 
 void r2_gm7_primary_owner(void *lll) {
   passive_primary = lll;
@@ -298,8 +299,10 @@ static bool energy_cancelled(void) {
 
 static void energy_finish(void *param) {
   nrf_ppi_channel_disable(NRF_PPI, energy_ppi);
-  if (!energy_cancelled() && radio_rssi_is_ready())
+  if (!energy_cancelled() && radio_rssi_is_ready()) {
     energy_value = radio_rssi_get();
+    energy_status = 0;
+  }
   radio_rssi_status_reset();
   lll_isr_status_reset();
   __atomic_store_n(&energy.ready, 1, __ATOMIC_RELEASE);
@@ -321,8 +324,18 @@ static void energy_abort(struct lll_prepare_param *p, void *param) {
 static int energy_radio(struct lll_prepare_param *p) {
   uint32_t epoch;
   uint64_t now = hf_now(&epoch);
-  if (now >= energy_expiry || epoch != energy.result.epoch ||
-      !r2_gm7_controller_scan37() || energy_cancelled()) {
+  /* A continuous primary scan yields at expire + HFXO startup. The
+   * programming budget starts there, not at the original ticker expiry.
+   * Reject late work using the controller's wrapping RTC domain. */
+  uint32_t at = p->ticks_at_expire + lll_event_offset_get(&energy.ull) +
+                HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US);
+  uint32_t lead = ticker_ticks_diff_get(at, ticker_ticks_now_get());
+  if (now == UINT64_MAX || epoch != energy.result.epoch ||
+      !r2_gm7_controller_scan37() || energy_cancelled() ||
+      !gm7_survey_has_lead(lead, HAL_TICKER_US_TO_TICKS_CEIL(92),
+                          lll_event_offset_get(&energy.ull) +
+                          HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US))) {
+    energy_status = -ETIME;
     energy_abort(NULL, p->param);
     return 0;
   }
@@ -333,15 +346,21 @@ static int energy_radio(struct lll_prepare_param *p) {
   radio_aa_set((uint8_t *)&aa);
   radio_crc_configure(PDU_CRC_POLYNOMIAL, PDU_AC_CRC_IV);
   lll_chan_set(energy.channel);
+  energy_status = -ENODATA;
   radio_pkt_rx_set(energy_rx);
   radio_isr_set(energy_finish, p->param);
   radio_switch_complete_and_disable();
   radio_rssi_status_reset();
-  nrf_ppi_channel_enable(NRF_PPI, energy_ppi);
-  uint32_t at = p->ticks_at_expire + lll_event_offset_get(&energy.ull) +
-                HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US);
   uint32_t start = radio_tmr_start(0, at, p->remainder);
-  radio_tmr_hcto_configure(start + radio_rx_ready_delay_get(1, 0) + 32);
+  /* READY triggers START. RSSISTART must follow it, even without an
+   * ADDRESS. This RX-only LLL event never enables END capture, deferred
+   * TX or PA/LNA switching, so its own CC2 is free until cleanup. */
+  BUILD_ASSERT(EVENT_TIMER_ID == 0 && HAL_EVENT_TIMER_TRX_END_CC_OFFSET == 2);
+  uint32_t ready = start + radio_rx_ready_delay_get(1, 0);
+  EVENT_TIMER->EVENTS_COMPARE[2] = 0;
+  EVENT_TIMER->CC[2] = ready + 12;
+  nrf_ppi_channel_enable(NRF_PPI, energy_ppi);
+  radio_tmr_hcto_configure(ready + 36);
   int rc = lll_prepare_done(p->param);
   LL_ASSERT(!rc);
   return 0;
@@ -375,6 +394,10 @@ static void energy_ticker(uint32_t ticks, uint32_t drift, uint32_t remainder,
   LL_ASSERT(!rc);
 }
 
+uint32_t r2_gm7_energy_trigger(void) {
+  return (uint32_t)(uintptr_t)&EVENT_TIMER->EVENTS_COMPARE[2];
+}
+
 bool r2_gm7_energy_request(unsigned channel, unsigned ppi) {
   if (energy.owned || channel >= 37 || ppi >= PPI_CH_NUM ||
       !r2_gm7_controller_idle() || !r2_gm7_controller_scan37())
@@ -400,7 +423,7 @@ bool r2_gm7_energy_request(unsigned channel, unsigned ppi) {
     r2_gm7_thread_unlock();
     return false;
   }
-  energy_expiry = now + 3900;
+  energy_status = -EBUSY;
   energy.start_completion = TICKER_STATUS_BUSY;
   __atomic_store_n(&energy.owned, 1, __ATOMIC_RELEASE);
   uint32_t status = ticker_start(TICKER_INSTANCE_ID_CTLR, TICKER_USER_ID_THREAD,
@@ -423,7 +446,8 @@ int r2_gm7_energy_collect(bool cancel) {
     __atomic_store_n(&cancelling, true, __ATOMIC_RELEASE);
   if (!__atomic_load_n(&energy.ready, __ATOMIC_ACQUIRE) || ull_ref_get(&energy.ull))
     return -EAGAIN;
-  int result = energy_cancelled() ? 0 : (int)energy_value;
+  int result = energy_status ? energy_status :
+               (energy_cancelled() ? -ECANCELED : (int)energy_value);
   __atomic_store_n(&energy.owned, 0, __ATOMIC_RELEASE);
   return result;
 }
