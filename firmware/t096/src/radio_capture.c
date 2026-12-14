@@ -6,7 +6,7 @@
 #include <errno.h>
 #include <hal/nrf_radio.h>
 #include <hal/nrf_timer.h>
-#include <nrfx_ppi.h>
+#include "r2_ppi.h"
 #include <string.h>
 #include <zephyr/irq.h>
 #define R2_LOCK_UNIT 8u

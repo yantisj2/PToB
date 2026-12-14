@@ -291,9 +291,7 @@ def main():
     receipt['controller_fault_diagnostics'] = None if dc or pc else {
         'manifest_sha256':sha(APP/'cmake/controller-fault-diag.json'),
         'patch_sha256':sha(APP/'cmake/controller-fault-diag.patch')}
-    receipt['controller_radio_fixes'] = None if dc or pc else {
-        'manifest_sha256':sha(APP/'cmake/controller-radio-fixes.json'),
-        'generator_sha256':sha(APP/'tools/controller_radio_fixes.py')}
+    receipt['controller_radio_fixes'] = None  # Supplied upstream.
     receipt['scan_aux_context'] = None if dc or pc else {
         'manifest_sha256':sha(APP/'cmake/scan-aux-context.json'),
         'generator_sha256':sha(APP/'tools/scan_aux_context.py'),

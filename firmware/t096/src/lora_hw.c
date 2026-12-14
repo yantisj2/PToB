@@ -9,7 +9,7 @@
 #include "radio_nrf5_resources.h"
 #include <errno.h>
 #include <nrfx_gpiote.h>
-#include <nrfx_ppi.h>
+#include "r2_ppi.h"
 #include <nrfx_timer.h>
 #include <string.h>
 #include <zephyr/drivers/gpio.h>
@@ -48,8 +48,18 @@ BUILD_ASSERT(EVENT_TIMER_ID != 3 && EVENT_TIMER_ID != 4);
 BUILD_ASSERT(IS_ENABLED(CONFIG_SOC_NRF52840));
 BUILD_ASSERT(!IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME));
 BUILD_ASSERT(!DT_NODE_HAS_STATUS(DT_NODELABEL(timer4), okay));
+#ifdef __ZEPHYR__
+static nrfx_timer_t cutoff = NRFX_TIMER_INSTANCE(NRF_TIMER4);
+/* nrfx 4 stores channel ownership in the GPIO driver's instance. */
+static nrfx_gpiote_t *capture_gpiote(void)
+{
+ return gpio_nrf_gpiote_by_port_get(DEVICE_DT_GET(DT_NODELABEL(gpio0)));
+}
+#else
 static const nrfx_timer_t cutoff = NRFX_TIMER_INSTANCE(4);
 static const nrfx_gpiote_t gpiote = NRFX_GPIOTE_INSTANCE(0);
+static const nrfx_gpiote_t *capture_gpiote(void){return &gpiote;}
+#endif
 static const struct device *const spi = DEVICE_DT_GET(DT_NODELABEL(spi1));
 static const struct gpio_dt_spec reset =
     GPIO_DT_SPEC_GET(DT_NODELABEL(lora_reset), gpios);
@@ -170,16 +180,16 @@ static void inhibit(void) {
 #ifdef R2_HT1
   int r = 0;
   if (resource_flags & HAVE_RESET_TASK)
-    nrfx_gpiote_clr_task_trigger(&gpiote, CUTOFF_PIN);
+    nrfx_gpiote_clr_task_trigger(capture_gpiote(), CUTOFF_PIN);
   else
     r = gpio_pin_set_dt(&reset, 1);
 #else
-  if (resources)nrfx_gpiote_clr_task_trigger(&gpiote, CUTOFF_PIN);
+  if (resources)nrfx_gpiote_clr_task_trigger(capture_gpiote(), CUTOFF_PIN);
 #endif
   if(resource_flags&HAVE_CUTOFF_CHANNEL)(void)nrfx_ppi_channel_disable(cutoff_channel);
   if(resource_flags&HAVE_DONE_CHANNEL)(void)nrfx_ppi_channel_disable(done_channel);
   if(resource_flags&HAVE_CUTOFF_TIMER)nrfx_timer_disable(&cutoff);
-  if(resource_flags&HAVE_BUSY_TRIGGER)nrfx_gpiote_trigger_disable(&gpiote,BUSY_PIN);
+  if(resource_flags&HAVE_BUSY_TRIGGER)nrfx_gpiote_trigger_disable(capture_gpiote(),BUSY_PIN);
 #ifdef R2_HT1
   if (r || !reset_asserted()) atomic_cas(&fault, 0, r ? r : -EIO);
 #else
@@ -547,7 +557,7 @@ static int enable_fem(bool transmit, uint32_t budget, uint64_t latest_finish,
     }
 #ifndef R2_HT1
     if (!rc)
-      nrfx_gpiote_set_task_trigger(&gpiote, CUTOFF_PIN);
+      nrfx_gpiote_set_task_trigger(capture_gpiote(), CUTOFF_PIN);
 #endif
     if (!rc && transmit) {
       /* All command bytes have retired from DMA. Start the ORIGINAL FEM
@@ -573,14 +583,14 @@ static int enable_fem(bool transmit, uint32_t budget, uint64_t latest_finish,
 static int init_resources(void) {
   if (resources)
     return 0;
-  if (!device_is_ready(spi) || !nrfx_gpiote_init_check(&gpiote))
+  if (!device_is_ready(spi) || !nrfx_gpiote_init_check(capture_gpiote()))
     return -ENODEV;
   if (gpio_pin_configure_dt(&chip_select, GPIO_OUTPUT_INACTIVE))
     return -EIO;
   if (gpio_pin_configure_dt(&busy, GPIO_INPUT) ||
       gpio_pin_configure_dt(&dio, GPIO_INPUT))
     return -EIO;
-  if (nrfx_gpiote_channel_alloc(&gpiote, &task_channel) != NRFX_SUCCESS)
+  if (nrfx_gpiote_channel_alloc(capture_gpiote(), &task_channel) != NRFX_SUCCESS)
     return -ENOMEM;
   nrfx_gpiote_output_config_t output = {.drive = NRF_GPIO_PIN_S0S1,
                                         .input_connect =
@@ -593,14 +603,14 @@ static int init_resources(void) {
   nrfx_gpiote_task_config_t task = {.task_ch = task_channel,
                                     .polarity = NRF_GPIOTE_POLARITY_TOGGLE,
                                     .init_val = NRF_GPIOTE_INITIAL_VALUE_LOW};
-  if (nrfx_gpiote_output_configure(&gpiote, CUTOFF_PIN, &output, &task) !=
+  if (nrfx_gpiote_output_configure(capture_gpiote(), CUTOFF_PIN, &output, &task) !=
       NRFX_SUCCESS)
     return -EIO;
-  nrfx_gpiote_out_task_enable(&gpiote, CUTOFF_PIN);
+  nrfx_gpiote_out_task_enable(capture_gpiote(), CUTOFF_PIN);
 #ifdef R2_HT1
   resource_flags|=HAVE_RESET_TASK;
 #endif
-  nrfx_gpiote_clr_task_trigger(&gpiote, CUTOFF_PIN);
+  nrfx_gpiote_clr_task_trigger(capture_gpiote(), CUTOFF_PIN);
   if (nrfx_ppi_channel_alloc(&cutoff_channel) != NRFX_SUCCESS)
     return -ENOMEM;
   resource_flags|=HAVE_CUTOFF_CHANNEL;
@@ -608,13 +618,17 @@ static int init_resources(void) {
   nrfx_timer_config_t cfg = NRFX_TIMER_DEFAULT_CONFIG(1000000);
   cfg.bit_width = NRF_TIMER_BIT_WIDTH_32;
   cfg.interrupt_priority = 6;
+#ifdef __ZEPHYR__
+  IRQ_CONNECT(TIMER4_IRQn, 6, nrfx_timer_irq_handler, &cutoff, 0);
+#else
   IRQ_CONNECT(TIMER4_IRQn, 6, nrfx_isr, nrfx_timer_4_irq_handler, 0);
+#endif
   if (nrfx_timer_init(&cutoff, &cfg, cutoff_irq) != NRFX_SUCCESS)
     return -EIO;
   resource_flags|=HAVE_CUTOFF_TIMER;
   if (nrfx_ppi_channel_assign(
           cutoff_channel, nrfx_timer_compare_event_address_get(&cutoff, 0),
-          nrfx_gpiote_clr_task_address_get(&gpiote, CUTOFF_PIN)) != NRFX_SUCCESS)
+          nrfx_gpiote_clr_task_address_get(capture_gpiote(), CUTOFF_PIN)) != NRFX_SUCCESS)
     return -EIO;
   if (nrfx_ppi_channel_fork_assign(cutoff_channel, 0) != NRFX_SUCCESS)
     return -EIO;
@@ -623,7 +637,7 @@ static int init_resources(void) {
   if (gpio_pin_interrupt_configure_dt(&busy, GPIO_INT_EDGE_FALLING))
     return -EIO;
   resource_flags|=HAVE_BUSY_TRIGGER;
-  nrfx_gpiote_trigger_enable(&gpiote, BUSY_PIN, false);
+  nrfx_gpiote_trigger_enable(capture_gpiote(), BUSY_PIN, false);
   gpio_init_callback(&dio_callback, dio_irq, BIT(dio.pin));
   if (gpio_add_callback(dio.port, &dio_callback))
     return -EIO;
@@ -638,11 +652,11 @@ static int init_resources(void) {
   resource_flags|=HAVE_DONE_CHANNEL;
   if(nrfx_ppi_channel_disable(done_channel)!=NRFX_SUCCESS)return -EIO;
   if (nrfx_ppi_channel_assign(done_channel,
-          nrfx_gpiote_in_event_address_get(&gpiote, DIO_PIN),
+          nrfx_gpiote_in_event_address_get(capture_gpiote(), DIO_PIN),
 #ifdef R2_HT1
           nrfx_timer_task_address_get(&cutoff, NRF_TIMER_TASK_STOP))
 #else
-          nrfx_gpiote_clr_task_address_get(&gpiote, CUTOFF_PIN))
+          nrfx_gpiote_clr_task_address_get(capture_gpiote(), CUTOFF_PIN))
 #endif
           != NRFX_SUCCESS)
     return -EIO;
@@ -678,7 +692,7 @@ int r2_lora_hw_start(uint32_t gen, bool receive) {
   int rc = init_resources();
   if (rc)
     return fail(rc);
-  nrfx_gpiote_trigger_enable(&gpiote,BUSY_PIN,false);
+  nrfx_gpiote_trigger_enable(capture_gpiote(),BUSY_PIN,false);
   rc = r2_capture_lora_attach(&dio);
   if (rc) {
     /* An allocation/cleanup error may retain a partial capture/group owner.
@@ -700,7 +714,7 @@ int r2_lora_hw_start(uint32_t gen, bool receive) {
     atomic_set(&running, 1);
     atomic_set(&phase, 1);
 #ifdef R2_HT1
-    nrfx_gpiote_set_task_trigger(&gpiote, CUTOFF_PIN);
+    nrfx_gpiote_set_task_trigger(capture_gpiote(), CUTOFF_PIN);
     rc = reset_asserted() ? -EIO : 0;
 #else
     rc = gpio_pin_set_dt(&power, 1);
@@ -850,7 +864,7 @@ int r2_lora_hw_idle(void) {
   irq_unlock(key);
   if (!rc) rc=gpio_pin_interrupt_configure_dt(&dio,GPIO_INT_DISABLE);
 #ifndef R2_HT1
-  if (!rc) { nrfx_gpiote_clr_task_trigger(&gpiote,CUTOFF_PIN);rc=gpio_pin_set_dt(&ctx,0); }
+  if (!rc) { nrfx_gpiote_clr_task_trigger(capture_gpiote(),CUTOFF_PIN);rc=gpio_pin_set_dt(&ctx,0); }
 #endif
   return rc && rc!=-EAGAIN && rc!=-ECANCELED?fail(rc):rc;
 }

@@ -13,7 +13,7 @@
 #endif
 #include <errno.h>
 #include <nrfx_gpiote.h>
-#include <nrfx_ppi.h>
+#include "r2_ppi.h"
 #include <nrfx_timer.h>
 #ifndef R2_DC_PROFILE
 #include <hal/nrf_radio.h>
@@ -40,8 +40,18 @@ BUILD_ASSERT(EVENT_TIMER_ID != 3);
 BUILD_ASSERT(!IS_ENABLED(CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER));
 BUILD_ASSERT(!IS_ENABLED(CONFIG_BT_CTLR_TIFS_HW));
 #endif
+#ifdef __ZEPHYR__
+static nrfx_timer_t timer = NRFX_TIMER_INSTANCE(NRF_TIMER3);
+/* nrfx 4 stores channel ownership in the GPIO driver's instance. */
+static nrfx_gpiote_t *capture_gpiote(void)
+{
+ return gpio_nrf_gpiote_by_port_get(DEVICE_DT_GET(DT_NODELABEL(gpio0)));
+}
+#else
 static const nrfx_timer_t timer = NRFX_TIMER_INSTANCE(3);
 static const nrfx_gpiote_t gpiote = NRFX_GPIOTE_INSTANCE(0);
+static const nrfx_gpiote_t *capture_gpiote(void){return &gpiote;}
+#endif
 static struct onoff_client client;
 static struct onoff_manager *manager;
 static struct gpio_dt_spec pin;
@@ -90,7 +100,7 @@ static void pps_led_attach(uint32_t event)
 {
   nrf_ppi_channel_t start,end;
   uint8_t output;
-  if(nrfx_gpiote_channel_alloc(&gpiote,&output)!=NRFX_SUCCESS)return;
+  if(nrfx_gpiote_channel_alloc(capture_gpiote(),&output)!=NRFX_SUCCESS)return;
   if(nrfx_ppi_channel_alloc(&start)!=NRFX_SUCCESS)goto release_output;
   if(nrfx_ppi_channel_alloc(&end)!=NRFX_SUCCESS)goto release_start;
   nrf_timer_prescaler_set(NRF_TIMER2,4); /* 1 MHz from the capture domain. */
@@ -110,7 +120,7 @@ static void pps_led_attach(uint32_t event)
 release_start:
   (void)nrfx_ppi_channel_free(start);
 release_output:
-  (void)nrfx_gpiote_channel_free(&gpiote,output);
+  (void)nrfx_gpiote_channel_free(capture_gpiote(),output);
 }
 
 void r2_capture_pps_led(bool pulse,bool solid)
@@ -143,7 +153,7 @@ static void pps_led_release(void)
   (void)nrfx_ppi_channel_free(led_start);
   nrf_gpio_pin_set(HT1_LED_PIN);
   nrf_gpiote_task_disable(NRF_GPIOTE,led_channel);
-  (void)nrfx_gpiote_channel_free(&gpiote,led_channel);
+  (void)nrfx_gpiote_channel_free(capture_gpiote(),led_channel);
   led_channel=UINT8_MAX;
 }
 #endif
@@ -245,15 +255,15 @@ void r2_capture_poll(int64_t now) {
     if (!rc)
       rc = gpio_pin_interrupt_configure_dt(&pin, GPIO_INT_DISABLE);
     uint8_t gchannel = 0;
-    if (!rc && nrfx_gpiote_channel_get(&gpiote, NRF_GPIO_PIN_MAP(1, R2_PPS_PIN),
+    if (!rc && nrfx_gpiote_channel_get(capture_gpiote(), NRF_GPIO_PIN_MAP(1, R2_PPS_PIN),
                                        &gchannel) != NRFX_SUCCESS)
       rc = -ENOTSUP;
     uint32_t event = 0;
     if (!rc) {
       event =
-          nrfx_gpiote_in_event_address_get(&gpiote, NRF_GPIO_PIN_MAP(1, R2_PPS_PIN));
+          nrfx_gpiote_in_event_address_get(capture_gpiote(), NRF_GPIO_PIN_MAP(1, R2_PPS_PIN));
       if (event != nrf_gpiote_event_address_get(
-                       gpiote.p_reg, nrf_gpiote_in_event_get(gchannel)))
+                       capture_gpiote()->p_reg, nrf_gpiote_in_event_get(gchannel)))
         rc = -ENOTSUP;
     }
     if (!rc && nrfx_ppi_channel_assign(channel, event,
@@ -302,7 +312,7 @@ void r2_capture_poll(int64_t now) {
     if (!rc)
       rc = gpio_rc;
     uint8_t after = 255;
-    if (!rc && (nrfx_gpiote_channel_get(&gpiote, NRF_GPIO_PIN_MAP(1, R2_PPS_PIN),
+    if (!rc && (nrfx_gpiote_channel_get(capture_gpiote(), NRF_GPIO_PIN_MAP(1, R2_PPS_PIN),
                                         &after) != NRFX_SUCCESS ||
                 after != gchannel))
       rc = -EFAULT;
@@ -450,7 +460,7 @@ int r2_capture_lora_attach(const struct gpio_dt_spec *dio)
   int rc=0;uint8_t gchannel;
   if(!atomic_get(&accepting))rc=-EAGAIN;
   else if(lora_owned||lora_group_owned)rc=-EALREADY;
-  else if(nrfx_gpiote_channel_get(&gpiote,NRF_GPIO_PIN_MAP(0,R2_LORA_DIO_PIN),&gchannel)!=NRFX_SUCCESS)rc=-ENOTSUP;
+  else if(nrfx_gpiote_channel_get(capture_gpiote(),NRF_GPIO_PIN_MAP(0,R2_LORA_DIO_PIN),&gchannel)!=NRFX_SUCCESS)rc=-ENOTSUP;
   else if(nrfx_ppi_channel_alloc(&lora_channel)!=NRFX_SUCCESS)rc=-ENOMEM;
   else {
     lora_owned=true;
@@ -478,10 +488,10 @@ int r2_capture_lora_arm(bool transmit)
   lora_armed=false;
   if(!lora_owned||!lora_group_owned||!atomic_get(&accepting))rc=-EAGAIN;
   else if(nrfx_ppi_channel_disable(lora_channel)!=NRFX_SUCCESS)rc=-EIO;
-  else if(nrfx_gpiote_channel_get(&gpiote,pin,&ch)!=NRFX_SUCCESS)rc=-ENOTSUP;
+  else if(nrfx_gpiote_channel_get(capture_gpiote(),pin,&ch)!=NRFX_SUCCESS)rc=-ENOTSUP;
   else {
-    uint32_t event=nrfx_gpiote_in_event_address_get(&gpiote,pin);
-    if(event!=nrf_gpiote_event_address_get(gpiote.p_reg,nrf_gpiote_in_event_get(ch)))rc=-ENOTSUP;
+    uint32_t event=nrfx_gpiote_in_event_address_get(capture_gpiote(),pin);
+    if(event!=nrf_gpiote_event_address_get(capture_gpiote()->p_reg,nrf_gpiote_in_event_get(ch)))rc=-ENOTSUP;
     else if(nrfx_ppi_channel_assign(lora_channel,event,
              nrfx_timer_capture_task_address_get(&timer,4))!=NRFX_SUCCESS)rc=-EIO;
     else {

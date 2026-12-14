@@ -221,7 +221,7 @@ static uint32_t stack_unused(bool system_workqueue)
 {
 #ifdef CONFIG_INIT_STACKS
   size_t unused;
-  struct k_thread *thread=system_workqueue?&k_sys_work_q.thread:k_current_get();
+  struct k_thread *thread=system_workqueue?k_work_queue_thread_get(&k_sys_work_q):k_current_get();
   if(!k_thread_stack_space_get(thread,&unused)&&unused<=UINT32_MAX)return (uint32_t)unused;
 #endif
   (void)system_workqueue;return UINT32_MAX;
@@ -358,8 +358,9 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     uint64_t parent;bool relay_only;uint32_t profile[5],transport[13],uc[8],acq[20],gm[7],connection[20];
     r2_service_test_parent_status(&parent,&relay_only);r2_service_profile_status(profile);
     r2_service_test_transport_status(transport);r2_uc_stats(uc);r2_service_test_acquisition_status(acq);r2_service_test_gm_admission_status(gm);r2_service_test_connection_status(connection);
+    nrf_clock_hfclk_t hf_src;
     uint32_t domains[3]={(unsigned)nrf_clock_lf_src_get(NRF_CLOCK),
-     (unsigned)nrf_clock_lf_is_running(NRF_CLOCK),(unsigned)nrf_clock_hf_is_running(NRF_CLOCK,NRF_CLOCK_HFCLK_HIGH_ACCURACY)};
+     (unsigned)nrf_clock_is_running(NRF_CLOCK,NRF_CLOCK_DOMAIN_LFCLK,NULL),(unsigned)(nrf_clock_is_running(NRF_CLOCK,NRF_CLOCK_DOMAIN_HFCLK,&hf_src)&&hf_src==NRF_CLOCK_HFCLK_HIGH_ACCURACY)};
     int prefix=r2_console_snprintf(json,sizeof json,rc_parent_reply,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"rc_parent\":\"%016llx\",\"boot_relay_only\":%s,\"profile_rc\":%s,\"pending\":%s,\"transport\":",
      R2_SOURCE_SHA,(unsigned long long)identity.boot,result,(unsigned long long)parent,
  r2_json_bool(relay_only), r2_json_bool(profile[0]), r2_json_bool(profile[1]));

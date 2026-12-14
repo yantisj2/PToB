@@ -530,7 +530,7 @@ def inspect(out,allow_development=False):
             for name,hashes in manifest['files'].items():
                 relative=Path(name).relative_to('subsys/bluetooth/controller')
                 generated=(out/'target/r2_controller'/relative).read_bytes()
-                if name.endswith('ticker/ticker.c') and tuple(map(int,r['version'].split('.'))) >= (0,15,194):
+                if name.endswith('ticker/ticker.c') and (0,15,194) <= tuple(map(int,r['version'].split('.'))) < (0,15,447):
                     # Verify the upstream correction, then the pinned diagnostic body.
                     before=b'while (user->first != user->last)'
                     after=b'while (user->first != user->middle)'
@@ -554,13 +554,16 @@ def inspect(out,allow_development=False):
                     'generator_sha256':sha(out/'source/tools/controller_prepare_context.py')}
             require(prepare==expected_prepare,'Prepare observer receipt mismatch')
             if tuple(map(int,r['version'].split('.'))) >= (0,15,163):
-                require(('/r2_controller_diag/lll.c' in commands)==context,'LLL context source mode mismatch')
-                candidates=[c['file'] for c in json.loads(commands) if c['file'].endswith('/lll/lll.c') or c['file'].endswith('/r2_controller_diag/lll.c')]
+                pipeline='lll_prepare_pipeline.c' if tuple(map(int,r['version'].split('.'))) >= (0,15,447) else 'lll.c'
+                if pipeline!='lll.c':
+                    require(sum(c['file'].endswith('/nordic/lll/lll.c') for c in json.loads(commands))==1,'Unique Nordic LLL')
+                require((('/r2_controller_diag/'+pipeline) in commands)==context,'LLL context source mode mismatch')
+                candidates=[c['file'] for c in json.loads(commands) if c['file'].endswith('/'+pipeline)]
                 require(len(candidates)==1,'Missing/duplicate LLL core')
                 if context:
                     pinned_context=json.loads((out/'source/cmake/controller-prepare-context.json').read_text())
                     require(json.loads((out/'target/r2_controller_diag/lll-context-manifest.json').read_text())==pinned_context,'LLL generated manifest mismatch')
-                    require(sha(out/'target/r2_controller_diag/lll.c')==pinned_context['output_sha256'],'LLL context hash mismatch')
+                    require(sha(out/'target/r2_controller_diag'/pipeline)==pinned_context['output_sha256'],'LLL context hash mismatch')
                     require(sha(out/'source/cmake/controller-prepare-context.patch')==pinned_context['patch_sha256'],'LLL context patch hash mismatch')
             pinned=json.loads((out/'source/cmake/controller-prepare-diag.json').read_text())
             generated=json.loads((out/'target/r2_controller_diag/manifest.json').read_text())
@@ -573,7 +576,12 @@ def inspect(out,allow_development=False):
                     'Prepare generated ULL hash mismatch')
     if tuple(map(int,r['version'].split('.'))) >= (0,15,163):
         radio_fixes=r.get('controller_radio_fixes')
-        if dc or pc:
+        if tuple(map(int,r['version'].split('.'))) >= (0,15,447):
+            require(radio_fixes is None and '/r2_radio_fixes/' not in commands,'Unexpected legacy radio patch')
+            if not dc:
+                for leaf in ('radio.c','lll_conn.c'):
+                    require(sum(c['file'].endswith('/'+leaf) and '/ll_sw/nordic/' in c['file'] for c in json.loads(commands))==1,'Unique Nordic radio source: '+leaf)
+        elif dc or pc:
             require(radio_fixes is None,'Radio fixes leaked into DC/PC')
             require('/r2_radio_fixes/' not in commands,'Radio fixes source leaked into DC/PC')
         else:
@@ -709,7 +717,10 @@ def inspect(out,allow_development=False):
         macro='#define R2_LORA_TRANSMITTER_FACTORY UINT64_C(0x'+transmitter+')'
         require(macro in (out/'target/build_identity.h').read_text(),'LoRa private binding mismatch')
         require('/src/lora_hw.c' in commands and 'R2_LORA=1' in commands,'Missing LoRa owner')
-        require('CONFIG_NRFX_SPIM1=y' in config and 'CONFIG_NRFX_TIMER4=y' in config,'Missing LoRa peripheral owner')
+        if tuple(map(int,r['version'].split('.'))) >= (0,15,447):
+            require(all(k+'=y' in config for k in ['CONFIG_NRFX_SPIM','CONFIG_NRFX_TIMER','CONFIG_NRFX_GPPI']),'Missing LoRa peripheral owner')
+        else:
+            require('CONFIG_NRFX_SPIM1=y' in config and 'CONFIG_NRFX_TIMER4=y' in config,'Missing LoRa peripheral owner')
         # The measured0.15.122 normal-image margin is8740B. Preserve the
         # separately agreed4096B incremental RC8 ceiling as well as1024B gate.
         # .180-.186 GM have a separately verified512B retained crash record and

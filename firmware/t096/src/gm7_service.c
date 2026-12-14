@@ -1739,7 +1739,7 @@ int r2_service_configure(const struct r2_identity *id,
   r2_radio_service_continuous(true);
   k_work_queue_start(&owner_queue, owner_stack,
                      K_THREAD_STACK_SIZEOF(owner_stack), 9, NULL);
-  k_thread_name_set(&owner_queue.thread, "gm7_owner");
+  k_thread_name_set(k_work_queue_thread_get(&owner_queue), "gm7_owner");
   rc = r2_ble_owner_bind(k_work_queue_thread_get(&owner_queue));
   if (rc)
     return rc;
@@ -2084,7 +2084,7 @@ int r2_service_name(const char *next) {
 uint32_t r2_service_stack_unused(void) {
 #ifdef CONFIG_INIT_STACKS
   size_t unused;
-  if (configured && !k_thread_stack_space_get(&owner_queue.thread, &unused) &&
+  if (configured && !k_thread_stack_space_get(k_work_queue_thread_get(&owner_queue), &unused) &&
       unused <= UINT32_MAX)
     return (uint32_t)unused;
 #endif

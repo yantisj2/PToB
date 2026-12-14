@@ -26,10 +26,13 @@ authenticated direct-GM discovery. It has no runtime profile switch.
 The first validated build host is Apple Silicon macOS. Install Git, CMake,
 Python 3.12+ and LLVM/Clang for host sanitizer tests. Linux/Windows SDK locks and
 clean-host validation remain pending. The dependency acquisition command uses
-public URLs and verifies SDK archive hashes. Fresh dependency acquisition and
-GM/RC builds passed from a clean checkout on Apple Silicon macOS during the
-[public-source review](../PUBLIC_RELEASE_REVIEW.md). This was an existing
-development host, not a newly installed OS.
+public URLs and verifies SDK archive hashes. The T096 and HT1 lock selects Zephyr
+4.5.99-dev at `8dbbc53ec6b8`, SDK 1.0.1 and matching Nordic and CMSIS
+dependencies. This development revision includes the periodic receive window
+and scan timer fixes. TinyCrypt remains separately pinned for the existing
+wire authentication code. Use a fresh destination for the new lock and
+keep earlier caches available for recovery builds. The earlier
+[public-source review](../PUBLIC_RELEASE_REVIEW.md) covers its original lock.
 
 ```sh
 python3 firmware/t096/tools/dependencies.py --dest artifacts/deps

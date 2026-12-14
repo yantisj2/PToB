@@ -216,7 +216,7 @@ static uint32_t radio_tmr_start(unsigned a, uint32_t b, uint32_t c) {
   return 0;
 }
 static void radio_tmr_end_capture(void) {}
-static bool radio_is_done(void) { return fake_done; }
+static bool radio_is_tx_done(void) { return fake_done; }
 static unsigned radio_tx_ready_delay_get(unsigned p, unsigned f) {
   (void)p;
   (void)f;
