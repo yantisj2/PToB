@@ -368,6 +368,8 @@ static int energy_radio(struct lll_prepare_param *p) {
 
 static void energy_prepare(void *param) {
   bool other;
+  /* Never interrupt an active non-discovery job or a queued prepare.
+   * An imminent AUX receive can share the passive scanner context. */
   if (!r2_gm7_controller_scan37() || energy_cancelled() || r2_gm7_capture_busy() ||
       (!lll_is_done(passive_primary, &other) && (!passive_primary || other)) ||
       ull_prepare_dequeue_get()) {
@@ -409,8 +411,11 @@ bool r2_gm7_energy_request(unsigned channel, unsigned ppi) {
   ull_hdr_init(&energy.ull);
   lll_hdr_init(&energy.lll, &energy);
   energy.lll.hdr.parent = &energy;
-  energy.ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(
-      300 + EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US);
+  /* Only wake the LLL to check for an opportunity. A reserved ticker
+   * collides with the continuous 20 ms scan reservation before the LLL
+   * can check whether the scanner is actually able to yield. Keep the
+   * normal LLL prepare/abort/resume path and yield to every other role. */
+  energy.ull.ticks_slot = TICKER_NULL_SLOT;
   energy.channel = channel;
   energy_ppi = ppi;
   energy_value = 0;

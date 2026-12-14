@@ -1297,7 +1297,8 @@ static void survey_poll(uint64_t now) {
   if (now < next_sample || ms >= 59980)
     return;
   /* Vary spacing to avoid sampling a single beacon phase. */
-  next_sample = now + 15000 + now % 9001;
+  /* Use a different phase on successive passes through the band. */
+  next_sample = now + 15000 + (now ^ (attempts * 2654435761u)) % 9001;
   if (!routed) {
     if (nrfx_ppi_channel_alloc(&survey_route) != NRFX_SUCCESS)
       return;
@@ -1309,7 +1310,9 @@ static void survey_poll(uint64_t now) {
     }
     routed = true;
   }
-  survey_channel = (survey_channel + 13) % 37;
+  /* Rotate only after a completed measurement. A repeating collision
+   * must not starve the same subset of frequencies on every pass. */
+  survey_channel = (received * 13u) % 37;
   submitted_ms = ms;
   ++attempts;
   pending = r2_gm7_energy_request(survey_channel, survey_route);
