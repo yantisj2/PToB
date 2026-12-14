@@ -121,53 +121,6 @@ static uint64_t last_display_rx;
 #include "rc_dynamic_delivery.inc"
 /* Explicit operator operating policy; not a measured precision bound. */
 #define RC_FIELD_HOLD_TICKS UINT64_C(8000000)
-/* Transition-only snapshots in this serialized owner. Values are cumulative
- * within its current logical scope; journal sequence/boot survives that scope.
- * RX counts authenticated selected-parent records, not RF packets. Absolute
- * ticks are copied, never subtracted here or treated as fresh permission. */
-static void delivery_snapshot(unsigned transition,uint64_t tick) {
-  struct r2_radio_capture_stats capture={0};
-  r2_radio_capture_stats(&capture);
-#ifdef R2_TIMING_DIAGNOSTICS
-  if(transition==1){
-    uint32_t flags=HT1_GAP_FLAGS(receiver,capture,delivery_capture_baseline);
-    if(!timing.bound||tick>=timing.context_until)flags|=HT1_GAP_PERMISSION;
-    r2_timing_event(R2_TIMING_HOLDOVER_EXPIRE,0,0,holdover_expiries,
-                    (uint32_t)((tick-discipline_at)/16),flags);
-  }
-#endif
-  unsigned pending=0;
-  for(unsigned i=0;i<RC5_HISTORY;i++)pending+=timing.pending[i].used;
-  struct delivery_detail {uint64_t peer;uint32_t a,b;};
-  const struct delivery_detail scope[]={
-    {last_rx,rx,wire_rejected},
-    {timing.reference.completed_at,timing.accepted,timing.rejected},
-    {timing.context_until,timing.evicted,pending},
-    {tick,capture.invalid,capture.overflow},
-    {current_origin.expires,local_clock.generation,capture_epoch},
-    {delivery_discipline_tuple,delivery_discipline_rx,rx},
-    {delivery_packet_tuple,delivery_packet_count,0},
-    {delivery_correction_tuple[0],0,0},
-    {delivery_correction_tuple[1],0,0},
-    {delivery_origin_issued,0,0},
-    {delivery_origin_expires,0,0},
-  };
-  for(unsigned i=0;i<sizeof scope/sizeof scope[0];i++)
-    r2_timing_event(R2_TIMING_RC_DELIVERY,(int)transition,scope[i].peer,1+i,scope[i].a,scope[i].b);
-  if(transition!=1&&transition!=3)return;
-  const struct r2_radio_rx_stats *r=&capture.rx,*b=&delivery_capture_baseline.rx;
-  const struct delivery_detail radio[]={
-    {((uint64_t)r->armed<<32)|b->armed,r->completed,b->completed},
-    {((uint64_t)r->aborted<<32)|b->aborted,r->no_done,b->no_done},
-    {((uint64_t)r->bad_crc<<32)|b->bad_crc,r->malformed,b->malformed},
-    {((uint64_t)r->overflow<<32)|b->overflow,r->no_address,b->no_address},
-    {r->last_abort,capture.aborted,delivery_capture_baseline.aborted},
-    {r->last_arm,capture.completed,delivery_capture_baseline.completed},
-    {r->last_complete,r->last_arm_owner,r->last_abort_owner},
-  };
-  for(unsigned i=0;i<sizeof radio/sizeof radio[0];i++)
-    r2_timing_event(R2_TIMING_RC_DELIVERY,(int)transition,radio[i].peer,12+i,radio[i].a,radio[i].b);
-}
 static bool start_prepared, phase_admitted;
 static uint64_t phase_rx, start_delay, requested, restart_at;
 static uint64_t phase_step_at;
@@ -3149,4 +3102,52 @@ uint32_t r2_radio_service_stack_unused(void) {
 bool r2_dynamic_service_ui_lock_probe(void){
  if(k_mutex_lock(&state_lock,K_NO_WAIT))return false;
  (void)k_mutex_unlock(&state_lock);return true;
+}
+
+/* Transition-only snapshots in this serialized owner. Values are cumulative
+ * within its current logical scope; journal sequence/boot survives that scope.
+ * RX counts authenticated selected-parent records, not RF packets. Absolute
+ * ticks are copied, never subtracted here or treated as fresh permission. */
+static void delivery_snapshot(unsigned transition,uint64_t tick) {
+  struct r2_radio_capture_stats capture={0};
+  r2_radio_capture_stats(&capture);
+#ifdef R2_TIMING_DIAGNOSTICS
+  if(transition==1){
+    uint32_t flags=HT1_GAP_FLAGS(receiver,capture,delivery_capture_baseline);
+    if(!timing.bound||tick>=timing.context_until)flags|=HT1_GAP_PERMISSION;
+    r2_timing_event(R2_TIMING_HOLDOVER_EXPIRE,0,0,holdover_expiries,
+                    (uint32_t)((tick-discipline_at)/16),flags);
+  }
+#endif
+  unsigned pending=0;
+  for(unsigned i=0;i<RC5_HISTORY;i++)pending+=timing.pending[i].used;
+  struct delivery_detail {uint64_t peer;uint32_t a,b;};
+  const struct delivery_detail scope[]={
+    {last_rx,rx,wire_rejected},
+    {timing.reference.completed_at,timing.accepted,timing.rejected},
+    {timing.context_until,timing.evicted,pending},
+    {tick,capture.invalid,capture.overflow},
+    {current_origin.expires,local_clock.generation,capture_epoch},
+    {delivery_discipline_tuple,delivery_discipline_rx,rx},
+    {delivery_packet_tuple,delivery_packet_count,0},
+    {delivery_correction_tuple[0],0,0},
+    {delivery_correction_tuple[1],0,0},
+    {delivery_origin_issued,0,0},
+    {delivery_origin_expires,0,0},
+  };
+  for(unsigned i=0;i<sizeof scope/sizeof scope[0];i++)
+    r2_timing_event(R2_TIMING_RC_DELIVERY,(int)transition,scope[i].peer,1+i,scope[i].a,scope[i].b);
+  if(transition!=1&&transition!=3)return;
+  const struct r2_radio_rx_stats *r=&capture.rx,*b=&delivery_capture_baseline.rx;
+  const struct delivery_detail radio[]={
+    {((uint64_t)r->armed<<32)|b->armed,r->completed,b->completed},
+    {((uint64_t)r->aborted<<32)|b->aborted,r->no_done,b->no_done},
+    {((uint64_t)r->bad_crc<<32)|b->bad_crc,r->malformed,b->malformed},
+    {((uint64_t)r->overflow<<32)|b->overflow,r->no_address,b->no_address},
+    {r->last_abort,capture.aborted,delivery_capture_baseline.aborted},
+    {r->last_arm,capture.completed,delivery_capture_baseline.completed},
+    {r->last_complete,r->last_arm_owner,r->last_abort_owner},
+  };
+  for(unsigned i=0;i<sizeof radio/sizeof radio[0];i++)
+    r2_timing_event(R2_TIMING_RC_DELIVERY,(int)transition,radio[i].peer,12+i,radio[i].a,radio[i].b);
 }
