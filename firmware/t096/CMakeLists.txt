@@ -425,11 +425,11 @@ if(R2_LORA_FIXED500_EXPERIMENT AND R2_IMAGE_PROFILE STREQUAL "RC" AND NOT CONFIG
   src/ht1_timing_store.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
 endif()
 
-# Share link-time sizing across Fixed500 receivers. Keep audited owners
+# Share link-time sizing across Fixed500 GM and RC images. Keep audited owners
 # and the physical receiver watch visible to the native image inspection.
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND
    ((CONFIG_BOARD_HT1 AND R2_HT1_MINIMAP) OR
-    (R2_LORA_FIXED500_EXPERIMENT AND (CONFIG_BOARD_HT1 OR R2_IMAGE_PROFILE STREQUAL "RC"))))
+    (R2_LORA_FIXED500_EXPERIMENT AND (CONFIG_BOARD_HT1 OR R2_IMAGE_PROFILE MATCHES "^(GM|RC)$"))))
  # Optimize application code for the existing flash partition. The SDK,
  # interrupt reservations and physical memory boundaries remain unchanged.
  target_compile_options(app PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz>)
