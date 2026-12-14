@@ -95,13 +95,14 @@ with (nullcontext(str(args.out.resolve())) if args.out else tempfile.TemporaryDi
     subprocess.run([str(out/'precision')],check=True,timeout=30)
     tiny = args.deps.resolve() / 'modules/crypto/tinycrypt/lib'
     rc7_sources = [APP/part for part in (
-        'tests/rc7_depth_test.c', 'protocol/rc_dynamic.c', 'protocol/group_auth.c',
+        'protocol/rc_dynamic.c', 'protocol/group_auth.c',
         'src/rc_boundary.c', 'src/rc_slots.c')]
     rc7_sources += [tiny/'source'/(name+'.c') for name in ('hmac', 'sha256', 'utils')]
-    subprocess.run([*flags, '-Wno-default-const-init-var-unsafe', '-I'+str(tiny/'include'),
-                    *map(str, rc7_sources),
-                    '-o', str(out/'rc7-depth')], check=True, timeout=30)
-    subprocess.run([str(out/'rc7-depth')], check=True, timeout=30)
+    for name, test in [('rc7-depth', 'rc7_depth_test.c'), ('rc5-rate', 'rc5_rate_test.c')]:
+        subprocess.run([*flags, '-Wno-default-const-init-var-unsafe', '-I'+str(tiny/'include'),
+                        str(APP/'tests'/test), *map(str, rc7_sources),
+                        '-o', str(out/name)], check=True, timeout=30)
+        subprocess.run([str(out/name)], check=True, timeout=30)
     for name, sources in [('precision_codec',['protocol/precision_codec.c']),('radio_precision',['src/radio_precision.c'])]:
         subprocess.run([*flags,'-I'+str(APP/'protocol'),*[str(APP/p) for p in sources],str(APP/'tests'/f'{name}_test.c'),'-o',str(out/name)],check=True,timeout=30)
         subprocess.run([str(out/name)],check=True,timeout=30)
