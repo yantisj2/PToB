@@ -391,6 +391,8 @@ if(CONFIG_BOARD_HT1 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
   APPEND PROPERTY COMPILE_OPTIONS -fno-reorder-blocks -fno-tracer -fno-schedule-insns2)
  if(R2_LORA_FIXED500_EXPERIMENT)
   set_property(SOURCE src/rc_dynamic_service.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
+  # Keep diagnostic helpers shared to fit the AUX controller fixes.
+  set_property(SOURCE src/diagnostic.c APPEND PROPERTY COMPILE_OPTIONS -fno-inline)
   set_property(SOURCE src/main.c APPEND PROPERTY COMPILE_OPTIONS -fno-jump-tables -fno-tree-tail-merge)
   # Keep large aggregate copies out of duplicated register-transfer paths.
   set_property(SOURCE src/lora_passive_service.c src/radio_service.c src/ble_causal_events.c
