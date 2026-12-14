@@ -391,14 +391,14 @@ if(CONFIG_BOARD_HT1 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
   APPEND PROPERTY COMPILE_OPTIONS -fno-reorder-blocks -fno-tracer -fno-schedule-insns2)
  if(R2_LORA_FIXED500_EXPERIMENT)
   set_property(SOURCE src/rc_dynamic_service.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
-  set_property(SOURCE src/main.c APPEND PROPERTY COMPILE_OPTIONS -fno-jump-tables)
+  set_property(SOURCE src/main.c APPEND PROPERTY COMPILE_OPTIONS -fno-jump-tables -fno-tree-tail-merge)
   # Keep large aggregate copies out of duplicated register-transfer paths.
   set_property(SOURCE src/lora_passive_service.c src/radio_service.c src/ble_causal_events.c
    src/rc_dynamic_service.c src/ui_render.c APPEND PROPERTY COMPILE_OPTIONS -fno-tree-sra)
   set_property(SOURCE src/main.c src/ui_render.c src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS -fno-optimize-sibling-calls)
   set_property(SOURCE src/lora_hw.c src/lora_passive_service.c src/radio_service.c
    APPEND PROPERTY COMPILE_OPTIONS -fno-optimize-sibling-calls)
-  set_property(SOURCE src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS -fno-tree-ccp)
+  set_property(SOURCE src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS -fno-tree-ccp -fno-schedule-insns2)
   set_property(SOURCE src/ble_causal_events.c APPEND PROPERTY COMPILE_OPTIONS -fno-inline-functions-called-once)
   set_property(SOURCE src/ble_causal_events.c APPEND PROPERTY COMPILE_OPTIONS -fno-tree-loop-optimize)
   set_property(SOURCE src/ui_render.c APPEND PROPERTY COMPILE_OPTIONS -fno-inline-small-functions)
