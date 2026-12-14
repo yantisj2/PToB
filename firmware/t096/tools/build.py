@@ -80,6 +80,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', choices=['t096', 'ht1'], default='t096')
     parser.add_argument('--ht1-minimap', type=Path, help='Offline HT1 map asset')
+    parser.add_argument('--ble-tx-dbm', type=int, choices=(0, 4, 8),
+                        help='Optional controller TX setting in dBm for BLE link tests')
     parser.add_argument('--ble-channel-map', type=channel_map, help='Optional five-byte BLE host classification in HCI order')
     parser.add_argument('--ht1-saver-trial', action='store_true', help='Use shortened HT1 screensaver timers')
     parser.add_argument('--timing-checkpoint', action='store_true', help='Enable the commissioned T096 diagnostic flash page')
@@ -159,6 +161,8 @@ def main():
     if (args.gm7 and args.legacy_gm_regression) or ((dc or pc) and (args.gm7 or args.legacy_gm_regression)):
         parser.error('GM backend selectors apply only to normal GM/RC and are mutually exclusive')
     args.gm7 = not (dc or pc or args.legacy_gm_regression)
+    if args.ble_tx_dbm is not None and not args.gm7:
+        parser.error('BLE transmit power requires a normal GM/RC image')
     if args.ble_channel_map and not args.gm7:
         parser.error('BLE channel classification requires a normal GM/RC image')
     if args.usb_awake_control and not args.gm7:
@@ -259,6 +263,8 @@ def main():
     receipt['usb_awake_control'] = args.usb_awake_control
     if args.ble_channel_map:
         receipt['ble_channel_map'] = args.ble_channel_map
+    if args.ble_tx_dbm is not None:
+        receipt['ble_tx_dbm'] = args.ble_tx_dbm
     receipt['timing_checkpoint'] = args.timing_checkpoint
     receipt['rc1_preferred'] = args.prefer_rc1
     receipt['usb_power_policy'] = 'PHY_AWAKE_DIAGNOSTIC_BUS_SUSPEND_PRESERVED' if args.usb_awake_control else 'NORMAL_SUSPEND'
@@ -369,6 +375,8 @@ def main():
              '-DR2_RC1_PREFERRED='+('ON' if args.prefer_rc1 else 'OFF'),
              '-DR2_SOURCE_DIRTY='+str(int(dirty)),
              *(['-DR2_HT1_MINIMAP=ON'] if map_asset is not None else []),
+             *(['-DCONFIG_BT_CTLR_TX_PWR_'+('PLUS_'+str(args.ble_tx_dbm) if args.ble_tx_dbm else '0')+'=y']
+               if args.ble_tx_dbm is not None else []),
              *(['-DR2_BLE_CHANNEL_MAP='+args.ble_channel_map] if args.ble_channel_map else []),
              *(['-DR2_HT1_SAVER_TRIAL=ON'] if args.ht1_saver_trial else []),
              *(['-DR2_TIMING_CHECKPOINT=ON','-DEXTRA_DTC_OVERLAY_FILE='+str(APP/'timing_checkpoint.overlay')]

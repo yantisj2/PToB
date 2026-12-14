@@ -350,6 +350,15 @@ Do not mix these protocols or infer compatibility from shared target hardware.
 Native inspection retains existing owner/controller/USB/stack and linked-resource
 gates; software checks do not qualify range or absolute UTC accuracy.
 
+## Optional BLE transmit power
+
+For controlled link tests, the normal GM/RC builders for T096 and HT1
+accept `--ble-tx-dbm` with 0, 4 or 8. This selects the controller default
+for all Bluetooth transmissions in the image, including after a role switch.
+Omit the flag to keep the board default. Inspection checks the resolved
+Zephyr configuration against the receipt. The configured value does not
+measure radiated power. Check the board and local operating limits before use.
+
 ## Optional BLE channel classification
 
 For controlled coexistence tests the T096 and HT1 builders accept

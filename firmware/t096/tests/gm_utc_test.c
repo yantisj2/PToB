@@ -27,7 +27,7 @@ struct pt_output {uint8_t payload[190];size_t length;uint64_t payload_until;uint
 #include "rc_dynamic.h"
 /* Exercise the signed GR3 adapter and the RC7 pending-original matcher.
  * Neither a new carrier nor its later expiry can extend the original. */
-static void grant_boundary(void){
+static void grant_boundary(unsigned repeat){
  struct rc7_receiver receiver={0};
  struct rc7_path path={.source_epoch=7,.node={{.id=100,.boot=500,.train=1,.epoch=1}}};
  struct rc5_admission admission={.parent_boot=500,.root_boot=500,.root_epoch=7,
@@ -39,6 +39,10 @@ static void grant_boundary(void){
    .publication_epoch=1,.gm=true,.until_us=10000000},1);
  uint64_t previous_expiry=0;
  unsigned renewals=0;
+ uint64_t deadlines[64]={0};
+ uint32_t publications[64]={0};
+ struct r2_relay_packet prepared={0};
+ bool covered[64]={0};
  for(unsigned i=0;i<64;i++){
   uint64_t ns=1000000000ULL+62500000ULL*i,tick=(ns+1000000)*2/125;
   struct r2_precision_packet p={.boot=500,.source_epoch=7,.train=1,
@@ -51,10 +55,26 @@ static void grant_boundary(void){
   assert(!r2_group_relay_decode3(&q,ad,sizeof ad,&enrollment.group,enrollment.identity));
   assert((q.count!=0)==(i!=0));
   if(previous_expiry&&previous_expiry!=q.origin.expires_ns){
-   assert(i%16==1&&q.origin.created_ns==ns-62500000);
+   assert((i%16==1 || (repeat && i%16==2))&&q.origin.created_ns==ns-(i%16)*62500000);
    assert(q.origin.expires_ns==p.expires_ns+250000000);
    assert(gm.sent[0].expires_ns==previous_expiry);
    renewals++;
+  }
+  previous_expiry=q.origin.expires_ns;
+  /* Simulate the controller using the preceding prepared buffer. Slot
+   * 15 followed by 16 also models two consecutive delayed updates. */
+  bool stale=repeat && i==repeat;
+  struct r2_relay_packet current=q;
+  if(stale || (repeat==15 && i==16))q=prepared;
+  prepared=current;
+  for(unsigned j=0;j<q.count;j++){
+   unsigned k=q.correction[j].event;
+   assert(k<i && i-k<=3);
+   if(i-k<=2)covered[k]=true;
+  }
+  if(i>=2 && !covered[i-2]){
+   fprintf(stderr,"missing corrected event %u (delayed slot %u)\n",i-2,repeat);
+   assert(covered[i-2]);
   }
   struct rc7_packet packet={.origin={.root=100,.boot=500,.epoch=7,
    .issued=q.origin.created_ns,.expires=q.origin.expires_ns,.frame=q.origin.frame_ns},
@@ -66,20 +86,49 @@ static void grant_boundary(void){
     .event=c->event,.channel=c->channel,.generation=c->generation,
     .tx_ns=c->ticks*125/2,.bound=RC5_UNKNOWN};
   }
-  assert(rc7_receive(&receiver,&packet,tick,i,5,tick+16000)==(i!=0));
-  if(i)assert(receiver.clock.reference.origin.expires==previous_expiry&&
-              receiver.clock.reference.publication==i);
-  previous_expiry=q.origin.expires_ns;
+  bool accepted=rc7_receive(&receiver,&packet,tick,i,5,tick+16000);
+  assert(accepted==(i!=0 && !stale));
+  if(accepted){
+   unsigned k=receiver.clock.reference.event;
+   assert(k==i-((repeat==15 && i==16)?2u:1u));
+   assert(receiver.clock.reference.origin.expires==deadlines[k] &&
+          receiver.clock.reference.publication==publications[k]);
+  }
   struct r2_precision_packet original=p;
   original.created_ns=q.origin.created_ns;
   original.expires_ns=q.origin.expires_ns;
+  original.publication=q.route.publication;
+  original.count=q.count;
+  for(unsigned j=0;j<q.count;j++)original.correction[j].ticks=q.correction[j].ticks;
+  deadlines[i]=original.expires_ns;
+  publications[i]=original.publication;
   assert(r2_radio_precision_tx(&gm,&original,(struct r2_capture){tick,1,R2_CAPTURE_RADIO},
     i,5,ns+1000000,i/16+1,p.expires_ns,ns/1000+1000));
-  overlap_capture(&original,p.expires_ns);
+  if(stale && i==17){
+   /* Same old PDU after the new grant is prepared. Short source
+    * coverage or a different origin must not qualify this event.
+    * The preceding original still has its own independent witness. */
+   struct r2_precision_packet next=p;
+   next.created_ns+=62500000;
+   next.publication++;
+   memcpy(next.correction,gm.sent,sizeof next.correction);
+   for(unsigned fault=0;fault<5;fault++){
+    struct r2_precision_packet other=original;
+    if(fault==1)other.boot++;
+    if(fault==2)other.source_epoch++;
+    if(fault==3)other.utc_offset_ns++;
+    overlap_capture(&other,p.expires_ns-(fault==0),gm.sent[0].ticks+(fault==4));
+    assert(!generic_encode(ad,&next));
+    assert(!r2_group_relay_decode3(&q,ad,sizeof ad,&enrollment.group,enrollment.identity));
+    assert(q.count==1 && q.correction[0].event==16);
+    rollover.capture[0]=rollover.capture[1];
+   }
+  }
+  overlap_capture(&original,p.expires_ns,gm.sent[0].ticks);
  }
- assert(renewals==3&&receiver.clock.accepted==63);
+ assert(renewals==3&&receiver.clock.accepted==(repeat?62u:63u));
  generic_origin=(struct r2_relay_origin){0};
- puts("GR3 no-loss replay passed with one bootstrap, 63 pairs and three overlapping renewals");
+ printf("GR3 delay case %u passed with %u pairs and three renewals\n",repeat,(unsigned)receiver.clock.accepted);
 }
 static void grant_fallback(void){
  /* A retry, missing capture, prior source deadline or scope change cannot
@@ -100,7 +149,7 @@ static void grant_fallback(void){
   struct r2_precision_packet original=p;
   original.created_ns=generic_origin.created_ns;
   original.expires_ns=generic_origin.expires_ns;
-  if(failure!=0)overlap_capture(&original,failure==1?2400000000:p.expires_ns);
+  if(failure!=0)overlap_capture(&original,failure==1?2400000000:p.expires_ns,32001000);
   p.publication=3;
   p.created_ns+=62500000;
   p.correction[0]=(struct r2_precise_correction){failure==2?1:2,2,5,
@@ -123,7 +172,8 @@ int main(void){
  enrollment.group=(struct r2_group_config){.id=7,.epoch=2,.psk={1,2,3}};
  exchange=(struct r2_join_exchange){.server=true,.peer=200,.peer_boot=600,.nonce=12,.remote_nonce=13};
  enrollment.identity[0]=100;enrollment.identity[1]=200;
- grant_boundary();
+ grant_boundary(0);
+ for(unsigned i=14;i<=19;i++)grant_boundary(i);
  grant_fallback();
  struct r2_capture at={0};int64_t utc=0;uint64_t ns=0,gen=0;
  for(unsigned sec=0;sec<40;sec++){

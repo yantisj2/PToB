@@ -301,6 +301,10 @@ def inspect(out,allow_development=False):
         for entry in mapped['sites']:
             require(resolve(out,r['watchdog_binding_sha256'],entry['site'],allow_development=allow_development)['resolved'],'RC map not bound to original source')
     config=(out/'target/zephyr/.config').read_text()
+    if 'ble_tx_dbm' in r:
+        dbm = r['ble_tx_dbm']
+        require(gm7 and type(dbm) is int and dbm in (0, 4, 8) and
+                f'CONFIG_BT_CTLR_TX_PWR_DBM={dbm}' in config.splitlines(), 'BLE transmit power mismatch')
     rx_recovery_added=0
     if gm7 and tuple(map(int,r['version'].split('.')))>=(0,15,375):
         for key,(before,after) in rx_memory_layout.items():

@@ -182,6 +182,8 @@ def grouping(root, r):
     # never rotate an ordinary image out of its latest-two retention group.
     if r.get('usb_awake_control', False):
         options['usb_awake_control'] = True
+    if 'ble_tx_dbm' in r:
+        options['ble_tx_dbm'] = r['ble_tx_dbm']
     if r.get('ble_channel_map'):
         options['ble_channel_map'] = r['ble_channel_map']
     if r.get('rc1_preferred', False):
