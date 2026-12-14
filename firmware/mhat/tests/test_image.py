@@ -12,6 +12,12 @@ build=importlib.util.module_from_spec(spec);spec.loader.exec_module(build)
 class ImageTests(unittest.TestCase):
  def image(self):
   raw=bytearray(1024);struct.pack_into('<II',raw,0,0x20010000,0x30401);return raw
+ def test_shared_receiver_copies_nested_fragments(self):
+  src=build.ROOT/'firmware/t096/src'
+  self.assertEqual({p.name for p in build.shared_source_closure([src/'rc_dynamic_service.c'])},
+                   {'rc_dynamic_service.c','rc_dynamic_delivery.inc','holdover_service.inc',
+                    'rc_ht1_proximity.inc','ht1_peer_scan.inc','rc_dynamic_transport.inc',
+                    'rc_relay_channels.inc'})
  def test_module_bounds_platform_and_crc(self):
   data=build.pack_image(self.image())
   start,end,_,_,_,platform,kind,index,_=struct.unpack_from('<IIBBHHBB8s',data,0x200)

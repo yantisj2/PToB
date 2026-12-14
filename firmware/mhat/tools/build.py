@@ -29,6 +29,19 @@ def write(path, data):
     path.write_text(json.dumps(data, indent=2, sort_keys=True) + '\n')
 
 
+def shared_source_closure(units):
+    pending = list(units)
+    selected = set()
+    while pending:
+        source = pending.pop()
+        if source in selected:
+            continue
+        selected.add(source)
+        for name in re.findall(r'^\s*#\s*include\s+"([^"/]+\.inc)"', source.read_text(), re.M):
+            pending.append(source.with_name(name))
+    return selected
+
+
 def pack_image(raw):
     data = bytearray(raw)
     if len(data) < 0x218 or any(data[0x200:0x218]):
@@ -82,9 +95,9 @@ def main():
     t096 = ROOT / 'firmware/t096'
     for folder in ('include', 'protocol'):
         selected += [p for p in (t096 / folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix in ('.h', '.c', '.cmake', '.py', '.patch', '.inc', '.json')]
-    for name in ('core.c', 'rc_dynamic_service.c', 'rc_dynamic_transport.inc', 'rc_boundary.c', 'rc_slots.c', 'rc_unicast.c',
-                 'radio_capture.c', 'radio_audit.c', 'initiator_diag.c', 'timing_events.c'):
-        selected.append(t096 / 'src' / name)
+    units = ('core.c', 'rc_dynamic_service.c', 'rc_boundary.c', 'rc_slots.c', 'rc_unicast.c',
+             'radio_capture.c', 'radio_audit.c', 'initiator_diag.c', 'timing_events.c')
+    selected.extend(shared_source_closure(t096 / 'src' / name for name in units))
     sources = {str(p.relative_to(ROOT)): digest(p) for p in sorted(set(selected))}
     for name in sources:
         dest = out / 'source' / name
