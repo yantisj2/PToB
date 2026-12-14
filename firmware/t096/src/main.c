@@ -315,6 +315,31 @@ static void __attribute__((noinline)) shadow_reply(const struct r2_request *r,ui
 #if defined(R2_RC_PROFILE) && defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("no-guess-branch-probability")))
 #endif
+#ifdef R2_NATIVE_BLE
+/* Page 9 snapshots the PT mailbox and formats the causal record. Keep
+ * that call chain out of the general reply frame on the main stack. */
+static void __attribute__((noinline)) gm_reply(const struct r2_request *r,uint64_t arrival)
+{
+#ifdef R2_GM7_NATIVE
+  uint32_t gm7_profile[5];r2_service_profile_status(gm7_profile);
+  int n;
+#ifdef R2_BLE_CAUSAL_EVENTS
+  if(r->nonce>=10&&r->nonce<=13)n=r2_ble_causal_json(json,sizeof json,identity.boot,(unsigned)r->nonce);
+  else
+#endif
+  n=r2_gm7_diagnostic_format(json,sizeof json,(unsigned)r->nonce,R2_SOURCE_SHA,identity.boot,!gm7_profile[0]&&!gm7_profile[1]);
+#elif defined(R2_GM5_NATIVE)
+  struct r2_gm5_diagnostic d={0};r2_gm_diagnostic_snapshot(&d);
+  uint32_t gm_profile[5];r2_service_profile_status(gm_profile);if(gm_profile[0]||gm_profile[1])d.state.enabled=false;
+  int n=r2_gm_diagnostic_format(json,sizeof json,&d,(unsigned)r->nonce,R2_SOURCE_SHA,identity.boot);
+#else
+  int n=snprintf(json,sizeof json,"{\"schema\":1,\"source\":\"%s\",\"boot\":\"%016llx\",\"available\":false}",R2_SOURCE_SHA,(unsigned long long)identity.boot);
+#endif
+  if(n<0||reply_sequence==UINT32_MAX)return;
+  send_reply(r,arrival);
+}
+#endif
+
 static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint64_t arrival,int result)
 {
   if(r->op==R2_MENU){
@@ -427,26 +452,6 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     return;
   }
 
-  if(r->op==R2_GM){
-#ifdef R2_GM7_NATIVE
-    uint32_t gm7_profile[5];r2_service_profile_status(gm7_profile);
-    int n;
-#ifdef R2_BLE_CAUSAL_EVENTS
-    if(r->nonce>=10&&r->nonce<=13)n=r2_ble_causal_json(json,sizeof json,identity.boot,(unsigned)r->nonce);
-    else
-#endif
-    n=r2_gm7_diagnostic_format(json,sizeof json,(unsigned)r->nonce,R2_SOURCE_SHA,identity.boot,!gm7_profile[0]&&!gm7_profile[1]);
-#elif defined(R2_GM5_NATIVE)
-    struct r2_gm5_diagnostic d={0};r2_gm_diagnostic_snapshot(&d);
-    uint32_t gm_profile[5];r2_service_profile_status(gm_profile);if(gm_profile[0]||gm_profile[1])d.state.enabled=false;
-    int n=r2_gm_diagnostic_format(json,sizeof json,&d,(unsigned)r->nonce,R2_SOURCE_SHA,identity.boot);
-#else
-    int n=snprintf(json,sizeof json,"{\"schema\":1,\"source\":\"%s\",\"boot\":\"%016llx\",\"available\":false}",R2_SOURCE_SHA,(unsigned long long)identity.boot);
-#endif
-    if(n<0||reply_sequence==UINT32_MAX)return;
-    send_reply(r,arrival);
-    return;
-  }
   if(r->op==R2_JOIN){
     struct r2_service_status s;r2_service_snapshot(&s);
     char names[5][49];const char *hex="0123456789abcdef";
@@ -685,6 +690,7 @@ static void __attribute__((noinline)) reply(const struct r2_request *r,uint64_t 
   if(r->op==R2_LORA_CONTROL||r->op==R2_LORA_RTT||r->op==R2_LORA_DIAGNOSTICS||r->op==R2_LORA_UTC){lora_reply(r,arrival,result);return;}
 #endif
 #ifdef R2_NATIVE_BLE
+  if(r->op==R2_GM){gm_reply(r,arrival);return;}
   if(r->op==R2_SHADOW){shadow_reply(r,arrival,result);return;}
 #endif
   if(r->op==R2_CLOCK){clock_reply(r,arrival);return;}
