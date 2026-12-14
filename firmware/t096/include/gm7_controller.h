@@ -12,7 +12,7 @@ int r2_gm7_controller_drain(unsigned slot, uint64_t now);
 void r2_gm7_primary_owner(void *lll);
 uint32_t r2_gm7_energy_trigger(void);
 bool r2_gm7_energy_request(unsigned channel, unsigned ppi);
-int r2_gm7_energy_collect(bool cancel);
+int r2_gm7_energy_collect(bool cancel, uint64_t *sample_us);
 void r2_gm7_train_map(const uint8_t map[5]);
 void r2_gm7_train_begin(bool enabled);
 uint8_t r2_gm7_train_channels(uint8_t *map, uint8_t original);

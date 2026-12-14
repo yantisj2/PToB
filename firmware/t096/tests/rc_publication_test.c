@@ -89,6 +89,23 @@ int main(void){
  assert(clock_offer(4098000).until_tick==4098016);
  local_clock.map[0].age_us=RC5_LOCK_US;
  assert(!clock_offer(4098000).valid);
+#if defined(R2_HT1) && defined(R2_RC_PROFILE)
+ /* One admitted relay, accumulated age, unchanged hard context deadline. */
+ timing.self=2;
+ timing.routes=(struct rc5_routes){.dynamic=true,.count=3};
+ timing.routes.node[2].parent=1;
+ timing.routes.node[1]=(struct rc5_node){.depth=1,.transmitter=true};
+ assert(clock_offer(4098000).until_tick==4898000);
+ timing.context_until=4098080;
+ assert(clock_offer(4098000).until_tick==4098080);
+ timing.context_until=UINT64_MAX;
+ local_clock.map[0].age_us=299999;
+ assert(clock_offer(4098000).until_tick==4098016);
+ local_clock.map[0].age_us=300000;
+ assert(!clock_offer(4098000).valid);
+ timing.self=0;
+ timing.routes=(struct rc5_routes){0};
+#endif
  local_clock.map[0].age_us=0;
  /* No retrospective authorization across the real begin/publication gap. */
  p=read_source(4098750,4100100);assert(!get(p+36,4)&&get(p+220,4)==7);

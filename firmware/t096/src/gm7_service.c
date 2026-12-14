@@ -1160,7 +1160,8 @@ static struct gm7_scope leader;
 static nrf_ppi_channel_t survey_route;
 static bool routed, pending;
 static uint64_t next_sample, completed_dwell;
-static uint32_t submitted_ms, attempts, received, busy_samples;
+static uint32_t attempts, received, busy_samples;
+static uint8_t coverage[2];
 static unsigned survey_channel;
 static uint32_t survey_skipped, survey_late, survey_no_rssi;
 static uint8_t distribution[19];
@@ -1177,6 +1178,7 @@ static void survey_report(uint32_t ms) {
   unsigned key = irq_lock();
   memcpy(scan_page, words, sizeof words);
   memcpy(scan_page + sizeof words, chosen, 5);
+  memcpy(scan_page + 29, coverage, 2);
   memcpy(scan_page + 32, &survey_skipped, 4);
   memcpy(scan_page + 36, &survey_late, 4);
   memcpy(scan_page + 40, &survey_no_rssi, 4);
@@ -1195,7 +1197,7 @@ static void survey_map(unsigned kind, const uint8_t *map) {
 
 static void survey_retire(void) {
   gm7_survey_cancel(&survey);
-  if (!routed || r2_gm7_energy_collect(true) == -EAGAIN)
+  if (!routed || r2_gm7_energy_collect(true, NULL) == -EAGAIN)
     return;
   nrfx_ppi_channel_free(survey_route);
   routed = pending = false;
@@ -1256,19 +1258,22 @@ static void survey_poll(uint64_t now) {
     if (routed)
       return;
     gm7_survey_begin(&survey, token);
+    coverage[0] = coverage[1] = 0;
     attempts = received = busy_samples = survey_channel = 0;
     survey_skipped = survey_late = survey_no_rssi = 0;
-    memset(distribution, 0, sizeof distribution);
+    memset(distribution, 0xff, sizeof distribution);
     next_sample = now;
   }
   uint32_t ms = (now - token) / 1000;
-  if (ms >= 60000) {
+  gm7_survey_extend(&survey, ms);
+  if (ms >= survey.end_ms) {
     uint8_t map[5];
+    memset(distribution, 0, sizeof distribution);
     /* Low nibble first. 0..14 in 2% bins, 15 means too few samples. */
     for (unsigned i = 0; i < 37; ++i) {
       unsigned n = survey.heard[0][i] + survey.heard[1][i];
       unsigned count = survey.busy[0][i] + survey.busy[1][i];
-      unsigned bin = survey.heard[0][i] < 12 || survey.heard[1][i] < 12
+      unsigned bin = !gm7_survey_covered(&survey,0,i) || !gm7_survey_covered(&survey,1,i)
                          ? 15 : MIN(14u, 50 * count / n);
       distribution[i / 2] |= bin << (4 * (i % 2));
     }
@@ -1280,28 +1285,45 @@ static void survey_poll(uint64_t now) {
     return;
   }
   if (pending) {
-    int level = r2_gm7_energy_collect(false);
+    uint64_t sample_us = 0;
+    int level = r2_gm7_energy_collect(false, &sample_us);
     if (level == -EAGAIN)
       return;
     pending = false;
-    if (level > 0 && level < 127) {
+    if (level > 0 && level < 127 && sample_us >= token && sample_us - token < 180000000) {
       /* nRF52 RSSISAMPLE is the absolute value of received dBm. */
       bool busy = level <= 75;
-      gm7_survey_observe(&survey, token, submitted_ms, survey_channel, busy);
+      unsigned half = (sample_us - token) / 1000 >= survey.split_ms;
+      bool was_covered = gm7_survey_covered(&survey, half, survey_channel);
+      gm7_survey_observe(&survey, token, sample_us - token, survey_channel, busy);
+      if (!was_covered && gm7_survey_covered(&survey, half, survey_channel))
+        ++coverage[half];
+      /* Provisional energy bins are visible before the final coverage
+       * check. The classifier uses the original two halves, not these bins. */
+      unsigned ch = survey_channel, shift = 4 * (ch % 2);
+      unsigned hits = survey.busy[0][ch] + survey.busy[1][ch];
+      unsigned n = survey.heard[0][ch] + survey.heard[1][ch];
+      distribution[ch / 2] = (distribution[ch / 2] & ~(15u << shift)) |
+                              (MIN(14u, 50 * hits / n) << shift);
       ++received;
       busy_samples += busy;
     } else if (level == -ETIME) {
       ++survey_late;
     } else if (level == -EBUSY || level == -ECANCELED) {
+      next_sample = now;
       ++survey_skipped;
     } else {
       ++survey_no_rssi;
     }
   }
-  if (now < next_sample || ms >= 59980)
+  if (now < next_sample || ms + 10 >= survey.end_ms)
     return;
-  /* Use a different phase on successive passes through the band. */
-  next_sample = now + 15000 + (now ^ (attempts * 2654435761u)) % 9001;
+  /* Aim for 48 readings per channel per half. Retry a veto
+   * at the next normal owner tick without spinning or delaying discovery. */
+  unsigned half = ms >= survey.split_ms;
+  if (coverage[half] == 37 && survey.heard[half][(received * 13u) % 37u] >= 48)
+    return;
+  next_sample = now + 6500 + (now ^ (attempts * 2654435761u)) % 4501;
   if (!routed) {
     if (nrfx_ppi_channel_alloc(&survey_route) != NRFX_SUCCESS)
       return;
@@ -1316,11 +1338,12 @@ static void survey_poll(uint64_t now) {
   /* Rotate only after a completed measurement. A repeating collision
    * must not starve the same subset of frequencies on every pass. */
   survey_channel = (received * 13u) % 37;
-  submitted_ms = ms;
   ++attempts;
   pending = r2_gm7_energy_request(survey_channel, survey_route);
-  if (!pending)
+  if (!pending) {
+    next_sample = now;
     ++survey_skipped;
+  }
   survey_report(ms);
 }
 #endif

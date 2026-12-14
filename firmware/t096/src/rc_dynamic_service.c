@@ -553,13 +553,14 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
   const bool tracking = captured && stamp.pll_tracking && stamp.ns < current_origin.expires;
   upstream_usable = tracking && stamp.state == RC5_LOCKED;
 #ifdef R2_RC_AGE_SHADOW
+  uint32_t live_limit = rc5_lock_limit(&timing);
   for (unsigned i = 0; i < RC_TRIAL_COUNT; ++i) {
     if (!stream_sample.known)
       age_trial[i].window = (struct rc_stream_sample){0};
     struct r2_link_quality copy = delivery;
     rc_stream_observe(NULL, &age_trial[i].window, &copy,
         parent_known ? routes.node[parent_index].id : 0, parent_relay,
-        tracking && stamp.age_us < rc_trial_limit[i], parent_synced, now);
+        tracking && stamp.age_us < rc_control_limit(i, live_limit), parent_synced, now);
   }
 #endif
 #ifdef R2_PC_PROFILE
@@ -579,7 +580,7 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
       tick - discipline_at < local_clock.hold_ticks;
   for (unsigned i = 0; i < RC_TRIAL_COUNT; ++i)
     rc_age_sample(&age_trial[i], &stream_sample, now, permitted,
-                  captured ? stamp.age_us : UINT32_MAX, rc_trial_limit[i]);
+                  captured ? stamp.age_us : UINT32_MAX, live_limit, rc_control_limit(i, live_limit));
 #endif
   bool acquiring = parent_acquiring(now);
   if (upstream_usable)
@@ -1573,7 +1574,8 @@ static void delivery_source_poll(const struct r2_uc_clock *offered,uint64_t tick
 /* Continuous maps carry inherited age at the effective tick. Clip every
  * asynchronous reader even when the next owner poll is delayed. */
 static uint64_t locked_until(const struct rc5_map *map) {
-  uint32_t left = map->age_us < RC5_LOCK_US ? RC5_LOCK_US - map->age_us : 0;
+  uint32_t limit = rc5_lock_limit(&timing);
+  uint32_t left = map->age_us < limit ? limit - map->age_us : 0;
   return rc_map_hold_until(map->effective, discipline_at, left * 16u, timing.context_until);
 }
 static struct r2_uc_clock clock_offer(uint64_t tick) {

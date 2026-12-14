@@ -27,8 +27,10 @@ The 160 × 80 landscape display puts the time, source, and reception at a glance
 
 RC advertises to clients only after eight one-second samples average at
 least 90% usable time. Service also requires a live authenticated parent,
-a valid fit and a continuously tracking PLL with less than 250 ms of
-accumulated correction age. A relay must show a rooted path before selection.
+a valid fit and a continuously tracking PLL. Accumulated correction age must
+stay below 250 ms, except on an HT1 receiving through exactly one admitted
+relay, where the limit is 300 ms. Fresh corrections take effect immediately.
+The limit includes upstream age and cannot extend source or admission expiry. A relay must show a rooted path before selection.
 An idle relay can start its timing train on demand.
 
 A held clock can still drive the display. During an outage, an existing BLE

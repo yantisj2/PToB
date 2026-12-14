@@ -12,12 +12,13 @@ args = parser.parse_args()
 args.out.mkdir(exist_ok=False)
 app = Path(__file__).resolve().parents[1]
 tiny = args.deps.resolve() / 'modules/crypto/tinycrypt/lib'
-for enabled in (False, True):
-    target = args.out / ('diversity' if enabled else 'standard')
+for mode in ('standard','diversity','ht1'):
+    target = args.out / mode
     subprocess.run([os.environ.get('CC', 'clang'), '-std=c11', '-Wall', '-Wextra',
                     '-Werror', '-Wno-default-const-init-var-unsafe', '-fsanitize=address,undefined',
                     '-fno-sanitize-recover=all', '-I', app/'include', '-I', app/'protocol',
-                    '-I', tiny/'include', *(['-DR2_RC_DIVERSITY=1'] if enabled else []),
+                    '-I', tiny/'include', *(['-DR2_RC_DIVERSITY=1'] if mode=='diversity' else []),
+                    *(['-DR2_RC_PROFILE=1','-DR2_HT1=1'] if mode=='ht1' else []),
                     app/'tests/rc_diversity_test.c', app/'src/rc_boundary.c',
                     app/'protocol/group_auth.c',
                     *(tiny/'source'/n for n in ('hmac.c', 'sha256.c', 'utils.c')),

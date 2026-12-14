@@ -21,6 +21,9 @@ try:
  with (out/'test.log').open('x') as log:
   subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
   subprocess.run([str(out/'test')],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
+  ht1=cmd[:-1]+[str(out/'test-ht1'),'-DR2_HT1=1','-DR2_RC_PROFILE=1']
+  subprocess.run(ht1,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
+  subprocess.run([str(out/'test-ht1')],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
  passed=True
 finally:
  (out/'receipt.json').write_text(json.dumps({'passed':passed,'negative_fixture':a.omit_immediate_publication,'hardware':False,'sources':{str(f.relative_to(app)):hashlib.sha256(f.read_bytes()).hexdigest() for f in [src,app/'src/usb_source.c',app/'tests/rc_publication_test.c',Path(__file__).resolve()]},'command':cmd},indent=2)+'\n')

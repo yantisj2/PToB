@@ -55,15 +55,17 @@ typedef int nrf_ppi_channel_t;
 #define irq_unlock(k) assert(!(k))
 static unsigned requests, channel, counts[37];
 static bool delay;
+static uint64_t sampled;
 static bool r2_gm7_energy_request(unsigned c, unsigned p) {
   ++requests;
   channel=c;
   return p==3;
 }
-static int r2_gm7_energy_collect(bool cancel) {
+static int r2_gm7_energy_collect(bool cancel, uint64_t *sample_us) {
   if (delay) return -EAGAIN;
   if (cancel) return 0;
   if (requests%37==9) return -EBUSY;
+  *sample_us=sampled;
   ++counts[channel];
   return channel==8 ? 60 : 92;
 }
@@ -80,14 +82,15 @@ static bool r2_radio_service_leader_map(uint64_t id,uint64_t boot,uint32_t train
 """ + apply + logic + """
 int main(void) {
   owner.gm_capable=true;
-  for(uint64_t n=1;n<=60000001;n+=25000) {
+  for(uint64_t n=1;n<=60000001;n+=2000) {
     owner.source_observing=n>20000000 && n<30000000;
     owner.source_since=owner.source_observing ? 20000001 : 0;
+    sampled=n;
     survey_poll(n);
   }
   assert(!owner.eligible && !owner.serving);
   uint8_t map[5]={0};
-  assert(!routed && !pending && received>2000 && map_kind==1);
+  assert(!routed && !pending && received>=3552 && map_kind==1);
   assert(survey_skipped && !survey_late && !survey_no_rssi);
   for (unsigned i=0;i<37;i++)
     assert(counts[i]>=received/37 && counts[i]<=received/37+1);

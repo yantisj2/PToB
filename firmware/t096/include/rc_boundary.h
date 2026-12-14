@@ -107,6 +107,20 @@ bool rc6_occupancy_hint(const uint8_t *,size_t,const struct r2_group_config *,ui
 /* Functional state and precision qualification are distinct. UNKNOWN bounds
  * never become zero. A simulator error screen is not qualification. */
 #define RC5_LOCK_US 250000u
+#define RC1_HT1_LOCK_US 300000u
+/* A single relay on an admitted dynamic HT1 path. Age includes residence
+ * upstream. Never restart the allowance at reception or a lease renewal. */
+static inline uint32_t rc5_lock_limit(const struct rc5_state *s) {
+#if defined(R2_HT1) && defined(R2_RC_PROFILE)
+ if (s->bound && s->routes.dynamic && s->routes.count == 3 && s->self == 2 &&
+     s->routes.node[2].parent == 1 && s->routes.node[1].depth == 1 &&
+     s->routes.node[1].transmitter && !s->routes.node[1].parent)
+  return RC1_HT1_LOCK_US;
+#else
+ (void)s;
+#endif
+ return RC5_LOCK_US;
+}
 enum rc5_clock_state {RC5_UNAVAILABLE,RC5_LOCKED,RC5_HELD};
 enum rc5_quality {RC5_UNQUALIFIED,RC5_BOUNDED};
 struct rc5_map {uint64_t effective,anchor_tick,anchor_ns;int32_t ppb,phase_ns;uint32_t generation,age_us,bound,rate_bound,capture_bound;bool continuous;};

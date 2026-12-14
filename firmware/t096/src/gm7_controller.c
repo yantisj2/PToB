@@ -288,6 +288,7 @@ static void *passive_primary;
 static uint8_t energy_rx[16] __aligned(4);
 static uint32_t energy_ppi, energy_value, cancelling;
 static int energy_status;
+static uint64_t energy_at;
 
 void r2_gm7_primary_owner(void *lll) {
   passive_primary = lll;
@@ -301,7 +302,10 @@ static void energy_finish(void *param) {
   nrf_ppi_channel_disable(NRF_PPI, energy_ppi);
   if (!energy_cancelled() && radio_rssi_is_ready()) {
     energy_value = radio_rssi_get();
-    energy_status = 0;
+    uint32_t epoch;
+    energy_at = hf_now(&epoch);
+    if (energy_at != UINT64_MAX && epoch == energy.result.epoch)
+      energy_status = 0;
   }
   radio_rssi_status_reset();
   lll_isr_status_reset();
@@ -402,7 +406,7 @@ uint32_t r2_gm7_energy_trigger(void) {
 
 bool r2_gm7_energy_request(unsigned channel, unsigned ppi) {
   if (energy.owned || channel >= 37 || ppi >= PPI_CH_NUM ||
-      !r2_gm7_controller_idle() || !r2_gm7_controller_scan37())
+      r2_gm7_capture_busy() || !r2_gm7_controller_scan37())
     return false;
   if (!energy.initialized) {
     energy.mayfly = (struct mayfly){0,0,&energy.link,&energy.prepare,energy_prepare};
@@ -428,6 +432,17 @@ bool r2_gm7_energy_request(unsigned channel, unsigned ppi) {
     r2_gm7_thread_unlock();
     return false;
   }
+  /* Control jobs can be queued up to one 250 ms frame in advance.
+   * Reserve the entire near window. The 3 ms wake plus HFXO and RX
+   * finishes before 6 ms, with the LLL still able to veto or abort. */
+  for (unsigned i = 0; i < GM7_JOB_SLOTS; ++i) {
+    const struct gm7_native_job *n = &native[i];
+    if (n->owned && (!n->job || n->result.epoch != energy.result.epoch ||
+        !gm7_survey_clearance(now, n->job->window.nominal))) {
+      r2_gm7_thread_unlock();
+      return false;
+    }
+  }
   energy_status = -EBUSY;
   energy.start_completion = TICKER_STATUS_BUSY;
   __atomic_store_n(&energy.owned, 1, __ATOMIC_RELEASE);
@@ -444,7 +459,7 @@ bool r2_gm7_energy_request(unsigned channel, unsigned ppi) {
 
 /* Cancellation never waits for radio time. A stale callback can only retire
  * its own job. The caller keeps the PPI route until the final reference drops. */
-int r2_gm7_energy_collect(bool cancel) {
+int r2_gm7_energy_collect(bool cancel, uint64_t *sample_us) {
   if (!energy.owned)
     return 0;
   if (cancel)
@@ -453,6 +468,8 @@ int r2_gm7_energy_collect(bool cancel) {
     return -EAGAIN;
   int result = energy_status ? energy_status :
                (energy_cancelled() ? -ECANCELED : (int)energy_value);
+  if (sample_us && result > 0)
+    *sample_us = energy_at;
   __atomic_store_n(&energy.owned, 0, __ATOMIC_RELEASE);
   return result;
 }

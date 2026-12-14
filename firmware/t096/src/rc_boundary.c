@@ -371,7 +371,7 @@ bool rc5_clock_capture(const struct rc5_clock *c,const struct rc5_state *s,uint6
  uint64_t age=(uint64_t)m->age_us+elapsed/1000+(elapsed%1000!=0);if(age>UINT32_MAX)age=UINT32_MAX;
  uint32_t bound=rc5_bound_add(m->bound,m->capture_bound);
  bound=rc5_bound_add(bound,rate_growth(elapsed,m->rate_bound));
- *out=(struct rc5_stamp){.ns=ns,.generation=m->generation,.age_us=(uint32_t)age,.bound=bound,.state=age<RC5_LOCK_US?RC5_LOCKED:RC5_HELD,.quality=bound==RC5_UNKNOWN||bound>RC5_CLOCK_BOUND_NS?RC5_UNQUALIFIED:RC5_BOUNDED,.pll_tracking=m->continuous};return true;
+ *out=(struct rc5_stamp){.ns=ns,.generation=m->generation,.age_us=(uint32_t)age,.bound=bound,.state=age<rc5_lock_limit(s)?RC5_LOCKED:RC5_HELD,.quality=bound==RC5_UNKNOWN||bound>RC5_CLOCK_BOUND_NS?RC5_UNQUALIFIED:RC5_BOUNDED,.pll_tracking=m->continuous};return true;
 }
 bool rc5_clock_read(struct rc5_clock *c,const struct rc5_state *s,uint64_t tick,struct rc5_stamp *out){
  if(!rc5_clock_capture(c,s,tick,out))return false;
