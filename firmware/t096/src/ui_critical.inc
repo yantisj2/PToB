@@ -549,7 +549,7 @@ static void worker(void *a,void *b,void *c){
    if(!job_copy(&job,true)){atomic_set(&ui_worker_phase,UI_READY);k_sleep(K_MSEC(1));continue;}
   uint64_t now=k_uptime_get();
   if(job.control!=observed_control){observed_control=job.control;due=now;}
-#ifdef R2_UI_SAVER_POWER
+#ifdef R2_UI_SAVER_DURATION_MS
   if(s.screen_off||atomic_get(&panel_dark)){
    if(s.screen_off!=!!atomic_get(&panel_dark)&&worker_priority(9)){
     /* Panel power changes and wake initialization always run at base 9. */

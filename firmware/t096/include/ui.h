@@ -18,12 +18,15 @@
 #endif
 #if defined(R2_HT1) || defined(R2_TIMING_DIAGNOSTICS)
 #define R2_UI_SAVER_POWER 1
-#ifdef R2_HT1_SAVER_TRIAL
+#if defined(R2_HT1) && defined(R2_HT1_SAVER_TRIAL)
 #define R2_UI_IDLE_MS UINT64_C(120000)
 #define R2_UI_SAVER_DURATION_MS UINT64_C(300000)
 #else
 #define R2_UI_IDLE_MS UINT64_C(600000)
+/* T096 has no separate PPS indicator. Its saver never blanks the panel. */
+#ifdef R2_HT1
 #define R2_UI_SAVER_DURATION_MS UINT64_C(1800000)
+#endif
 #endif
 #define R2_UI_SAVER_OUTAGE_MS UINT32_C(250)
 #else

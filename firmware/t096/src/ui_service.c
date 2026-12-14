@@ -53,7 +53,9 @@ static bool read_boundary(void *,unsigned,bool);
 static atomic_t input_ready,input_error;
 static uint64_t input_due,input_changed,input_last_poll,input_idle_since,input_virtual_until;
 #ifdef R2_UI_SAVER_POWER
+#ifdef R2_UI_SAVER_DURATION_MS
 static atomic_t panel_dark;
+#endif
 static uint32_t saver_loss_since;
 #endif
 static int input_last,input_stable;
@@ -463,9 +465,11 @@ void r2_ui_publish_owned(const struct r2_ui_model *m,uint64_t emitter,const stru
    if(!allowed&&!status.saver_loss_pending)saver_loss_since=(uint32_t)now;
    status.saver_loss_pending=!allowed;
    bool lost=!allowed&&(uint32_t)now-saver_loss_since>=R2_UI_SAVER_OUTAGE_MS;
+#ifdef R2_UI_SAVER_DURATION_MS
    if(allowed&&!status.screen_off&&now>=input_idle_since&&now-input_idle_since>=R2_UI_SAVER_DURATION_MS){
     control_change();status.screen_off=true;
    }
+#endif
 #else
    bool lost=!r2_ui_saver_allowed(&next,now)||
      revision!=model_context||projection_hint!=model_hint||next.role!=model.role||

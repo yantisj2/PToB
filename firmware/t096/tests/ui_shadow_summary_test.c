@@ -22,7 +22,9 @@ static void saver_sample(struct r2_ui_model *m,uint64_t now,bool timing){
 }
 
 static void saver_outage(void){
-#ifdef R2_HT1_SAVER_TRIAL
+#ifndef R2_HT1
+ _Static_assert(R2_UI_IDLE_MS==600000,"T096 saver entry");
+#elif defined(R2_HT1_SAVER_TRIAL)
  _Static_assert(R2_UI_IDLE_MS==120000&&R2_UI_SAVER_DURATION_MS==300000,"Field trial timers");
 #else
  _Static_assert(R2_UI_IDLE_MS==600000&&R2_UI_SAVER_DURATION_MS==1800000,"Normal HT1 timers");
@@ -41,19 +43,42 @@ static void saver_outage(void){
  assert(status.screensaver&&status.saver_loss_pending);
  saver_sample(&sample,1259,true);
  assert(status.screensaver&&!status.saver_loss_pending&&status.page==1);
+#ifdef R2_HT1
  uint64_t deadline=1000+R2_UI_SAVER_DURATION_MS;
  saver_sample(&sample,deadline-1,true);
  assert(!status.screen_off);
  saver_sample(&sample,deadline,true);
  assert(status.screen_off&&status.screensaver);
+#else
+ /* No external PPS LED. Keep the watch visible past the old blanking
+  * deadline, a full day and the 32-bit millisecond boundary. */
+ uint64_t deadline=UINT64_C(4294967296)-100;
+ const uint64_t times[]={1800999,1801000,1801001,86401000,deadline};
+ for(unsigned i=0;i<sizeof times/sizeof times[0];i++){
+  saver_sample(&sample,times[i],true);
+  assert(status.screensaver&&!status.screen_off);
+ }
+#endif
  saver_sample(&sample,deadline+1,false);
  saver_sample(&sample,deadline+250,false);
- assert(status.screen_off&&status.screensaver);
+ assert(status.screensaver);
+#ifdef R2_HT1
+ assert(status.screen_off);
+#else
+ assert(!status.screen_off);
+#endif
  saver_sample(&sample,deadline+251,false);
  assert(!status.screen_off&&!status.screensaver&&status.page==0&&input_idle_since==deadline+251);
- status.screensaver=status.screen_off=true;
+ status.screensaver=true;
+#ifdef R2_HT1
+ status.screen_off=true;
+#endif
  assert(!r2_ui_page(1)&&!status.screen_off&&!status.screensaver);
- puts("PASS continuous 250 ms saver wake, display-off deadline without local PPS and manual wake");
+#ifdef R2_HT1
+ puts("PASS HT1 saver sleep, continuous 250 ms outage and manual wake");
+#else
+ puts("PASS T096 always visible past 24 hours, 250 ms outage across wrap and manual wake");
+#endif
 }
 #endif
 #if defined(R2_TIMING_DIAGNOSTICS) && !defined(R2_HT1)
