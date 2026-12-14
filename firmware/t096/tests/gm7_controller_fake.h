@@ -37,7 +37,7 @@
 #define TICKER_USER_ID_LLL 2
 #define TICKER_ID_MAX 100
 struct ull_hdr {
-  uint32_t ticks_prepare_to_start, ticks_preempt_to_start, ticks_slot, refs;
+  uint32_t ticks_slot, refs;
 };
 struct lll_hdr {
   void *parent;
@@ -76,7 +76,8 @@ static void lll_hdr_init(void *l, void *p) {
   ((struct lll_hdr *)l)->parent = p;
 }
 static uint32_t lll_event_offset_get(struct ull_hdr *u) {
-  return u->ticks_prepare_to_start;
+  (void)u;
+  return HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_XTAL_US);
 }
 static void ull_ref_inc(struct ull_hdr *u) { ++u->refs; }
 static unsigned ull_ref_get(struct ull_hdr *u) { return u->refs; }

@@ -223,7 +223,7 @@ static void scan_and_anchor(void) {
   assert(!r2_gm7_controller_scan37());
   r2_gm7_controller_scan(false, false, 0);
   assert(!r2_gm7_controller_receiving());
-  struct ull_hdr u = {.ticks_prepare_to_start = 2000, .ticks_slot = 2500};
+  struct ull_hdr u = {.ticks_slot = 2500};
   fake_epoch = 4;
   r2_gm7_controller_precision(true, 0, 1400000, 7);
   r2_gm7_controller_precision_bind(3, 7);
