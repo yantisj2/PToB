@@ -242,11 +242,11 @@ static bool make_publication_path(void) {
 static struct rc_stream_sample stream_sample;
 #ifdef R2_RC_AGE_SHADOW
 #include "rc_age_shadow.h"
-static struct rc_age_shadow age_trial;
-static struct rc_age_stats age_view;
-void r2_dynamic_age_snapshot(uint8_t out[64]) {
+static struct rc_age_shadow age_trial[RC_TRIAL_COUNT];
+static struct rc_age_stats age_view[RC_TRIAL_COUNT];
+void r2_dynamic_age_snapshot(uint8_t out[64], bool extended) {
   k_mutex_lock(&state_lock, K_FOREVER);
-  memcpy(out, &age_view, sizeof age_view);
+  memcpy(out, &age_view[extended ? RC_TRIAL_300 : RC_TRIAL_275], sizeof age_view[0]);
   k_mutex_unlock(&state_lock);
 }
 #endif
@@ -553,12 +553,14 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
   const bool tracking = captured && stamp.pll_tracking && stamp.ns < current_origin.expires;
   upstream_usable = tracking && stamp.state == RC5_LOCKED;
 #ifdef R2_RC_AGE_SHADOW
-  if (!stream_sample.known)
-    age_trial.window = (struct rc_stream_sample){0};
-  struct r2_link_quality copy = delivery;
-  rc_stream_observe(NULL, &age_trial.window, &copy,
-      parent_known ? routes.node[parent_index].id : 0, parent_relay,
-      tracking && stamp.age_us < RC_SHADOW_LIMIT_US, parent_synced, now);
+  for (unsigned i = 0; i < RC_TRIAL_COUNT; ++i) {
+    if (!stream_sample.known)
+      age_trial[i].window = (struct rc_stream_sample){0};
+    struct r2_link_quality copy = delivery;
+    rc_stream_observe(NULL, &age_trial[i].window, &copy,
+        parent_known ? routes.node[parent_index].id : 0, parent_relay,
+        tracking && stamp.age_us < rc_trial_limit[i], parent_synced, now);
+  }
 #endif
 #ifdef R2_PC_PROFILE
   /* This worker alone reads upstream_usable. Parent-health accounting uses
@@ -572,11 +574,12 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
       parent_known ? routes.node[parent_index].id : 0, parent_relay,
       upstream_usable, parent_synced, now);
 #ifdef R2_RC_AGE_SHADOW
-  rc_age_sample(&age_trial, &stream_sample, now,
-      tracking && !parent_count0_at && !holdover_expired && timing.bound &&
+  bool permitted = tracking && !parent_count0_at && !holdover_expired && timing.bound &&
       tick < timing.context_until && discipline_at && tick >= discipline_at &&
-      tick - discipline_at < local_clock.hold_ticks,
-      captured ? stamp.age_us : UINT32_MAX);
+      tick - discipline_at < local_clock.hold_ticks;
+  for (unsigned i = 0; i < RC_TRIAL_COUNT; ++i)
+    rc_age_sample(&age_trial[i], &stream_sample, now, permitted,
+                  captured ? stamp.age_us : UINT32_MAX, rc_trial_limit[i]);
 #endif
   bool acquiring = parent_acquiring(now);
   if (upstream_usable)
@@ -2050,7 +2053,8 @@ static void snapshot_publish(struct r2_capture now) {
   }
   k_mutex_lock(&state_lock, K_FOREVER);
 #ifdef R2_RC_AGE_SHADOW
-  age_view = age_trial.stats;
+  for (unsigned i = 0; i < RC_TRIAL_COUNT; ++i)
+    age_view[i] = age_trial[i].stats;
 #endif
   memcpy(status.lamps, lamps, sizeof lamps);
   const uint32_t control[13] = {lt_requests,
@@ -2704,7 +2708,7 @@ int r2_service_configure(const struct r2_identity *id,
   sent_count = publication = rx = tx = restarts = wire_rejected = stale_tx =
       capture_epoch = 0;
 #ifdef R2_RC_AGE_SHADOW
-  age_trial = (struct rc_age_shadow){0};
+  memset(age_trial, 0, sizeof age_trial);
 #endif
   train = 1;
   running = scanning = creating = parent_synced = parent_known =
