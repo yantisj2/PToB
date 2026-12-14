@@ -180,7 +180,7 @@ int r2_parse(const char *line, struct r2_request *out)
    valid=valid||chunk==0x30d;
 #endif
 #ifdef R2_RC_AGE_SHADOW
-   valid=valid||chunk==0x30c||chunk==0x30e;
+   valid=valid||chunk==0x30c||chunk==0x30e||chunk==0x30f;
 #endif
 #ifdef R2_FAULT_DURABLE
    valid=valid||(chunk>=512&&chunk<640); /* additive128x64B read-only journal */

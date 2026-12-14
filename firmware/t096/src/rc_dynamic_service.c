@@ -242,6 +242,10 @@ static bool make_publication_path(void) {
 static struct rc_stream_sample stream_sample;
 #ifdef R2_RC_AGE_SHADOW
 #include "rc_age_shadow.h"
+#include "rc_recovery_shadow.h"
+static void recovery_observe(struct r2_capture current, bool strict);
+static void recovery_transmit(uint64_t tick, bool offers, bool strict);
+static void recovery_fence(void), recovery_publish(void), recovery_reset(void);
 static struct rc_age_shadow age_trial[RC_TRIAL_COUNT];
 static struct rc_age_stats age_view[RC_TRIAL_COUNT];
 void r2_dynamic_age_snapshot(uint8_t out[64], bool extended) {
@@ -363,15 +367,18 @@ static bool set_local_slot(uint8_t slot) {
   return true;
 }
 /* Idle relays do not need child demand to establish clock authority. */
-static bool precision_synced_at(uint64_t tick) {
+static bool precision_current_at(uint64_t tick) {
   struct rc5_stamp st;
-  return rc_stream_settled(&stream_sample) && !parent_count0_at &&
+  return !parent_count0_at &&
       parent_known && parent_synced && fit.valid && !holdover_expired &&
       timing.bound && tick<timing.context_until &&
       discipline_at && tick >= discipline_at &&
       tick-discipline_at < local_clock.hold_ticks &&
       rc5_clock_capture(&local_clock,&timing,tick,&st) && st.state == RC5_LOCKED && st.pll_tracking &&
       st.ns < current_origin.expires;
+}
+static bool precision_synced_at(uint64_t tick) {
+  return rc_stream_settled(&stream_sample) && precision_current_at(tick);
 }
 static bool precision_synced(void) {
   /* RX processing can install a map newer than the owner's loop-start sample.
@@ -1500,6 +1507,9 @@ static void start_at_phase(uint64_t deadline) {
   start_prepared = false;
 }
 static bool stop(void) {
+#ifdef R2_RC_AGE_SHADOW
+  recovery_fence();
+#endif
   if (!running) {
     start_prepared = false;
     rc_transport_hold_clear(&downstream_hold);
@@ -1530,6 +1540,9 @@ static bool advertising_withdraw(uint64_t tick) {
   // Only a newly committed physical parent original ends a transport loss.
   // Re-evaluating the same map must leave the original drain deadline intact.
   if(observed&&same_scope&&rc_transport_hold_update(&downstream_hold,tick,true,timing_live,phase_rx)){
+#ifdef R2_RC_AGE_SHADOW
+    recovery_observe(current, timing_live);
+#endif
     if(!timing_live){
       sent_count=0;usable_tx_from=tick;
       if(published.count)publish();
@@ -1805,6 +1818,9 @@ static void captures(struct r2_capture now) {
                                       .tx_ns = st.ns,
                                       .bound = st.bound};
       }
+#ifdef R2_RC_AGE_SHADOW
+      recovery_transmit(physical.tick, packet.count != 0, usable);
+#endif
       if (!usable)
         sent_count = 0;
       else {
@@ -2057,6 +2073,7 @@ static void snapshot_publish(struct r2_capture now) {
 #ifdef R2_RC_AGE_SHADOW
   for (unsigned i = 0; i < RC_TRIAL_COUNT; ++i)
     age_view[i] = age_trial[i].stats;
+  recovery_publish();
 #endif
   memcpy(status.lamps, lamps, sizeof lamps);
   const uint32_t control[13] = {lt_requests,
@@ -2619,6 +2636,42 @@ static bool __attribute__((noinline)) parent_mobile_search(uint64_t now) {
   return false;
 #endif
 }
+#ifdef R2_RC_AGE_SHADOW
+static struct rc_recovery_shadow recovery_shadow;
+static struct rc_recovery_stats recovery_view;
+
+static void recovery_fence(void) { rc_recovery_fence(&recovery_shadow); }
+static void recovery_publish(void) { recovery_view = recovery_shadow.stats; }
+static void recovery_reset(void) {
+  recovery_shadow = (struct rc_recovery_shadow){0};
+  recovery_view = (struct rc_recovery_stats){0};
+}
+void r2_dynamic_recovery_snapshot(uint8_t out[64]) {
+  k_mutex_lock(&state_lock, K_FOREVER);
+  memcpy(out, &recovery_view, sizeof recovery_view);
+  k_mutex_unlock(&state_lock);
+}
+static void recovery_observe(struct r2_capture current, bool strict) {
+  if (!recovery_shadow.established) return;
+  uint64_t ns, elapsed;
+  const uint64_t tick = current.tick;
+  const bool scoped = current.epoch == capture_epoch && phase_admitted &&
+      parent_count0_at != UINT64_MAX && timing.bound && tick < timing.context_until &&
+      rc5_demand_live(&lt_demand, tick / 16) && local_clock.count &&
+      rc5_map_project(&local_clock.map[(local_clock.head + 3) % 4], tick, &ns, &elapsed) &&
+      ns >= current_origin.issued && ns < current_origin.expires;
+  rc_recovery_observe(&recovery_shadow, tick, phase_rx, discipline_at, scoped,
+                      strict, scoped && (strict || precision_current_at(tick)));
+}
+static void recovery_transmit(uint64_t tick, bool offers, bool strict) {
+  if (!rc5_demand_live(&lt_demand, tick / 16)) return;
+  if (strict && offers) {
+    rc_recovery_tx(&recovery_shadow, tick, phase_rx, true, true);
+  } else if (recovery_shadow.fresh && phase_admitted && precision_current_at(tick)) {
+    rc_recovery_tx(&recovery_shadow, tick, phase_rx, false, true);
+  }
+}
+#endif
 /* Event 28 records the same owner observation that changed the gate.
  * Read only. Never refresh the clock or enqueue a second event here. */
 static uint32_t gate_evidence(const struct rc5_stamp *stamp, bool valid) {
@@ -2711,6 +2764,7 @@ int r2_service_configure(const struct r2_identity *id,
       capture_epoch = 0;
 #ifdef R2_RC_AGE_SHADOW
   memset(age_trial, 0, sizeof age_trial);
+  recovery_reset();
 #endif
   train = 1;
   running = scanning = creating = parent_synced = parent_known =

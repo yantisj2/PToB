@@ -524,7 +524,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     else
 #endif
 #ifdef R2_RC_AGE_SHADOW
-    if(r->trace_page==0x30c||r->trace_page==0x30e){
+    if(r->trace_page==0x30f){r2_dynamic_recovery_snapshot(bytes);rc=0;}
+    else if(r->trace_page==0x30c||r->trace_page==0x30e){
       r2_dynamic_age_snapshot(bytes,r->trace_page==0x30e);rc=0;
     }
     else
