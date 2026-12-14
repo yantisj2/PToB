@@ -56,6 +56,27 @@ int r2_precision_phase_step(uint8_t handle, int step)
 }
 '''
         else:
+            # Zephyr ecfa83261e51 adapted to 4.1's sets API. Chain completion
+            # can clear lll_aux before the outstanding set loses its parent.
+            anchor = '/* Check and stop any auxiliary PDU receptions */'
+            i = s.index(anchor, s.index('uint8_t ll_sync_terminate('))
+            j = s.index('#if defined(CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER)', i)
+            s = s[:j] + r"""#if !defined(CONFIG_BT_CTLR_SCAN_AUX_USE_CHAINS)
+	for (uint8_t i = 0; i < CONFIG_BT_CTLR_SCAN_AUX_SET; ++i) {
+		struct ll_scan_aux_set *aux = ull_scan_aux_set_get(i);
+
+		if (aux->parent != &sync->lll) {
+			continue;
+		}
+		err = ull_scan_aux_stop(aux);
+		if (err && err != -EALREADY) {
+			return BT_HCI_ERR_CMD_DISALLOWED;
+		}
+		LL_ASSERT(aux->parent != &sync->lll);
+	}
+#endif
+
+""" + s[j:]
             needle='\tLL_ASSERT((ret == TICKER_STATUS_SUCCESS) ||\n\t\t  (ret == TICKER_STATUS_BUSY));\n}'
             # Only the two PA sync ticker-start sites, not unrelated updates.
             for anchor in ['ticks_anchor,\n\t\t\t   HAL_TICKER_US_TO_TICKS(sync_offset_us)',

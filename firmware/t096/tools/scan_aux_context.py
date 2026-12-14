@@ -26,6 +26,18 @@ def generate(zephyr,out):
     lines=s.splitlines(keepends=True)
     assert a and start is not None and ''.join(lines[start:start+len(before)])==a
     s=''.join(lines[:start])+b+''.join(lines[start+len(before):])
+    # Zephyr 02ef7e704d64, sets implementation used by both receivers.
+    # Reserve the existing widened RX window without extending it.
+    slot='\taux->ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(\n'
+    window='\t/* Initialize the window size for the Auxiliary PDU reception. */\n'
+    start=s.index(window,s.index(slot))
+    end=s.index('\n\n',start)+2
+    init=s[start:end]
+    assert 'lll_aux->window_size_us +=' in init and s.count(slot)==1
+    s=s[:start]+s[end:]
+    old=slot+'\t\tEVENT_OVERHEAD_START_US + ready_delay_us +'
+    assert s.count(old)==1
+    s=s.replace(old,init+old+' lll_aux->window_size_us +')
     assert sha(s.encode())==m['output_sha256']
     out.mkdir(parents=True,exist_ok=True)
     (out/'ull_scan_aux.c').write_text(s)
