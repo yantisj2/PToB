@@ -37,7 +37,10 @@ With exactly one admitted RC7 relay upstream, corrected time qualifies only
 while the mapped correction's accumulated age is below 300 ms, including age
 inherited from the relay. A new mapped correction takes effect as soon as it
 passes the signed source and admission checks. The receiver can remain in
-functional FOLLOW while corrected time is too old for precision use.
+functional FOLLOW while corrected time is too old for precision use. During
+a brief correction-age gap on that route, the clock face keeps its parent
+and advances on the local estimate for up to 250 ms. Precision lock expires
+at the original deadline.
 
 Relay-enabled W12 builds begin upstream RC7 renewal halfway through the granted
 lease. A six-minute lease starts renewal at three minutes. When BLE100 is still

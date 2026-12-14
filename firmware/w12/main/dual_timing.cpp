@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 #include "dual_timing.hpp"
 #include "native_r2.hpp"
+#include "g1_ble_eligibility.hpp"
 #include "bounded_log.hpp"
 #include "fine_counter.hpp"
 #if W12_GNSS_VERIFIED_INPUTS
@@ -64,15 +65,28 @@ void dual_timing_update(const v12::R2Status& b,const w12_lora_view& l,uint64_t b
  }
  latest.until=live?lu:0;
  ClockInput ble;
- if(ble_ready&&b.group_member&&b.root_identity==b.g1_clock_origin){
-  const auto utc=b.g1_clock_model.at(tick);
-  if(utc>0)ble={uint64_t(utc),deadline(std::min({b.g1_corrected_until_us,b.g1_anchor_deadline_us,b.service_until_us,b.follower_snapshot_us+250000}),now,before),
-   b.g1_corrected_original20,(uint64_t(b.g1_relative_quality.scope_generation)<<32)|b.publication,int32_t(std::lround(b.g1_clock_model.rate))};
+ uint64_t rc1_scope=0,rc1_until=0;
+ if(b.group_member&&b.root_identity==b.g1_clock_origin){
+  const auto scope=(uint64_t(b.g1_relative_quality.scope_generation)<<32)|b.publication;
+  if(ble_ready){
+   const auto utc=b.g1_clock_model.at(tick);
+   if(utc>0)ble={uint64_t(utc),deadline(std::min({b.g1_corrected_until_us,b.g1_anchor_deadline_us,b.service_until_us,b.follower_snapshot_us+250000}),now,before),
+    b.g1_corrected_original20,scope,int32_t(std::lround(b.g1_clock_model.rate))};
+  }else if(b.rc7_bound&&b.rc7_depth==1&&b.rc7_lease_until_us>now&&b.g1_corrected_until_us&&
+           now>=b.g1_corrected_until_us&&now-b.g1_corrected_until_us<ptob_ble::SnapshotMaxUs&&
+           ptob_ble::ble_lock_refusal(b,now)==ptob_ble::BleCorrectedExpiry){
+   const auto left=std::min({ptob_ble::SnapshotMaxUs-(now-b.g1_corrected_until_us),
+      ptob_ble::SnapshotMaxUs-(now-b.follower_snapshot_us),b.g1_anchor_deadline_us-now,
+      b.service_until_us-now,b.rc7_lease_until_us-now});
+   rc1_scope=scope;
+   rc1_until=deadline(now+left,now,before);
+  }
  }
- clock.update(tick,ble,{latest.at(tick),latest.until,latest.id,latest.epoch,latest.rate});
+ clock.update(tick,ble,{latest.at(tick),latest.until,latest.id,latest.epoch,latest.rate},rc1_scope,rc1_until);
 }
 
 const ClockSegment& dual_timing_segment(uint64_t tick){return clock.segment(tick);}
+bool dual_timing_rc1_hold(uint64_t tick){return clock.rc1_hold(tick);}
 
 void dual_timing_diag(v12::ConsoleFrame& frame,uint64_t tick){
  const auto& c=clock.segment(tick);

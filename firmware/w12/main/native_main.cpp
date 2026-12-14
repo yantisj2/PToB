@@ -652,6 +652,7 @@ void pps(const gnss_pps::Observation& edge){
   const auto common_tick=ticks();
   const auto& common=w12::dual_timing_segment(common_tick);
   const auto common_ns=common.at(common_tick);
+  const bool rc1_hold=w12::dual_timing_rc1_hold(common_tick);
   if(common_ns){
    const auto mode=common.mode_at(common_tick);
    selected_utc=common_ns/1000;selected_at=micros();
@@ -660,7 +661,9 @@ void pps(const gnss_pps::Observation& edge){
    state.precision_live=mode!=w12::ClockMode::Hold;
    state.precision_rate_ppb=common.rate;
    state.timing_source=state.precision_lora?DisplayState::Lora:mode==w12::ClockMode::Ble?DisplayState::Ble:DisplayState::NoSource;
-   if(mode!=w12::ClockMode::Ble){
+   if(rc1_hold){
+    state.role="FOLLOW";state.r2_relative_lock=false;state.hold_1us_ms=0;state.r2_lock_seconds=0;
+   }else if(mode!=w12::ClockMode::Ble){
     state.role=state.precision_lora?"LORA":"HOLD";state.r2_connection=state.role;
     state.followed_clock=state.precision_lora?state.lora_emitter:"NONE";
     state.r2_root_clock=state.precision_lora?v12::R2Dashboard::name(lv.root):"NONE";
@@ -671,7 +674,7 @@ void pps(const gnss_pps::Observation& edge){
 #ifdef PTOB_RC9
   const auto rc9_clock=v12::r2_rc9_status();uint64_t rc9_utc=0;
   state.rc9_serving=rc9_clock.serving;state.rc9_clients=rc9_clock.clients;
-  if((!common_ns||common.mode_at(common_tick)==w12::ClockMode::Hold||mesh.rc_parent.target==rc9_clock.server)&&
+  if(!rc1_hold&&(!common_ns||common.mode_at(common_tick)==w12::ClockMode::Hold||mesh.rc_parent.target==rc9_clock.server)&&
      !w12::ble_locked(mesh,micros())&&w12::rc9_time(rc9_clock,micros(),rc9_utc)){
    selected_utc=rc9_utc;selected_at=micros();state.valid=true;state.utc=uint32_t(rc9_utc/1000000);
    state.timing_source=DisplayState::Rc9;state.role="RC9";state.followed_clock=v12::R2Dashboard::name(rc9_clock.server);

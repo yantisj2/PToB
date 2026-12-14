@@ -109,8 +109,9 @@ int main([[maybe_unused]] int argc,[[maybe_unused]] char** argv){
  observe(mesh);s={};apply(s,mesh);assert(s.precision_lora&&s.precision_live&&s.rms_ns==123&&s.valid);
  now+=20000;radio.sampled_us=now;mesh.requested=mesh.following=mesh.clock_valid=mesh.group_member=true;
  mesh.root_identity=mesh.g1_clock_origin=1;mesh.root_boot=2;mesh.source_epoch=3;mesh.publication=4;
- const auto feed=[&]{
-  mesh.follower_snapshot_us=now;mesh.service_until_us=mesh.g1_anchor_deadline_us=mesh.g1_corrected_until_us=now+5000000;
+ const auto feed=[&](uint64_t correction_window=5000000){
+  mesh.follower_snapshot_us=now;mesh.service_until_us=mesh.g1_anchor_deadline_us=now+5000000;
+  mesh.g1_corrected_until_us=now+correction_window;
   auto& q=mesh.g1_relative_quality;q.original20=q.evaluated20=ticks();q.samples=16;q.rms_ns=100;q.max_ns=300;q.rate_guard_ppb=20;
   mesh.g1_corrected_original20=ticks();mesh.g1_clock_model={ticks(),int64_t(valid.model_ns)+(int64_t(now)-1000000)*1000,0,0,0};
   assert(w12::ble_locked(mesh,now));observe(mesh);
@@ -118,6 +119,26 @@ int main([[maybe_unused]] int argc,[[maybe_unused]] char** argv){
  feed();s={};apply(s,mesh);assert(s.precision_lora);
  now+=100000;radio.sampled_us=now;feed();s={};s.rms_ns=49;apply(s,mesh);
  assert(!s.precision_lora&&s.precision_live&&s.rms_ns==49&&s.timing_source==DisplayState::Ble);
+
+ // Current RC1 coarse time remains live through its 300 ms precision edge.
+ // With warm LoRa, a bounded age-only gap neither changes the RC1 face
+ // nor grants precision while waiting for a newer mapped physical original.
+ mesh.rc7_bound=true;mesh.rc7_depth=1;mesh.rc7_lease_until_us=now+10000000;
+ now+=20000;radio.sampled_us=now;feed(80000);
+ now+=80000;mesh.follower_snapshot_us=now;mesh.g1_relative_quality.evaluated20=ticks();radio.sampled_us=now;
+ assert(w12::ble_lock_refusal(mesh,now)==ptob_ble::BleCorrectedExpiry);
+ observe(mesh);s={};s.followed_clock="RC1 PARENT";s.r2_relative_lock=true;s.r2_lock_seconds=30;apply(s,mesh);
+ assert(w12::dual_timing_rc1_hold(ticks())&&w12::dual_timing_segment(ticks()).mode_at(ticks())==w12::ClockMode::Hold);
+ assert(s.valid&&!s.precision_live&&!s.r2_relative_lock&&!s.r2_lock_seconds&&!std::strcmp(s.role,"FOLLOW"));
+ assert(!std::strcmp(s.followed_clock,"RC1 PARENT"));
+ now+=100000;radio.sampled_us=now;feed(100000);s={};apply(s,mesh);
+ assert(!w12::dual_timing_rc1_hold(ticks())&&s.timing_source==DisplayState::Ble);
+ now+=100000;mesh.follower_snapshot_us=now;mesh.g1_relative_quality.evaluated20=ticks();radio.sampled_us=now;
+ observe(mesh);assert(w12::dual_timing_rc1_hold(ticks()));
+ now+=250000;mesh.follower_snapshot_us=now;mesh.g1_relative_quality.evaluated20=ticks();radio.sampled_us=now;
+ observe(mesh);s={};apply(s,mesh);
+ assert(!w12::dual_timing_rc1_hold(ticks())&&s.precision_lora);
+ now+=20000;radio.sampled_us=now;feed();
 #ifdef PTOB_RC9
  assert(!s.rc9_serving&&s.rc9_clients==1);
  v12::child_demand.serving=true;
