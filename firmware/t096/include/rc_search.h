@@ -19,6 +19,9 @@
 #else
 #define RC_SEARCH_MOBILE_RECOVERY 0
 #endif
+/* Keep RSSI history across collection, but require a recent rooted capability
+ * before spending a connection start. This never expires an admitted path. */
+#define RC_RELAY_HINT_US UINT64_C(2000000)
 #define RC_SEARCH_MARGINAL_US UINT64_C(8000000)
 /* Listen first. A relay that supplied valid timing gets a same-parent
  * recovery window before RF loss alone can justify a handoff. */

@@ -93,9 +93,18 @@ static void sample(unsigned seconds,bool flicker) {
  sample_delivery(seconds, flicker, 16);
 }
 /* Complete actual host-owner exposure, with no controller airtime claim. */
-static void collect(uint64_t start) {
+static void collect_silent(uint64_t start) {
  for(uint64_t elapsed=0;elapsed<=RC_SEARCH_COLLECT_US;elapsed+=62500)
   rc_search_observe(&parent_search,true,start+elapsed);
+}
+/* Live advertisers repeat throughout collection. */
+static void collect(uint64_t start) {
+ collect_silent(start);
+ for(unsigned i=0;i<8;i++){
+  struct candidate c=candidates[i];
+  if(c.relay&&c.fresh&&c.seen==start)
+   candidate_seen(&c.address,c.id,true,c.publishing,c.depth,c.rssi,start+RC_SEARCH_COLLECT_US);
+ }
 }
 int main(void) {
  const uint64_t collected=1000000+RC_SEARCH_COLLECT_US;
@@ -106,6 +115,10 @@ int main(void) {
  fake_now=4;parent_wait(1);CHECK(parent_admission==3&&parent_stage_at==3);
  clear();seen(22,true,false,-40,1000000);
  CHECK(!choose(collected-1));collect(1000000);CHECK(choose(collected)==22);
+ // A disappeared relay cannot recruit its former peer from the cache.
+ clear();seen(22,true,true,-30,1000000);collect_silent(1000000);
+ CHECK(!choose(collected));
+ seen(22,true,false,-30,collected);collect(collected);CHECK(choose(collected+RC_SEARCH_COLLECT_US)==22);
  // A selected parent ends collection; paused scans cannot manufacture exposure.
  candidate_defer(22,collected);CHECK(!candidate_since&&!parent_search.owned);
  struct rc_search scan={0};rc_search_observe(&scan,true,1000000);
@@ -120,7 +133,7 @@ int main(void) {
  struct rc_stream_row *good=rc_stream_obtain(&stream_history,33,true,1000000);
  good->usable=good->delivery=1000;good->usable_samples=good->delivery_samples=32;
  collect(1000000);CHECK(choose(collected)==33);
- // Every recovery recollects, retaining a locator from early in that scan.
+ // Every recovery recollects and requires a recent relay sighting.
  candidate_defer(33,collected);seen(44,true,false,-30,12000000);
  CHECK(!choose(12000000+RC_SEARCH_COLLECT_US-1));collect(12000000);
  CHECK(choose(12000000+RC_SEARCH_COLLECT_US)==44);
@@ -167,6 +180,17 @@ int main(void) {
  // A positively authenticated non-root cannot trap direct-root search.
  bind(false);fake_now=4000000;candidate_nonroot(11,fake_now);
  CHECK(parent_ineligible);delivery_tick(fake_now,fake_now);CHECK(relay_fallback);
+ // Reject a newly cyclic route even if the previous map still looked usable.
+ bind(true);sample(10,false);CHECK(upstream_usable);
+ bt_addr_le_t invalid={{0}};
+ candidate_seen(&invalid,11,true,false,0,-30,fake_now);
+ CHECK(parent_ineligible&&loss_due(fake_now));
+ bind(true);parent_admission=0;parent_synced=false;timing.bound=false;
+ candidate_since=fake_now;collect_silent(fake_now);
+ CHECK(loss_due(fake_now+RC_SEARCH_COLLECT_US));
+ seen(11,true,false,-40,fake_now+RC_SEARCH_COLLECT_US);
+ CHECK(!loss_due(fake_now+RC_SEARCH_COLLECT_US));
+ parent_wait(1);CHECK(!loss_due(fake_now+RC_SEARCH_COLLECT_US+RC_RELAY_HINT_US));
  // Full admission, then first PA establishes its single five-minute stage.
  bind(true);parent_admission=0;parent_synced=false;
  uint64_t selected=parent_selected_at;

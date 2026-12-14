@@ -886,7 +886,10 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
  s->native_rx_known=model_fresh&&m->ble_active&&m->ble_reception_valid;
  if(s->native_rx_known&&m->ble_rx_age_ms<1500&&now-m->sampled_ms<1500-m->ble_rx_age_ms)
   s->native_rx_bars=m->ble_delivery_per_mille>=900?4:m->ble_delivery_per_mille>=750?3:m->ble_delivery_per_mille>=500?2:m->ble_delivery_per_mille?1:0;
- if(settling||(face_visible&&m->role!=R2_UI_GM)||(fresh&&m->role==R2_UI_FOLLOWER&&m->scope_active))
+ /* Cached names survive temporary metadata loss. Only a live RC scope
+  * may put a BLE parent in the header, never a search or a local GM. */
+ if(m->role!=R2_UI_GM&&(!m->boundary_clock||m->scope_active)&&
+    (settling||face_visible||(fresh&&m->role==R2_UI_FOLLOWER&&m->scope_active)))
   R2_UI_BOOL_CALL(snprintf(s->ui_role.header,sizeof(s->ui_role.header),"%s>%.8s",m->unit,m->relay_selected?m->upstream_name:m->root_name));
  else R2_UI_BOOL_CALL(snprintf(s->ui_role.header,sizeof(s->ui_role.header),"%s",m->unit));
 #ifdef R2_LORA

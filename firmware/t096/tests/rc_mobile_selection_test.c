@@ -177,7 +177,7 @@ static void check_relay_withdrawn_during_search(void) {
   candidate_since = fake_now;
   seen(11, false, false, -95, fake_now);
   seen(22, true, true, -20, fake_now);
-  collect(fake_now);
+  collect_silent(fake_now);
   fake_now += RC_SEARCH_COLLECT_US;
   parent_usable_at = fake_now - 500000; /* GM still delivered during collection. */
   CHECK(parent_mobile_handoff(fake_now, true));
@@ -316,9 +316,9 @@ int main(void) {
   seen(44, true, true, -20, fake_now - RC_SEARCH_LOCATOR_US);
   collect(fake_now);
   CHECK(choose(fake_now + RC_SEARCH_COLLECT_US) == 22);
-  candidate_seen(&address, 22, true, false, 3, -25, fake_now);
+  candidate_seen(&address, 22, true, false, 3, -25, fake_now + RC_SEARCH_COLLECT_US);
   CHECK(choose(fake_now + RC_SEARCH_COLLECT_US) == 22);
-  candidate_seen(&address, 22, true, false, 4, -25, fake_now);
+  candidate_seen(&address, 22, true, false, 4, -25, fake_now + RC_SEARCH_COLLECT_US);
   CHECK(choose(fake_now + RC_SEARCH_COLLECT_US) == 22);
   CHECK(parent_known && !parent_failed);
   fake_now += RC_SEARCH_COLLECT_US;

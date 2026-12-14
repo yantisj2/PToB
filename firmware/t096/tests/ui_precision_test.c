@@ -17,6 +17,19 @@ static void fixture(const char *dir,const char *name,const struct r2_ui_model *m
 }
 int main(int argc,char **argv){
  assert(argc==2);
+ /* A cached alias is not the current parent during search or GM service. */
+ struct r2_ui_model searching={.sampled_ms=1000,.unit="TC-02",.root_name="TC-04",
+   .upstream_name="TC-04",.boundary_clock=true,.ble_active=true,.sync_attempt=true};
+ struct r2_ui_status panel={0};
+ ui_snapshot_t snapshot;const char *zone=NULL;unsigned flags=0;
+ assert(render_snapshot(&snapshot,&searching,&panel,1000,false,NULL,NULL,&zone,&flags));
+ assert(!strcmp(snapshot.ui_role.header,"TC-02"));
+ searching.role=R2_UI_GM;searching.scope_active=true;searching.boundary_clock=false;
+ assert(render_snapshot(&snapshot,&searching,&panel,1000,false,NULL,NULL,&zone,&flags));
+ assert(!strcmp(snapshot.ui_role.header,"TC-02"));
+ searching.role=R2_UI_FOLLOWER;searching.boundary_clock=searching.relay_selected=true;
+ assert(render_snapshot(&snapshot,&searching,&panel,1000,false,NULL,NULL,&zone,&flags));
+ assert(!strcmp(snapshot.ui_role.header,"TC-02>TC-04"));
  struct r2_ui_model m={.sampled_ms=1000,.profile_supported=true,.platform_ready=true,.ble_active=true,
   .scope_active=true,.authenticated_gm=true,.ble_time_selected=true,.ble_valid_until_us=63000000,.role=R2_UI_FOLLOWER,.gm_capable=true,.local_hot_standby=true,
   .clock={.pps_present=true,.pps_age_us=0,.fix_active=true,.sats_used=22},

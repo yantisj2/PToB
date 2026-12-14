@@ -551,6 +551,8 @@ static void candidate_seen(const bt_addr_le_t *address, uint64_t id, bool relay,
    * Two unrooted receivers must never recruit one another after GM loss. */
   if ((relay && !depth) || depth < parent_min_hop) {
     if(c)c->fresh=false;
+    if (relay && parent_known && parent_relay && routes.node[parent_index].id == id)
+      parent_ineligible = true;
     return;
   }
   if (!c) {
@@ -628,42 +630,32 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
 #endif
 }
 static bool parent_loss_due(uint64_t now, uint64_t tick) {
-  if (!parent_known || upstream_usable)
-    return false;
+  if (!parent_known) return false;
+  if (parent_ineligible) return true;
+  if (upstream_usable) return false;
+#ifdef R2_RC_PROFILE
+  /* A silent, unadmitted locator cannot own the admission budget after a
+   * complete new search. PENDING and established links retain their grace. */
+  if (parent_relay && !parent_admission && !timing.bound && !forced_parent &&
+      !exclude_direct && parent_search.owned >= RC_SEARCH_COLLECT_US) {
+    const struct candidate *c = candidate_find(routes.node[parent_index].id, true);
+    if (!c || now < c->seen || now - c->seen >= RC_RELAY_HINT_US) return true;
+  }
+#endif
   /* Stay synchronized to an admitted direct GM through brief correction
    * gaps, even after its acquisition trial expires. This allows another
    * correction or a better parent to arrive without extending any map. */
-  if (!parent_relay && !parent_ineligible && parent_synced && timing.bound &&
+  if (!parent_relay && parent_synced && timing.bound &&
       tick < timing.context_until && discipline_at && tick >= discipline_at &&
       tick - discipline_at < 2 * R2_CAPTURE_HZ)
     return false;
   if (parent_relay && parent_usable_at)
-    return parent_ineligible || (!parent_recently_usable(now) &&
-        (relay_fallback || (!parent_synced && now - parent_usable_at >= RC_STREAM_RELAY_OUTAGE_US)));
+    return !parent_recently_usable(now) &&
+        (relay_fallback || (!parent_synced && now - parent_usable_at >= RC_STREAM_RELAY_OUTAGE_US));
   return relay_fallback || (parent_locked && !parent_synced && upstream_bad_since &&
       now >= upstream_bad_since && now - upstream_bad_since >= RC_STREAM_OUTAGE_US);
 }
-/* Advisory search keeps the current trial when no alternate qualifies.
- * Each acquisition stage has its own grace before a handoff is considered. */
-static bool __attribute__((noinline)) parent_mobile_search(uint64_t now) {
-  if (forced_parent || exclude_direct || !parent_known || parent_ineligible ||
-      !upstream_bad_since || now < upstream_bad_since)
-    return false;
-  const uint64_t elapsed = now - upstream_bad_since;
-  if (parent_relay && parent_usable_at)
-    return elapsed >= RC_SEARCH_RELAY_SCAN_US;
-#ifdef R2_RC_PROFILE
-  if (parent_locked)
-    return elapsed >= UINT64_C(750000);
-  if (parent_relay && parent_admission >= 2 &&
-      now >= parent_stage_at && now - parent_stage_at < RC_SEARCH_RELAY_SYNC_US)
-    return false;
-  return rc_search_stage_ready(parent_admission, parent_stage_at, now, elapsed);
-#else
-  (void)now;
-  return false;
-#endif
-}
+static bool parent_mobile_search(uint64_t now);
 static bool parent_mobile_handoff(uint64_t now, bool searching);
 static int parent_mobile_score_floor(uint64_t now);
 static void parent_failure_record(uint64_t now, unsigned reason) {
@@ -867,10 +859,9 @@ static struct candidate *__attribute__((noinline)) candidate_choose(uint64_t now
   const int score_floor = marginal ? parent_mobile_score_floor(now) : INT32_MIN;
   for (unsigned i = 0; i < 8; i++) {
     struct candidate *c = &candidates[i];
-    /* A fading GM still delivers corrections. Do not drain it for a relay
-     * that stopped advertising during collection. Cold search retains its full window. */
+    /* Collection measures scan exposure. It cannot renew a vanished relay. */
     if (!c->id || now < c->seen ||
-        now - c->seen >= (diagnostic ? 200000 : RC_SEARCH_LOCATOR_US) ||
+        now - c->seen >= (diagnostic ? 200000 : c->relay ? RC_RELAY_HINT_US : RC_SEARCH_LOCATOR_US) ||
         (c->cooling&&(int32_t)((uint32_t)(now/1000)-c->cooldown)<0) || !c->fresh ||
         (!diagnostic && rc_stream_blocked(&stream_history, c->id, c->relay, now)) ||
         (c->relay && parent_known && !parent_relay && !diagnostic &&
@@ -1317,7 +1308,9 @@ static void discover(uint64_t tick) {
            * to reach the later capture-based scope-change detector. */
           parent_scope_observed(&c,digest,tick);
         } else {
-          /* Invalidate cached hints when the peer loses its root or loops. */
+          /* An authenticated loop also fences the selected map during drain. */
+          if (parent_known && parent_relay && routes.node[parent_index].id == c.sender)
+            parent_count0_at = UINT64_MAX;
           candidate_seen(&d.address, c.sender, true, false, 0, d.rssi, now);
         }
       }
@@ -2173,7 +2166,8 @@ static void snapshot_publish(struct r2_capture now) {
       local_clock.count ? local_clock.map[(local_clock.head + 3) % 4].ppb : 0;
   status.precision.correction_age_valid = valid;
   status.precision.correction_age_ms = stamp.age_us / 1000;
-  status.relay.selected = parent_known;
+  status.relay.selected = parent_known && timing.bound && !parent_ineligible &&
+                          now.tick < timing.context_until;
   status.relay.active = running;
   status.relay.parent = parent_index;
   status.relay.accepted = timing.accepted;
@@ -2192,7 +2186,7 @@ static void snapshot_publish(struct r2_capture now) {
   status.relay.held_time = valid && stamp.ns >= current_origin.expires;
   status.relay.root_identity = valid ? current_origin.root : 0;
   status.relay.parent_identity =
-      timing.bound ? routes.node[routes.node[node].parent].id : 0;
+      status.relay.selected ? routes.node[parent_index].id : 0;
   status.relay.root_boot = current_origin.boot;
   status.relay.source_epoch = current_origin.epoch;
   status.relay.source_created_ns = current_origin.issued;
@@ -2611,6 +2605,27 @@ static void owner(void *a, void *b, void *c) {
   status.closed_at = closed ? mono_us() : 0;
   k_mutex_unlock(&state_lock);
 }
+/* Advisory search keeps the current trial when no alternate qualifies.
+ * Each acquisition stage has its own grace before a handoff is considered. */
+static bool __attribute__((noinline)) parent_mobile_search(uint64_t now) {
+  if (forced_parent || exclude_direct || !parent_known || parent_ineligible ||
+      !upstream_bad_since || now < upstream_bad_since)
+    return false;
+  const uint64_t elapsed = now - upstream_bad_since;
+  if (parent_relay && parent_usable_at)
+    return elapsed >= RC_SEARCH_RELAY_SCAN_US;
+#ifdef R2_RC_PROFILE
+  if (parent_locked)
+    return elapsed >= UINT64_C(750000);
+  if (parent_relay && parent_admission >= 2 &&
+      now >= parent_stage_at && now - parent_stage_at < RC_SEARCH_RELAY_SYNC_US)
+    return false;
+  return rc_search_stage_ready(parent_admission, parent_stage_at, now, elapsed);
+#else
+  (void)now;
+  return false;
+#endif
+}
 /* Event 28 records the same owner observation that changed the gate.
  * Read only. Never refresh the clock or enqueue a second event here. */
 static uint32_t gate_evidence(const struct rc5_stamp *stamp, bool valid) {
@@ -3004,7 +3019,7 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->rc_source_age_ms = s->relay.source_age_ms;
   m->rc_serving_clients = publishing || (locked && r2_uc_serving_clients());
   m->ble_active = live;
-  m->sync_attempt = live && !s->follower_clock_valid;
+  m->sync_attempt = live && s->relay.selected && !s->follower_clock_valid;
   m->scope_active = live && (s->serving || s->follower);
   m->role =
       m->scope_active ? (s->serving ? R2_UI_GM : R2_UI_FOLLOWER) : R2_UI_NO_ROLE;
@@ -3041,8 +3056,8 @@ static bool ui_details_copy(struct r2_ui_model *m,const struct r2_service_status
   uint64_t root,upstream;
   if(try_only){if(k_mutex_lock(&state_lock,K_NO_WAIT))return false;}
  else (void)k_mutex_lock(&state_lock,K_FOREVER);
-  root=routes.node[0].id;
-  upstream=node&&s->relay.selected?routes.node[s->relay.parent].id:0;
+  root=s->relay.root_identity;
+  upstream=s->relay.parent_identity;
 #ifdef R2_HT1
   if(m->proximity.peers)ht1_scan_copy(&ht1_sightings,m->proximity.peers,k_uptime_get_32());
 #endif
