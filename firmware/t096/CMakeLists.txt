@@ -384,7 +384,7 @@ if(CONFIG_BOARD_HT1 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
  # HT1's landscape renderer shares more small helpers between its pages.
  # Let the compiler inline those calls for size, without changing radio owners.
  set_property(SOURCE src/ui_render.c src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS -finline)
- set_property(SOURCE src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS -ftree-vrp)
+ set_property(SOURCE src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS -ftree-vrp -fno-ipa-sra)
  # Preserve each owner's native symbols and limit branch duplication so the
  # HT1 saver and PPS output fit within the existing application partition.
  set_property(SOURCE src/lora_passive_service.c src/gm7_service.c src/radio_service.c

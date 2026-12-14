@@ -142,6 +142,35 @@ static void terminal_ull(void){begin_sync();packet(1,NODE_RX_TYPE_EXT_AUX_REPORT
 static void continued(bool lll){begin_sync();packet(1,NODE_RX_TYPE_EXT_AUX_REPORT,&aux_set.lll,true,lll);ull_scan_aux_setup(&links[1],&nodes[1]);
  packet(2,NODE_RX_TYPE_EXT_AUX_REPORT,lll?(void*)&sync_set.lll:(void*)&aux_set.lll,false,false);ull_scan_aux_setup(&links[2],&nodes[2]);
  assert(!allocated&&releases==1&&nodes[0].seen==1&&nodes[1].seen==1&&nodes[2].seen==1&&nodes[7].seen==1);}
+#ifdef FIXED
+#define CONFIG_BT_CTLR_SCAN_AUX_SET 1
+#define BT_HCI_ERR_CMD_DISALLOWED 12
+static struct ll_scan_aux_set *ull_scan_aux_set_get(unsigned i)
+{
+ assert(i==0);
+ return &aux_set;
+}
+static int terminate_aux(struct ll_sync_set *sync)
+{
+ struct lll_scan_aux *lll_aux;
+ int err;
+#include "terminate.inc"
+ return 0;
+}
+static void orphan_stop(void)
+{
+ begin_sync();
+ assert(aux_set.lll.window_size_us>0);
+ assert(aux_set.ull.ticks_slot==13+aux_set.lll.window_size_us);
+ struct ll_sync_set other={0};
+ assert(!terminate_aux(&other)&&allocated&&!releases);
+ sync_set.is_stop=1;
+ sync_set.lll.lll_aux=NULL;
+ stop_result=(unsigned)-EALREADY;
+ assert(!terminate_aux(&sync_set)&&!allocated&&releases==1);
+ assert(!terminate_aux(&sync_set)&&releases==1);
+}
+#endif
 static void sync_stop(void){begin_sync();sync_set.is_stop=1;packet(1,NODE_RX_TYPE_EXT_AUX_REPORT,&aux_set.lll,true,false);ull_scan_aux_setup(&links[1],&nodes[1]);assert(allocated&&!releases&&nodes[1].seen==1);stop_result=EALREADY;stop_result=(unsigned)-EALREADY;assert(!ull_scan_aux_stop(&aux_set));assert(!allocated&&releases==1&&nodes[7].seen==1);}
 static void scanner(bool stop){packet(0,NODE_RX_TYPE_EXT_1M_REPORT,&scan_set.lll,true,false);ull_scan_aux_setup(&links[0],&nodes[0]);assert(allocated&&!nodes[0].seen);scan_set.is_stop=stop;packet(1,NODE_RX_TYPE_EXT_AUX_REPORT,&aux_set.lll,false,false);ull_scan_aux_setup(&links[1],&nodes[1]);if(stop){assert(allocated&&!releases);assert(!ull_scan_aux_stop(&aux_set));}assert(!allocated&&releases==1&&nodes[0].seen==1&&nodes[1].seen==1);}
 static void call(void(*test)(void),const char *name,bool failure){reset();int rc=setjmp(failed);if(!rc)test();assert(!!rc==failure);if(rc){const char *expr="scan";unsigned site=EXPECT_SCAN_SCHEDULE_LINE;if(!strcmp(name,"periodic-ULL-terminal")){expr="sync_lll";site=EXPECT_SYNC_FLUSH_LINE;}else if(!strcmp(name,"periodic-ULL-to-LLL-terminal"))site=EXPECT_SCAN_FLUSH_LINE;assert(assertion&&!strcmp(assertion,expr)&&assertion_line==(int)site);}printf("%s %s",rc?"EXPECTED_ASSERT":"PASS",name);if(rc)printf(" at %s line%d",assertion,assertion_line);putchar('\n');}
@@ -157,6 +186,7 @@ int main(void){
  call(terminal_ull,"periodic-ULL-terminal",failure);call(continued_lll,"periodic-ULL-to-LLL-terminal",failure);call(continued_ull,"periodic-ULL-to-ULL-terminal",failure);call(sync_stop,"periodic-sync-stop-drain",failure);
  call(scan_running,"extended-scan-terminal",false);call(scan_stopping,"extended-scan-stop-drain",false);
 #ifdef FIXED
+ call(orphan_stop,"periodic-orphan-stop",false);
  call(deferred_sync_flush,"deferred-periodic-flush-ref1",false);call(deferred_scan_flush,"deferred-scanner-flush-ref1",false);
 #endif
  return 0;
