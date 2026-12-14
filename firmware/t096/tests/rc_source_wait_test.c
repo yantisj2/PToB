@@ -33,7 +33,9 @@ enum {LT_CAP,LT_WRITE,LT_REPLY};
 static uint64_t lt_now(void){return fake_tick;}
 static uint64_t mono_us(void){return fake_tick/16;}
 static uint64_t lt_random(void){return 7;}
-static bool upstream_admitted(uint64_t tick){return timing.bound&&tick<timing.context_until;}
+#include "rc_gm_adapter.h"
+static struct rc5_gm_context gm_context;
+static uint64_t lt_start_history[2];
 static void lt_quiesce(bool p){lt_paused=p;}
 static void lt_advertise(uint64_t tick){(void)tick;++advertises;}
 static void check(bool ok,const char *why){(void)why;assert(ok);}
@@ -199,4 +201,29 @@ static void boundaries_and_scope(void){
  reply(true,&next,now+100);assert(!parent_count0_at&&lt_bindings==1&&timing.bound&&!timing.accepted);
  puts("PASS actual scope/control:500msfreshness,scheduled renewal,originalexpiry,overflow/startup/PA/unbound; forged/changedCAP+inflight/cooldown cannot refresh hint or reset budgets; actual READYbind clears it");
 }
-int main(void){field_sequence();matcher_cases();boundaries_and_scope();puts("PASS actual source-wait recovery policy; no hardware/precision permission expansion");}
+static void cold_gm_retry(void) {
+  parent_known = true;
+  routes.node[parent_index].id = 11;
+  lt_start_history[1] = T(1000000);
+  gm_context = (struct rc5_gm_context){
+      .authenticated = true, .rebind = true, .at_tick = T(1200000),
+      .source = {.sender = 11, .root = 11}, .time = {.until = 1900000}};
+  uint64_t retry = T(2700000);
+  assert(!upstream_admitted(retry) && cold_gm_listen(retry));
+  assert(!timing.bound && gm_context.time.until == 1900000);
+  assert(!cold_gm_listen(gm_context.at_tick - 1));
+  assert(!cold_gm_listen(T(21000000)));
+  assert(cold_gm_listen(T(21000000) - 1));
+  parent_relay = true;
+  assert(!cold_gm_listen(retry));
+  parent_relay = false;
+  routes.node[parent_index].id = 12;
+  assert(!cold_gm_listen(retry));
+  routes.node[parent_index].id = 11;
+  gm_context.authenticated = false;
+  assert(!cold_gm_listen(retry));
+  gm_context.authenticated = true;
+  gm_context.rebind = false;
+  assert(!cold_gm_listen(retry));
+}
+int main(void){cold_gm_retry();field_sequence();matcher_cases();boundaries_and_scope();puts("PASS actual source-wait recovery policy; no hardware/precision permission expansion");}

@@ -816,6 +816,19 @@ static bool upstream_admitted(uint64_t tick) {
            (parent_known && rc5_gm_reacquire(&gm_context, &timing,
                routes.node[parent_index].id, tick)));
 }
+/* The JOIN time sample can expire during the first PA create. While
+ * another ACL start is barred, retry RX for the same authenticated GM.
+ * gm_packet still validates the first GR3 before binding. This predicate
+ * grants no source permission and never moves a recovery deadline. */
+static bool cold_gm_listen(uint64_t tick) {
+  return parent_known && !parent_relay && !timing.bound &&
+         gm_context.authenticated && gm_context.rebind &&
+         gm_context.source.sender == routes.node[parent_index].id &&
+         gm_context.source.root == gm_context.source.sender &&
+         tick >= gm_context.at_tick &&
+         tick - gm_context.at_tick < RC5_CONTEXT_TICKS &&
+         !rc_admission_start_allowed(lt_start_history, tick);
+}
 static void parent_recovery_poll(uint64_t tick) {
 #ifdef R2_PC_PROFILE
   if(pc_ingress_live(parent_known,parent_synced,&timing,tick))return;
@@ -1111,8 +1124,8 @@ static bool sync_acquisition_poll(void) {
   ++upstream_recoveries;
   return true;
 }
-static void sync_try_start(bool admitted) {
-  if (!node || !scanning || lt_conn || !admitted || creating || sync)
+static void sync_try_start(bool listen) {
+  if (!node || !scanning || lt_conn || !listen || creating || sync)
     return;
   uint64_t at = mono_us();
   if (at < sync_retry_at)
@@ -2344,8 +2357,8 @@ static void owner(void *a, void *b, void *c) {
     bool window = true;
     lt_guard(now.tick, window);
     if(!publication_demand_poll(now.tick)||!advertising_withdraw(now.tick))continue;
-    bool admitted = upstream_admitted(now.tick);
-    sync_try_start(admitted && lt_live(now.tick));
+    bool listen = upstream_admitted(now.tick) || cold_gm_listen(now.tick);
+    sync_try_start(listen && lt_live(now.tick));
 #ifdef R2_PC_PROFILE
     pc_management_scan(window);
 #else
