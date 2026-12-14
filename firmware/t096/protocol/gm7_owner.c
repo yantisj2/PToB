@@ -517,11 +517,15 @@ static int policy_compare(struct gm7_quality a, struct gm7_quality b) {
   if (a.priority2 != b.priority2) return a.priority2 < b.priority2 ? -1 : 1;
   return 0; /* accuracy/variance fluctuations never displace an incumbent */
 }
-static bool candidate_scope(const struct gm7_peer *p,const struct gm7_scope *s) {
+static bool nominee_scope_compatible(const struct gm7_peer *p,const struct gm7_scope *s) {
   const struct gm7_control *c=&p->received.control;
   return c->birth_us==s->birth && c->founder==s->founder && c->term==s->term &&
       c->active==s->active && c->active_boot==s->boot &&
-      c->timing_epoch==s->timing_epoch && c->train_gen==s->train;
+      c->timing_epoch==s->timing_epoch &&
+      /* STATUS without SHADOW must omit train_gen. Keep only the
+       * preference during grace. remote_prepared still requires a match. */
+      (c->train_gen==s->train ||
+       (p->kind==GM7_STATUS && !(p->flags&GM7_SHADOW) && !c->train_gen));
 }
 static void nominate(struct gm7_owner *o) {
   const struct gm7_peer *best=NULL,*current=NULL;
@@ -539,7 +543,7 @@ static void nominate(struct gm7_owner *o) {
     else if((current->flags&(GM7_ELIGIBLE|GM7_CAPABLE))!=(GM7_ELIGIBLE|GM7_CAPABLE))why=GM7_N_INELIGIBLE;
     /* Missing association is an unavailable observation, not a new mesh.
      * Preserve preference briefly; a positively different scope still fences. */
-    else if(current->received.control.birth_us && !candidate_scope(current,&o->scope))why=GM7_N_SCOPE;
+    else if(current->received.control.birth_us && !nominee_scope_compatible(current,&o->scope))why=GM7_N_SCOPE;
     else if(remote_prepared(o,current))o->nominee_ready_at=o->now;
     else if(o->now>=o->nominee_ready_at && o->now-o->nominee_ready_at<GM7_NOMINEE_GRACE_US) {
       /* Keep preference only. An expired report is never a confirmed HOT. */
@@ -754,8 +758,7 @@ void gm7_owner_update(struct gm7_owner *o, const struct gm7_source *source,
    * envelope. The receiver's stricter precision PLL label remains descriptive. */
   bool physical = scope && prep->map_valid && prep->fit_valid &&
                   prep->correction_age_us < GM7_ARM_RETAIN_US && prep->phase_available &&
-                  prep->phase_enclosure_us <= 2000 && !prep->health_lost &&
-                  true;
+                  prep->phase_enclosure_us <= 2000 && !prep->health_lost;
   if (!prep->map_valid)
     o->blockers |= GM7_B_MAP;
   if (!prep->fit_valid)
