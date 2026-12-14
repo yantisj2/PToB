@@ -10,7 +10,7 @@ def extract(path,start,end):
 (out/'gm_utc_under_test.h').write_text('\n'.join([
  extract('protocol/network.c','static struct v12_dc_coarse local_source(','\nstatic uint32_t coordination_epoch('),
  extract('src/group_admission.c','static struct r2_join_record message(','\nstatic void accepted_peer('),
- extract('src/radio_service.c','static int generic_encode(','\nstatic void '),
+ extract('src/radio_service.c','static uint64_t overlap_start,','\nstatic void follower_poll'),
  extract('src/radio_service.c','static int prepare_data(','\n/* Control admission')]))
 (out/'zephyr').mkdir();(out/'zephyr/kernel.h').write_text('/* Header-only test boundary. */\n')
 (out/'ui_binding_under_test.h').write_text(extract('src/ble_service.c','void r2_service_ui(','\nint r2_service_name('))
@@ -18,7 +18,7 @@ tiny=a.deps.resolve()/'modules/crypto/tinycrypt/lib'
 cc=(__import__('os').environ.get('CC') or __import__('shutil').which('clang'))
 flags=[cc,'-std=c11','-Wall','-Wextra','-Werror','-Wno-default-const-init-var-unsafe','-fsanitize=address,undefined','-fno-sanitize-recover=all','-g', '-I'+str(src/'include'),'-I'+str(src/'protocol'),'-I'+str(out),'-I'+str(tiny/'include')]
 crypto=[src/'protocol'/x for x in ['group_join.c','group_auth.c','group_control.c','group_precision.c','authority_codec.c','precision_codec.c','relay_codec.c']]+[tiny/'source'/x for x in ['hmac.c','sha256.c','utils.c']]
-cases=[('gm-utc-owner',[src/'tests/gm_utc_owner_test.c',src/'src/clock.c',src/'src/nmea.c',src/'src/precision.c']),('gm-utc',[src/'tests/gm_utc_test.c',src/'src/precision.c',src/'src/clock.c',src/'src/nmea.c',*crypto]),('precision',[src/'tests/precision_test.c',src/'src/precision.c']),('clock',[src/'tests/clock_test.c',src/'src/clock.c',src/'src/nmea.c']),('group-join',[src/'tests/group_join_test.c',*crypto]),('group-network',[src/'tests/group_network_test.c',src/'protocol/network.c',src/'protocol/election_policy.c',*crypto]),('radio-precision',[src/'tests/radio_precision_test.c',src/'src/radio_precision.c']),('ui-binding',[src/'tests/ui_binding_test.c',src/'src/ui_render.c',src/'src/precision.c'])]
+cases=[('gm-utc-owner',[src/'tests/gm_utc_owner_test.c',src/'src/clock.c',src/'src/nmea.c',src/'src/precision.c']),('gm-utc',[src/'tests/gm_utc_test.c',src/'src/rc_boundary.c',src/'protocol/rc_dynamic.c',src/'src/radio_precision.c',src/'src/precision.c',src/'src/clock.c',src/'src/nmea.c',*crypto]),('precision',[src/'tests/precision_test.c',src/'src/precision.c']),('clock',[src/'tests/clock_test.c',src/'src/clock.c',src/'src/nmea.c']),('group-join',[src/'tests/group_join_test.c',*crypto]),('group-network',[src/'tests/group_network_test.c',src/'protocol/network.c',src/'protocol/election_policy.c',*crypto]),('radio-precision',[src/'tests/radio_precision_test.c',src/'src/radio_precision.c']),('ui-binding',[src/'tests/ui_binding_test.c',src/'src/ui_render.c',src/'src/precision.c'])]
 cases.insert(0,('utc-basis',[src/'tests/utc_basis_test.c',src/'src/precision.c']))
 results=[]
 try:

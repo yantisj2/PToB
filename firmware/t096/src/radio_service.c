@@ -502,6 +502,19 @@ static int generic_decode(struct r2_precision_packet *out,const uint8_t *ad,size
   p.correction[i].ticks,p.correction[i].generation,p.origin.expires_ns};
  return 0;
 }
+/* A prospective grant has no serving authority. Only a validated physical
+ * TX in the overlap can carry its first correction. Keep the old original's
+ * signed deadline in sent[] and track independent source coverage here. */
+static uint64_t overlap_start, overlap_until;
+static uint32_t overlap_publication;
+static void overlap_capture(const struct r2_precision_packet *original,uint64_t expiry){
+ if(!overlap_start)return;
+ if(original->created_ns==generic_origin.created_ns &&
+    original->expires_ns==generic_origin.expires_ns && original->utc_offset_ns==generic_origin.utc_offset_ns){
+  overlap_publication=original->publication;
+  if(expiry<overlap_until)overlap_until=expiry;
+ }else overlap_start=0;
+}
 static int generic_encode(uint8_t ad[190],const struct r2_precision_packet *p){
  /* RC2 needed up to 623ms from grant issue to a matched correction during
   * ordinary reception. Reserve another two 62.5ms advertising events when a
@@ -517,19 +530,39 @@ static int generic_encode(uint8_t ad[190],const struct r2_precision_packet *p){
   generic_origin.frame_ns==generic_frame&&generic_origin.utc_offset_ns==p->utc_offset_ns&&
   p->created_ns>=generic_origin.created_ns&&p->created_ns<generic_origin.expires_ns;
  bool restriction=same_origin&&permit<generic_origin.expires_ns;
+ bool renew=same_origin&&generic_origin.expires_ns-p->created_ns<=renew_below_ns&&
+            p->expires_ns>generic_origin.expires_ns;
+ uint64_t issued=p->created_ns;
+ bool bridge=false;
+ if(renew&&generic_frame&&p->count&&generic_origin.expires_ns-issued>serving_margin_ns){
+  /* Publish once more under the current proof. Never wait for a missing
+   * capture beyond the next preparation or into the serving margin. */
+  if(!overlap_start){
+   overlap_publication=0;
+   overlap_start=issued;
+   overlap_until=p->expires_ns;
+   renew=false;
+  }else{
+   uint64_t ticks=p->correction[0].ticks;
+   uint64_t tx=ticks<=UINT64_MAX/125?ticks*125/2:0;
+   if(overlap_publication&&overlap_publication==p->correction[0].publication&&
+      tx>=overlap_start&&tx<issued&&overlap_until>generic_origin.expires_ns){
+    issued=overlap_start;
+    bridge=true;
+    if(permit>overlap_until+serving_margin_ns)permit=overlap_until+serving_margin_ns;
+   }
+  }
+ }
+ if(!same_origin||renew||p->expires_ns<=generic_origin.expires_ns)overlap_start=0;
  if(restriction){
-  /* A tighter source/control deadline narrows the existing signed scope;
-   * do not discard physical corrections for sub-microsecond projection drift. */
   generic_origin.expires_ns=permit;
-  int rc=r2_group_origin_sign3(generic_proof,&generic_origin,&enrollment.group,enrollment.identity);if(rc)return rc;
- }else if(!same_origin||(generic_origin.expires_ns-p->created_ns<=renew_below_ns&&
-                        p->expires_ns>generic_origin.expires_ns)){
-  /* Require the underlying source deadline to advance past the old signed
-   * grant. Repeated publications and projection rounding cannot renew it. */
-  const uint64_t ceiling=p->created_ns+max_lifetime_ns;
+ }else if(!same_origin||renew){
+  const uint64_t ceiling=issued+max_lifetime_ns;
   if(permit>ceiling)permit=ceiling;
   generic_origin=(struct r2_relay_origin){p->root,(p->root+1)%4,p->boot,p->source_epoch,
-   p->created_ns,permit,generic_frame,p->utc_offset_ns,0,0};
+   issued,permit,generic_frame,p->utc_offset_ns,0,0};
+ }
+ if(restriction||!same_origin||renew){
   int rc=r2_group_origin_sign3(generic_proof,&generic_origin,&enrollment.group,enrollment.identity);if(rc)return rc;
  }
  struct r2_relay_packet q={.origin=generic_origin,.route={.transmitter=p->root,.parent=p->root,
@@ -537,9 +570,10 @@ static int generic_encode(uint8_t ad[190],const struct r2_precision_packet *p){
   .map_generation=p->train,.bound_ns=R2_RELAY_BOUND_UNKNOWN}};
  for(unsigned i=0;i<p->count;i++){
   const struct r2_precise_correction *c=&p->correction[i];
+  uint64_t coverage=bridge&&!i?overlap_until:c->expires_ns;
   if(!generic_frame||c->ticks>UINT64_MAX/125||c->ticks*125/2<generic_origin.created_ns||
-     c->ticks*125/2>=generic_origin.expires_ns||c->expires_ns>INT64_MAX-serving_margin_ns||
-     c->expires_ns+serving_margin_ns<generic_origin.expires_ns)continue;
+     c->ticks*125/2>=generic_origin.expires_ns||coverage>INT64_MAX-serving_margin_ns||
+     coverage+serving_margin_ns<generic_origin.expires_ns)continue;
   /* Source-clock revisions qualify each captured sample upstream. GR route
    * generation fences this transport train, including count-zero envelopes. */
   q.correction[q.count++]=(struct r2_relay_correction){c->publication,c->event,c->channel,c->ticks,p->train};
@@ -817,6 +851,7 @@ static void precision_step(uint64_t now){
         bool saved=r2_radio_precision_tx(&precision, &p, physical, record.event,
                                     record.channel, ns, generation, expiry,
                                     now);
+        if(saved&&enrollment.group.id)overlap_capture(&p,expiry);
 #ifdef R2_GM7_NATIVE
         if(saved&&!out.gm7.first_tx_lo&&physical.tick>657){
          /* G1 retains ADDRESS semantics; enclose standard LE1M preamble+AA,
