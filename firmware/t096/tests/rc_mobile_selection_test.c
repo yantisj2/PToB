@@ -229,7 +229,44 @@ static void check_stranded_relay(void) {
   CHECK(!parent_failover_candidate(fake_now));
 }
 
+static void check_weak_gm_collection(void) {
+  for(unsigned recovery=0;recovery<2;recovery++){
+    clear();
+    startup_attempted=recovery;
+    fake_now=1000000;
+    seen(22,false,false,-86,fake_now);
+    candidate_find(22,false)->serving=true;
+    CHECK(rc_gm_hint_observe(&gm_failover,22,100,1,1,1000,1000,2000000,false,false));
+    CHECK(!choose(fake_now)); /* No expedited admission on weak evidence. */
+    collect(fake_now);
+    fake_now+=RC_SEARCH_COLLECT_US;
+    seen(22,false,false,-86,fake_now);
+    CHECK(rc_gm_hint_observe(&gm_failover,22,100,1,2,fake_now/1000,fake_now/1000,2000000,false,false));
+    /* The last room's healthy history cannot establish current coverage. */
+    if(recovery){
+      struct rc_stream_row *row=rc_stream_obtain(&stream_history,22,false,fake_now);
+      row->usable_samples=32;
+      row->usable=1000;
+    }
+    seen(33,true,true,-52,fake_now);
+    CHECK(choose(fake_now)==33);
+    candidate_find(33,true)->fresh=false;
+    CHECK(choose(fake_now)==22); /* Direct remains available without a relay. */
+  }
+  clear();
+  seen(22,false,false,-70,1000000);
+  seen(33,true,true,-45,1000000);
+  collect(1000000);
+  CHECK(choose(1000000+RC_SEARCH_COLLECT_US)==22);
+  clear();
+  seen(22,false,false,-88,1000000);
+  seen(33,true,false,-42,1000000); /* Rooted, waiting for demand. */
+  collect(1000000);
+  CHECK(choose(1000000+RC_SEARCH_COLLECT_US)==33);
+}
+
 int main(void) {
+  check_weak_gm_collection();
   check_direct_fades();
   check_relay_withdrawn_during_search();
   check_stranded_relay();
