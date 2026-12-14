@@ -703,10 +703,8 @@ static struct candidate *__attribute__((noinline)) parent_failover_candidate(uin
  if(!c||!c->serving||now-c->seen>=2000000)
   return NULL;
  const bool keep_relay=parent_known&&parent_relay&&!relay_fallback;
- /* A weak role announcement must not bypass the ordinary relay search.
-  * It remains eligible in the collected set and as a stranded-path rescue. */
- if(!keep_relay)
-  return c->rssi>=RC_GM_ROAM_MIN_RSSI_DBM?c:NULL;
+ /* Weak GMs enter normal collection instead of bypassing relay search. */
+ if(!keep_relay)return c->rssi>=RC_GM_ROAM_MIN_RSSI_DBM?c:NULL;
  if(gm_failover.observed_ms<RC_GM_ROAM_DWELL_MS ||
     rc_stream_blocked(&stream_history,c->id,false,now))
   return NULL;
@@ -883,8 +881,6 @@ static struct candidate *__attribute__((noinline)) candidate_choose(uint64_t now
          c->id == routes.node[parent_index].id && c->relay == parent_relay) ||
         (c->relay && !seek))
       continue;
-    /* Below the roaming floor, compare the direct locator and rooted
-     * relays by delivery history and signal instead of forcing a GM win. */
     const bool strong_direct = !c->relay && c->rssi >= RC_GM_ROAM_MIN_RSSI_DBM;
     int rank = !prefer_relay ? strong_direct : c->relay ? 1
         : strong_direct && rc_stream_proven(&stream_history, c->id, false, now) ? 2 : 0;
@@ -903,9 +899,7 @@ static struct candidate *__attribute__((noinline)) candidate_choose(uint64_t now
 #endif
     if (c->relay && c->publishing)
       score += mobile ? 3 : 8;
-    /* Retain GM preference when backed by sustained usable time. Otherwise a
-     * fresh relay outranks an unproved/failed GM during recovery; audible G1
-     * cannot steal that relay's acquisition trial. GMs remain retry candidates. */
+    /* Healthy direct paths retain preference. Weak GMs compete on score. */
     if (!best || rank > best_rank ||
         (rank == best_rank && (score > best_score ||
           (score == best_score && c->id < best->id)))) {
