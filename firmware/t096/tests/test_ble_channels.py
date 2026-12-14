@@ -79,9 +79,13 @@ static bool r2_radio_service_leader_map(uint64_t id,uint64_t boot,uint32_t train
 }
 """ + apply + logic + """
 int main(void) {
-  owner.gm_capable=owner.source_observing=true;
-  owner.source_since=1;
-  for(uint64_t n=1;n<=60000001;n+=25000) survey_poll(n);
+  owner.gm_capable=true;
+  for(uint64_t n=1;n<=60000001;n+=25000) {
+    owner.source_observing=n>20000000 && n<30000000;
+    owner.source_since=owner.source_observing ? 20000001 : 0;
+    survey_poll(n);
+  }
+  assert(!owner.eligible && !owner.serving);
   uint8_t map[5]={0};
   assert(!routed && !pending && received>2000 && map_kind==1);
   assert(survey_skipped && !survey_late && !survey_no_rssi);
@@ -91,6 +95,9 @@ int main(void) {
   r2_gm7_train_begin(true);
   assert(r2_gm7_train_channels(map,37)==36 && map[1]==254);
   owner.source_since=60000002;
+  survey_poll(owner.source_since);
+  assert(!pending && map_kind==1);
+  survey_stop();
   survey_poll(owner.source_since);
   assert(!map_kind && pending);
   unsigned count=requests;

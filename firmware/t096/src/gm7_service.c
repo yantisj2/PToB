@@ -1154,7 +1154,7 @@ static void worker_stage(unsigned next){
 #include "r2_ppi.h"
 
 /* Single GM worker. No survey work in the handoff, no new election timer.
- * Only a complete, uninterrupted startup dwell can supply a cold map. */
+ * Only a complete cold survey can supply a new periodic set. */
 static struct gm7_survey survey;
 static struct gm7_scope leader;
 static nrf_ppi_channel_t survey_route;
@@ -1216,6 +1216,7 @@ static void survey_poll(uint64_t now) {
     return;
   }
   if (owner.armed || owner.scope.active || owner.incumbent) {
+    completed_dwell = 0;
     if (routed || survey.token)
       survey_retire();
     if (map_kind == 1 || !gm7_scope_same(leader, owner.scope)) {
@@ -1235,19 +1236,22 @@ static void survey_poll(uint64_t now) {
     }
     return;
   }
-  if (!owner.gm_capable || !owner.source_observing || !owner.source_since ||
-      now < owner.source_since || owner.failed || owner.stopped) {
+  /* Energy is independent of UTC. Collect once per cold GM startup,
+   * including acquisition and transient PPS gaps. The owner still requires
+   * its separate continuous healthy-source dwell before it may serve. */
+  if (!owner.gm_capable || !now || (survey.token && now < survey.token) ||
+      owner.failed || owner.stopped) {
     if (survey.token || routed || map_kind || completed_dwell)
       survey_stop();
     return;
   }
-  uint64_t token = owner.source_since;
-  if (completed_dwell == token) {
+  if (completed_dwell) {
     if (routed)
       survey_retire();
     return;
   }
-  if (survey.token != token) {
+  uint64_t token = survey.token ? survey.token : now;
+  if (!survey.token) {
     survey_stop();
     if (routed)
       return;
@@ -1296,7 +1300,6 @@ static void survey_poll(uint64_t now) {
   }
   if (now < next_sample || ms >= 59980)
     return;
-  /* Vary spacing to avoid sampling a single beacon phase. */
   /* Use a different phase on successive passes through the band. */
   next_sample = now + 15000 + (now ^ (attempts * 2654435761u)) % 9001;
   if (!routed) {
