@@ -2040,6 +2040,7 @@ static uint32_t ht1_coarse_sample(struct r2_capture now,uint64_t *utc){
  return (uint32_t)MIN(gm_context.time.until-tick_us,1500000-age);
 }
 #endif
+static uint32_t gate_evidence(const struct rc5_stamp *stamp, bool valid);
 static void snapshot_publish(struct r2_capture now) {
   struct rc5_stamp stamp = {0};
   bool valid = node && rc5_clock_read(&local_clock, &timing, now.tick, &stamp);
@@ -2072,7 +2073,7 @@ static void snapshot_publish(struct r2_capture now) {
   if(advertising_flags!=previous_advertising_flags){
     previous_advertising_flags=advertising_flags;
     r2_timing_event(R2_TIMING_RC_ADVERTISING,0,self_identity,
-        advertising_flags,RC_DISCOVERY_ADV_INTERVAL,0);
+        advertising_flags,RC_DISCOVERY_ADV_INTERVAL,gate_evidence(&stamp,valid));
   }
   k_mutex_lock(&state_lock, K_FOREVER);
   memcpy(status.lamps, lamps, sizeof lamps);
@@ -2608,6 +2609,18 @@ static void owner(void *a, void *b, void *c) {
   status.closed = closed;
   status.closed_at = closed ? mono_us() : 0;
   k_mutex_unlock(&state_lock);
+}
+/* Event 28 records the same owner observation that changed the gate.
+ * Read only. Never refresh the clock or enqueue a second event here. */
+static uint32_t gate_evidence(const struct rc5_stamp *stamp, bool valid) {
+  return (valid ? MIN(stamp->age_us, 0xfffffeu) : 0xffffffu) |
+         (uint32_t)stamp->pll_tracking << 24 |
+         (uint32_t)rc_stream_settled(&stream_sample) << 25 |
+         (uint32_t)(parent_count0_at != 0) << 26 |
+         (uint32_t)parent_synced << 27 |
+         (uint32_t)fit.valid << 28 |
+         (uint32_t)(valid && stamp->ns < current_origin.expires) << 29 |
+         (uint32_t)parent_relay << 30 | UINT32_C(0x80000000);
 }
 /* The JOIN time sample can expire during the first PA create. While
  * another ACL start is barred, retry RX for the same authenticated GM.

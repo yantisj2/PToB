@@ -24,6 +24,30 @@ static uint32_t publication,train=1,last_published_capture;
 static struct r2_radio_scope active_scope;
 struct pt_output {uint8_t payload[190];size_t length;uint64_t payload_until;uint32_t payload_sequence;};
 #include "gm_utc_under_test.h"
+/* The first GR3 after a signed origin rollover cannot carry corrections
+ * from before the new issue time, even with perfect packet delivery. */
+static void grant_boundary(void){
+ uint8_t ad[190];
+ struct r2_relay_packet q;
+ struct r2_precision_packet p={.boot=500,.source_epoch=7,.train=1,
+  .publication=1,.capture_epoch=1,.created_ns=1000000000,.expires_ns=2400000000};
+ unsigned empty=0;
+ for(unsigned i=0;i<64;i++){
+  p.publication=i+1;
+  p.created_ns=1000000000ULL+62500000ULL*i;
+  p.expires_ns=2400000000ULL+1000000000ULL*(i/16);
+  assert(!generic_encode(ad,&p));
+  assert(!r2_group_relay_decode3(&q,ad,sizeof ad,&enrollment.group,enrollment.identity));
+  assert(q.count==(i%16!=0));
+  empty+=!q.count;
+  p.count=1;
+  p.correction[0]=(struct r2_precise_correction){p.publication,i,5,
+      (p.created_ns+1000000)*2/125,1,p.expires_ns};
+ }
+ assert(empty==4);
+ generic_origin=(struct r2_relay_origin){0};
+ puts("GR3 no-loss replay: 64 events, one bootstrap and three empty renewals");
+}
 int main(void){
  struct r2_source_clock s;struct r2_pps_precision p;
  r2_source_clock_init(&s);r2_pps_precision_init(&p);
@@ -32,6 +56,7 @@ int main(void){
  enrollment.group=(struct r2_group_config){.id=7,.epoch=2,.psk={1,2,3}};
  exchange=(struct r2_join_exchange){.server=true,.peer=200,.peer_boot=600,.nonce=12,.remote_nonce=13};
  enrollment.identity[0]=100;enrollment.identity[1]=200;
+ grant_boundary();
  struct r2_capture at={0};int64_t utc=0;uint64_t ns=0,gen=0;
  for(unsigned sec=0;sec<40;sec++){
   uint64_t tick=100+(uint64_t)sec*16000000;
