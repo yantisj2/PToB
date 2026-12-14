@@ -67,7 +67,7 @@ static struct {
   int64_t translated_utc_us, translated_at_us, last_pps, last_rmc, last_rmc_utc,
       last_pair_edge, last_pair_utc;
   uint32_t translated_epoch;
-  bool stopped, fatal;
+  bool stopped, fatal, pps_established;
 } input;
 /* One retained delivered coordinate; raw GNSS remains in the time owner and
  * input metadata. Promotion never becomes evidence of GNSS eligibility. */
@@ -282,6 +282,7 @@ static __attribute__((noinline)) int source_read(struct gm7_source *s,
   clock->last_pair_utc = input.last_pair_utc;
   clock->stopped = input.stopped;
   clock->fatal = input.fatal;
+  clock->pps_established = input.pps_established;
   *map = functional_source;
   /* Main may publish a PPS/UTC sample after the cycle's earlier bridge. Pair
    * processing time after this coherent copy so fresh input is not evaluated
@@ -2011,6 +2012,7 @@ void r2_service_clock(const struct r2_clock *clock) {
   input.last_pair_utc = clock->last_pair_utc;
   input.stopped = clock->stopped;
   input.fatal = clock->fatal;
+  input.pps_established = clock->pps_established;
   bool healthy = raw_live && !clock->stopped && !clock->fatal &&
                  (clock->view.source_available ||
                   (clock->view.valid && clock->view.fix_active && clock->view.pps_present)

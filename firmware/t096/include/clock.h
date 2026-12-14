@@ -53,9 +53,7 @@ struct r2_clock {
 #ifdef R2_HT1
   uint8_t gsa_dimension,gsa_at_s; /* Receiver-reported, presentation only. */
 #endif
-#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
   bool pps_established; /* Qualified native PPS continuity, owned by time_service. */
-#endif
   char line[128]; unsigned used;
 };
 void r2_clock_init(struct r2_clock *c,int64_t now,enum r2_association association);

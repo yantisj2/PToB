@@ -696,6 +696,20 @@ static void functional_map_refresh(void) {
   }
   int64_t offset = functional_source.utc_offset_ns;
   struct r2_source_clock retained = functional_source;
+  /* The owner resets its minute of dwell if the previous deadline
+   * lapses, even when the new snapshot itself is valid. */
+  struct gm7_source edge;
+  struct r2_capture edge_at={fake_hf*16,4,R2_CAPTURE_NOW};
+  c.pps_established=true;
+  c.last_rmc=(int64_t)fake_kernel-R2_GPS_FRESH_US+1;
+  assert(!gm7_source_snapshot(&edge,&c,&fake_raw,edge_at,fake_kernel));
+  assert(edge.physical_ready&&edge.until_us==(uint64_t)c.last_pps+R2_PPS_FRESH_US);
+  assert(!gm7_source_snapshot(&edge,&c,&fake_raw,edge_at,fake_kernel+1));
+  assert(edge.physical_ready&&edge.until_us==(uint64_t)c.last_pps+R2_PPS_FRESH_US);
+  c.pps_established=false;
+  assert(!gm7_source_snapshot(&edge,&c,&fake_raw,edge_at,fake_kernel+1));
+  assert(!edge.physical_ready&&!edge.gnss_healthy);
+  c.pps_established=true;
   c.view.state=R2_TIME_PPS_HOLD;
   c.view.fix_active=c.view.source_available=false;
   c.last_rmc=-1;
