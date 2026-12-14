@@ -109,8 +109,9 @@ with (nullcontext(str(args.out.resolve())) if args.out else tempfile.TemporaryDi
     (out/'hal/nrf_radio.h').write_text('/* Test radio boundary */\n')
     (out/'hal/nrf_timer.h').write_text('/* Test timer boundary */\n')
     (out/'zephyr/irq.h').write_text('/* Test IRQ boundary */\n')
-    subprocess.run([*flags,'-I'+str(out),str(APP/'tests/radio_capture_test.c'),'-o',str(out/'radio_capture')],check=True,timeout=30)
-    subprocess.run([str(out/'radio_capture')],check=True,timeout=30)
+    for name, extra in [('radio_capture', []), ('ht1_radio_capture', ['-DR2_HT1'])]:
+        subprocess.run([*flags,*extra,'-I'+str(out),str(APP/'tests/radio_capture_test.c'),'-o',str(out/name)],check=True,timeout=30)
+        subprocess.run([str(out/name)],check=True,timeout=30)
     subprocess.run([*flags,'-I'+str(out),'-include',str(APP/'tests/capture_fake.h'),str(APP/'tests/capture_test.c'),'-o',str(out/'capture')],check=True,timeout=30)
     for mode in range(15):
         subprocess.run([str(out/'capture'),str(mode)],check=True,timeout=30)

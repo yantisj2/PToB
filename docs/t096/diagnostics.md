@@ -591,6 +591,16 @@ armed, completed, no DONE and bad CRC. The final page covers channel 36 and
 three zero rows. Compare deltas within one stable parent and capture scope.
 Pages are read independently, so events can land between replies.
 
+On HT1, `diag 030a` shows the latest periodic RX completions in four
+4-byte slots indexed by the low two event bits. The remaining bytes are zero.
+Byte 0 is the low event byte. Byte 1 holds the channel in bits 0–5, DONE in
+bit 6 and CRC success in bit 7. Byte 2 is the low FREQUENCY register byte.
+Byte 3 holds ADDRESS in bit 7 and the RSSI magnitude in bits 0–6 (zero means
+unavailable). This samples the existing radio measurement before status reset.
+The frequency register reports configuration, not measured carrier frequency.
+Ignore unchanged slots and discard the initial snapshot after a parent change.
+Events can wrap or be overwritten. Use the cumulative pages for totals.
+
 Before creating its local periodic advertising set, an RC relay can ask the
 controller to avoid groups of four adjacent data channels. A group needs at
 least 12 completed outcomes. The relay excludes a group when more than 25%

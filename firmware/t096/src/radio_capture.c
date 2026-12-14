@@ -30,6 +30,10 @@ static struct r2_radio_rx_stats rx_stats;
 static struct {
   uint32_t armed, completed, no_done, bad_crc;
 } channels[37];
+#ifdef R2_HT1
+/* Only the LLL producer writes these. No failed PDU enters the timing queue. */
+static uint8_t observations[4][4];
+#endif
 static struct r2_rx_loss_capsule loss;
 _Static_assert(sizeof loss<=160,"RX capsule budget");
 static void loss_event(uint64_t tuple,uint32_t outcome,void *owner,bool freeze){
@@ -160,6 +164,18 @@ void r2_radio_capture_complete(void *owner, bool done, bool crc) {
   uint32_t raw = nrf_timer_cc_get(NRF_TIMER3, NRF_TIMER_CC_CHANNEL1);
   if (!disarm())
     return;
+#ifdef R2_HT1
+  uint8_t sample = 0;
+  if (!active.tx) {
+    if (address && nrf_radio_event_check(NRF_RADIO, NRF_RADIO_EVENT_RSSIEND))
+      sample = nrf_radio_rssi_sample_get(NRF_RADIO);
+    uint8_t *row = observations[active.event & 3];
+    row[0] = (uint8_t)active.event;
+    row[1] = active.channel | (done << 6) | (crc << 7);
+    row[2] = (uint8_t)NRF_RADIO->FREQUENCY;
+    row[3] = sample | (address << 7);
+  }
+#endif
   if(!active.tx)loss_event(rx_tuple(0),(done?1u:0u)|(address?2u:0u)|(crc?4u:0u),owner,!done||!address||!crc);
   if (!done || !address || (!active.tx && !crc)) {
     if(!active.tx){
@@ -209,10 +225,6 @@ void r2_radio_capture_complete(void *owner, bool done, bool crc) {
   r->length = ad_length;
 #ifdef R2_HT1
   if (!active.tx) {
-    /* The controller already measures RSSI for periodic RX and clears the
-     * event after this hook. A missing sample must not reuse the register. */
-    uint8_t sample = nrf_radio_event_check(NRF_RADIO, NRF_RADIO_EVENT_RSSIEND)
-                         ? nrf_radio_rssi_sample_get(NRF_RADIO) : 0;
     r->rssi_dbm = sample && sample <= INT8_MAX ? -(int)sample : INT8_MAX;
   } else
 #endif
@@ -251,14 +263,21 @@ void r2_radio_capture_stats(struct r2_radio_capture_stats *out) {
 int r2_radio_capture_channel_read(unsigned page, uint8_t out[64]) {
   if (page >= R2_RADIO_RX_CHANNEL_PAGES || !out)
     return -EINVAL;
+  memset(out, 0, 64);
+  unsigned key = irq_lock();
+#ifdef R2_HT1
+  if (page == 10) {
+    memcpy(out, observations, sizeof observations);
+    irq_unlock(key);
+    return 0;
+  }
+#endif
   unsigned first = page * 4;
   unsigned count = sizeof channels / sizeof channels[0] - first;
   if (count > 4)
     count = 4;
   /* The controller target is little-endian and every row is four u32s. */
   _Static_assert(sizeof channels[0] == 16, "RX channel page layout");
-  memset(out, 0, 64);
-  unsigned key = irq_lock();
   memcpy(out, &channels[first], count * sizeof channels[0]);
   irq_unlock(key);
   return 0;
