@@ -179,6 +179,7 @@ static void check_relay_withdrawn_during_search(void) {
   seen(22, true, true, -20, fake_now);
   collect(fake_now);
   fake_now += RC_SEARCH_COLLECT_US;
+  parent_usable_at = fake_now - 500000; /* GM still delivered during collection. */
   CHECK(parent_mobile_handoff(fake_now, true));
   CHECK(!choose(fake_now));
   candidate_since = fake_now;
@@ -232,7 +233,11 @@ int main(void) {
   check_direct_fades();
   check_relay_withdrawn_during_search();
   check_stranded_relay();
+#ifdef R2_HT1
   const uint32_t grace_us[] = {12000000, 35000000, RC_SEARCH_RELAY_SYNC_US, RC_SEARCH_RELAY_SYNC_US};
+#else
+  const uint32_t grace_us[] = {30000000, 75000000, RC_SEARCH_RELAY_SYNC_US, RC_SEARCH_RELAY_SYNC_US};
+#endif
   for (unsigned stage = 0; stage < sizeof grace_us / sizeof grace_us[0]; ++stage) {
     bind(true);
     parent_admission = stage;
@@ -272,8 +277,7 @@ int main(void) {
   candidate_seen(&address, 22, true, false, 2, -25, fake_now);
   seen(33, false, false, -25, fake_now);
   seen(44, true, true, -20, fake_now - RC_SEARCH_LOCATOR_US);
-  for (unsigned i = 0; i <= 48; ++i)
-    rc_search_observe(&parent_search, true, fake_now + i * 62500);
+  collect(fake_now);
   CHECK(choose(fake_now + RC_SEARCH_COLLECT_US) == 22);
   candidate_seen(&address, 22, true, false, 3, -25, fake_now);
   CHECK(choose(fake_now + RC_SEARCH_COLLECT_US) == 22);

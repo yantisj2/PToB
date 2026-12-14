@@ -226,4 +226,36 @@ static void cold_gm_retry(void) {
   gm_context.rebind = false;
   assert(!cold_gm_listen(retry));
 }
-int main(void){cold_gm_retry();field_sequence();matcher_cases();boundaries_and_scope();puts("PASS actual source-wait recovery policy; no hardware/precision permission expansion");}
+static void direct_rollover(void) {
+ const uint64_t start=16000000;
+ setup(start);
+ upstream_path.depth=0;
+ memset(&upstream_path.node[1],0,sizeof upstream_path.node[1]);
+ struct rc5_admission a=timing.admission;
+ a.parent_boot=12;
+ assert(rc7_bind(&receiver,&upstream_path,self_identity,true,1,&a));
+ parent_relay=false;
+ struct rc7_packet p=packet(2);
+ p.depth=p.slot=0;p.sender=11;p.boot=12;p.origin.frame=10;
+ assert(wire_receive(p,&upstream_path,start+100,10,false));
+ timing.reference=(struct rc5_reference){.valid=true,.origin=p.origin,.followup_rx=start+100};
+ parent_count0_at=0;
+ const uint64_t until=timing.context_until;
+ ++p.publication;
+ p.origin.issued+=900000000;p.origin.expires+=900000000;
+ assert(wire_receive(p,&upstream_path,start+200,11,false));
+ assert(!parent_count0_at && timing.reference.origin.expires==2500000000 &&
+        !timing.accepted && timing.context_until==until);
+ struct rc5_origin bad=p.origin;
+ bad.frame++;
+ assert(!rc5_gm_rollover(&timing,&bad));
+ bad=p.origin;bad.utc_offset++;
+ assert(!rc5_gm_rollover(&timing,&bad));
+ bad=p.origin;bad.issued=2500000000;
+ assert(!rc5_gm_rollover(&timing,&bad));
+ bad=p.origin;bad.expires=2500000000;
+ assert(!rc5_gm_rollover(&timing,&bad));
+ assert(wire_receive(p,&upstream_path,start+300,12,false));
+ assert(parent_count0_at==start+300);
+}
+int main(void){cold_gm_retry();direct_rollover();field_sequence();matcher_cases();boundaries_and_scope();puts("PASS actual source-wait recovery policy; no hardware/precision permission expansion");}

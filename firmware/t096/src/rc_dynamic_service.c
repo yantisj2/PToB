@@ -495,9 +495,9 @@ static bool parent_receive_packet(const struct rc7_packet *packet,uint64_t rx,
 #if defined(R2_LORA) && !defined(R2_PC_PROFILE)
   if(timing.head!=before)last_display_rx=rx;
 #endif
-  /* Count0 cannot complete a correction. A changed pending-ring head proves
-   * this original passed the actual admitted path/publication/event gates. */
-  if(!changed && timing.head!=before)parent_count0_at=packet->count ? 0 : rx;
+  if (!changed && timing.head != before &&
+      (packet->count || parent_relay || parent_count0_at || !rc5_gm_rollover(&timing, &packet->origin)))
+    parent_count0_at = packet->count ? 0 : rx;
   return accepted;
 }
 static struct candidate *candidate_find(uint64_t id, bool relay) {
