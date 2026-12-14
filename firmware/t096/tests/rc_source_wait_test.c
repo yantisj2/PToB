@@ -198,7 +198,15 @@ static void boundaries_and_scope(void){
  assert(wire_receive(packet(4),&upstream_path,now+64,12,false)&&parent_count0_at==UINT64_MAX);
  assert(!lt_source_wait(now+64,true));
  lt_conn=NULL;capability(next,now+80,false);assert(parent_count0_at==UINT64_MAX&&lt_budget_until==budget);
- reply(true,&next,now+100);assert(!parent_count0_at&&lt_bindings==1&&timing.bound&&!timing.accepted);
+ /* No second capability is guaranteed after scanning stops. Even an
+  * otherwise live old map cannot suppress the deferred challenge. */
+ upstream_usable=true;last_context_progress=upstream_retry_at;
+ parent_recovery_poll(upstream_retry_at);assert(lt_budget_until==budget&&lt_attempt_ready==jitter);
+ lt_budget_until=lt_attempt_ready=lt_attempts=0;
+ uint64_t due=upstream_retry_at;
+ parent_recovery_poll(due-1);assert(lt_renew_at==renew);
+ parent_recovery_poll(due);assert(!lt_renew_at&&parent_count0_at==UINT64_MAX);
+ reply(true,&next,due+100);assert(!parent_count0_at&&lt_bindings==1&&timing.bound&&!timing.accepted);
  puts("PASS actual scope/control:500msfreshness,scheduled renewal,originalexpiry,overflow/startup/PA/unbound; forged/changedCAP+inflight/cooldown cannot refresh hint or reset budgets; actual READYbind clears it");
 }
 static void cold_gm_retry(void) {

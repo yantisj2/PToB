@@ -821,19 +821,20 @@ static void parent_recovery_poll(uint64_t tick) {
 #ifdef R2_PC_PROFILE
   if(pc_ingress_live(parent_known,parent_synced,&timing,tick))return;
 #endif
-  if (!parent_known || parent_admission < 2 || upstream_usable)
+  const bool changed = parent_count0_at == UINT64_MAX;
+  if (!parent_known || parent_admission < 2 || (upstream_usable && !changed))
     return;
   /* A continuing loss is the same recovery, not a fresh reason to erase its
-   * jitter, failed batch or prepared start. Otherwise this10s poll overrides
-   *20..40s backoff and the rolling budget forces phase-aligned retries.
-   * Authenticated changed paths call parent_rebind_request directly. */
+   * jitter, failed batch or prepared start. Otherwise this 10s poll overrides
+   * 20..40s backoff and the rolling budget forces phase-aligned retries.
+   * Retry a deferred path change even if the old stream still delivers. */
   if(lt_attempts||lt_budget_until||lt_attempt_ready)return;
   if(parent_source_wait(tick))return;
   /* Missing PA establishment is not evidence that the authenticated binding
    * failed. Let the selected train retry without interleaved GATT renewals.
    * An expired binding or an established stream with stalled corrections does
-   * need a new challenge. Changed authenticated paths request one separately. */
-  if (!upstream_admitted(tick) ||
+   * need a new challenge, as does a pending authenticated path change. */
+  if (changed || !upstream_admitted(tick) ||
       (parent_synced && tick >= last_context_progress &&
        tick - last_context_progress >= UINT64_C(32000000)))
     parent_rebind_request(tick);

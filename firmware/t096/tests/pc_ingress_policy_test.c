@@ -21,6 +21,7 @@ static bool admitted=true;
 static bool rc5_clock_capture_fake(const struct rc5_clock *c,const struct rc5_state *s,uint64_t tick,struct rc5_stamp *stamp){(void)c;(void)s;(void)tick;(void)stamp;return false;}
 #define rc5_clock_capture rc5_clock_capture_fake
 static bool parent_acquiring(uint64_t now){(void)now;return false;}
+static uint64_t parent_count0_at;
 static bool parent_source_wait(uint64_t tick){(void)tick;return false;}
 static bool upstream_admitted(uint64_t tick){(void)tick;return admitted;}
 static void parent_rebind_request(uint64_t tick){(void)tick;++rebinds;}
