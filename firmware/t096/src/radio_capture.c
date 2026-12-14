@@ -263,22 +263,19 @@ void r2_radio_capture_stats(struct r2_radio_capture_stats *out) {
 int r2_radio_capture_channel_read(unsigned page, uint8_t out[64]) {
   if (page >= R2_RADIO_RX_CHANNEL_PAGES || !out)
     return -EINVAL;
-  memset(out, 0, 64);
-  unsigned key = irq_lock();
+  _Static_assert(sizeof channels == 9 * 64 + 16, "RX channel pages");
+  const void *data;
 #ifdef R2_HT1
-  if (page == 10) {
-    memcpy(out, observations, sizeof observations);
-    irq_unlock(key);
-    return 0;
-  }
+  if (page == 10)
+    data = observations;
+  else
 #endif
-  unsigned first = page * 4;
-  unsigned count = sizeof channels / sizeof channels[0] - first;
-  if (count > 4)
-    count = 4;
-  /* The controller target is little-endian and every row is four u32s. */
-  _Static_assert(sizeof channels[0] == 16, "RX channel page layout");
-  memcpy(out, &channels[first], count * sizeof channels[0]);
+    data = &channels[page * 4];
+  unsigned bytes = page < 9 ? 64 : 16;
+  if (bytes == 16)
+    memset(out + 16, 0, 48);
+  unsigned key = irq_lock();
+  memcpy(out, data, bytes);
   irq_unlock(key);
   return 0;
 }
