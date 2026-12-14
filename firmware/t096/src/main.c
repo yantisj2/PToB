@@ -80,6 +80,13 @@ static bool startup_decided, platform_ready, boot_timeout;
 static union {char json[R2_REPLY_BYTES-96];char frame[R2_REPLY_BYTES];} reply_buffers;
 #define json reply_buffers.json
 #define frame reply_buffers.frame
+
+/* All commands use the same framed response and original arrival deadline. */
+static void __attribute__((noinline)) send_reply(const struct r2_request *request,uint64_t arrival)
+{
+  int n=r2_frame(frame,sizeof frame,request->id,++reply_sequence,json);
+  if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+}
 static bool diagnostic_busy(void)
 {
 #ifdef R2_NATIVE_BLE
@@ -185,8 +192,7 @@ static void __attribute__((noinline)) clock_reply(const struct r2_request *r,uin
 #if defined(R2_UI_PARTIAL_JOBS)
   if(!r2_ui_critical_append(json,sizeof(json)))return;
 #endif
-  n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);
-  if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+  send_reply(r,arrival);
 }
 #ifdef R2_NATIVE_BLE
 /* Explicit read-only query, never ISR or periodic logging. UINT32_MAX means
@@ -238,8 +244,7 @@ static void __attribute__((noinline)) lora_reply(const struct r2_request *r,uint
     if(n<=0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
     int extra=snprintf(json+n-1,sizeof json-(size_t)n+1,",\"source\":\"%s\"}",R2_SOURCE_SHA);
     if(extra<=0||(size_t)extra>=sizeof json-(size_t)n+1)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-    if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+    send_reply(r,arrival);
     return;
 }
 #endif
@@ -301,7 +306,8 @@ static void __attribute__((noinline)) shadow_reply(const struct r2_request *r,ui
     int extra=snprintf(json+n-1,sizeof json-(size_t)n+1,",\"image_profile\":\"PC\",\"pc_projection\":%s,\"experimental\":true}", r2_json_bool(q.map.experimental));
     if(extra<0||(size_t)extra>=sizeof json-(size_t)n+1)return;
 #endif
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
 }
 #endif
 
@@ -318,8 +324,7 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
 #endif
     int n=r2_console_snprintf(json,sizeof json,menu,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"silicon\":\"%s\",\"unit\":\"%s\",\"result\":%d,\"open\":%s,\"item\":%u,\"lora_menu\":%s,\"ble_menu\":%s,\"idle_seconds\":%u,\"hold_percent\":%u,\"button_down\":%s,\"drawn\":%s,\"page\":%u,\"ble_rx_requested\":%s,\"ble_min_hop\":%u,\"action_result\":%d,\"action_item\":%u}",R2_SOURCE_SHA,(unsigned long long)identity.boot,identity.silicon,identity.unit,result, r2_json_bool(u.menu.open),u.menu.item, r2_json_bool(u.menu.lora),r2_json_bool(u.menu.ble),u.menu.seconds,u.menu.hold_percent, r2_json_bool(u.button_down), r2_json_bool(u.drawn_menu),u.page, r2_json_bool(rx),min_hop,u.menu_result,u.menu_result_item);
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-    if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+    send_reply(r,arrival);
     return;
   }
 #ifdef R2_PC_PROFILE
@@ -328,7 +333,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     if(n<=0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
     int extra=snprintf(json+n-1,sizeof json-(size_t)n+1,",\"source\":\"%s\",\"commit\":\"%s\",\"boot\":\"%016llx\",\"silicon\":\"%s\",\"unit\":\"%s\"}",R2_SOURCE_SHA,R2_CHILD_COMMIT,(unsigned long long)identity.boot,identity.silicon,identity.unit);
     if(extra<0||(size_t)extra>=sizeof json-(size_t)n+1)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
 #endif
 
@@ -337,16 +343,14 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     uint32_t rms=0;unsigned samples=0;bool valid=r2_dc_metric(&rms,&samples);
     int n=snprintf(json,sizeof json,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"image_profile\":\"DC\",\"metric\":\"GNSS_MAPPED_USB_SOF_SPAN_PER_FRAME_RMS\",\"rms_ns\":%u,\"rms_valid\":%s,\"samples\":%u,\"relay_hops\":0,\"absolute_utc_qualified\":false}",R2_SOURCE_SHA,(unsigned long long)identity.boot,rms, r2_json_bool(valid),samples);
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-    if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+    send_reply(r,arrival);
     return;
   }
 #endif
   if(r->op==R2_EVENTS){
     int n=r2_timing_json(json,sizeof json,identity.boot,(uint32_t)r->nonce);
     if(n<=0||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-    if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+    send_reply(r,arrival);
     return;
   }
 #ifdef R2_RC_PROFILE
@@ -384,7 +388,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
         n+=extra;
     }
     n=r2_init_diag_append(json,sizeof json,n);if(n<=0)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
 #endif
 #ifdef R2_NATIVE_BLE
@@ -404,8 +409,7 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     int n=snprintf(json,sizeof json,"{\"available\":false}");
 #endif
     if(n<=0||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-    if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+    send_reply(r,arrival);
     return;
   }
   if(r->op==R2_RADIO_AUDIT){
@@ -418,7 +422,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
       (unsigned long long)q.tick,(unsigned long long)q.ns,(unsigned long long)q.wire_ticks,(unsigned long long)q.generation,(unsigned long long)q.available,
       (unsigned long long)q.original_available,(unsigned long long)q.followup,(unsigned long long)q.activation_lo,(unsigned long long)q.activation_hi, r2_json_bool(q.disciplined));
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
 
   if(r->op==R2_GM){
@@ -438,7 +443,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     int n=snprintf(json,sizeof json,"{\"schema\":1,\"source\":\"%s\",\"boot\":\"%016llx\",\"available\":false}",R2_SOURCE_SHA,(unsigned long long)identity.boot);
 #endif
     if(n<0||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
   if(r->op==R2_JOIN){
     struct r2_service_status s;r2_service_snapshot(&s);
@@ -460,7 +466,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     if(n>=0&&(size_t)n<sizeof json){int added=r2_console_snprintf(json+n,sizeof json-(size_t)n,group_radio,
       "],\"gm_radio\":[%u,%u,%u,%u,%u,%u],\"gnss_diagnostic_sequence\":%u}",pa[0],pa[1],pa[2],pa[3],pa[4],pa[5],reference_sequence);if(added<0)n=-1;else n+=added;}
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
   if(r->op==R2_ROUTE){
     struct r2_service_status s;r2_service_snapshot(&s);struct r2_relay_status *v=&s.relay;
@@ -481,7 +488,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
  r2_json_bool(v->phase_admitted),v->retries,v->bound_ns,v->deep_hold?750000u:500000u, r2_json_bool((v->held_time&&v->role==1)),v->reservation_max_us,v->prepare_max_us,v->rx_window_max_us,
       v->capture_completed,v->capture_invalid,v->capture_overflow,v->flushed,v->cost_refusals,v->rejected,v->duplicates,v->error,error_name(v->error),v->fault_line,v->window_faults,v->window_recoveries,v->window_fault_site,(unsigned long long)v->window_fault_at,(unsigned long long)v->window_fault_deadline, r2_json_bool(v->window_recovering),(unsigned long long)s.direct_path[0],(unsigned long long)s.direct_path[1],(unsigned long long)s.direct_path[2],(unsigned long long)s.direct_path[3],raw.completed,raw.invalid,raw.overflow, r2_json_bool(raw.armed), r2_json_bool(normal_closed),idle_discards);
     if(n<0||(size_t)n>=sizeof(json)||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
   if(r->op==R2_PRECISION){
     struct r2_service_status s;r2_service_snapshot(&s);
@@ -491,7 +499,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
       R2_SOURCE_SHA,(unsigned long long)identity.boot,(unsigned long long)s.at,s.root,s.profile_rc?"RELATIVE_CAPTURE_FIT_RMS":s.serving?"GM_RADIO_BEAT":"FOLLOWER_DELIVERED_MAP",
       s.precision.rms_ns, r2_json_bool(s.precision.rms_valid),s.precision.samples, r2_json_bool(s.precision.fit_valid), r2_json_bool(s.precision.correction_age_valid),s.precision.correction_age_ms, r2_json_bool(s.precision.map_valid), r2_json_bool(s.precision.locked),s.serving?p.trim_ppb:s.precision.trim_ppb,s.serving?p.raw_rate_ppb:s.precision.drift_ppb, r2_json_bool((s.serving?p.rate_valid:s.precision.drift_valid)),s.precision.accepted,s.precision.rejected,s.precision.duplicates,s.precision.overflows,p.raw_rate_ppb,p.trim_ppb, r2_json_bool(p.rate_valid),p.prediction_rms_ns,s.precision.captured,s.precision.invalid,raw.rx.armed,raw.rx.completed,raw.rx.aborted,raw.rx.no_done,raw.rx.no_address,raw.rx.bad_crc,raw.rx.malformed,raw.rx.overflow,(unsigned long long)raw.rx.last_arm,(unsigned long long)raw.rx.last_complete,(unsigned long long)raw.rx.last_abort,s.precision.train,s.precision.publications,s.precision.tx_reject[0],s.precision.tx_reject[1],s.precision.tx_reject[2],s.precision.tx_reject[3], r2_json_bool(s.precision.authorized),s.lease_expired,(unsigned long long)s.relay.start_delay_ticks,(unsigned long long)s.relay.publish_ticks,s.relay.stale_tx,s.relay.slot,s.relay.slot_scans,s.relay.slot_scan_verified,s.relay.slot_scan_failures,(unsigned long long)s.relay.slot_scan_owned_us,s.relay.slot_changes,s.relay.slot_rollbacks,s.relay.slot_busy,s.relay.slot_requests,s.relay.client_quiet_faults,s.relay.upstream_recoveries, r2_json_bool(s.relay.sync_creating), r2_json_bool(s.relay.sync_active), r2_json_bool(s.relay.phase_acquiring),(unsigned long long)(s.relay.discipline_gap_max_ticks/16),s.relay.holdover_expiries,s.relay.holdover_recoveries, r2_json_bool(s.gm_capable), r2_json_bool(s.source_eligible),s.admission_ms,s.coordinator,s.standby, r2_json_bool(s.hot_ready),s.hot_refusal,s.hello_map_refusals,s.hello_width_us,s.quality.priority1,s.quality.clock_class,s.quality.accuracy,s.quality.variance,s.quality.priority2);
     if(n<0||n>=(int)sizeof(json)||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
   if(r->op==R2_DIAG){
     uint8_t bytes[64];char encoded[129];int rc;
@@ -520,7 +529,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     for(unsigned i=0;i<64;i++)snprintf(encoded+2*i,3,"%02x",rc?0:bytes[i]);
     int n=r2_console_snprintf(json,sizeof(json),journal,"{\"source\":\"%s\",\"commit\":\"%s\",\"silicon\":\"%s\",\"unit\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"runtime_state\":\"RAM_ONLY\",\"diag_state\":%d,\"crash_persist_result\":%d,\"fault_watchdog_result\":%d,\"fault_cpu_slot\":%u,\"fault_watchdog_slot\":%u,\"chunk\":%u,\"hex\":\"%s\"}",R2_SOURCE_SHA,R2_CHILD_COMMIT,identity.silicon,identity.unit,(unsigned long long)identity.boot,rc,r2_diag_state(),r2_diag_crash_result(),wd_result,cpu_slot,wd_slot,r->trace_page,encoded);
     if(n<0||n>=(int)sizeof(json)||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
   if(r->op==R2_NETWORK){
     struct r2_service_status s;r2_service_snapshot(&s);
@@ -529,7 +539,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
       (unsigned long long)s.at,(unsigned long long)s.deadline, r2_json_bool(s.active), r2_json_bool(s.closed),s.error,s.self,s.coordinator,s.root,s.standby,
  r2_json_bool(s.serving), r2_json_bool(s.peer_delivery_confirmed), r2_json_bool(s.follower),s.rx,s.authenticated,s.rejected,s.drops,s.errors,s.transport_fault.operation,s.transport_fault.error,s.transport_fault.peer,(unsigned long long)s.transport_fault.at,s.transport_fault.bridge_calls,s.transport_fault.bridge_queue_max_us,s.transport_fault.bridge_call_max_us,s.transport_fault.bridge_timeouts, r2_json_bool(s.transport_fault.bridge_pending),(unsigned long long)s.management_until,(unsigned long long)s.pair_until,s.hot_withdrawals,(unsigned long long)s.hot_withdrawal_at,s.hot_withdrawal_reason,s.record_age_us,s.record_age_max_us,s.rx_latency_max_us,s.rx_queue_peak,s.backlog,s.worker_max_us,s.cycles,s.members,s.service_receipts,(unsigned long long)s.service_until,(unsigned long long)s.root_boot,s.source_epoch,(unsigned long long)s.follower_utc, r2_json_bool(s.follower_clock_valid),s.serving?"GPS":s.follower&&s.follower_clock_valid?"BLE":"NONE",(unsigned long long)s.close_deadline,(unsigned long long)s.closed_at, r2_json_bool(s.configured),r2_diag_state(),stack_unused(false),stack_unused(true),isr_stack_unused(),r2_service_stack_unused(),r2_radio_service_stack_unused(),s.precision.pt_cycles,s.precision.pt_wall_max_us,s.precision.pt_capture_age_max_us,s.supervision.state,(unsigned long long)s.supervision.submitted,(unsigned long long)s.supervision.started,s.supervision.queue_max_us,s.supervision.late_queues,s.supervision.fault_site,(unsigned long long)s.supervision.fault_at,(unsigned long long)s.supervision.fault_submitted,(unsigned long long)s.supervision.fault_started,s.supervision.fault_state,s.supervision.stage,(unsigned long long)s.supervision.stage_at,s.supervision.fault_stage,(unsigned long long)s.supervision.fault_stage_at,s.supervision.owner_max_us,s.supervision.stage_max_us[0],s.supervision.stage_max_us[1],s.supervision.stage_max_us[2],s.supervision.stage_max_us[3],s.supervision.stage_max_us[4],s.supervision.stage_max_us[5],s.supervision.stage_max_us[6],s.membership_mask,s.standby_authorized,s.takeover_pending,(unsigned long long)s.root_health_at,(unsigned long long)s.takeover_started,(unsigned long long)s.takeover_not_before,(unsigned long long)s.relay.recovery_until);
     if(n<0||n>=(int)sizeof(json)||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
 #endif
   struct r2_platform p; struct r2_io io;struct r2_ui_status u;r2_ui_snapshot(&u);uint32_t service_profile[5]={0};
@@ -640,8 +651,7 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
 #endif
 #endif
   if(reply_sequence==UINT32_MAX) return;
-  n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);
-  if(n>0) (void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+  send_reply(r,arrival);
 }
 #ifdef R2_HT1
 static void gnss_sample_reply(const struct r2_request *r,uint64_t arrival)
@@ -652,8 +662,7 @@ static void gnss_sample_reply(const struct r2_request *r,uint64_t arrival)
   int n=snprintf(json,sizeof json,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"rx_ms\":%u,\"nmea\":\"%s\"}",
      R2_SOURCE_SHA,(unsigned long long)identity.boot,available?0:-EACCES,received,line?line:"");
   if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
-  n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-  if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+  send_reply(r,arrival);
 }
 #endif
 static void __attribute__((noinline)) reply(const struct r2_request *r,uint64_t arrival,int result)
