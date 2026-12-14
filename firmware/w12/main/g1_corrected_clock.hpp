@@ -51,6 +51,7 @@ class G1CorrectedClock {
   // two correction slots per frame. Eight bounded entries cover this path
   // while preserving the existing total2KiB added-RAM budget.
   static constexpr unsigned Pending=8;
+  static constexpr uint64_t Rc7ModelAgeUs=1500000;
   Original originals_[Pending]{};Correction corrections_[Pending]{};
   // Mutually exclusive authenticated owners: directGR3 stores its remote
   // capture epoch here; admittedRC7 stores last_parent_ns - source.issued.
@@ -323,6 +324,17 @@ class G1CorrectedClock {
   uint32_t accepted()const{return accepted_;}uint32_t refused()const{return refused_;}
   uint64_t until()const{return until_;}
   uint64_t mapped_hold_until()const{return mapped_hold_until_us_;}
+#ifdef PTOB_W12_RC1_CORRECTION_AGE
+  uint64_t qualified_until(const Rc7Client& client)const{
+    if(!client.receiver.clock.bound||client.receiver.path.depth!=1)return until_;
+    // The map deadline already includes the original's inherited age and
+    // elapsed RX time. Admission and permission-only tuples never re-age it.
+    constexpr uint64_t Rc1QualificationAgeUs=300000;
+    constexpr auto difference=Rc7ModelAgeUs-Rc1QualificationAgeUs;
+    if(mapped_hold_until_us_<=difference)return 0;
+    return std::min({until_,mapped_hold_until_us_-difference,client.lease_until,scope_.deadline()});
+  }
+#endif
   uint64_t original20()const{return mapped_original20_?mapped_original20_:last_original_;}
   uint32_t direct_capture_epoch()const{return local_epoch_;}
   uint32_t coarse_enclosure_ns()const{return coarse_enclosure_ns_;}
@@ -655,7 +667,7 @@ class G1CorrectedClock {
     const auto permission=r.origin.expires-r.parent_tx_ns;
     const auto guard=anchor.guard(now)*1000;
     const uint64_t age=uint64_t(r.age_us)+(elapsed+999)/1000;
-    uint64_t age_limit=1500000;
+    uint64_t age_limit=Rc7ModelAgeUs;
 #if defined(PTOB_N30) && !defined(PTOB_TWATCH)
     if(path.depth>RC7_LEGACY_DEPTH)age_limit=750000;
 #endif

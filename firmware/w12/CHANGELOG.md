@@ -1,5 +1,11 @@
 # W12 changelog
 
+## Unreleased
+
+- Apply a 300 ms accumulated correction age limit to W12 precision eligibility
+  behind one authenticated RC7 relay. The last mapped original sets the age
+  deadline. Functional FOLLOW retains its existing acquisition budget.
+
 ## Host console
 
 Accept RC3 and RC4 in the LoRa mesh diagnostics when the build receipt declares

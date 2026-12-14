@@ -133,7 +133,7 @@ uint8_t relay_profile=7;
 #endif
 bool relay_stopping=false;uint64_t relay_stop_deadline=0;
 bool relay_admission_locked=false;
-bool relay_parent_locked(uint64_t now){return lock_protected(now);}
+bool relay_parent_locked(uint64_t now){return now<corrected_publication_until()&&lock_protected(now);}
 bool relay_rescan_pending=false;
 rc_slots relay_slots{};uint8_t relay_retained_slot=0;bool relay_startup_checked=false;
 bool relay_slot_scanning(){return relay_slots.scanning;}
@@ -468,8 +468,9 @@ void relay_stage_origin(const rc7_path& parent,const rc5_origin& origin,const ui
      sync_cleanup_queued||capture.epoch!=sync_capture_epoch||
      !Rc7Client::captured(capture,available20))return;
   const auto now=micros();
-  if(!current_parent_time(now))return;
-  const uint64_t remaining=std::min(corrected_clock.until(),anchor.until)-now;
+  const auto until=std::min(corrected_publication_until(),anchor.until);
+  if(now>=until||!current_parent_time(now))return;
+  const uint64_t remaining=until-now;
   // available20 was read before now, so adding the remaining host interval
   // at the conservative -300 ppm rate gives an earlier local ceiling.
   if(remaining>1500000)return;

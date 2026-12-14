@@ -414,6 +414,13 @@ bool full_listening(){return mode==R2Mode::Client&&listening_percent==100;}
 bool client_window_active(uint64_t now,uint32_t phase){return full_listening()||G1Window::active(now,phase);}
 bool anchor_valid(uint64_t now){return anchor.valid(now);}
 bool following(uint64_t now){return usable_utc()&&anchor.live(now);}
+uint64_t corrected_publication_until(){
+#ifdef PTOB_W12_RC1_CORRECTION_AGE
+  return corrected_clock.qualified_until(rc_client);
+#else
+  return corrected_clock.until();
+#endif
+}
 // Common current-parent authority checks; scheduling never adds permission.
 bool current_parent_time(uint64_t now){
   if(mode!=R2Mode::Client||closing||fault||parent_diagnostic.pending()||!joined_peer||
@@ -2631,7 +2638,7 @@ void publish(uint64_t begin){const auto now=micros();uint64_t tick=0;
     V12_R2_OUTPUT_ROOT,V12_R2_OUTPUT_BOOT,V12_R2_OUTPUT_SOURCE_EPOCH);
 #endif
   snap.g1_corrected_accepted=corrected_clock.accepted();snap.g1_corrected_refused=corrected_clock.refused();
-  snap.g1_corrected_until_us=corrected_clock.until();snap.g1_corrected_original20=corrected_clock.original20();
+  snap.g1_corrected_until_us=corrected_publication_until();snap.g1_corrected_original20=corrected_clock.original20();
   snap.g1_frequency_trained=corrected_clock.frequency_trained(tick);snap.g1_frequency_pairs=corrected_clock.rate_pairs();snap.g1_frequency_scatter_ns=corrected_clock.scatter_ns();
   snap.g1_fit_points=uint16_t(corrected_clock.fit_points());snap.g1_fit_span_ms=uint16_t(corrected_clock.fit_span_ms());snap.g1_fit_reason=corrected_clock.fit_reason();
   snap.g1_quality_missing=corrected_clock.quality_missing();

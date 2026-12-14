@@ -33,6 +33,12 @@ profile or USB timing stream.
 its transmit timing is estimated and has unknown RF/UTC bounds. Consult the
 [transmit reference](../../docs/w12/tx-reference.md) before using downstream timing.
 
+With exactly one admitted RC7 relay upstream, corrected time qualifies only
+while the mapped correction's accumulated age is below 300 ms, including age
+inherited from the relay. A new mapped correction takes effect as soon as it
+passes the signed source and admission checks. The receiver can remain in
+functional FOLLOW while corrected time is too old for precision use.
+
 Relay-enabled W12 builds begin upstream RC7 renewal halfway through the granted
 lease. A six-minute lease starts renewal at three minutes. When BLE100 is still
 synchronized with the same relay, management has up to twelve seconds to connect
