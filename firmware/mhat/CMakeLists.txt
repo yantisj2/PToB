@@ -23,12 +23,12 @@ target_sources(app PRIVATE src/main.c src/mesh.c src/clock_adapter.c src/pps.c s
  ${T096}/protocol/group_control.c ${T096}/protocol/group_precision.c
  ${T096}/protocol/role_announcement.c ${T096}/protocol/gm7_codec.c)
 # Reuse pinned controller fixes and capture hooks without editing their sources.
-include(${T096}/cmake/clock_handoff.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/zephyr-4.1/cmake/clock_handoff.cmake)
 set(R2_PC_PROFILE ON) # ticker generator only: this target has no T096 crash storage.
-include(${T096}/cmake/ticker_backport.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/zephyr-4.1/cmake/ticker_backport.cmake)
 unset(R2_PC_PROFILE)
-include(${T096}/cmake/radio_capture.cmake)
-include(${T096}/cmake/precision_schedule.cmake)
-include(${T096}/cmake/controller-radio-fixes.cmake)
-include(${T096}/cmake/scan-aux-context.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/zephyr-4.1/cmake/radio_capture.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/zephyr-4.1/cmake/precision_schedule.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/zephyr-4.1/cmake/controller-radio-fixes.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/zephyr-4.1/cmake/scan-aux-context.cmake)
 target_compile_options(app PRIVATE -Wall -Wextra -Werror -Wno-unused-parameter)

@@ -76,10 +76,12 @@ and planner boundary checks with UndefinedBehaviorSanitizer. These synthetic
 checks do not establish physical timing accuracy.
 
 
-Use the public dependency lock and acquisition tool from T096:
+M-HAT uses its own public Zephyr 4.1 dependency lock. The shared acquisition
+tool supports this lock.
 
 ```sh
-python3 firmware/t096/tools/dependencies.py --dest artifacts/mhat-deps
+python3 firmware/t096/tools/dependencies.py --lock firmware/mhat/dependencies.lock.json \
+  --dest artifacts/mhat-deps
 artifacts/mhat-deps/venv/bin/python firmware/mhat/tools/build.py \
   --deps artifacts/mhat-deps --out artifacts/mhat-rc-01 \
   --module /absolute/private/mhat.json --enrollment artifacts/local/enrollment.json

@@ -68,7 +68,7 @@ def main():
     key = bytes.fromhex(enrollment['psk'])
     if len(key) != 32 or not any(key) or not re.fullmatch('[0-9a-f]{16}', enrollment['group_id']) or not int(enrollment['group_id'], 16) or not 0 < enrollment['key_epoch'] < 2**32:
         raise ValueError('invalid private trust enrollment')
-    lock = json.loads((ROOT / 'firmware/t096/dependencies.lock.json').read_text())
+    lock = json.loads((APP / 'dependencies.lock.json').read_text())
     for item in [lock['zephyr'], *lock['modules']]:
         repo = deps / item['path']
         if subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip() != item['commit'] or subprocess.check_output(['git', '-C', str(repo), 'status', '--porcelain']):
@@ -80,7 +80,7 @@ def main():
     # Selected public receiver sources and their include/controller closure.
     selected = [p for p in APP.rglob('*') if p.is_file() and '__pycache__' not in p.parts]
     t096 = ROOT / 'firmware/t096'
-    for folder in ('include', 'protocol', 'cmake', 'tools'):
+    for folder in ('include', 'protocol'):
         selected += [p for p in (t096 / folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix in ('.h', '.c', '.cmake', '.py', '.patch', '.inc', '.json')]
     for name in ('core.c', 'rc_dynamic_service.c', 'rc_dynamic_transport.inc', 'rc_boundary.c', 'rc_slots.c', 'rc_unicast.c',
                  'radio_capture.c', 'radio_audit.c', 'initiator_diag.c', 'timing_events.c'):
