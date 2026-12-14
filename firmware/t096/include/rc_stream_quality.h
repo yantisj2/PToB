@@ -257,3 +257,15 @@ static inline void rc_stream_observe(struct rc_stream_history *h,
   s->previous = usable;
   s->known = true;
 }
+
+/* Display trend in sixteenths of a nanosecond. Update only on a new
+ * accepted fit. Invalid or large readings bypass smoothing immediately.
+ * Zero state seeds the next fit, including after parent reacquisition. */
+static inline uint16_t rc_ui_rms_update(uint16_t prior, uint32_t raw,
+                                        bool valid, bool changed) {
+  if (!valid || raw > 200)
+    return 0;
+  if (!prior)
+    return (uint16_t)(raw * 16);
+  return changed ? (uint16_t)(prior + raw - ((prior + 8) >> 4)) : prior;
+}

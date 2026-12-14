@@ -2156,6 +2156,8 @@ static void snapshot_publish(struct r2_capture now) {
   status.source_eligible = false;
   status.peer_delivery_confirmed = lt_responses > 0;
   status.service_receipts = lt_bindings;
+  status.rc_ui_rms_q4 = rc_ui_rms_update(status.rc_ui_rms_q4, fit_rms,
+      valid && fit_rms_valid, status.precision.accepted != timing.accepted);
   status.precision.accepted = timing.accepted;
   status.precision.rejected = status.rejected;
   status.precision.map_valid = valid;
@@ -2971,6 +2973,8 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->root = 0;
   m->coordinator = m->standby = 255;
   m->precision = s->precision;
+  if (s->rc_ui_rms_q4)
+    m->precision.rms_ns = (s->rc_ui_rms_q4 + 8u) >> 4;
   memcpy(m->lamps, s->lamps, sizeof m->lamps);
   r2_ui_reception(m, &s->reception, mono_us());
   m->precision_beat_hz =

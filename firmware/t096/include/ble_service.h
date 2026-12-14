@@ -78,6 +78,7 @@ struct r2_service_status {
  int error;
  uint8_t lamps[8];
  uint16_t rc_check_generation; /* Diagnostic stamp in existing status padding. */
+ uint16_t rc_ui_rms_q4; /* Display only. Raw fit stays in precision. */
  struct r2_link_quality_view reception; /* Existing selected timing-parent delivery. */
  bool normal;
  bool configured,active,closing,closed,serving,follower,follower_clock_valid;

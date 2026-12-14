@@ -4,6 +4,14 @@
 static unsigned checks;
 #define CHECK(x) do{assert(x);++checks;}while(0)
 int main(void){
+ uint16_t display=rc_ui_rms_update(0,60,true,true);
+ CHECK(display==960);
+ CHECK(rc_ui_rms_update(display,100,true,false)==960);
+ CHECK(rc_ui_rms_update(display,100,true,true)==1000);
+ CHECK(rc_ui_rms_update(display,20,true,true)==920);
+ CHECK(!rc_ui_rms_update(display,60,false,false));
+ CHECK(!rc_ui_rms_update(display,201,true,true));
+ CHECK(!rc_ui_rms_update(display,UINT32_MAX,false,true));
  struct rc_stream_history h={0};struct rc_stream_sample s={0};struct r2_link_quality q={0};
  CHECK(sizeof h==272&&sizeof s==32);
  rc_stream_failed(&h,11,false,1000000);CHECK(rc_stream_blocked(&h,11,false,300999999));CHECK(!rc_stream_blocked(&h,11,false,301000000));

@@ -312,7 +312,7 @@ transport integrity, not authenticity or timing accuracy.
 | 25 | Per-attempt initiating scan preemptions | native abort count / reserved / reserved |
 | 26 | RC close completion; result0 confirms callback-observed drain, timeout is a failure | reserved / remaining original drain budget ms / reserved |
 | 27 | RC control retry scheduled | reason:0 failed attempt,1 PENDING,2 exhausted batch,3 create API error,7 cold relay reserve used / delay ms / attempt count |
-| 28 | RC advertising/gate transition | flags / requested discovery interval in625us units / reserved |
+| 28 | RC advertising/gate transition | flags / requested discovery interval in 625 µs units / qualification snapshot |
 | 29 | Native RX reserve at a legacy or AUX initiating refusal | required nodes / last free nodes / lowest free nodes seen at a refusal in this MCU boot |
 | 32 | Native GM control progress; signed result retains API/protocol error | stage / stage value / stage value |
 | 33 | Per-attempt AUX initiation reasons | pair index / first reason count / second reason count |
@@ -644,6 +644,29 @@ train/SyncInfo advertiser running and bit5 UCS1 advertising. These are owner/API
 states, not independent RF observations. Snapshots may briefly capture a gate
 transition before the same owner iteration finishes stopping its advertisers;
 use the subsequent transition and preserve any failed stop.
+
+The RC screen shows an exponential average of valid fit RMS readings.
+Each new accepted fit contributes 1/16 of the displayed value after the
+first sample. Invalid maps and readings above 200 ns reset the average.
+USB precision reports retain the raw 16-pair fit RMS. The display average
+does not steer the clock or qualify the receiver.
+
+Starting with 0.15.438, bit 31 of event 28 word `b` marks a qualification
+snapshot. Without this bit the field is unavailable. Bits 0–23 hold cumulative
+correction age in microseconds, saturated at 0xfffffe. The value 0xffffff
+means the clock read was invalid. Bits 24–30 respectively indicate continuous
+PLL tracking, a settled eight-second usability window, a count-zero or changed
+scope veto, active parent sync, a valid rate fit, a valid clock before origin
+expiry, and a relay parent. The snapshot describes the gate transition only.
+Other conditions including context expiry can also veto service.
+
+A direct GM may emit an original without a correction when a new signed
+origin excludes all prior transmit timestamps. This can close the service
+gate while phase tracking continues. A relay can also transmit count-zero
+packets after upstream loss. Neither grants timing permission. Compare
+consecutive bit 3 transitions within a single boot, retain missed event
+counts, and use the route and correction counters to distinguish path changes
+from reception gaps. Bit 4 describes a running train, not a client count.
 
 Version0.15.60 requests100ms for the RC's connectable capability advertiser
 (SID13, previously30ms) and nonconnectable SyncInfo discovery advertiser
