@@ -21,6 +21,8 @@
 #define ENABLED_CONFIG_BT_CTLR_LOW_LAT 0
 #define ENABLED_CONFIG_BT_TICKER_LOW_LAT 0
 #define __packed __attribute__((packed))
+#define FLEXIBLE_ARRAY_DECLARE(type, name) struct { struct {} unused; type name[]; }
+#define PDU_CHANNEL_MAP_SIZE 5
 #include "actual_pdu.inc"
 #include "expected-sites.h"
 typedef int memq_link_t;
@@ -40,6 +42,8 @@ struct node_rx_pdu{struct{unsigned type,handle;memq_link_t *link;}hdr;struct nod
 struct mayfly{int a,b;memq_link_t *link;void(*fp)(void*);void *param;};
 static struct ll_scan_set scan_set;static struct ll_sync_set sync_set;static struct ll_scan_aux_set aux_set;
 static bool allocated;static unsigned releases,queued_count,schedules,starts,stop_result;static int assertion_line;static const char *assertion;static jmp_buf failed;
+#define LL_ASSERT_DBG LL_ASSERT
+#define LL_ASSERT_ERR LL_ASSERT
 #define LL_ASSERT(q) do{if(!(q)){assertion=#q;assertion_line=__LINE__;longjmp(failed,1);}}while(0)
 #define HDR_LLL2ULL(p) (((struct lll_hdr*)(p))->parent)
 #define BT_HCI_LE_EXT_SCAN_PHY_1M 1
@@ -69,6 +73,15 @@ static bool allocated;static unsigned releases,queued_count,schedules,starts,sto
 #define TICKER_STATUS_BUSY 1
 #define TICKER_STATUS_FAILURE 2
 #define BDADDR_SIZE 6
+#define ADVA_SIZE 6
+#define TARGETA_SIZE 6
+#define CTEINFO_SIZE 1
+#define TXPOWER_SIZE 1
+#define CHM_USED_COUNT_MAX 37
+#define ARG_UNUSED(x) ((void)(x))
+#define ull_scan_aux_ext_hdr_is_complete ull_scan_aux_lll_ext_hdr_is_complete
+#define CONFIG_BT_CTLR_SCAN_AUX_SET 1
+#define ll_scan_aux_pool (&aux_set)
 #define PDU_AC_EXT_HEADER_SIZE_MIN 1
 #define PDU_AC_EXT_PAYLOAD_RX_SIZE 255
 #define OFFS_UNIT_300_US 300
@@ -96,7 +109,7 @@ static bool allocated;static unsigned releases,queued_count,schedules,starts,sto
 #define HAL_TICKER_TICKS_TO_US(x) (x)
 #define PDU_AC_US(a,b,c) (10)
 #define PDU_AC_MAX_US(a,b) (10)
-struct pdu_cte_info{unsigned char v;};struct pdu_adv_sync_info{unsigned char v;};
+struct pdu_cte_info{unsigned char v;};
 static void flush(void*);static void flush_safe(void*);static void done_disabled_cb(void*);static void aux_sync_partial(void*);static void aux_sync_incomplete(void*);static void ticker_op_cb(uint32_t,void*);
 static struct ll_scan_set *ull_scan_is_valid_get(void *p){return p==&scan_set?&scan_set:NULL;}
 static struct ll_sync_set *ull_sync_is_valid_get(void *p){return p==&sync_set?&sync_set:NULL;}
@@ -143,13 +156,7 @@ static void continued(bool lll){begin_sync();packet(1,NODE_RX_TYPE_EXT_AUX_REPOR
  packet(2,NODE_RX_TYPE_EXT_AUX_REPORT,lll?(void*)&sync_set.lll:(void*)&aux_set.lll,false,false);ull_scan_aux_setup(&links[2],&nodes[2]);
  assert(!allocated&&releases==1&&nodes[0].seen==1&&nodes[1].seen==1&&nodes[2].seen==1&&nodes[7].seen==1);}
 #ifdef FIXED
-#define CONFIG_BT_CTLR_SCAN_AUX_SET 1
 #define BT_HCI_ERR_CMD_DISALLOWED 12
-static struct ll_scan_aux_set *ull_scan_aux_set_get(unsigned i)
-{
- assert(i==0);
- return &aux_set;
-}
 static int terminate_aux(struct ll_sync_set *sync)
 {
  struct lll_scan_aux *lll_aux;

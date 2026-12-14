@@ -125,7 +125,8 @@ int main(void){
 }
 '''
 (out/'exact.c').write_text(src)
-dispatch=fn(body,'ticker_job_list_manage')
+dispatch='\n'.join(line for line in body.splitlines() if line.startswith('#define TICKER_NODE_STATE_'))
+dispatch+='\n'+fn(body,'ticker_state_get')+'\n'+fn(body,'ticker_job_list_manage')
 if a.legacy_phase_dispatch:
  dispatch=dispatch.replace('(user_op->params.update.r2_phase_us == 0) &&\n\t\t\t     ','')
 dispatch_src='''#include <assert.h>

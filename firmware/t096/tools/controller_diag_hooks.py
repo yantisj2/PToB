@@ -57,7 +57,7 @@ static __noinline struct lll_event *r2_prepare_failure(lll_prepare_cb_t prepare_
            '\tif (!e) {\n\t\treturn r2_prepare_failure(prepare_cb, prepare_param);\n\t}\n\n\tmemcpy(&e->prepare_param')
     if mode=='verbose':
         change('\tMFIFO_ENQUEUE(prep, idx);','\tMFIFO_ENQUEUE(prep, idx);\n\tr2_controller_diag_count(0);')
-        change('\t\tMFIFO_DEQUEUE(prep);','\t\tMFIFO_DEQUEUE(prep);\n\t\tr2_controller_diag_count(1);\n\t\tif (is_aborted) { r2_controller_diag_count(2); }')
+        change('\tMFIFO_DEQUEUE(prep);','\tMFIFO_DEQUEUE(prep);\n\tr2_controller_diag_count(1);\n\tif (is_aborted) { r2_controller_diag_count(2); }')
         change('\t/* Process role dependent event done */','\tr2_controller_diag_count(3);\n\t/* Process role dependent event done */')
     return s
 

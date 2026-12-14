@@ -48,6 +48,8 @@ static void callback_unlock(unsigned key){
 #include "../src/controller_snapshot_body.inc"
 #undef irq_unlock
 static unsigned assertions;
+#define LL_ASSERT_DBG LL_ASSERT
+#define LL_ASSERT_ERR LL_ASSERT
 #define LL_ASSERT(x) do{if(!(x)){++assertions;k_sys_fatal_error_handler(3,NULL);}}while(0)
 #include "fault_callback.inc"
 static int r2_console_note(const char *s,size_t n,uint64_t e){(void)s;(void)n;(void)e;return 0;}

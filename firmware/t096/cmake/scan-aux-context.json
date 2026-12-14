@@ -1,11 +1,10 @@
 {
   "schema": 1,
   "license": "Apache-2.0 (Zephyr source and patch); MIT (PToB generator)",
-  "description": "Normalize periodic AUX parent and reserve the widened receive window in the non-chain ticker slot.",
-  "zephyr_commit": "7823374e872145b5bd018bfe447839eb36042611",
+  "description": "Normalize the already-classified non-chain periodic AUX parent to its sync context. Upstream supplies widened reservation and teardown.",
+  "zephyr_commit": "8dbbc53ec6b89f7ebb151d07e6e8d49e2466f029",
   "file": "subsys/bluetooth/controller/ll_sw/ull_scan_aux.c",
-  "input_sha256": "49c92fe960ee3924db18d30f55adceb07f2aeab42300e1ee3df8005f4f6e6a68",
-  "output_sha256": "fce91f301515c18fedfcc97f19bc7ab1cef7cb5cefd3279a3228bf25a7ac788b",
-  "patch_sha256": "c0ba93bee93e4f0aa0cb117d3c4596d5240d618d2427b9425dbc78db4406073c",
-  "window_commit": "02ef7e704d64c27dadc6eb5fe2f5c8887fcd5b7d"
+  "input_sha256": "546197c6a98e91a14060cff8ad03e0274b10f5fbed254c96b98a4b97341b8ec4",
+  "output_sha256": "9b7c227d0f817ddb7714ab0ee09384ab99e7bc15ec037e62f20785ccba10659d",
+  "patch_sha256": "07c85cee6d161f8830ae68e0ff252b6bd7d1c0448e69815bbd9777ad29ae00b7"
 }

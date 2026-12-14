@@ -12,7 +12,7 @@ diff --git a/subsys/bluetooth/controller/ll_sw/ull_peripheral.c b/subsys/bluetoo
  
  static void invalid_release(struct ull_hdr *hdr, struct lll_conn *lll,
  			    memq_link_t *link, struct node_rx_pdu *rx);
-@@ -671,6 +675,10 @@
+@@ -682,6 +686,10 @@
  {
  	struct ll_conn *conn = param;
  
@@ -20,7 +20,7 @@ diff --git a/subsys/bluetooth/controller/ll_sw/ull_peripheral.c b/subsys/bluetoo
 +		ptob_latency_cancel_fault(ticker_status, param);
 +	}
 +
- 	LL_ASSERT(ticker_status == TICKER_STATUS_SUCCESS);
+ 	LL_ASSERT_ERR(ticker_status == TICKER_STATUS_SUCCESS);
  
  	conn->periph.latency_cancel = 0U;
 diff --git a/subsys/bluetooth/controller/ticker/ticker.c b/subsys/bluetooth/controller/ticker/ticker.c
@@ -37,7 +37,7 @@ diff --git a/subsys/bluetooth/controller/ticker/ticker.c b/subsys/bluetooth/cont
  
  /*****************************************************************************
   * Defines
-@@ -359,6 +363,30 @@
+@@ -366,6 +370,30 @@
  #define TICKER_INSTANCE_MAX 1
  static struct ticker_instance _instance[TICKER_INSTANCE_MAX];
  

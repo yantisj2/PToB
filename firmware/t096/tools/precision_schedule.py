@@ -4,8 +4,8 @@ Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 """
 from pathlib import Path
 import hashlib,json,sys
-PIN={'ll_sw/ull_adv_sync.c':'7fa54342d280c418ee85d7eddca75d678eeb3b539e99ef629c52919b3f8dee45',
-     'll_sw/ull_sync.c':'65665ad8f84058300a8887d4fdb30659452a87c743168343f4f9ef8f1f8294c1'}
+PIN={'ll_sw/ull_adv_sync.c':'281e49860549661c19f34068a968fb3de7b3553dbdeede196e67aa4b187e1b42',
+     'll_sw/ull_sync.c':'1dda2e4c80545ecb245f818c1550253cecb6783470191c11ef5793a129503d90'}
 def replace(s,a,b,n=1):
     assert s.count(a)==n,(a,s.count(a),n)
     return s.replace(a,b)
@@ -56,23 +56,7 @@ int r2_precision_phase_step(uint8_t handle, int step)
 }
 '''
         else:
-            # Zephyr ecfa83261e51 adapted to 4.1's sets API. Chain completion
-            # can clear lll_aux before the outstanding set loses its parent.
-            lookup = 'lll_aux = sync->lll.lll_aux;'
-            s = replace(s, lookup, lookup + r"""
-#if !defined(CONFIG_BT_CTLR_SCAN_AUX_USE_CHAINS)
-	/* Recover the missing link locally. Keep the stock stop, error
-	 * handling and release assertion shared with the fast path.
-	 */
-	for (uint8_t i = 0; !lll_aux && i < CONFIG_BT_CTLR_SCAN_AUX_SET; ++i) {
-		struct ll_scan_aux_set *aux = ull_scan_aux_set_get(i);
-
-		if (aux->parent == &sync->lll) {
-			lll_aux = &aux->lll;
-		}
-	}
-#endif""")
-            needle='\tLL_ASSERT((ret == TICKER_STATUS_SUCCESS) ||\n\t\t  (ret == TICKER_STATUS_BUSY));\n}'
+            needle='\tLL_ASSERT_ERR((ret == TICKER_STATUS_SUCCESS) ||\n\t\t      (ret == TICKER_STATUS_BUSY));\n}'
             # Only the two PA sync ticker-start sites, not unrelated updates.
             for anchor in ['ticks_anchor,\n\t\t\t   HAL_TICKER_US_TO_TICKS(sync_offset_us)',
                            'ftr->ticks_anchor - ticks_slot_offset,']:
@@ -82,7 +66,7 @@ int r2_precision_phase_step(uint8_t handle, int step)
             ticker_start_op_cb, (void *)__LINE__);
 '''
                 end+=len(needle)-1
-                s=s[:end]+insert+'\tLL_ASSERT((ret == TICKER_STATUS_SUCCESS) ||\n\t\t  (ret == TICKER_STATUS_BUSY));\n'+s[end:]
+                s=s[:end]+insert+'\tLL_ASSERT_ERR((ret == TICKER_STATUS_SUCCESS) ||\n\t\t      (ret == TICKER_STATUS_BUSY));\n'+s[end:]
         dest=out/Path(name).name;dest.write_text(s)
         manifest[name]={'original':digest,'generated':hashlib.sha256(s.encode()).hexdigest()}
     (out/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')

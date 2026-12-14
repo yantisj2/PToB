@@ -46,6 +46,8 @@ struct ll_conn {struct {unsigned latency_cancel;} periph;uint16_t handle;};
 static unsigned assertions,hooks,scheduled,preempt,reused;
 static uint32_t raw_status;
 static void ptob_latency_cancel_fault(uint32_t s,void *p){assert(p);++hooks;raw_status=s;}
+#define LL_ASSERT_DBG LL_ASSERT
+#define LL_ASSERT_ERR LL_ASSERT
 #define LL_ASSERT(x) do{if(!(x)){++assertions;return;}}while(0)
 uint8_t ticker_update_ext(uint8_t,uint8_t,uint8_t,uint32_t,uint32_t,uint32_t,uint32_t,uint16_t,uint8_t,ticker_op_func,void *,uint8_t,uint8_t);
 #include "fault_dispatch.inc"

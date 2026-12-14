@@ -35,7 +35,8 @@ void r2_gm7_thread_unlock(void) { k_mutex_unlock(&gm7_thread_api); }
 '''
    s=replace(s,'#define USER_TICKER_NODES         0','#define USER_TICKER_NODES         3 /* dedicated GM7 complete events */')
    s=replace(s,'#define TICKER_USER_THREAD_VENDOR_OPS 0','#define TICKER_USER_THREAD_VENDOR_OPS 3 /* bounded GM7 submissions/drain */')
-   s=replace(s,'#define EVENT_DONE_MAX 5','#define EVENT_DONE_MAX 7 /* preserve stock5 plus GM7 prepare overlap */')
+   s=replace(s,'#define EVENT_DONE_MAX (5U + EVENT_DEFER_MAX)',
+     '#define EVENT_DONE_MAX (7U + EVENT_DEFER_MAX) /* stock plus GM7 overlap */')
   elif path.name=='ull_adv_sync.c':
    s=replace(s,'int r2_precision_phase_step(uint8_t handle, int step)',
      'static int gm7_precision_phase_step(uint8_t handle, int step)')
@@ -72,7 +73,7 @@ int r2_precision_phase_step(uint8_t handle, int step)
    # Both immediate LLL AUX follow and ULL-prepared AUX follow keep capture
    # armed through END. Physical RX owns PACKETPTR; queued aborts cannot
    # disarm another current event by a reused controller-context pointer.
-   assert s.count('\tradio_pkt_rx_set(node_rx->pdu);')==2
+   assert s.count('\tradio_pkt_rx_set(node_rx->pdu);')==3
    s=s.replace('\tradio_pkt_rx_set(node_rx->pdu);','\tradio_pkt_rx_set(node_rx->pdu);\n'
     '\tif (phy_aux == 2) r2_gm7_capture_receive_arm(node_rx->pdu);',1)
    # prepare_cb has lll_aux->phy rather than the fast path's phy_aux variable.

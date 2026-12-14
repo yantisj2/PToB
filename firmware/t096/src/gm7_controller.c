@@ -208,7 +208,7 @@ void r2_gm7_controller_capture(void *owner, bool auxiliary, uint32_t address,
 static void auxiliary_isr(void *param) {
   struct gm7_lll *lll = param;
   struct gm7_native_job *n = lll->hdr.parent;
-  bool done = radio_is_done();
+  bool done = radio_is_tx_done();
   r2_gm7_capture_done(lll, done, true, n->primary);
   uint32_t epoch;
   uint64_t now = hf_now(&epoch), start_lo, start_hi;
@@ -252,7 +252,7 @@ static void finish_isr(void *param) {
   struct gm7_lll *lll = param;
   struct gm7_native_job *n = lll->hdr.parent;
   if (n->auxiliary)
-    r2_gm7_capture_done(lll, radio_is_done(), true, n->job->pdu_prefix);
+    r2_gm7_capture_done(lll, radio_is_tx_done(), true, n->job->pdu_prefix);
   else
     r2_gm7_capture_abort(lll);
   n->result.complete = n->result.complete && !n->aborted;
@@ -310,10 +310,6 @@ static int controller_submit(unsigned slot, struct gm7_scheduler *scheduler,
   lll_hdr_init(&n->lll, n);
   n->lll.hdr.parent = n;
   /* HDR_LLL2ULL requires the ULL header at the start of n. */
-  n->ull.ticks_prepare_to_start =
-      HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_XTAL_US);
-  n->ull.ticks_preempt_to_start =
-      HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_PREEMPT_MIN_US);
   n->ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(
       2000 + EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US);
   n->result = (struct r2_gm7_tx){.ticket = j->ticket,
@@ -492,7 +488,7 @@ bool r2_gm7_precision_anchor(uint16_t handle, void *header, uint32_t *anchor,
   if (remaining <= 0)
     return false;
   uint32_t prep =
-      (HAL_TICKER_TICKS_TO_US_64BIT(ull->ticks_prepare_to_start) + 1);
+      (HAL_TICKER_TICKS_TO_US_64BIT(lll_event_offset_get(ull)) + 1);
   uint32_t slot = (HAL_TICKER_TICKS_TO_US_64BIT(ull->ticks_slot) + 1);
   if (!gm7_phase_plan(now, earliest, precision_phase, prep, slot,
                       now + (uint32_t)remaining / 16, &target))

@@ -5,7 +5,7 @@ Copyright (c) 2026 Jonathan Yantis. MIT additions; Zephyr retains Apache-2.0.
 import hashlib,json,sys
 from pathlib import Path
 APP=Path(__file__).resolve().parents[1]
-NAME='subsys/bluetooth/controller/ll_sw/nordic/lll/lll.c'
+NAME='subsys/bluetooth/controller/ll_sw/shared/lll/lll_prepare_pipeline.c'
 
 def transform(old):
     s=old
@@ -76,7 +76,7 @@ def generate(zephyr,out):
     body=transform(old)
     assert hashlib.sha256(body.encode()).hexdigest()==manifest['output_sha256'],'Unexpected LLL context output'
     out.mkdir(parents=True,exist_ok=True)
-    dest=out/'lll.c'
+    dest=out/'lll_prepare_pipeline.c'
     if not dest.exists() or dest.read_text()!=body:dest.write_text(body)
     (out/'lll-context-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
 
