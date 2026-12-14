@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #pragma once
 #include "link_quality.h"
+#include "rc_phase_policy.h"
 /* W12 parent-history method, bounded for T096 SRAM. Advisory only: no cached
  * locator, binding, map, source permission or authority is ever restored. */
 #define RC_STREAM_CAPACITY 8u
@@ -230,16 +231,14 @@ static inline void rc_stream_observe(struct rc_stream_history *h,
       s->usable += elapsed;
   }
   uint64_t listened = q->listened + (eligible ? elapsed : 0);
-  unsigned received = q->in_sample;
-  bool completed = eligible && listened >= R2_LINK_SAMPLE_US;
-  r2_link_quality_tick(q, receiving, now);
-  if (completed) {
+  /* Even in a diversity build the GM continues to transmit at 16 Hz. */
+  uint32_t interval_us = relay ? RC_RELAY_PERIOD_NS / 1000 : R2_LINK_INTERVAL_US;
+  int delivery = r2_link_quality_sample(q, receiving, now, interval_us);
+  if (eligible && delivery >= 0) {
     if (id && listened) {
       struct rc_stream_row *r = rc_stream_obtain(h, id, relay, now);
       r->observed = (uint32_t)(now / 1000000);
-      rc_stream_ewma(&r->delivery, &r->delivery_samples,
-                     (unsigned)((uint64_t)received * 1000 /
-                                (listened / R2_LINK_INTERVAL_US)));
+      rc_stream_ewma(&r->delivery, &r->delivery_samples, (unsigned)delivery);
       if (s->owned == listened) {
         unsigned good = (unsigned)(s->usable * 1000 / listened);
         rc_stream_window(s, good);

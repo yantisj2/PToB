@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Jonathan Yantis.
  */
 #include "rc_boundary.h"
-#include "rc_phase_policy.h"
+#include "rc_stream_quality.h"
 #include <assert.h>
 #include <stdio.h>
 static void run(unsigned hz, unsigned skip) {
@@ -29,15 +29,37 @@ static void run(unsigned hz, unsigned skip) {
  r.parent_tx_ns+=delta;
  assert(!rc5_rate_add(&fit,&r)&&!fit.valid);
 }
+static void delivery(bool relay, unsigned hz, unsigned delivered) {
+ struct rc_stream_history history={0};
+ struct rc_stream_sample sample={0};
+ struct r2_link_quality q={0};
+ r2_link_quality_bind(&q,11,22,33);
+ rc_stream_observe(&history,&sample,&q,11,relay,true,true,0);
+ for(unsigned i=1;i<=hz*8;i++){
+  uint64_t now=i*(1000000/hz);
+  if((i-1)%hz<delivered)assert(r2_link_quality_rx(&q,1,i,now));
+  rc_stream_observe(&history,&sample,&q,11,relay,true,true,now);
+ }
+ const struct rc_stream_row *r=rc_stream_find(&history,11,relay,8000000);
+ assert(r && r->delivery_samples==8 && r->delivery==1000*delivered/hz);
+ assert(q.view.samples==8 && q.view.delivery_per_mille==r->delivery);
+ assert(q.view.poor==(delivered*1000/hz<R2_LINK_LOW));
+ /* The independent usable-time gate does not count radio packets. */
+ assert(rc_stream_settled(&sample));
+}
 int main(void){
+ delivery(false,16,16);
+ delivery(false,16,8);
  assert(RC5_LOCK_US==250000);
  assert(RC_RELAY_PERIOD_TICKS*125/2==RC_RELAY_PERIOD_NS);
  assert(4*RC_RELAY_SLOT_NS==RC_RELAY_PERIOD_NS);
  run(16,0);run(16,5);
 #ifdef R2_RC_DIVERSITY
  assert(RC_RELAY_SID==15 && RC_RELAY_PA_UNITS==25);
+ delivery(true,32,16);delivery(true,32,32);delivery(true,32,24);
  run(32,0);run(32,5);run(32,2);
 #else
+ delivery(true,16,16);delivery(true,16,8);
  assert(RC_RELAY_SID==12 && RC_RELAY_PA_UNITS==50);
 #endif
  puts("PASS rate span, loss, replay, cadence and endpoint guards");
