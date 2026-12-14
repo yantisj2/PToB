@@ -89,6 +89,9 @@ static atomic_t error;
  * Publication is compared only inside the same source/train/capture scope. */
 static struct {
  uint64_t root,boot,tick,counter_epoch;
+#ifdef R2_GM7_SURVEY
+  uint8_t chm[5];
+#endif
  uint32_t source,train,capture,publication;
 #ifdef R2_BLE_CAUSAL_EVENTS
  uint64_t created_ns,expires_ns;int64_t utc_offset_ns;
@@ -156,6 +159,15 @@ _Static_assert(sizeof(struct pt_output)==736,"Original728B plus8B descriptive da
  * Service -> PT is the only nested mutex order; PT never acquires service. */
 K_MUTEX_DEFINE(pt_lock);
 #ifdef R2_GM7_NATIVE
+#ifdef R2_GM7_SURVEY
+bool r2_radio_service_leader_map(uint64_t root,uint64_t boot,uint32_t train,uint8_t map[5]) {
+ if (k_mutex_lock(&pt_lock,K_NO_WAIT)) return false;
+ bool same=root && gm7_direct.root==root && gm7_direct.boot==boot && gm7_direct.train==train;
+ if (same) memcpy(map,gm7_direct.chm,5);
+ (void)k_mutex_unlock(&pt_lock);
+ return same;
+}
+#endif
 void r2_radio_service_gm7_contact(uint64_t *root,uint64_t *boot,uint64_t *tick,uint64_t *epoch){
  (void)k_mutex_lock(&pt_lock,K_FOREVER);
  *root=gm7_direct.root;*boot=gm7_direct.boot;*tick=gm7_direct.tick;*epoch=gm7_direct.counter_epoch;
@@ -948,6 +960,9 @@ static void precision_step(uint64_t now){
             !pt_input.stopped&&pt_input.grant.follower&&
             pt_input.grant.root_identity==scope.root_identity&&pt_input.grant.boot==p.boot){
           gm7_direct.root=scope.root_identity;gm7_direct.boot=p.boot;
+#ifdef R2_GM7_SURVEY
+          memcpy(gm7_direct.chm,record.chm,5);
+#endif
           gm7_direct.tick=physical.tick;gm7_direct.counter_epoch=physical.epoch;
           gm7_direct.source=p.source_epoch;gm7_direct.train=p.train;
           gm7_direct.capture=p.capture_epoch;gm7_direct.publication=p.publication;
@@ -1413,7 +1428,15 @@ static int start_gm(const struct pt_output *out,const struct r2_gnss_record *ref
  int rc=bt_le_ext_adv_create(&param,NULL,&advertiser);
  r2_health_operation(R2_HEALTH_PA,R2_HEALTH_ADV_CREATE,rc);
  const struct bt_le_per_adv_param periodic={.interval_min=R2_PRECISION_INTERVAL_UNITS,.interval_max=R2_PRECISION_INTERVAL_UNITS};
- if(!rc){r2_health_operation(R2_HEALTH_PA,R2_HEALTH_ADV_PARAM,-EINPROGRESS);rc=bt_le_per_adv_set_param(advertiser,&periodic);r2_health_operation(R2_HEALTH_PA,R2_HEALTH_ADV_PARAM,rc);}
+ if(!rc){r2_health_operation(R2_HEALTH_PA,R2_HEALTH_ADV_PARAM,-EINPROGRESS);
+#ifdef R2_GM7_SURVEY
+  r2_gm7_train_begin(true);
+#endif
+  rc=bt_le_per_adv_set_param(advertiser,&periodic);
+#ifdef R2_GM7_SURVEY
+  r2_gm7_train_begin(false);
+#endif
+  r2_health_operation(R2_HEALTH_PA,R2_HEALTH_ADV_PARAM,rc);}
  if(!rc)rc=install_data(out);
  if(!rc)install_role_status(out,service_now(),reference);
  if(!rc&&!native_live(out,service_now()))rc=-ESTALE;

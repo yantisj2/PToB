@@ -1149,6 +1149,151 @@ static void worker_stage_locked(uint64_t now,unsigned next){
 static void worker_stage(unsigned next){
  (void)k_mutex_lock(&lock,K_FOREVER);worker_stage_locked(kernel_now(),next);(void)k_mutex_unlock(&lock);
 }
+#ifdef R2_GM7_SURVEY
+#include "gm7_channel_survey.h"
+#include "r2_ppi.h"
+
+/* Single GM worker. No survey work in the handoff, no new election timer.
+ * Only a complete, uninterrupted startup dwell can supply a cold map. */
+static struct gm7_survey survey;
+static struct gm7_scope leader;
+static nrf_ppi_channel_t survey_route;
+static bool routed, pending;
+static uint64_t next_sample, completed_dwell;
+static uint32_t submitted_ms, attempts, received, busy_samples;
+static unsigned survey_channel;
+static uint8_t scan_page[64], chosen[5], map_kind;
+
+void r2_gm7_survey_snapshot(uint8_t out[64]) {
+  unsigned key = irq_lock();
+  memcpy(out, scan_page, 64);
+  irq_unlock(key);
+}
+
+static void survey_report(uint32_t ms) {
+  uint32_t words[] = {1, ms, attempts, received, busy_samples, map_kind};
+  unsigned key = irq_lock();
+  memcpy(scan_page, words, sizeof words);
+  memcpy(scan_page + sizeof words, chosen, 5);
+  irq_unlock(key);
+}
+
+static void survey_map(unsigned kind, const uint8_t *map) {
+  map_kind = kind;
+  if (kind)
+    memcpy(chosen, map, 5);
+  else
+    memset(chosen, 0, 5);
+  r2_gm7_train_map(chosen);
+}
+
+static void survey_retire(void) {
+  gm7_survey_cancel(&survey);
+  if (!routed || r2_gm7_energy_collect(true) == -EAGAIN)
+    return;
+  nrfx_ppi_channel_free(survey_route);
+  routed = pending = false;
+}
+
+static void survey_stop(void) {
+  survey_retire();
+  completed_dwell = 0;
+  leader = (struct gm7_scope){0};
+  survey_map(0, NULL);
+  survey_report(0);
+}
+
+static void survey_poll(uint64_t now) {
+  if (owner.serving || owner.reserved || takeover_preparing) {
+    if (routed || survey.token)
+      survey_retire();
+    return;
+  }
+  if (owner.armed || owner.scope.active || owner.incumbent) {
+    if (routed || survey.token)
+      survey_retire();
+    if (map_kind == 1 || !gm7_scope_same(leader, owner.scope)) {
+      leader = owner.scope;
+      survey_map(0, NULL);
+      survey_report(0);
+    }
+    /* Cache while following. A stop/drain can retire the receiver before
+     * the first new periodic advertising set is allocated. */
+    uint8_t map[5];
+    if (owner.scope.active && owner.scope.active != identity &&
+        r2_radio_service_leader_map(owner.scope.active, owner.scope.boot,
+                                   owner.scope.train, map) &&
+        (map_kind != 2 || memcmp(map, chosen, 5))) {
+      survey_map(2, map);
+      survey_report(0);
+    }
+    return;
+  }
+  if (!owner.gm_capable || !owner.source_observing || !owner.source_since ||
+      now < owner.source_since || owner.failed || owner.stopped) {
+    if (survey.token || routed || map_kind || completed_dwell)
+      survey_stop();
+    return;
+  }
+  uint64_t token = owner.source_since;
+  if (completed_dwell == token) {
+    if (routed)
+      survey_retire();
+    return;
+  }
+  if (survey.token != token) {
+    survey_stop();
+    if (routed)
+      return;
+    gm7_survey_begin(&survey, token);
+    attempts = received = busy_samples = survey_channel = 0;
+    next_sample = now;
+  }
+  uint32_t ms = (now - token) / 1000;
+  if (ms >= 60000) {
+    uint8_t map[5];
+    if (gm7_survey_finish(&survey, token, true, ms, map))
+      survey_map(1, map);
+    completed_dwell = token;
+    survey_retire();
+    survey_report(ms);
+    return;
+  }
+  if (pending) {
+    int level = r2_gm7_energy_collect(false);
+    if (level == -EAGAIN)
+      return;
+    pending = false;
+    if (level > 0 && level < 127) {
+      /* nRF52 RSSISAMPLE is the absolute value of received dBm. */
+      bool busy = level <= 75;
+      gm7_survey_observe(&survey, token, submitted_ms, survey_channel, busy);
+      ++received;
+      busy_samples += busy;
+    }
+  }
+  if (now < next_sample || ms >= 59980)
+    return;
+  /* Vary spacing to avoid sampling a single beacon phase. */
+  next_sample = now + 15000 + now % 9001;
+  if (!routed) {
+    if (nrfx_ppi_channel_alloc(&survey_route) != NRFX_SUCCESS)
+      return;
+    if (nrfx_ppi_channel_assign(survey_route,
+        (uint32_t)(uintptr_t)&NRF_RADIO->EVENTS_READY,
+        (uint32_t)(uintptr_t)&NRF_RADIO->TASKS_RSSISTART) != NRFX_SUCCESS) {
+      nrfx_ppi_channel_free(survey_route);
+      return;
+    }
+    routed = true;
+  }
+  survey_channel = (survey_channel + 13) % 37;
+  submitted_ms = ms;
+  ++attempts;
+  pending = r2_gm7_energy_request(survey_channel, survey_route);
+  survey_report(ms);
+}
+#endif
 static void cycle(struct k_work *work) {
   (void)work;
   uint64_t cycle_started = kernel_now();
@@ -1174,6 +1319,9 @@ static void cycle(struct k_work *work) {
     r2_gm7_controller_cancel(0);
     r2_gm7_controller_precision(false, 0, 0, 0);
     gm7_owner_stop(&owner, UINT64_MAX);
+#ifdef R2_GM7_SURVEY
+    survey_stop();
+#endif
     if (bridge_result == -ESTALE) {
       resource_fault = true;
       status.error = bridge_result;
@@ -1239,6 +1387,9 @@ static void cycle(struct k_work *work) {
     goto finished;
   }
   if (atomic_get(&stopping)) {
+#ifdef R2_GM7_SURVEY
+    survey_stop();
+#endif
     if (!stop_begun) {
       r2_health_gm_witness(false);
       fence(GM7_R_STOP, b.hf);
@@ -1376,6 +1527,9 @@ static void cycle(struct k_work *work) {
   if (!continue_bridge(&b))
     goto finished;
   gm7_owner_update(&owner, &source, &prep, b.hf);
+#ifdef R2_GM7_SURVEY
+  survey_poll(b.hf);
+#endif
 #ifdef R2_LORA_PASSIVE_SLOW
   if(!gm7_owner_output(&owner,b.hf))r2_lora_gm_admission(false,0,false,0,0);
 #endif

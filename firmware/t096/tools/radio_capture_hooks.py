@@ -135,6 +135,7 @@ def generate(zephyr,out):
    # Both caller paths advance the current event counter immediately before common prepare.
    s=change(s,'\tremainder_us = radio_tmr_start(0, ticks_at_start, remainder);',
     '\tr2_radio_capture_arm(lll, node_rx->pdu, (uint16_t)(lll->event_counter - 1U), chan_idx, lll->phy, false);\n'
+    '#ifdef R2_GM7_SURVEY\n\tr2_radio_capture_chm(lll, lll->chm[lll->chm_first].data_chan_map);\n#endif\n'
     '\tr2_radio_capture_metadata(lll, HAL_TICKER_TICKS_TO_US(ull->ticks_slot),\n'
     '\t\tHAL_TICKER_TICKS_TO_US(lll_event_offset_get(ull)),\n'
     '\t\tlll->window_widening_event_us, lll->window_size_event_us +\n'

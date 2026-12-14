@@ -30,6 +30,89 @@ class Classification(unittest.TestCase):
                             APP / 'tests/gm7_channel_survey_test.c', '-o', test], check=True)
             subprocess.run([test], check=True)
 
+    def test_survey_lifecycle(self):
+        service = (APP / 'src/gm7_service.c').read_text()
+        controller = (APP / 'src/gm7_controller.c').read_text()
+        logic = service[service.index('static struct gm7_survey survey;'):
+                        service.index('#endif\nstatic void cycle(struct k_work')]
+        apply = controller[controller.index('static uint8_t train_map[5];'):
+                           controller.index('#endif\nstatic int controller_submit')]
+        source = """
+#include "gm7_channel_survey.h"
+#include "gm7_owner.h"
+#include <errno.h>
+#include <assert.h>
+static struct gm7_owner owner;
+static uint64_t identity = 1;
+static bool takeover_preparing;
+typedef int nrf_ppi_channel_t;
+#define NRFX_SUCCESS 0
+#define nrfx_ppi_channel_alloc(p) (*(p)=3,0)
+#define nrfx_ppi_channel_assign(c,e,t) ((c)!=3)
+#define nrfx_ppi_channel_free(c) assert((c)==3)
+#define irq_lock() 0
+#define irq_unlock(k) assert(!(k))
+static unsigned requests, channel;
+static bool delay;
+static bool r2_gm7_energy_request(unsigned c, unsigned p) {
+  ++requests;
+  channel=c;
+  return p==3;
+}
+static int r2_gm7_energy_collect(bool cancel) {
+  return delay ? -EAGAIN : cancel ? 0 : channel==8 ? 60 : 92;
+}
+static bool gm7_scope_equal(struct gm7_scope a,struct gm7_scope b) {
+  return a.active==b.active && a.boot==b.boot && a.train==b.train;
+}
+#define gm7_scope_same gm7_scope_equal
+static const uint8_t hot[]={192,15,192,255,31};
+static bool r2_radio_service_leader_map(uint64_t id,uint64_t boot,uint32_t train,uint8_t m[5]) {
+  if (id!=2 || boot!=3 || train!=4) return false;
+  memcpy(m,hot,5);
+  return true;
+}
+""" + apply + logic + """
+int main(void) {
+  owner.gm_capable=owner.source_observing=true;
+  owner.source_since=1;
+  for(uint64_t n=1;n<=60000001;n+=25000) survey_poll(n);
+  uint8_t map[5]={0};
+  assert(!routed && !pending && received>2000 && map_kind==1);
+  assert(r2_gm7_train_channels(map,37)==37 && !map[0]);
+  r2_gm7_train_begin(true);
+  assert(r2_gm7_train_channels(map,37)==36 && map[1]==254);
+  owner.source_since=60000002;
+  survey_poll(owner.source_since);
+  assert(!map_kind && pending);
+  unsigned count=requests;
+  delay=true;
+  owner.scope=(struct gm7_scope){.active=2,.boot=3,.train=4};
+  owner.armed=true;
+  survey_poll(60100000);
+  assert(!survey.token && map_kind==2);
+  takeover_preparing=true;
+  delay=false;
+  survey_poll(60200000);
+  owner.serving=true;
+  survey_poll(60300000);
+  assert(!routed && requests==count);
+  assert(r2_gm7_train_channels(map,37)==21 && !memcmp(map,hot,5));
+  owner.serving=takeover_preparing=false;
+  ++owner.scope.boot;
+  survey_poll(60400000);
+  assert(!map_kind && r2_gm7_train_channels(map,37)==37);
+  survey_stop();
+}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            test = Path(folder) / 'lifecycle'
+            subprocess.run([os.environ.get('CC', 'clang'), '-std=c11', '-Wall',
+                            '-Wextra', '-Werror', '-fsanitize=address,undefined',
+                            '-I', APP / 'include', '-I', APP / 'protocol',
+                            '-x', 'c', '-', '-o', test], input=source, text=True, check=True)
+            subprocess.run([test], check=True)
+
     def test_callback(self):
         code = (APP / 'src/platform.c').read_text()
         callback = code[code.index('static void bluetooth_ready'):code.index('static void worker')]

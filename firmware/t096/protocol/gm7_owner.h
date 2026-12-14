@@ -148,7 +148,7 @@ struct gm7_owner {
       duplicates, drops, time_rejects, missed_bounds, overflow, peer_evictions, reason;
   uint16_t blockers;
   uint8_t role;
-  bool gm_capable, eligible, source_observing, pps_observing, quiet, armed,
+  bool incumbent, gm_capable, eligible, source_observing, pps_observing, quiet, armed,
       prepared, serving, failed, stopped, takeover_due, initial_due, withdrawn,
       yield_ready;
 };

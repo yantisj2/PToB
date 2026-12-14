@@ -6,6 +6,9 @@
 #define R2_RADIO_CAPTURE_QUEUE 16u
 #define R2_RADIO_CAPTURE_AD_MAX 190u
 struct r2_radio_record {
+#ifdef R2_GM7_SURVEY
+  uint8_t chm[5];
+#endif
   uint32_t raw, epoch;
   uint32_t address_raw; /* Immutable hardware CC1, before event normalization. */
   uint32_t reservation_us, prepare_us, widening_us, receive_window_us;
@@ -70,6 +73,9 @@ int r2_radio_capture_channel_read(unsigned page, uint8_t out[64]);
 /* Pinned LLL observation points only. One RADIO event can be armed at a time.
  * No kernel calls, dynamic allocation, crypto, flash or controller task writes.
  */
+#ifdef R2_GM7_SURVEY
+void r2_radio_capture_chm(void *owner, const uint8_t map[5]);
+#endif
 void r2_radio_capture_arm(void *owner, const void *pdu, uint16_t event,
                           uint8_t channel, uint8_t phy, bool tx);
 /* Passive snapshot of selected controller reservation; never schedules events. */

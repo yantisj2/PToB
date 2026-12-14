@@ -23,6 +23,9 @@ static struct {
   uint16_t event;
   uint32_t reservation_us, prepare_us, widening_us, receive_window_us;
   uint8_t channel;
+#ifdef R2_GM7_SURVEY
+  uint8_t chm[5];
+#endif
   bool tx, armed;
 } active;
 static uint32_t completed, aborted, invalid, overflow;
@@ -138,6 +141,12 @@ int r2_radio_capture_disable(void) {
   irq_unlock(key);
   return armed ? -EBUSY : 0;
 }
+#ifdef R2_GM7_SURVEY
+void r2_radio_capture_chm(void *owner, const uint8_t map[5]) {
+  if (active.armed && !active.tx && active.owner == owner)
+    memcpy(active.chm, map, 5);
+}
+#endif
 void r2_radio_capture_arm(void *owner, const void *pdu, uint16_t event,
                           uint8_t channel, uint8_t phy, bool tx) {
   if (!__atomic_load_n(&enabled, __ATOMIC_ACQUIRE))
@@ -155,6 +164,9 @@ void r2_radio_capture_arm(void *owner, const void *pdu, uint16_t event,
     return;
   }
   active.owner = owner;
+#ifdef R2_GM7_SURVEY
+  memset(active.chm, 0, 5);
+#endif
   active.pdu = pdu;
   active.event = event;
   active.channel = channel;
@@ -269,6 +281,9 @@ void r2_radio_capture_complete(void *owner, bool done, bool crc) {
   r->event = active.event;
   r->channel = active.channel;
   r->tx = active.tx;
+#ifdef R2_GM7_SURVEY
+  memcpy(r->chm, active.chm, 5);
+#endif
   r->length = ad_length;
 #ifdef R2_HT1
   if (!active.tx) {

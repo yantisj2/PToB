@@ -33,11 +33,15 @@ K_MUTEX_DEFINE(gm7_thread_api);
 void r2_gm7_thread_lock(void) { k_mutex_lock(&gm7_thread_api, K_FOREVER); }
 void r2_gm7_thread_unlock(void) { k_mutex_unlock(&gm7_thread_api); }
 '''
-   s=replace(s,'#define USER_TICKER_NODES         0','#define USER_TICKER_NODES         3 /* dedicated GM7 complete events */')
+   s=replace(s,'#define USER_TICKER_NODES         0','#define USER_TICKER_NODES         4 /* GM7 complete events and cold survey */')
    s=replace(s,'#define TICKER_USER_THREAD_VENDOR_OPS 0','#define TICKER_USER_THREAD_VENDOR_OPS 3 /* bounded GM7 submissions/drain */')
    s=replace(s,'#define EVENT_DONE_MAX (5U + EVENT_DEFER_MAX)',
      '#define EVENT_DONE_MAX (7U + EVENT_DEFER_MAX) /* stock plus GM7 overlap */')
   elif path.name=='ull_adv_sync.c':
+   alloc='\t\t\tull_chan_map_get(lll_sync->chm[chm_last].data_chan_map);'
+   s=replace(s,alloc,alloc+'\n#ifdef R2_GM7_SURVEY\n'
+     '\t\tlll_sync->chm[chm_last].data_chan_count = r2_gm7_train_channels(\n'
+     '\t\t\tlll_sync->chm[chm_last].data_chan_map, lll_sync->chm[chm_last].data_chan_count);\n#endif')
    s=replace(s,'int r2_precision_phase_step(uint8_t handle, int step)',
      'static int gm7_precision_phase_step(uint8_t handle, int step)')
    s += '''
@@ -59,7 +63,8 @@ int r2_precision_phase_step(uint8_t handle, int step)
    # A live initiator never changes its channel policy. Passive GM discovery
    # pins37 throughout the enabled S1 GM owner, independent of phase.
    # Ordinary RC and live initiators keep their original channel policy.
-   s=replace(s,needle,'lll_chan_set((!lll->conn && r2_gm7_controller_scan37()) ? 37 : 37 + lll->chan);',2)
+   s=replace(s,needle,'lll_chan_set((!lll->conn && r2_gm7_controller_scan37()) ? 37 : 37 + lll->chan);\n'
+     '#ifdef R2_GM7_SURVEY\n\tr2_gm7_primary_owner(!lll->conn && r2_gm7_controller_scan37() ? lll : NULL);\n#endif',2)
    # An LLL-scheduled AUX still belongs to the primary scanner. Its active
    # preemption/duration-expiry path never enters lll_scan_aux.isr_done.
    # Release the exact current PACKETPTR capture before scanner cleanup;

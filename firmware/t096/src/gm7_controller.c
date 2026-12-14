@@ -9,6 +9,9 @@
 #include <zephyr/sys/byteorder.h>
 #include <errno.h>
 #include <string.h>
+#ifdef R2_GM7_SURVEY
+#include <hal/nrf_ppi.h>
+#endif
 #include "hal/cpu.h"
 #include "hal/ccm.h"
 #include "hal/radio.h"
@@ -275,6 +278,181 @@ static void ticker_start_complete(uint32_t status, void *param) {
     __atomic_store_n(&n->ready, 1, __ATOMIC_RELEASE);
   }
 }
+#ifdef R2_GM7_SURVEY
+/* A survey uses a private one-shot ticker, mayfly and DMA sink. The shared
+ * prepare pipeline can resume continuous primary discovery. Never preempt
+ * a connection, an AUX follow or a precision event to take an RSSI sample. */
+static struct gm7_native_job energy;
+static void *passive_primary;
+static uint8_t energy_rx[16] __aligned(4);
+static uint32_t energy_ppi, energy_value;
+static uint64_t energy_expiry;
+
+void r2_gm7_primary_owner(void *lll) {
+  passive_primary = lll;
+}
+
+static void energy_finish(void *param) {
+  nrf_ppi_channel_disable(NRF_PPI, energy_ppi);
+  if (!energy.aborted && radio_rssi_is_ready())
+    energy_value = radio_rssi_get();
+  radio_rssi_status_reset();
+  lll_isr_status_reset();
+  __atomic_store_n(&energy.ready, 1, __ATOMIC_RELEASE);
+  lll_isr_cleanup(param);
+}
+
+static void energy_abort(struct lll_prepare_param *p, void *param) {
+  __atomic_store_n(&energy.aborted, true, __ATOMIC_RELEASE);
+  if (p) {
+    (void)lll_hfclock_off();
+    __atomic_store_n(&energy.ready, 1, __ATOMIC_RELEASE);
+    lll_done(param);
+    return;
+  }
+  radio_isr_set(energy_finish, param);
+  radio_disable();
+}
+
+static int energy_radio(struct lll_prepare_param *p) {
+  uint32_t epoch;
+  uint64_t now = hf_now(&epoch);
+  if (now >= energy_expiry || epoch != energy.result.epoch ||
+      !r2_gm7_controller_scan37() || energy.aborted) {
+    energy_abort(NULL, p->param);
+    return 0;
+  }
+  radio_reset();
+  radio_phy_set(1, 0);
+  radio_pkt_configure(RADIO_PKT_CONF_LENGTH_8BIT, 8, RADIO_PKT_CONF_PHY(1));
+  uint32_t aa = sys_cpu_to_le32(0x6cd3a52b);
+  radio_aa_set((uint8_t *)&aa);
+  radio_crc_configure(PDU_CRC_POLYNOMIAL, PDU_AC_CRC_IV);
+  lll_chan_set(energy.channel);
+  radio_pkt_rx_set(energy_rx);
+  radio_isr_set(energy_finish, p->param);
+  radio_switch_complete_and_disable();
+  radio_rssi_status_reset();
+  nrf_ppi_channel_enable(NRF_PPI, energy_ppi);
+  uint32_t at = p->ticks_at_expire + lll_event_offset_get(&energy.ull) +
+                HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US);
+  uint32_t start = radio_tmr_start(0, at, p->remainder);
+  radio_tmr_hcto_configure(start + radio_rx_ready_delay_get(1, 0) + 32);
+  int rc = lll_prepare_done(p->param);
+  LL_ASSERT(!rc);
+  return 0;
+}
+
+static void energy_prepare(void *param) {
+  bool other;
+  if (!r2_gm7_controller_scan37() || energy.aborted || r2_gm7_capture_busy() ||
+      (!lll_is_done(passive_primary, &other) && (!passive_primary || other)) ||
+      ull_prepare_dequeue_get()) {
+    __atomic_store_n(&energy.ready, 1, __ATOMIC_RELEASE);
+    return;
+  }
+  ull_ref_inc(&energy.ull);
+  int rc = lll_hfclock_on();
+  LL_ASSERT(rc >= 0);
+  rc = lll_prepare(preempt, energy_abort, energy_radio, 127, param);
+  LL_ASSERT(!rc || rc == -EINPROGRESS);
+}
+
+static void energy_ticker(uint32_t ticks, uint32_t drift, uint32_t remainder,
+                          uint16_t lazy, uint8_t force, void *param) {
+  if (lazy || energy.aborted) {
+    __atomic_store_n(&energy.ready, 1, __ATOMIC_RELEASE);
+    return;
+  }
+  energy.prepare = (struct lll_prepare_param){.ticks_at_expire=ticks,
+      .remainder=remainder, .param=&energy.lll};
+  uint32_t rc = mayfly_enqueue(TICKER_USER_ID_ULL_HIGH, TICKER_USER_ID_LLL,
+                               0, &energy.mayfly);
+  LL_ASSERT(!rc);
+}
+
+bool r2_gm7_energy_request(unsigned channel, unsigned ppi) {
+  if (energy.owned || channel >= 37 || ppi >= PPI_CH_NUM ||
+      !r2_gm7_controller_idle() || !r2_gm7_controller_scan37())
+    return false;
+  if (!energy.initialized) {
+    energy.mayfly = (struct mayfly){0,0,&energy.link,&energy.prepare,energy_prepare};
+    energy.initialized = true;
+  }
+  ull_hdr_init(&energy.ull);
+  lll_hdr_init(&energy.lll, &energy);
+  energy.lll.hdr.parent = &energy;
+  energy.ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(
+      300 + EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US);
+  energy.channel = channel;
+  energy_ppi = ppi;
+  energy_value = 0;
+  __atomic_store_n(&energy.aborted, false, __ATOMIC_RELEASE);
+  energy.ready = 0;
+  r2_gm7_thread_lock();
+  uint64_t now = hf_now(&energy.result.epoch);
+  if (now == UINT64_MAX) {
+    r2_gm7_thread_unlock();
+    return false;
+  }
+  energy_expiry = now + 3900;
+  energy.start_completion = TICKER_STATUS_BUSY;
+  __atomic_store_n(&energy.owned, 1, __ATOMIC_RELEASE);
+  uint32_t status = ticker_start(TICKER_INSTANCE_ID_CTLR, TICKER_USER_ID_THREAD,
+      TICKER_ID_MAX + GM7_JOB_SLOTS, ticker_ticks_now_get(),
+      HAL_TICKER_US_TO_TICKS_CEIL(3000), 0, 0, 0, energy.ull.ticks_slot,
+      energy_ticker, &energy, ticker_start_complete, &energy);
+  status = ull_ticker_status_take(status, &energy.start_completion);
+  if (status != TICKER_STATUS_SUCCESS)
+    __atomic_store_n(&energy.owned, 0, __ATOMIC_RELEASE);
+  r2_gm7_thread_unlock();
+  return status == TICKER_STATUS_SUCCESS;
+}
+
+/* Cancellation never waits for radio time. A stale callback can only retire
+ * its own job. The caller keeps the PPI route until the final reference drops. */
+int r2_gm7_energy_collect(bool cancel) {
+  if (!energy.owned)
+    return 0;
+  if (cancel)
+    __atomic_store_n(&energy.aborted, true, __ATOMIC_RELEASE);
+  if (!__atomic_load_n(&energy.ready, __ATOMIC_ACQUIRE) || ull_ref_get(&energy.ull))
+    return -EAGAIN;
+  int result = energy.aborted ? 0 : (int)energy_value;
+  __atomic_store_n(&energy.owned, 0, __ATOMIC_RELEASE);
+  return result;
+}
+
+/* Override only the new GM periodic set during its synchronous allocation.
+ * Leave global host classification, active trains and relay sets untouched. */
+static uint8_t train_map[5];
+static uint32_t applying;
+
+void r2_gm7_train_map(const uint8_t map[5]) {
+  unsigned key = irq_lock();
+  memcpy(train_map, map, 5);
+  irq_unlock(key);
+}
+
+void r2_gm7_train_begin(bool enabled) {
+  __atomic_store_n(&applying, enabled, __ATOMIC_RELEASE);
+}
+
+uint8_t r2_gm7_train_channels(uint8_t *map, uint8_t original) {
+  if (!__atomic_load_n(&applying, __ATOMIC_ACQUIRE))
+    return original;
+  unsigned key = irq_lock();
+  unsigned count = 0;
+  for (unsigned i = 0; i < 5; ++i)
+    count += __builtin_popcount(train_map[i]);
+  if (count >= 2 && !(train_map[4] & 0xe0))
+    memcpy(map, train_map, 5);
+  else
+    count = original;
+  irq_unlock(key);
+  return count;
+}
+#endif
 static int controller_submit(unsigned slot, struct gm7_scheduler *scheduler,
                              const uint8_t address[6], uint64_t now) {
   if (slot >= GM7_JOB_SLOTS || !scheduler || !address)
@@ -378,6 +556,10 @@ static int controller_drain(unsigned slot, uint64_t now) {
   return 0;
 }
 bool r2_gm7_controller_idle(void) {
+#ifdef R2_GM7_SURVEY
+  if (energy.owned)
+    return false;
+#endif
   for (unsigned i = 0; i < GM7_JOB_SLOTS; i++)
     if (native[i].owned)
       return false;

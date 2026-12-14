@@ -821,6 +821,7 @@ void gm7_owner_update(struct gm7_owner *o, const struct gm7_source *source,
   if (!o->armed)
     for (unsigned i=0;i<GM7_PEERS;i++)
       incumbent = incumbent || observed_incumbent(o,&o->peer[i],now);
+  o->incumbent = incumbent;
   if (incumbent || o->armed) {
     o->quiet = false;
     o->initial_due = false;
