@@ -54,7 +54,7 @@ start=rc.index('static bool scan_data(');end=c_block(rc,start)
 (out/'rc_tz_discovery_under_test.h').write_text(declaration+'\n'+rc[start:end]+'\n')
 policy=(a.scan_old_root/'src/rc_dynamic_service.c').read_text()if a.scan_old_root else rc
 marker='    pc_management_scan(window);\n#else\n'
-start=policy.index(marker)+len(marker);end=policy.index('\n#endif\n    /* Invalid time withdraws',start)
+start=policy.index(marker)+len(marker);end=policy.index('\n#endif',c_block(policy,policy.index('if (node && window',start)))
 (out/'rc_tz_scan_policy_under_test.h').write_text('static void scan_policy(bool window){\n'+policy[start:end]+'}\n')
 blocks=[]
 for name in ('gm_tz_observed','relay_tz_observed'):
