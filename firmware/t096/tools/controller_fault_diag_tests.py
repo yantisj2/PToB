@@ -36,6 +36,7 @@ try:
     end=ticker.index('\n#endif /* CONFIG_BT_TICKER_UPDATE */',start)
     dispatch='\n'.join(line for line in ticker.splitlines() if line.startswith('#define TICKER_NODE_STATE_'))+'\n'+'\n'.join(fn(ticker,n) for n in ['ticker_state_get','ticker_job_op_cb','ticker_job_node_manage','ticker_job_list_manage'])
     dispatch+='\n'+fn(per,'ticker_update_latency_cancel_op_cb')+'\n'+ticker[start:end]+'\n'+fn(ticker,'ticker_stop')
+    dispatch+='\n'+fn(per,'ull_periph_latency_cancel')+'\n'
     (out/'fault_dispatch.inc').write_text(dispatch+'\n')
     run('dispatch',app/'tests/controller_fault_dispatch_test.c')
     words=list(struct.unpack('<64I',(out/'capsule.bin').read_bytes()))

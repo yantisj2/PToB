@@ -12,7 +12,19 @@ diff --git a/subsys/bluetooth/controller/ll_sw/ull_peripheral.c b/subsys/bluetoo
  
  static void invalid_release(struct ull_hdr *hdr, struct lll_conn *lll,
  			    memq_link_t *link, struct node_rx_pdu *rx);
-@@ -682,6 +686,10 @@
+@@ -511,5 +515,10 @@
+ {
+ 	/* break peripheral latency */
+-	if (conn->lll.latency_event && !conn->periph.latency_cancel) {
++	/* A missed event also increments latency_event. With no negotiated
++	 * skips there is nothing to cancel, and a redundant ticker update
++	 * can race connection teardown. Never enqueue for a retired handle.
++	 */
++	if (conn->lll.handle == handle && conn->lll.latency &&
++	    conn->lll.latency_event && !conn->periph.latency_cancel) {
+ 		uint32_t ticker_status;
+ 
+@@ -682,6 +691,10 @@
  {
  	struct ll_conn *conn = param;
  

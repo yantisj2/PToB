@@ -1491,6 +1491,15 @@ latency-cancel SUCCESS assertion, plus a bounded ticker scalar getter used only
 by the existing first-disconnect-fault capture. Assertions, timers, scheduler
 policy, pairing and radio behavior remain unchanged.
 
+As of 0.15.465 the native GM/RC controller skips a peripheral latency
+cancellation when negotiated latency is zero or the handle has retired.
+The Nordic lower layer includes missed events in `latency_event`, even on
+a zero-latency link. Submitting a ticker update for those past misses can
+race a stop. A live link with negotiated skips retains the original update,
+failure capture and assertion. The dispatcher test forces a stop during
+submission. It does not establish the ordering or negotiated latency on a
+particular failed device.
+
 The hook reuses the existing PA health-operation lane (three words21–23 in the
 64-word fatal capsule). Validate capsule CRC, exact source/build, factory and
 failed boot before interpreting it. Operation high byte0xC1 marks this callback:

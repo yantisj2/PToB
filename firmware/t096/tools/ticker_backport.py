@@ -108,7 +108,7 @@ def generate(deps,out,fault_diagnostics=False):
         diagnostic_sources(deps,out)
 
 def diagnostic_sources(deps, out):
-    """Apply only the separately pinned diagnostic hunks to generated copies."""
+    """Apply pinned peripheral cancellation and diagnostic changes to native copies."""
     manifest=json.loads((APP/'cmake/controller-fault-diag.json').read_text())
     patch=(APP/'cmake/controller-fault-diag.patch').read_bytes()
     assert manifest['schema']==1
