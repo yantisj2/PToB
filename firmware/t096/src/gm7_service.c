@@ -1103,12 +1103,10 @@ static __attribute__((noinline)) void publish(struct gm7_bridge b) {
   status.gm_cold = !owner.serving && !owner.armed && !owner.prepared;
   status.gm_capable = true;
   status.source_eligible = owner.eligible;
-  status.admission_ms =
-      owner.source_observing && b.hf >= owner.source_since &&
-              b.hf - owner.source_since < GM7_DWELL_US
-          ? (uint32_t)((GM7_DWELL_US - (b.hf - owner.source_since) + 999) /
-                       1000)
-          : 0;
+  uint64_t dwell = gm7_dwell_us(&owner);
+  uint64_t observed = owner.source_observing && b.hf >= owner.source_since
+                          ? b.hf - owner.source_since : dwell;
+  status.admission_ms = observed < dwell ? (uint32_t)((dwell - observed + 999) / 1000) : 0;
   status.quality = (struct r2_clock_quality){
       .identity = identity,
       .priority1 = owner.source.quality.priority1,

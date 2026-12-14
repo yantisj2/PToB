@@ -212,6 +212,32 @@ static void terminal_dominance(void){
 static struct gm7_source physical_source(uint64_t t){
  return (struct gm7_source){.utc_us=UINT64_C(1792800000000000)+t,.sampled_us=t,.until_us=t+1500000,.pps_at=t,.source_gen=3,.capture_gen=4,.association_gen=1,.quality={128,2,255,128,65535},.gnss_healthy=true,.pps_healthy=true,.utc_available=true,.physical_ready=true};
 }
+static void requalification(void) {
+ struct gm7_owner o;
+ struct r2_group_config g=group();
+ struct gm7_preparation prep={0};
+ assert(!gm7_owner_init(&o,&g,17,33,true,0));
+ for(unsigned second=0;second<=116;second++) {
+   uint64_t t=second*UINT64_C(1000000);
+   struct gm7_source s=physical_source(t);
+   if(second==10||second==72||second==87)s.pps_healthy=false;
+   if(second>=73)s.source_gen++;
+   if(second>=104)s.capture_gen++;
+   if(second==71||second==103){
+     struct gm7_source early=physical_source(t-1);
+     early.source_gen=s.source_gen;
+     gm7_owner_update(&o,&early,&prep,t-1);
+     assert(!o.eligible&&(o.blockers&GM7_B_DWELL));
+   }
+   gm7_owner_update(&o,&s,&prep,t);
+   assert(o.eligible==(second==71||second==103));
+   assert(gm7_dwell_us(&o)==((second>=71&&second<104)?15000000:60000000));
+   assert(!o.serving&&!o.armed);
+ }
+ assert(!gm7_owner_init(&o,&g,17,34,true,117000000));
+ assert(gm7_dwell_us(&o)==60000000&&!o.eligible);
+ puts("PASS cold admission 60s, repeated loss restarts 15s recovery, capture change and reboot cold");
+}
 static void birth_and_ties(void){
  struct r2_group_config g=group();struct gm7_owner o;assert(!gm7_owner_init(&o,&g,17,33,true,0));
  struct gm7_preparation prep={0};
@@ -301,4 +327,4 @@ static void lora_handoff_receipt(void){
  assert(admitted&&o.serving&&!o.selected.sender&&gm7_owner_output(&o,t+11400));
  puts("PASS LoRa exact-primary authenticated WITHDRAW receipt, wrong-scope/duplicate/expiry negatives, failed commit and new committed epoch admission");
 }
-int main(void){printf("sizeof owner=%zu peer=%zu control=%zu scheduler=%zu\n",sizeof(struct gm7_owner),sizeof(struct gm7_peer),sizeof(struct gm7_peer_control),sizeof(struct gm7_scheduler));codec();receipt_horizons();ordinary_inventory();newcomer_during_announce_loss();ordinary_schedule();capacity_pressure();terminal_dominance();birth_and_ties();independent_role();phase_policy();promote();lora_handoff_receipt();return 0;}
+int main(void){printf("sizeof owner=%zu peer=%zu control=%zu scheduler=%zu\n",sizeof(struct gm7_owner),sizeof(struct gm7_peer),sizeof(struct gm7_peer_control),sizeof(struct gm7_scheduler));codec();receipt_horizons();ordinary_inventory();newcomer_during_announce_loss();ordinary_schedule();capacity_pressure();terminal_dominance();requalification();birth_and_ties();independent_role();phase_policy();promote();lora_handoff_receipt();return 0;}

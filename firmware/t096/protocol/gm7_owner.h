@@ -7,6 +7,7 @@ extern "C" {
 #define GM7_PEERS 8u
 #define GM7_RETAINED 8u
 #define GM7_DWELL_US UINT64_C(60000000)
+#define GM7_REQUALIFY_US UINT64_C(15000000)
 #define GM7_QUIET_US UINT64_C(30000000)
 #define GM7_BLACKOUT_US UINT64_C(2500000)
 #define GM7_CLOSURE_LEAD_US UINT64_C(350000)
@@ -150,8 +151,11 @@ struct gm7_owner {
   uint8_t role;
   bool incumbent, gm_capable, eligible, source_observing, pps_observing, quiet, armed,
       prepared, serving, failed, stopped, takeover_due, initial_due, withdrawn,
-      yield_ready;
+      yield_ready, admitted_once;
 };
+static inline uint64_t gm7_dwell_us(const struct gm7_owner *o) {
+  return o->admitted_once ? GM7_REQUALIFY_US : GM7_DWELL_US;
+}
 int gm7_quality_compare(struct gm7_quality, struct gm7_quality);
 bool gm7_scope_same(struct gm7_scope, struct gm7_scope);
 bool gm7_calendar_clear(uint64_t utc_us);

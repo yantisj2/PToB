@@ -681,6 +681,12 @@ void gm7_owner_update(struct gm7_owner *o, const struct gm7_source *source,
     o->pps_observing = false;
     o->pps_since = 0;
   }
+  /* Only a completed admission in this owner and capture/UTC association
+   * permits recovery. A PPS loss may advance source_gen, but never carries
+   * forward time served toward the new continuous observation interval. */
+  if (previous.capture_gen != source->capture_gen ||
+      previous.association_gen != source->association_gen)
+    o->admitted_once = false;
   if (!healthy) {
     o->source_observing = o->eligible = false;
     o->source_since = 0;
@@ -690,7 +696,9 @@ void gm7_owner_update(struct gm7_owner *o, const struct gm7_source *source,
       o->source_since = now;
       o->source_observing = true;
     }
-    o->eligible = now - o->source_since >= GM7_DWELL_US;
+    o->eligible = now - o->source_since >= gm7_dwell_us(o);
+    if (o->eligible && source->physical_ready)
+      o->admitted_once = true;
     o->last_utc = utc;
     o->last_utc_at = now;
   }
