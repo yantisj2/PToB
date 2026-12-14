@@ -1441,9 +1441,11 @@ static bool prepare_start(void) {
     start_prepared = pa && publish();
   return start_prepared;
 }
+#if defined(R2_RC_PROFILE) && !defined(R2_BLE_CHANNEL_MAP)
 #include "rc_relay_channels.inc"
+#endif
 static void create(void) {
-#ifdef R2_RC_PROFILE
+#if defined(R2_RC_PROFILE) && !defined(R2_BLE_CHANNEL_MAP)
   rc_relay_channels();
 #endif
   struct bt_le_adv_param p = {.id = 0,

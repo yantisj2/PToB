@@ -350,6 +350,19 @@ Do not mix these protocols or infer compatibility from shared target hardware.
 Native inspection retains existing owner/controller/USB/stack and linked-resource
 gates; software checks do not qualify range or absolute UTC accuracy.
 
+## Optional BLE channel classification
+
+For controlled coexistence tests the T096 and HT1 builders accept
+`--ble-channel-map` followed by five lowercase hex bytes in HCI order.
+Bit zero of byte zero marks data channel 0 usable. Leave the upper three
+bits of byte four clear and enable at least 21 channels. For example,
+`ffffffff1f` explicitly enables all 37 channels. This setting applies
+controller-wide before Bluetooth readiness, including locally created
+periodic trains, and overrides automatic relay classification. A peer's
+periodic sync still follows the peer's map. Check the observed TX channels
+before interpreting the results. Omit the option for normal operation.
+The receipt, watchdog binding and retention group include any override.
+
 ## Optional controller diagnostics
 
 Add `--controller-diagnostics` to a normal GM/RC build for unsolicited timing

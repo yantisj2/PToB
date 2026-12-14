@@ -6,6 +6,7 @@ import argparse,contextlib,hashlib,importlib.util,json,re,struct,sys,tempfile
 from pathlib import Path
 from elftools.elf.elffile import ELFFile
 from uf2 import verify
+from ble_channels import channel_map
 from tz_compile_mode import require_tz_compile_mode
 import ht1_inputs
 import ht1_map_asset
@@ -878,6 +879,13 @@ def inspect(out,allow_development=False):
     if r.get('timing_checkpoint',False):
         require(timing_checkpoint is not None,'Timing checkpoint audit missing')
         private_sha=hashlib.sha256((private_sha+':timing-checkpoint:1').encode()).hexdigest()
+    overrides=set(re.findall(r'-DR2_BLE_CHANNEL_MAP=([^\s"]+)',commands))
+    if 'ble_channel_map' in r:
+        mask=channel_map(r['ble_channel_map'])
+        require(gm7 and overrides=={'0x'+mask+'ULL'},'BLE host classification mismatch')
+        private_sha=hashlib.sha256((private_sha+':ble-channel-map:'+mask).encode()).hexdigest()
+    else:
+        require(not overrides,'Unexpected BLE host classification')
     binding=hashlib.sha256((r['source_sha256']+':'+private_sha+':'+sha(out/'target/zephyr/.config')).encode()).hexdigest()
     require(binding==r['watchdog_binding_sha256'],'Watchdog binding')
     return {'timing_checkpoint':timing_checkpoint,'rx_recovery_added_bytes':rx_recovery_added,
