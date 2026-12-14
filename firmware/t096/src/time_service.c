@@ -17,7 +17,17 @@ static struct r2_capture shadow_edge;
 #include <zephyr/kernel.h>
 #define R2_LOCK_UNIT 11u
 #include "health_lock.h"
-struct input { int64_t at; struct r2_capture capture; uint8_t size; bool pps; uint8_t bytes[R2_TIME_CHUNK]; };
+struct input {
+  int64_t at;
+  uint8_t size;
+  /* A zero-length input is a PPS edge. Empty UART chunks are discarded. */
+  union {
+    struct r2_capture capture;
+    uint8_t bytes[R2_TIME_CHUNK];
+  };
+};
+_Static_assert(R2_TIME_CHUNK<=UINT8_MAX,"UART input size fits its tag");
+_Static_assert(sizeof(struct input)<=80,"Bounded UART/PPS input slot");
 static struct input queue[R2_TIME_QUEUE];
 static unsigned head,tail,count;
 static uint32_t drops;
@@ -51,9 +61,10 @@ void r2_time_input_bytes(const uint8_t *data,size_t size,int64_t received)
   if(!size)return;
   struct input event={.at=received,.size=(uint8_t)size};memcpy(event.bytes,data,size);put(&event);
 }
-void r2_time_input_pps(int64_t edge) {struct input event={.at=edge,.pps=true};put(&event);}
+void r2_time_input_pps(int64_t edge)
+{struct input event={.at=edge,.capture={0}};put(&event);}
 void r2_time_input_precise_pps(struct r2_capture capture,int64_t arrival)
-{struct input event={.at=arrival,.capture=capture,.pps=true};put(&event);}
+{struct input event={.at=arrival,.capture=capture};put(&event);}
 void r2_time_init(void)
 {
 #ifdef R2_TZ_AUTO
@@ -85,7 +96,7 @@ void r2_time_service(void)
     now=r2_time_now_us();
     if(fault){r2_clock_fault(&clock_state,fault,now);r2_pps_precision_init(&precision);r2_source_clock_invalidate(&source);last_capture=0;break;}
     if(!have)break;
-    if(event.pps){
+    if(!event.size){
 #ifdef R2_HT1
       if(clock_state.pps_established&&(!r2_pps_precision_contiguous(&precision,event.capture)||
          event.at<0||event.at>now||now-event.at>=R2_INPUT_MAX_AGE_US)){
