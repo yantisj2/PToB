@@ -195,15 +195,16 @@ class Rc7RelayEstimate {
     withdrawn_through_=publication;timing_suspended_=true;active20_=0;selected_newer_=false;clear_early();for(auto& s:snapshots_)s={};snapshot_head_=0;
     clear_sent();selected_reference_={};return true;
   }
-  bool withdraw_on_poll(uint64_t now20,bool parent_locked){
+  bool withdraw_on_poll(uint64_t now20,bool parent_locked,bool retain_identity=false){
 #ifdef PTOB_RC7_CAUSAL_BANKS
-    // An authenticated, locked parent may still run down its local 500 ms
-    // forwarding allowance. Preserve immutable bank identities only while
-    // the original source grant, physical incarnation and path remain live.
-    if(valid&&causal_depth()&&parent_locked&&now20>=original20&&now20>=map.tick){
+    // Retain immutable bank identities on a live, established scope when
+    // local clock qualification or the forwarding budget briefly lapses.
+    // The saved bank loses all clock data; only a newer qualified model can
+    // later timestamp a real transmit event under the same signed grant.
+    if(valid&&causal_depth()&&now20>=original20&&now20>=map.tick&&
+       (retain_identity||(parent_locked&&forwarding_expired(inherited_age_us,now20-original20)))){
       const auto ns=map.relative_at(now20);
-      if(ns>0&&uint64_t(ns)>=origin.issued&&uint64_t(ns)<origin.expires&&
-         forwarding_expired(inherited_age_us,now20-original20)){
+      if(ns>0&&uint64_t(ns)>=origin.issued&&uint64_t(ns)<origin.expires){
         if(timing_suspended_)return false;
 #ifdef PTOB_RC7_DEFERRED_FOLLOWUPS
         deferred_.withdraw_output();
@@ -221,7 +222,7 @@ class Rc7RelayEstimate {
       }
     }
 #else
-    (void)now20;(void)parent_locked;
+    (void)now20;(void)parent_locked;(void)retain_identity;
 #endif
     return withdraw_time();
   }

@@ -53,6 +53,10 @@ static struct rc7_control lt_request, lt_reply;
 static uint8_t lt_wire[RC_DYNAMIC_CONTROL_BYTES], lt_read_wire[RC_DYNAMIC_CONTROL_BYTES], lt_server_wire[RC_DYNAMIC_CONTROL_BYTES],
     gm_wire[R2_GROUP_JOIN_BYTES];
 static size_t lt_read_size;
+/* The central request buffer is idle in the peripheral role and retains that
+ * ACL's signed CAP. The callback reads both under lt_reply_lock. */
+static uint64_t lt_ready_until;
+static uint32_t lt_ready_epoch;
 static uint16_t lt_handle;
 enum lt_phase {
   LT_IDLE,
@@ -288,7 +292,7 @@ static int lt_decode_control(struct rc7_control *c, const uint8_t *wire,
   return rc7_control_decode(c, wire, RC_DYNAMIC_CONTROL_BYTES, &group);
 #endif
 }
-static void lt_publish_reply(const struct rc7_control *c) {
+static void lt_publish_reply_until(const struct rc7_control *c, uint64_t until) {
   uint8_t wire[RC_DYNAMIC_CONTROL_BYTES];
   struct rc7_control reply=*c;
 #ifdef R2_TZ_WIRE
@@ -300,7 +304,14 @@ static void lt_publish_reply(const struct rc7_control *c) {
   }
   k_mutex_lock(&lt_reply_lock, K_FOREVER);
   memcpy(lt_server_wire, wire, RC_DYNAMIC_CONTROL_BYTES);
+  if (c->type == RC7_CAPABILITY)
+    memcpy(lt_wire, wire, RC_DYNAMIC_CONTROL_BYTES);
+  lt_ready_until = until;
+  lt_ready_epoch = capture_epoch;
   k_mutex_unlock(&lt_reply_lock);
+}
+static void lt_publish_reply(const struct rc7_control *c) {
+  lt_publish_reply_until(c, 0);
 }
 static ssize_t lt_server_read(struct bt_conn *conn,
                               const struct bt_gatt_attr *attr, void *buf,
@@ -308,8 +319,11 @@ static ssize_t lt_server_read(struct bt_conn *conn,
   if (!r2_switch_rc_active() || conn != lt_conn || !lt_server)
     return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
   k_mutex_lock(&lt_reply_lock, K_FOREVER);
-  ssize_t ret =
-      bt_gatt_attr_read(conn, attr, buf, len, offset, lt_server_wire, RC_DYNAMIC_CONTROL_BYTES);
+  struct r2_capture now;
+  const bool expired = lt_ready_until &&
+      (!r2_capture_now(&now) || now.epoch != lt_ready_epoch || now.tick >= lt_ready_until);
+  ssize_t ret = bt_gatt_attr_read(conn, attr, buf, len, offset,
+      expired ? lt_wire : lt_server_wire, RC_DYNAMIC_CONTROL_BYTES);
   k_mutex_unlock(&lt_reply_lock);
   return ret;
 }
@@ -1182,6 +1196,42 @@ static bool lt_source_wait(uint64_t tick,bool need) {
   lt_advertise(tick);
   return true;
 }
+/* The original request has already established demand. Recompute READY from
+ * current time after a brief dip without accepting that demand again. */
+static void lt_server_response(uint64_t tick, bool ready) {
+  struct rc5_stamp held;
+  uint64_t until = 0;
+  lt_reply.ready = false;
+  lt_reply.publication_floor = 0;
+  lt_reply.root_lo_ns = lt_reply.root_hi_ns = lt_reply.source_expires_ns = 0;
+  if (ready && !rc7_path_empty(&lt_reply.path) && !slot_state.scanning &&
+      !slot_move_pending && rc5_clock_capture(&local_clock, &timing, tick, &held) &&
+      held.state == RC5_LOCKED && held.pll_tracking) {
+    const uint64_t spread = 1000000 + (uint64_t)held.age_us * 300 / 1000;
+    if (held.ns <= UINT64_MAX - spread && current_origin.expires > held.ns + spread) {
+      const uint64_t age_ticks = (uint64_t)(rc5_lock_limit(&timing) - held.age_us) * 16;
+      const uint64_t source_ticks = (current_origin.expires - held.ns) / 64;
+      const uint64_t remaining = tick < timing.context_until ? timing.context_until - tick : 0;
+      until = tick + MIN(lt_deadline - tick, MIN(remaining, MIN(age_ticks, source_ticks)));
+      if (until > tick) {
+        lt_reply.ready = true;
+        lt_reply.publication_floor = publication;
+        lt_reply.root_lo_ns = held.ns > spread ? held.ns - spread : 0;
+        lt_reply.root_hi_ns = held.ns + spread;
+        lt_reply.source_expires_ns = current_origin.expires;
+      }
+    }
+  }
+#if defined(R2_RC_DYNAMIC_FIXTURE)
+  extern bool r2_rc7_fixture_pending(uint64_t, uint64_t, uint64_t);
+  if (r2_rc7_fixture_pending(self_identity, lt_request.sender, tick)) {
+    lt_reply.ready = false;
+    lt_reply.publication_floor = 0;
+    lt_reply.root_lo_ns = lt_reply.root_hi_ns = lt_reply.source_expires_ns = 0;
+  }
+#endif
+  lt_publish_reply_until(&lt_reply, lt_reply.ready ? until : 0);
+}
 static void lt_poll(uint64_t tick, bool window) {
   lt_drain();
   /* Withdraw even when an ACL or upstream retry returns early below. */
@@ -1211,8 +1261,23 @@ static void lt_poll(uint64_t tick, bool window) {
       return;
     }
     if (lt_server) {
-      if (lt_reply_ready && lt_reply.ready && !downstream_ready()) {
-        lt_disconnect(9);
+      if (lt_reply_ready && lt_reply.ready &&
+          (tick >= lt_ready_until || !downstream_ready())) {
+        if (!running || !timing.bound || tick >= timing.context_until ||
+            parent_count0_at == UINT64_MAX || !make_publication_path() ||
+            !rc7_path_same(&publication_path, &lt_reply.path) ||
+            !rc7_path_same(&lt_request.path, &lt_reply.path)) {
+          lt_disconnect(9);
+          return;
+        }
+        const bool ready = downstream_ready();
+        if (!ready && rc_admission_reply_wait(tick, lt_request_at, lt_deadline)) {
+          k_mutex_lock(&lt_reply_lock, K_FOREVER);
+          lt_ready_until = 1; /* Expose the same signed CAP while timing recovers. */
+          k_mutex_unlock(&lt_reply_lock);
+        } else {
+          lt_server_response(tick, ready);
+        }
         return;
       }
       if (lt_server_pending) {
@@ -1255,31 +1320,7 @@ static void lt_poll(uint64_t tick, bool window) {
             ((publication_path.depth <= RC7_LEGACY_DEPTH && r->path.depth <= RC7_LEGACY_DEPTH) ||
              same_path))
           lt_reply.path = publication_path;
-        struct rc5_stamp held;
-        if (!rc7_path_empty(&lt_reply.path) && !slot_state.scanning &&
-            !slot_move_pending && ready &&
-            rc5_clock_capture(&local_clock, &timing, tick, &held) &&
-            held.state == RC5_LOCKED && held.pll_tracking) {
-          uint64_t spread = 1000000 + (uint64_t)held.age_us * 300 / 1000;
-          if (held.ns <= UINT64_MAX - spread &&
-              current_origin.expires > held.ns + spread) {
-            lt_reply.ready = true;
-            lt_reply.publication_floor = publication;
-            lt_reply.root_lo_ns = held.ns > spread ? held.ns - spread : 0;
-            lt_reply.root_hi_ns = held.ns + spread;
-            lt_reply.source_expires_ns = current_origin.expires;
-          }
-        }
-#if defined(R2_RC_DYNAMIC_FIXTURE)
-        extern bool r2_rc7_fixture_pending(uint64_t, uint64_t, uint64_t);
-        if (r2_rc7_fixture_pending(self_identity, r->sender, tick)) {
-          lt_reply.ready = false;
-          lt_reply.publication_floor = 0;
-          lt_reply.root_lo_ns = lt_reply.root_hi_ns =
-              lt_reply.source_expires_ns = 0;
-        }
-#endif
-        lt_publish_reply(&lt_reply);
+        lt_server_response(tick, ready);
 #if defined(R2_RC_DYNAMIC_FIXTURE)
         printk("RC7_CONTROL server=%016llx ready=%u running=%u phase=%u "
                "sent=%u tx=%u selected=%u scan=%u moving=%u op=%u\n",

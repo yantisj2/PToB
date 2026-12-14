@@ -736,7 +736,9 @@ void relay_timing_withdrawn(){
 }
 bool relay_poll_withdraw(uint64_t tick){
 #ifdef PTOB_RC7_CAUSAL_BANKS
-  return relay_map.withdraw_on_poll(tick,relay_parent_locked(micros()));
+  const auto now=micros();
+  const bool retained=relay_pa&&relay_hold.can_retain(now)&&relay_acquisition_current(now);
+  return relay_map.withdraw_on_poll(tick,relay_parent_locked(now),retained);
 #else
   (void)tick;return relay_map.withdraw_time();
 #endif
@@ -760,7 +762,12 @@ bool relay_check_lock(){
   // Withdraw corrections immediately. The ownership hold is scoped to the
   // same authenticated train and retains the child demands only while armed.
   // A fresh accepted parent original is required before timing can resume.
-  if(!timing&&relay_map.withdraw_on_poll(now20,parent_locked))relay_timing_withdrawn();
+#ifdef PTOB_RC7_CAUSAL_BANKS
+  const bool retain_identity=retain&&relay_pa&&relay_acquisition_current(now);
+#else
+  constexpr bool retain_identity=false;
+#endif
+  if(!timing&&relay_map.withdraw_on_poll(now20,parent_locked,retain_identity))relay_timing_withdrawn();
   if(!relay_admission_locked)relay_pause_cap();
   if(!retain){
     // Loss beyond the original hold deadline retires downstream owners;
