@@ -58,7 +58,7 @@ static void parse_tests(void)
 #endif
 #ifdef R2_NATIVE_BLE
    accepted=accepted||(chunk>=0x300&&chunk<=0x309);
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(CONFIG_BOARD_T096_R2)
    accepted=accepted||chunk==0x30a;
 #endif
 #endif

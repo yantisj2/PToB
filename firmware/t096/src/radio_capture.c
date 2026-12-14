@@ -30,7 +30,7 @@ static struct r2_radio_rx_stats rx_stats;
 static struct {
   uint32_t armed, completed, no_done, bad_crc;
 } channels[37];
-#ifdef R2_HT1
+#ifdef R2_RX_OBSERVATIONS
 /* Only the LLL producer writes these. No failed PDU enters the timing queue. */
 static uint8_t observations[4][4];
 #endif
@@ -160,11 +160,15 @@ void r2_radio_capture_abort(void *owner) {
 void r2_radio_capture_complete(void *owner, bool done, bool crc) {
   if (!active.armed || active.owner != owner)
     return;
+  /* The controller's TX scheduling helper can report success without END.
+   * Never use an address-only transmission to certify its timestamp. */
+  if (active.tx)
+    done = done && nrf_radio_event_check(NRF_RADIO, NRF_RADIO_EVENT_END);
   bool address = nrf_radio_event_check(NRF_RADIO, NRF_RADIO_EVENT_ADDRESS);
   uint32_t raw = nrf_timer_cc_get(NRF_TIMER3, NRF_TIMER_CC_CHANNEL1);
   if (!disarm())
     return;
-#ifdef R2_HT1
+#ifdef R2_RX_OBSERVATIONS
   uint8_t sample = 0;
   if (!active.tx) {
     if (address && nrf_radio_event_check(NRF_RADIO, NRF_RADIO_EVENT_RSSIEND))
@@ -265,7 +269,7 @@ int r2_radio_capture_channel_read(unsigned page, uint8_t out[64]) {
     return -EINVAL;
   _Static_assert(sizeof channels == 9 * 64 + 16, "RX channel pages");
   const void *data;
-#ifdef R2_HT1
+#ifdef R2_RX_OBSERVATIONS
   if (page == 10)
     data = observations;
   else

@@ -6,26 +6,29 @@
 #define NRFX_SUCCESS 0x0bad0000u
 static struct { uint32_t FREQUENCY; } fake_radio;
 #define NRF_RADIO (&fake_radio)
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(CONFIG_BOARD_T096_R2)
 #define NRF_RADIO_EVENT_RSSIEND 2
 static bool ready;
 static uint8_t nrf_radio_rssi_sample_get(void *reg){assert(reg==NRF_RADIO&&ready);return 83;}
 #endif
 #define NRF_TIMER3 ((void *)2)
 #define NRF_RADIO_EVENT_ADDRESS 1
+#define NRF_RADIO_EVENT_END 3
 #define NRF_TIMER_CC_CHANNEL1 1
 typedef unsigned nrf_ppi_channel_t;
-static bool address=true,route_on,disable_fault;
+static bool address=true,end=true,route_on,disable_fault;
 static uint32_t cc=123;
 static unsigned irq_lock(void){return 0;}
 static void irq_unlock(unsigned k){(void)k;}
 static unsigned nrfx_ppi_channel_enable(unsigned ch){assert(ch==6);route_on=true;return NRFX_SUCCESS;}
 static unsigned nrfx_ppi_channel_disable(unsigned ch){assert(ch==6);if(disable_fault)return 1;route_on=false;return NRFX_SUCCESS;}
 static bool nrf_radio_event_check(void *reg,unsigned event){
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(CONFIG_BOARD_T096_R2)
  if(event==NRF_RADIO_EVENT_RSSIEND)return ready;
 #endif
- assert(reg==NRF_RADIO&&event==1);return address;
+ assert(reg==NRF_RADIO);
+ if(event==NRF_RADIO_EVENT_END)return end;
+ assert(event==NRF_RADIO_EVENT_ADDRESS);return address;
 }
 static uint32_t nrf_timer_cc_get(void *reg,unsigned channel){assert(reg==NRF_TIMER3&&channel==1);return cc;}
 #include "../src/radio_capture.c"
@@ -46,6 +49,10 @@ int main(void){
  assert(!r2_radio_capture_enable(3,6));
  r2_radio_capture_arm(&owner,pdu,0,0,1,false);r2_radio_capture_complete(&owner,true,false);assert(!r2_radio_capture_pop(&out));
  address=false;r2_radio_capture_arm(&owner,pdu,0,0,1,true);r2_radio_capture_complete(&owner,true,true);assert(!r2_radio_capture_pop(&out));address=true;
+ /* nRF52840 can report an address before a truncated transmission. */
+ end=false;r2_radio_capture_arm(&owner,pdu,1,0,1,true);
+ r2_radio_capture_complete(&owner,true,true);assert(!route_on&&!r2_radio_capture_pop(&out));
+ end=true;
  for(unsigned i=0;i<17;i++){cc=i;r2_radio_capture_arm(&owner,pdu,i,0,1,true);r2_radio_capture_complete(&owner,true,true);}
  struct r2_radio_capture_stats s;r2_radio_capture_stats(&s);assert(s.overflow==1&&!s.armed);
  for(unsigned i=0;i<16;i++)assert(r2_radio_capture_pop(&out)&&out.address_raw==i&&out.raw==i&&out.epoch==3);
@@ -110,7 +117,7 @@ int main(void){
  assert(r2_radio_capture_loss(&capsule)&&capsule.lazy==1&&capsule.outcome[0]==64&&capsule.generation==generation+1);
  r2_radio_capture_schedule(&other,101,0,0,true);assert(r2_radio_capture_loss(&capsule)&&capsule.queued==1&&capsule.count==1);
  assert(!r2_radio_capture_disable());
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(CONFIG_BOARD_T096_R2)
  assert(!r2_radio_capture_enable(100,6));
  fake_radio.FREQUENCY=78;
  uint8_t data[64];
@@ -123,7 +130,13 @@ int main(void){
  assert(data[0]==4&&data[1]==(36|64)&&data[2]==78&&data[3]==(83|128));
  assert(data[5]==(36|192)&&data[9]==36&&data[11]==0&&data[15]==128);
  for(unsigned i=16;i<64;i++)assert(!data[i]);
- assert(r2_radio_capture_pop(&out)&&out.rssi_dbm==-83&&!r2_radio_capture_pop(&out));
+ assert(r2_radio_capture_pop(&out));
+#ifdef R2_HT1
+ assert(out.rssi_dbm==-83);
+#else
+ assert(out.pdu_length==pdu[1]);
+#endif
+ assert(!r2_radio_capture_pop(&out));
  assert(!r2_radio_capture_disable());
 #endif
  puts("PASS actual radio ISR capture: exact PDU/CC, CRC/address, bounded overflow, RX-vs-TX outcomes/causal abort sites/priority classification/saturation, failed-disable ownership");
