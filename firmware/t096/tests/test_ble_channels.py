@@ -21,6 +21,15 @@ class Classification(unittest.TestCase):
             with self.assertRaises(ValueError):
                 channel_map(value)
 
+    def test_cold_survey(self):
+        with tempfile.TemporaryDirectory() as folder:
+            test = Path(folder) / 'survey'
+            subprocess.run([os.environ.get('CC', 'clang'), '-std=c11', '-Wall',
+                            '-Wextra', '-Werror', '-fsanitize=address,undefined',
+                            '-fno-sanitize-recover=all', '-I', APP / 'include',
+                            APP / 'tests/gm7_channel_survey_test.c', '-o', test], check=True)
+            subprocess.run([test], check=True)
+
     def test_callback(self):
         code = (APP / 'src/platform.c').read_text()
         callback = code[code.index('static void bluetooth_ready'):code.index('static void worker')]
