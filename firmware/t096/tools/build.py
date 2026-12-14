@@ -96,7 +96,7 @@ def main():
     parser.add_argument('--lora-tx-diagnostic', action='store_true', help='Finite default-off non-timing PHY TX test; requires GM passive-fast and own exact factory')
     parser.add_argument('--lora-bw-experiment', action='store_true', help='Finite default-off SF7 bandwidth ABBA characterization; select one passive schedule')
     parser.add_argument('--lora-fixed500-experiment', action='store_true', help='Matched fixed922.4MHz SF11/CR4/8 P30/M300 experiment')
-    parser.add_argument('--lora-fixed500-event-delay-ns', type=int, default=0, help='Frozen prior correction applied to fixed500 RX model input; no live PPS feedback')
+    parser.add_argument('--lora-fixed500-event-delay-ns', type=int, help='Frozen prior correction applied to fixed500 RX model input; no live PPS feedback')
     parser.add_argument('--lora-passive-slow', action='store_true', help='Production30/120/300 schedule; normal GM/RC boot with RX on')
     parser.add_argument('--lora-backup-transmitter-factory', help='Explicit first own-GNSS backup emitter')
     parser.add_argument('--controller-diagnostics', action='store_true', help='Opt-in normal GM/RC prepare FIFO diagnostic canary')
@@ -146,6 +146,8 @@ def main():
         parser.error('Bandwidth experiment requires one passive schedule without diagnostic TX')
     if args.lora_fixed500_experiment and (not args.lora_passive_slow or args.lora_passive_fast or args.lora_bw_experiment or args.lora_tx_diagnostic):
         parser.error('Fixed500 requires slow normal GM/RC without another experiment')
+    if args.lora_fixed500_event_delay_ns is None:
+        args.lora_fixed500_event_delay_ns = ht1_inputs.fixed500_delay_ns() if ht1 and args.lora_fixed500_experiment else 0
     if abs(args.lora_fixed500_event_delay_ns)>1000000000 or (args.lora_fixed500_event_delay_ns and not args.lora_fixed500_experiment):
         parser.error('Event correction requires fixed500 and magnitude at most one second')
     if args.controller_diagnostics and args.profile not in ('GM','RC'):

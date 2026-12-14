@@ -202,6 +202,11 @@ captures the later SX1262 HeaderValid edge and confirms it with the packet CRC.
 Using the launch timestamp unchanged at the receive edge makes the fitted
 clock late by the marker gap, which includes the on-air header time.
 
+HT1 RC builds with `--fixed500-rx` apply **+102,932,382 ns** by default.
+For an individual receiver, `--fixed500-rx-event-delay-ns` replaces the
+default. Use an explicit `0` to measure the uncorrected phase. This setting
+does not affect BLE, other LoRa profiles or T096.
+
 With HT1 receiving LoRa, use `lora-diag` to record authenticated `event_tick`
 and `event_ns` for new pairs. Read local PPS with the `shadow` cursor. Use
 consecutive positioned PPS edges with corroborating GNSS second labels that
@@ -209,8 +214,7 @@ bracket each event in the same capture epoch. Interpolate reference UTC at
 the event tick and take the median of reference UTC minus event UTC. Supply
 that signed correction in nanoseconds to the existing RC build
 command with `--fixed500-rx --fixed500-rx-event-delay-ns "$ht1_delay_ns"`.
-Keep the measured value with the local receiver, emitter and PHY record. A
-build with the option omitted is suitable for measuring the original phase.
+Keep the measured value with the local receiver, emitter and PHY record.
 
 The correction advances each accepted receive sample before fitting.
 `lora-diag.event_delay_ns` reports the configured value. Collect a fresh

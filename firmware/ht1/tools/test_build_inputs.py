@@ -60,13 +60,21 @@ class BuildInputs(unittest.TestCase):
 
     def test_fixed500_receive_delay_reaches_shared_builder(self):
         args = ['build.py', '--deps', 'deps', '--out', 'artifacts/test', '--profile', 'RC',
-                '--fixed500-rx', '--fixed500-rx-event-delay-ns', '-123456789']
+                '--fixed500-rx']
+        for override, expected in [(None, '102932382'), ('0', '0'), ('-123456789', '-123456789')]:
+            extra = [] if override is None else ['--fixed500-rx-event-delay-ns', override]
+            with self.subTest(override=override), patch('sys.argv', args + extra), patch.object(build.subprocess, 'run') as run:
+                build.main()
+                command = run.call_args.args[0]
+                self.assertIn('--lora-fixed500-experiment', command)
+                option = command.index('--lora-fixed500-event-delay-ns')
+                self.assertEqual(command[option + 1], expected)
+
+    def test_normal_rx_has_no_fixed500_delay(self):
+        args = ['build.py', '--deps', 'deps', '--out', 'artifacts/test', '--profile', 'RC']
         with patch('sys.argv', args), patch.object(build.subprocess, 'run') as run:
             build.main()
-        command = run.call_args.args[0]
-        self.assertIn('--lora-fixed500-experiment', command)
-        option = command.index('--lora-fixed500-event-delay-ns')
-        self.assertEqual(command[option + 1], '-123456789')
+        self.assertNotIn('--lora-fixed500-event-delay-ns', run.call_args.args[0])
 
 
 if __name__ == '__main__':
