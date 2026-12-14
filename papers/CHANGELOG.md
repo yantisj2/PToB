@@ -1,5 +1,12 @@
 # Manuscript history
 
+## 2026-12-14 — BLE correction age and quartz holdover
+
+- Prepare the first [author-review draft](ble-correction-age/main.pdf) with
+  matched clock projections, selected counters, [edition hashes](ble-correction-age/edition.json)
+  and a prospective apply-or-skip pilot. No independent phase result or public
+  release is claimed.
+
 ## 2026-11-06 — V14 BLE service and profile public review
 
 - Publish the approved release candidate at the existing manuscript paths.

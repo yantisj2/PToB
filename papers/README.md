@@ -4,6 +4,13 @@ The [PToB research library](https://ptob.dev/research/#paper-library) collects
 paper summaries, PDFs and related experiments. This index records the draft
 editions, source files and reproduction instructions.
 
+**Author-review draft, 14 December 2026**
+[When Is a BLE Timing Correction Too Late?](ble-correction-age/main.pdf)
+compares concurrent receiver age limits with BLE-relative quartz projections
+on the nRF52840. The [selected measurements and replay](ble-correction-age/README.md)
+are separate from the [planned independent-reference test](ble-correction-age/pilot/README.md).
+Public review has not been approved.
+
 **Approved public review draft, 4 November 2026 — push deferred:**
 [Sparse One-Way LoRa Clock Transfer](lora-sparse-timing/sparse-one-way-lora-clock-transfer.pdf)
 is a seven-page retrospective of the bandwidth and frequency-hopping

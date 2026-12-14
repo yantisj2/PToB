@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
+"""Check the reviewed edition without accessing devices or private data."""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(__file__).resolve().parent
+edition = json.loads((root / "edition.json").read_text())
+for name, digest in edition["files"].items():
+    if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest:
+        raise SystemExit("Changed file: " + name)
+actual = json.loads(subprocess.check_output([sys.executable, root / "analyze.py"]))
+if actual != json.loads((root / "results.json").read_text()):
+    raise SystemExit("Numerical replay changed")
+print("PASS edition hashes and gate / phase replay")
