@@ -175,6 +175,24 @@ association can leave the exact accepted set ambiguous even with matching
 window metadata. No local PPS or an unavailable independent reference means no
 precision result. A serving GM cannot compare its own clock against itself.
 
+`diag 030f` compares one- and two-original recovery on an established
+relay train. It is a shadow observation. Current timing permission, the live
+child demand, the signed path and the original transport deadline still govern
+the scope. Each hypothetical recovery requires a new accepted physical parent
+original, followed by a qualified physical TX. A second distinct accepted
+original is required for the two-original result. Failed scope, contradictory
+or expired time and train drain clear the episode. The eight-window production
+qualification, discovery, READY and transmitted corrections use their existing
+checks.
+
+The page is 16 little-endian uint32 fields. It reports schema, observations,
+established episodes, refused observations, one- and two-original episodes,
+one- and two-original physical TX witnesses, the latest corresponding delays
+in microseconds, initial instantaneous and history vetoes, hard fences, flags
+and two reserved words. Flags bits 0–3 record established train, instantaneous
+qualification, one original and two originals. Counter differences require the
+same RC owner boot and reset generation.
+
 The RC clock estimates frequency from up to 16 completed pairs. It fits local
 and remote time against the same centered sample index, then takes the ratio
 of the slopes. A gap between packets contributes its measured elapsed time.
