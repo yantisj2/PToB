@@ -208,7 +208,7 @@ void r2_gm7_controller_capture(void *owner, bool auxiliary, uint32_t address,
 static void auxiliary_isr(void *param) {
   struct gm7_lll *lll = param;
   struct gm7_native_job *n = lll->hdr.parent;
-  bool done = radio_is_tx_done();
+  bool done = radio_is_done();
   r2_gm7_capture_done(lll, done, true, n->primary);
   uint32_t epoch;
   uint64_t now = hf_now(&epoch), start_lo, start_hi;
@@ -252,7 +252,7 @@ static void finish_isr(void *param) {
   struct gm7_lll *lll = param;
   struct gm7_native_job *n = lll->hdr.parent;
   if (n->auxiliary)
-    r2_gm7_capture_done(lll, radio_is_tx_done(), true, n->job->pdu_prefix);
+    r2_gm7_capture_done(lll, radio_is_done(), true, n->job->pdu_prefix);
   else
     r2_gm7_capture_abort(lll);
   n->result.complete = n->result.complete && !n->aborted;

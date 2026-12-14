@@ -121,7 +121,7 @@ def generate(zephyr,out):
     '\tr2_radio_capture_metadata(lll, HAL_TICKER_TICKS_TO_US(ull->ticks_slot),\n'
     '\t\tHAL_TICKER_TICKS_TO_US(lll_event_offset_get(ull)), 0U, 0U);\n'
     '\tstart_us = radio_tmr_start(1, ticks_at_start, remainder);')
-   s=change(s,'static void isr_done(void *param)\n{','static void isr_done(void *param)\n{\n\tr2_radio_capture_complete(param, radio_is_tx_done(), true);')
+   s=change(s,'static void isr_done(void *param)\n{','static void isr_done(void *param)\n{\n\tr2_radio_capture_complete(param, radio_is_done(), true);')
    # A chained packet is not accepted; release capture before controller starts its next PDU.
    s=change(s,'static void isr_tx(void *param)\n{','static void isr_tx(void *param)\n{\n\tr2_radio_capture_abort_site(param, R2_CAPTURE_ABORT_TX_CHAIN);')
   else:

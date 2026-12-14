@@ -173,7 +173,7 @@ static void successful_pair(void) {
        "clock/LLL/drain cleanup");
 }
 static void shortened_and_cancelled(void) {
-  for (unsigned mode = 0; mode < 3; mode++) {
+  for (unsigned mode = 0; mode < 4; mode++) {
     reset();
     submit();
     prepare();
@@ -186,6 +186,8 @@ static void shortened_and_cancelled(void) {
       r2_gm7_controller_cancel(fake_now);
     if (mode == 2)
       ++fake_epoch;
+    if (mode == 3)
+      fake_done = false;
     auxiliary_isr(&native[0].lll);
     assert(native[0].aborted && !native[0].result.exposed && fake_disabled &&
            fake_phy == 1);
@@ -212,6 +214,21 @@ static void shortened_and_cancelled(void) {
   puts("PASS current shortened source must cover entire remaining primary/AUX "
        "gap+payload; stale generation/epoch refuses AUX, pending mayfly owns "
        "drain, late prepare/lazy ticker abort finitely");
+}
+static void incomplete_auxiliary(void)
+{
+  reset();
+  submit();
+  prepare();
+  fake_now = 1010684;
+  auxiliary_isr(&native[0].lll);
+  assert(native[0].result.exposed && fake_capture_armed);
+  fake_now = 1011821;
+  fake_done = false;
+  finish_isr(&native[0].lll);
+  struct r2_gm7_tx result;
+  assert(r2_gm7_controller_result(&result) && result.exposed && !result.complete);
+  assert(!r2_gm7_controller_drain(0, fake_now));
 }
 static void scan_and_anchor(void) {
   reset();
@@ -270,6 +287,7 @@ int main(void) {
   admission_errors();
   successful_pair();
   shortened_and_cancelled();
+  incomplete_auxiliary();
   scan_and_anchor();
   return 0;
 }
