@@ -17,7 +17,8 @@ struct r2_capture {
   enum r2_capture_kind kind;
 };
 struct r2_pps_precision {
-  uint64_t epoch, last, rate_q16, ticks[R2_PPS_FIT_POINTS];
+  uint64_t epoch, last, rate_q16;
+  int16_t interval_error[R2_PPS_FIT_POINTS];
   unsigned count, head;
   int32_t drift_ppb, raw_rate_ppb, last_error_ns;
   uint32_t fit_rms_ns, prediction_rms_ns, prediction_max_ns, rejected;
