@@ -184,14 +184,14 @@ static int64_t slot_target_ns, parent_slot_delta_ns, phase;
 static bool parent_radio_phase(uint64_t tick) {
   if (!phase_rx || tick < phase_rx || tick - phase_rx >= local_clock.hold_ticks)
     return false;
-  uint64_t relative = (tick - phase_rx) % UINT64_C(1000000);
-  phase = (routes.node[parent_index].slot * INT64_C(15625000) +
+  uint64_t relative = (tick - phase_rx) % RC_RELAY_PERIOD_TICKS;
+  phase = (routes.node[parent_index].slot * RC_RELAY_SLOT_NS +
            (int64_t)(relative * 125 / 2)) %
-          RC5_FRAME_NS;
+          RC_RELAY_PERIOD_NS;
   return true;
 }
 static int64_t slot_phase_error(void) {
-  const int64_t frame = (int64_t)RC5_FRAME_NS;
+  const int64_t frame = (int64_t)RC_RELAY_PERIOD_NS;
   int64_t error = slot_target_ns - phase;
   /* Closest occurrence of the legal slot in the periodic RF frame.
    * Phase legality is checked when constructing the route. */
@@ -370,9 +370,9 @@ static bool layout_path(const struct rc7_path *path) {
   parent_index = own - 1;
   routes = next;
   upstream_path = *path;
-  slot_target_ns = extend ? slot * (int64_t)RC7_PHASE_NS : 0;
+  slot_target_ns = extend ? slot * (int64_t)RC_RELAY_SLOT_NS : 0;
   parent_slot_delta_ns =
-      extend ? rc7_phase_steps(parent_phase, slot) * (int64_t)RC7_PHASE_NS : 0;
+      extend ? rc7_phase_steps(parent_phase, slot) * (int64_t)RC_RELAY_SLOT_NS : 0;
   if (extend && !slot_selected) {
     rc_slots_init(&slot_state, slot, parent_phase);
     slot_state.cyclic = own_depth > RC7_LEGACY_DEPTH;
@@ -395,8 +395,8 @@ static bool set_local_slot(uint8_t slot) {
     return false;
   routes = next;
   timing.routes = next;
-  slot_target_ns = slot * (int64_t)RC7_PHASE_NS;
-  parent_slot_delta_ns = rc7_phase_steps(routes.node[parent_index].slot, slot) * (int64_t)RC7_PHASE_NS;
+  slot_target_ns = slot * (int64_t)RC_RELAY_SLOT_NS;
+  parent_slot_delta_ns = rc7_phase_steps(routes.node[parent_index].slot, slot) * (int64_t)RC_RELAY_SLOT_NS;
   return true;
 }
 /* Idle relays do not need child demand to establish clock authority. */
@@ -1112,7 +1112,7 @@ static void sync_try_start(bool listen) {
    * SyncInfo. Waiting for a second host scan report delays PA acquisition
    * and floods the management queue with timing-only reports. */
   struct bt_le_per_adv_sync_param q = {
-      .addr = parent, .sid = 12, .skip = 0, .timeout = 250};
+      .addr = parent, .sid = parent_relay ? RC_RELAY_SID : 12, .skip = 0, .timeout = 250};
 #if defined(R2_RC_DYNAMIC_FIXTURE)
   extern uint8_t r2_rc7_fixture_sync_sid(uint64_t, uint8_t);
   q.sid = r2_rc7_fixture_sync_sid(self_identity, q.sid);
@@ -1449,14 +1449,14 @@ static void create(void) {
   rc_relay_channels();
 #endif
   struct bt_le_adv_param p = {.id = 0,
-                              .sid = 12,
+                              .sid = RC_RELAY_SID,
                               .options = BT_LE_ADV_OPT_EXT_ADV |
                                          BT_LE_ADV_OPT_USE_IDENTITY |
                                          BT_LE_ADV_OPT_NO_2M,
                               .interval_min = RC_DISCOVERY_ADV_INTERVAL,
                               .interval_max = RC_DISCOVERY_ADV_INTERVAL};
-  struct bt_le_per_adv_param periodic = {.interval_min = 50,
-                                         .interval_max = 50};
+  struct bt_le_per_adv_param periodic = {.interval_min = RC_RELAY_PA_UNITS,
+                                         .interval_max = RC_RELAY_PA_UNITS};
   int rc = bt_le_ext_adv_create(&p, NULL, &pa);
   if (rc) {
     check(false, "PA create");
@@ -1752,7 +1752,7 @@ static void captures(struct r2_capture now) {
       }
       if (node) {
         bool known = parent_radio_phase(physical.tick);
-        int64_t clearance = 15625000 / 2 - (int64_t)r.reservation_us * 1000,
+        int64_t clearance = RC_RELAY_SLOT_NS / 2 - (int64_t)r.reservation_us * 1000,
                 error = slot_phase_error();
         if (clearance <= 0) {
           check(false, "reservation exceeds slot");
@@ -1775,9 +1775,9 @@ static void captures(struct r2_capture now) {
           ++train;
           ++restarts;
           uint64_t base = physical.tick - start_delay +
-                          (uint64_t)((int64_t)1000000 + error * 2 / 125);
+                          (uint64_t)((int64_t)RC_RELAY_PERIOD_TICKS + error * 2 / 125);
           while (base < now.tick + 32000)
-            base += 1000000;
+            base += RC_RELAY_PERIOD_TICKS;
           restart_at = base;
           continue;
         } else {
@@ -2498,7 +2498,7 @@ static void owner(void *a, void *b, void *c) {
       ++train;
       restart_at = requested;
       while (restart_at <= now.tick)
-        restart_at += 1000000;
+        restart_at += RC_RELAY_PERIOD_TICKS;
       restart_at += pause;
     }
 #endif
@@ -2516,7 +2516,7 @@ static void owner(void *a, void *b, void *c) {
       if (!restart_at) {
         restart_at = phase_rx + (uint64_t)parent_slot_delta_ns * 2 / 125;
         while (restart_at < now.tick + 32000)
-          restart_at += 1000000;
+          restart_at += RC_RELAY_PERIOD_TICKS;
       }
       /* Encoding and synchronous HCI publication are preparation, not part of
        * the calibrated start request. Finish them before waiting for its tick.
@@ -2761,7 +2761,7 @@ int r2_service_configure(const struct r2_identity *id,
   parent_failed = parent_locked = parent_ineligible = false;
   parent_usable_at = 0;
   stream_sample = (struct rc_stream_sample){0};
-  slot_target_ns = transmitter ? 15625000 : 0;
+  slot_target_ns = transmitter ? RC_RELAY_SLOT_NS : 0;
   parent_slot_delta_ns = slot_target_ns;
   phase = 0;
   direct_phase_bias = RC_DIRECT_PPS_CORRECTION_NS;

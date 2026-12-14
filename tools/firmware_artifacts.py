@@ -186,6 +186,8 @@ def grouping(root, r):
         options['ble_tx_dbm'] = r['ble_tx_dbm']
     if r.get('ble_channel_map'):
         options['ble_channel_map'] = r['ble_channel_map']
+    if r.get('rc_diversity'):
+        options['rc_diversity'] = True
     if r.get('rc1_preferred', False):
         options['rc1_preferred'] = True
     if r.get('lora_boot_tx', False):

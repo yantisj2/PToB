@@ -522,3 +522,22 @@ frames begin with invalid `DX` bytes and contain no production context or timing
 authentication tag; normal decoders reject them. LoRa reports `time_valid:false`,
 `choice: 0` and `tx_diagnostic:true`. BLE GM operation retains its normal source
 requirements. This mode measures TX mechanics, not client timing or UTC accuracy.
+
+## Isolated RC relay cadence test
+
+The optional `--rc-diversity` switch on the T096 and HT1 RC builders
+requires a matching test cohort. The GM remains on SID 12 at 16 Hz.
+Relays and their receivers use SID 15 at 32 Hz, with four 7.8125 ms phases
+per 31.25 ms frame. This adds independent physical transmissions between
+ordinary correction opportunities, with higher radio and processing load.
+Each relay transmission needs its own captured TX and authenticated follow-up.
+No event is synthesized. Slot clearance still subtracts the full reservation.
+The drift correction limit remains 8 µs per 62.5 ms or slower.
+
+Ordinary RC receivers expect SID 12 from relays. Keep this test out of mixed
+deployments because a discovery hint does not negotiate the train interval.
+Remove the option on both sides to return to normal relay scheduling. GM
+election, the 500 ms minimum fit span, inherited age limit, rolling quality
+requirement and grant deadlines are unchanged. At 32 Hz the four-entry RX
+diagnostic ring covers 125 ms. Record missing observations and keep the
+per-channel counter deltas for totals.

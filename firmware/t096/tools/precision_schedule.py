@@ -45,7 +45,7 @@ int r2_precision_phase_step(uint8_t handle, int step)
     struct ll_adv_set *adv = ull_adv_is_created_get(handle);
     if (!adv || !adv->lll.sync || (step != 1 && step != -1)) return -EINVAL;
     struct ll_adv_sync_set *sync = adv->lll.sync->hdr.parent;
-    if (!sync->is_enabled || !sync->is_started || sync->interval != 50) return -EAGAIN;
+    if (!sync->is_enabled || !sync->is_started || sync->interval != RC_RELAY_PA_UNITS) return -EAGAIN;
     uint32_t volatile done = TICKER_STATUS_BUSY;
     uint32_t ret = r2_ticker_phase_step(
         TICKER_INSTANCE_ID_CTLR, TICKER_USER_ID_THREAD,

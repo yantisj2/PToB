@@ -175,8 +175,9 @@ class RetentionTests(unittest.TestCase):
         normal['artifact_class'] = 'PTOB_T096_RC7'
         groups = [storage.grouping(root, {**normal, **options})
                   for options in ({}, {'ble_channel_map': 'c00fc0ff1f'},
-                                  {'ble_tx_dbm': 0}, {'ble_tx_dbm': 4}, {'ble_tx_dbm': 8})]
-        self.assertEqual(len({str(group) for group in groups}), 5)
+                                  {'rc_diversity': True}, {'ble_tx_dbm': 0},
+                                  {'ble_tx_dbm': 4}, {'ble_tx_dbm': 8})]
+        self.assertEqual(len({str(group) for group in groups}), 6)
 
     def test_tx_boot_default_separates_configuration_without_ordinary_group_change(self):
         root = self.build()

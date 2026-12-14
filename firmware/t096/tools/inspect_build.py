@@ -883,6 +883,11 @@ def inspect(out,allow_development=False):
     if r.get('timing_checkpoint',False):
         require(timing_checkpoint is not None,'Timing checkpoint audit missing')
         private_sha=hashlib.sha256((private_sha+':timing-checkpoint:1').encode()).hexdigest()
+    diversity = r.get('rc_diversity', False)
+    require(('R2_RC_DIVERSITY=1' in commands) is diversity, 'RC relay cadence mismatch')
+    if diversity:
+        require(gm7 and r['profile'] == 'RC', 'RC relay cadence profile')
+        private_sha=hashlib.sha256((private_sha+':rc-diversity:1').encode()).hexdigest()
     overrides=set(re.findall(r'-DR2_BLE_CHANNEL_MAP=([^\s"]+)',commands))
     if 'ble_channel_map' in r:
         mask=channel_map(r['ble_channel_map'])

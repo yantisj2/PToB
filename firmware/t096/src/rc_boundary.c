@@ -184,6 +184,17 @@ bool rc5_rate_add(struct rc5_rate_fit *f,const struct rc5_reference *r){
  unsigned last=(f->head+15)%16;
  if(f->count && (r->rx<=f->rx[last] || r->parent_tx_ns<=f->ns[last]))return false;
  f->valid=false;
+#ifdef R2_RC_DIVERSITY
+ /* At 32 Hz, sixteen adjacent pairs span only 468.75 ms. Preserve the
+  * original fit horizon by replacing the middle of a dense triplet.
+  * Every new pair still goes through endpoint, duration and rate checks.
+  * Keep the latest capture for discipline and inherited age. */
+ if(f->count>=2 && f->ns[last]-f->ns[(last+15)%16]<UINT64_C(45000000) &&
+    r->parent_tx_ns-f->ns[(last+15)%16]<UINT64_C(100000000)){
+  f->head=last;
+  --f->count;
+ }
+#endif
  f->rx[f->head]=r->rx;
  f->ns[f->head]=r->parent_tx_ns;
  f->head=(f->head+1)%16;

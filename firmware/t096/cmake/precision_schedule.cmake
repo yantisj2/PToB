@@ -21,3 +21,7 @@ if(NOT r2_precision_matches EQUAL 2)
 endif()
 set_property(TARGET subsys__bluetooth__controller PROPERTY SOURCES "${r2_precision_sources}")
 target_include_directories(subsys__bluetooth__controller PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../include")
+
+if(R2_RC_DIVERSITY)
+ target_compile_definitions(subsys__bluetooth__controller PRIVATE R2_RC_DIVERSITY=1)
+endif()

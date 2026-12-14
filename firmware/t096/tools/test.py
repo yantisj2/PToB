@@ -15,6 +15,7 @@ with (nullcontext(str(args.out.resolve())) if args.out else tempfile.TemporaryDi
     out=Path(directory)
     compiler=os.environ.get('CC') or ('/opt/homebrew/opt/llvm/bin/clang' if Path('/opt/homebrew/opt/llvm/bin/clang').is_file() else shutil.which('clang'))
     subprocess.run([sys.executable,str(APP/'tests/test_ble_channels.py')],env={**os.environ,'CC':compiler},check=True,timeout=30)
+    subprocess.run([sys.executable,str(APP/'tools/rc_diversity_tests.py'),'--deps',str(args.deps),'--out',str(out/'rc-diversity')],env={**os.environ,'CC':compiler},check=True,timeout=60)
     subprocess.run([sys.executable,str(APP/'tools/servo_equivalence_tests.py'),'--out',str(out/'servo-equivalence')],env={**os.environ,'CC':compiler},check=True,timeout=60)
     subprocess.run([sys.executable,str(APP/'tools/cpu_idle_work_tests.py'),'--deps',str(args.deps),'--out',str(out/'cpu-idle-work')],env={**os.environ,'CC':compiler},check=True,timeout=60)
     subprocess.run([sys.executable,str(APP/'tools/ui_diag_work_tests.py'),'--out',str(out/'ui-diagnostic-work')],env={**os.environ,'CC':compiler},check=True,timeout=60)
