@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve the RC1 clock face through brief same-scope correction-age gaps.
+  The local oscillator advances the display for up to 250 ms while
+  corrected time, precision lock and relay permission remain withdrawn.
+
 - Apply a 300 ms accumulated correction age limit to W12 precision eligibility
   behind one authenticated RC7 relay. The last mapped original sets the age
   deadline. Functional FOLLOW retains its existing acquisition budget.
