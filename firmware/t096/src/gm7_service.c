@@ -1212,7 +1212,10 @@ static void survey_stop(void) {
 }
 
 static void survey_poll(uint64_t now) {
-  if (owner.serving || owner.reserved || takeover_preparing) {
+  if (owner.serving || owner.reserved || takeover_preparing ||
+      gm7_survey_local_scope(owner.scope.active, owner.scope.boot,
+                             owner.identity, owner.boot, owner.armed,
+                             owner.incumbent)) {
     if (routed || survey.token)
       survey_retire();
     return;

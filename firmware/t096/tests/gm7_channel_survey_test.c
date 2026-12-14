@@ -8,6 +8,12 @@ static void observe(struct gm7_survey *s, unsigned ch, unsigned n, unsigned bad)
       gm7_survey_observe(s, 7, 30000000 * half + j * 12800, ch, j < bad);
 }
 int main(void) {
+  assert(gm7_survey_local_scope(9, 21, 9, 21, false, false));
+  assert(!gm7_survey_local_scope(0, 0, 0, 0, false, false));
+  assert(!gm7_survey_local_scope(8, 21, 9, 21, false, false));
+  assert(!gm7_survey_local_scope(9, 20, 9, 21, false, false));
+  assert(!gm7_survey_local_scope(9, 21, 9, 21, true, false));
+  assert(!gm7_survey_local_scope(9, 21, 9, 21, false, true));
   /* nRF52840 RTC at 32768 Hz. 1400 us of HFXO startup precedes the
    * passive yield. Both immediate and deferred preparations are valid. */
   assert(gm7_survey_has_lead(54, 4, 54));

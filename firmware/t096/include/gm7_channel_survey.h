@@ -15,6 +15,16 @@ static inline bool gm7_survey_clearance(uint64_t now, uint64_t nominal) {
   return nominal > now && nominal - now > 10000;
 }
 
+/* A source withdrawal retains the last local scope until re-election.
+ * It is not a foreign incumbent. Preserve only the radio configuration,
+ * never a grant, a clock fit or permission to transmit. */
+static inline bool gm7_survey_local_scope(uint64_t active, uint64_t active_boot,
+                                          uint64_t self, uint64_t boot,
+                                          bool armed, bool incumbent) {
+  return self && boot && active == self && active_boot == boot &&
+         !armed && !incumbent;
+}
+
 /* Cold-start policy. Owned by a single worker, no controller calls.
  * A token identifies one uninterrupted cold dwell, never a mesh or a grant.
  * Call cancel on scope change, leader observation, standby or role exit.
