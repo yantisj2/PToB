@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #define NRFX_SUCCESS 0x0bad0000u
-static struct { uint32_t FREQUENCY; } fake_radio;
+static struct { uint32_t FREQUENCY, TXPOWER; } fake_radio;
 #define NRF_RADIO (&fake_radio)
 #if defined(R2_HT1) || defined(CONFIG_BOARD_T096_R2)
 #define NRF_RADIO_EVENT_RSSIEND 2
@@ -52,6 +52,11 @@ int main(void){
  /* nRF52840 can report an address before a truncated transmission. */
  end=false;r2_radio_capture_arm(&owner,pdu,1,0,1,true);
  r2_radio_capture_complete(&owner,true,true);assert(!route_on&&!r2_radio_capture_pop(&out));
+#ifdef R2_RX_OBSERVATIONS
+ uint8_t witness[64];
+ assert(!r2_radio_capture_channel_read(11,witness));
+ assert(witness[10]==64 && witness[13]==0x10);
+#endif
  end=true;
  for(unsigned i=0;i<17;i++){cc=i;r2_radio_capture_arm(&owner,pdu,i,0,1,true);r2_radio_capture_complete(&owner,true,true);}
  struct r2_radio_capture_stats s;r2_radio_capture_stats(&s);assert(s.overflow==1&&!s.armed);
@@ -137,6 +142,25 @@ int main(void){
  assert(out.pdu_length==pdu[1]);
 #endif
  assert(!r2_radio_capture_pop(&out));
+ relay_pdu[1]=191;
+ uint8_t *ad=relay_pdu+3;
+ fake_radio.TXPOWER=0xfc;
+ ad[4]='R';ad[5]='C';ad[6]=7;ad[7]=2;ad[122]=12;ad[149]=11;
+ r2_radio_capture_arm(&owner,relay_pdu,0x12ff,36,1,true);
+ r2_radio_capture_complete(&owner,true,true);
+ assert(!r2_radio_capture_channel_read(11,witness));
+ const uint8_t last[]={255,18,36|192,78,252,0x72,12,11};
+ assert(!memcmp(witness+56,last,8));
+ ad[4]='G';ad[5]='R';ad[6]=3;ad[140]=13;ad[159]=12;
+ r2_radio_capture_arm(&owner,relay_pdu,0x1307,36,1,true);
+ r2_radio_capture_complete(&owner,true,true);
+ assert(!r2_radio_capture_channel_read(11,witness));
+ assert(witness[56]==7 && witness[61]==0x72 && witness[62]==13 && witness[63]==12);
+ r2_radio_capture_arm(&owner,relay_pdu,0x130f,36,1,true);
+ r2_radio_capture_abort_site(&owner,R2_CAPTURE_ABORT_TX_CHAIN);
+ assert(!r2_radio_capture_channel_read(11,witness));
+ assert(witness[58]==36 && witness[61]==(0x80|R2_CAPTURE_ABORT_TX_CHAIN));
+ assert(!witness[62] && !witness[63]);
  assert(!r2_radio_capture_disable());
 #endif
  puts("PASS actual radio ISR capture: exact PDU/CC, CRC/address, bounded overflow, RX-vs-TX outcomes/causal abort sites/priority classification/saturation, failed-disable ownership");

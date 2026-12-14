@@ -591,7 +591,7 @@ armed, completed, no DONE and bad CRC. The final page covers channel 36 and
 three zero rows. Compare deltas within one stable parent and capture scope.
 Pages are read independently, so events can land between replies.
 
-On HT1, `diag 030a` shows the latest periodic RX completions in four
+On HT1 and T096, `diag 030a` shows the latest periodic RX completions in four
 4-byte slots indexed by the low two event bits. The remaining bytes are zero.
 Byte 0 is the low event byte. Byte 1 holds the channel in bits 0–5, DONE in
 bit 6 and CRC success in bit 7. Byte 2 is the low FREQUENCY register byte.
@@ -600,6 +600,18 @@ unavailable). This samples the existing radio measurement before status reset.
 The frequency register reports configuration, not measured carrier frequency.
 Ignore unchanged slots and discard the initial snapshot after a parent change.
 Events can wrap or be overwritten. Use the cumulative pages for totals.
+
+On HT1 and T096, `diag 030b` returns eight local periodic TX observations,
+indexed by event modulo eight. Each row starts with a little-endian 16-bit
+event number, followed by channel (bits 0–5), ADDRESS (bit 6) and confirmed
+END (bit 7) in byte 2. Bytes 3 and 4 are the low FREQUENCY and TXPOWER
+register bytes. Byte 5 is zero for an unused row. Bit 7 marks an abort with
+the site in the low seven bits. On other rows bit 4 marks completion handling,
+bit 5 marks admission to the local timing queue and bit 6 marks a recognized
+RC7 or GR3 layout. Only with bit 6 set, the low two bits give the correction
+count and bytes 6–7 give that many low event bytes. These observations do
+not attest on-air power, packet reception or time validity. Discard the
+initial snapshot and restart comparisons on any train or boot change.
 
 Before creating its local periodic advertising set, an RC relay can ask the
 controller to avoid groups of four adjacent data channels. A group needs at

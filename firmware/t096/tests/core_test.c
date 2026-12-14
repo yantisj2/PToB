@@ -50,7 +50,7 @@ static void parse_tests(void)
   r.boot=0;assert(!r2_bound(&r,silicon,source,123));
   snprintf(command,sizeof command,"r2 00000002 %s %s 000000000000007b yield 01",silicon,source);
   assert(r2_parse(command,&r));
-  for(unsigned chunk=0;chunk<=0x30b;chunk++){
+  for(unsigned chunk=0;chunk<=0x30c;chunk++){
    snprintf(command,sizeof command,"r2 00000002 %s %s 000000000000007b diag %04x",silicon,source,chunk);
    bool accepted=chunk<264;
 #ifdef R2_FAULT_DURABLE
@@ -59,7 +59,7 @@ static void parse_tests(void)
 #ifdef R2_NATIVE_BLE
    accepted=accepted||(chunk>=0x300&&chunk<=0x309);
 #if defined(R2_HT1) || defined(CONFIG_BOARD_T096_R2)
-   accepted=accepted||chunk==0x30a;
+   accepted=accepted||chunk==0x30a||chunk==0x30b;
 #endif
 #endif
    if(accepted)assert(!r2_parse(command,&r)&&r.op==R2_DIAG&&r.trace_page==chunk);

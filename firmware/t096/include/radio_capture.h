@@ -58,7 +58,8 @@ void r2_radio_capture_stats(struct r2_radio_capture_stats *out);
 #if defined(R2_HT1) || defined(CONFIG_BOARD_T096_R2)
 #define R2_RX_OBSERVATIONS 1
 /* Page 10 contains four recent RX observations indexed by event modulo 4. */
-#define R2_RADIO_RX_CHANNEL_PAGES 11u
+/* Page 11 is eight periodic TX witnesses, indexed by event modulo 8. */
+#define R2_RADIO_RX_CHANNEL_PAGES 12u
 #else
 #define R2_RADIO_RX_CHANNEL_PAGES 10u
 #endif
