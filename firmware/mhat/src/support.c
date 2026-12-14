@@ -3,6 +3,7 @@
  * no permission and never substitute for the owner's authenticated clock.
  */
 #include "ble_service.h"
+#include "ble_transport.h"
 #include "rc_dynamic_service.h"
 #include "rc_shadow.h"
 #include "health.h"
@@ -17,7 +18,10 @@ void r2_shadow_normal_withdraw(void){}
 void r2_shadow_serving(bool enabled){(void)enabled;}
 void r2_shadow_poll(void){}
 void r2_shadow_map(const struct rc5_clock *c,const struct rc5_state *s,uint64_t tick,uint64_t epoch){(void)c;(void)s;(void)tick;(void)epoch;}
+bool r2_shadow_enabled(void){return false;}
+void r2_shadow_normal_map(const struct rc_shadow_map *map){(void)map;}
 void r2_ble_timing_lamps(bool tx,bool correction,uint64_t now){(void)tx;(void)correction;(void)now;}
+void r2_ble_note_lamp(enum r2_ble_lamp kind,bool transmit,uint64_t now){(void)kind;(void)transmit;(void)now;}
 void r2_ble_lamps(uint8_t out[8],uint64_t now){(void)now;memset(out,0,8);}
 void r2_time_precision_snapshot(struct r2_pps_precision_view *out){memset(out,0,sizeof *out);}
 int r2_console_note(const char *bytes,size_t size,uint64_t expiry){(void)bytes;(void)size;(void)expiry;return -EAGAIN;}
