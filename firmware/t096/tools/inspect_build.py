@@ -77,7 +77,7 @@ def fault_only_retention(gm7,version,symbols):
                 usb_observation_is_reset_cause=False,
                 observation_runtime_flash_writer=False)
 
-def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False,ht1=False,minimap=False,proximity_bytes=0,saver_power=False):
+def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False,ht1=False,minimap=False,proximity_bytes=0,saver_power=False,zephyr45=False):
     """All new writable UI objects, independently of the old LoRa composite."""
     if not enabled:
         names={'ui_partial_state','ui_raster','ui_region_budget_mode','ui_rf_optional_cache','ui_shadow_observer','ui_query_scratch','ui_worker_phase','ui_critical_dirty','ui_read_owner','ui_control_revision','ui_policy_revision','ui_urgent_revision'}
@@ -123,6 +123,11 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
             elif unit=='ui_service.c' and name=='shadow_session' and compact_shadow:
                 require(allocation['bytes']==4272 and actual==dict(allocation,bytes=3616),
                         'Compact shadow session must save exactly656B')
+            elif unit=='ui_service.c' and name=='thread' and zephyr45:
+                # The new kernel's k_thread grows by 16 bytes for every owner.
+                # Keep the stack and all UI-specific allocation checks separate.
+                require(allocation['bytes']==160 and actual==dict(allocation,bytes=176),
+                        'Unexpected Zephyr 4.5 UI thread control block')
             elif unit=='ui_service.c' and name=='model' and compact_ui:
                 size=(752 if minimap else 728)+proximity_bytes
                 require(allocation['bytes']==752 and actual==dict(allocation,bytes=size),
@@ -390,7 +395,8 @@ def inspect(out,allow_development=False):
     compact_shadow=tuple(map(int,r['version'].split('.')))>=(0,15,366)
     ui_partial=ui_partial_accounting(out,ui_partial_enabled,ui_partial_objects,passive,compact_shadow,
                                      tuple(map(int,r['version'].split('.')))>=(0,15,370),ht1=ht1,minimap=bool(minimap),proximity_bytes=proximity_bytes,
-                                     saver_power='-DR2_TIMING_DIAGNOSTICS=1' in commands)
+                                     saver_power='-DR2_TIMING_DIAGNOSTICS=1' in commands,
+                                     zephyr45=tuple(map(int,r['version'].split('.')))>=(0,15,447))
     # TZ1 wire/cache allocation is208B versus the inspected .201 GM/RC image.
     # Source205 adds a bounded64B for leased TZ snapshots used by the UI.
     # Charge it to its own bounded feature allocation, not the RC8 allowance.
