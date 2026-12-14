@@ -281,7 +281,11 @@ static bool selected_same(const struct gm7_owner *o,
 static void select_peer(struct gm7_owner *o, const struct gm7_peer *p) {
   struct gm7_scope next =
       scope_of(&p->received.control, p->received.control.timing_epoch);
-  if (!gm7_scope_same(o->scope, next)) {
+  /* ROLE may have observed this exact descriptor before ANN arrived.
+   * The first selected ANN still starts a new control commitment. Never
+   * carry the previous term's WITHDRAW or fixed yield into that term. */
+  bool new_leader = !selected_same(o, &p->received.control);
+  if (new_leader || !gm7_scope_same(o->scope, next)) {
     /* Stop losing output and pending positive work BEFORE publishing follow. */
     o->serving = false;
     o->active_since = 0;
@@ -295,7 +299,7 @@ static void select_peer(struct gm7_owner *o, const struct gm7_peer *p) {
     count(&o->transitions);
     o->reason = GM7_R_MERGE;
   }
-  if (!selected_same(o, &p->received.control))
+  if (new_leader)
     o->selected_contact = 0;
   o->selected = p->received.control;
   /* Accepted control_until is the checked, unchanged receipt+max_age sum.

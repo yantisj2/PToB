@@ -181,7 +181,24 @@ static void terminal_dominance(void){
  for(unsigned term=1;term<=16;term++){
   uint64_t t=1000000+(uint64_t)term*500000;
   ann.body.control.term=term;ann.body.control.sequence=term*2;ann.body.control.sent_mono_us=t;
+  if(term>1){
+   /* ACTIVE ROLE can arrive before the first authenticated ANN after
+    * source recovery. It contains all the same descriptor generations. */
+   struct gm7_packet role=fixture("role-diagnostic");
+   struct gm7_role *r=&role.body.role;
+   const struct gm7_control *c=&ann.body.control;
+   r->sender=r->active=c->active;r->boot=r->active_boot=c->active_boot;
+   r->role=GM7_W_ACTIVE;r->sequence=term;r->sampled_mono_us=t-10;
+   r->birth_us=c->birth_us;r->founder=c->founder;r->term=term;
+   r->timing_epoch=c->timing_epoch;r->source_gen=c->source_gen;
+   r->capture_gen=c->capture_gen;r->train_gen=c->train_gen;
+   assert(!receive(&o,role,t-10));
+   assert(!o.selected.active&&!o.armed&&!o.serving);
+  }
   assert(!receive(&o,ann,t));gm7_owner_update(&o,&source,&prep,t+1);
+  assert(!o.withdrawn&&!o.takeover_due&&o.selected.term==term);
+  gm7_owner_contact(&o,o.scope.active,o.scope.boot,t+2,t+2);
+  assert(o.selected_contact==t+2);
   struct gm7_packet w=ann;w.kind=GM7_WITHDRAW;w.flags=0;w.body.control.sequence++;w.body.control.sent_mono_us++;
   w.body.control.max_age_us=1000000;w.body.control.source_valid_us=0;
   assert(!receive(&o,w,t+1000)&&o.withdrawn);

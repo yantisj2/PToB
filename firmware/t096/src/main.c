@@ -311,10 +311,6 @@ static void __attribute__((noinline)) shadow_reply(const struct r2_request *r,ui
 }
 #endif
 
-/* Keep the large USB command dispatcher within the existing app partition. */
-#if defined(R2_RC_PROFILE) && defined(__GNUC__) && !defined(__clang__)
-__attribute__((optimize("no-guess-branch-probability")))
-#endif
 #ifdef R2_NATIVE_BLE
 /* Page 9 snapshots the PT mailbox and formats the causal record. Keep
  * that call chain out of the general reply frame on the main stack. */
@@ -340,6 +336,10 @@ static void __attribute__((noinline)) gm_reply(const struct r2_request *r,uint64
 }
 #endif
 
+/* Keep the large USB command dispatcher within the existing app partition. */
+#if defined(R2_RC_PROFILE) && defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("no-guess-branch-probability")))
+#endif
 static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint64_t arrival,int result)
 {
   if(r->op==R2_MENU){
