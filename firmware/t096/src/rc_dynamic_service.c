@@ -816,19 +816,7 @@ static bool upstream_admitted(uint64_t tick) {
            (parent_known && rc5_gm_reacquire(&gm_context, &timing,
                routes.node[parent_index].id, tick)));
 }
-/* The JOIN time sample can expire during the first PA create. While
- * another ACL start is barred, retry RX for the same authenticated GM.
- * gm_packet still validates the first GR3 before binding. This predicate
- * grants no source permission and never moves a recovery deadline. */
-static bool cold_gm_listen(uint64_t tick) {
-  return parent_known && !parent_relay && !timing.bound &&
-         gm_context.authenticated && gm_context.rebind &&
-         gm_context.source.sender == routes.node[parent_index].id &&
-         gm_context.source.root == gm_context.source.sender &&
-         tick >= gm_context.at_tick &&
-         tick - gm_context.at_tick < RC5_CONTEXT_TICKS &&
-         !rc_admission_start_allowed(lt_start_history, tick);
-}
+static bool cold_gm_listen(uint64_t tick);
 static void parent_recovery_poll(uint64_t tick) {
 #ifdef R2_PC_PROFILE
   if(pc_ingress_live(parent_known,parent_synced,&timing,tick))return;
@@ -2620,6 +2608,19 @@ static void owner(void *a, void *b, void *c) {
   status.closed = closed;
   status.closed_at = closed ? mono_us() : 0;
   k_mutex_unlock(&state_lock);
+}
+/* The JOIN time sample can expire during the first PA create. While
+ * another ACL start is barred, retry RX for the same authenticated GM.
+ * gm_packet still validates the first GR3 before binding. This predicate
+ * grants no source permission and never moves a recovery deadline. */
+static bool cold_gm_listen(uint64_t tick) {
+  return parent_known && !parent_relay && !timing.bound &&
+         gm_context.authenticated && gm_context.rebind &&
+         gm_context.source.sender == routes.node[parent_index].id &&
+         gm_context.source.root == gm_context.source.sender &&
+         tick >= gm_context.at_tick &&
+         tick - gm_context.at_tick < RC5_CONTEXT_TICKS &&
+         !rc_admission_start_allowed(lt_start_history, tick);
 }
 static bool __attribute__((noinline)) parent_mobile_handoff(uint64_t now, bool searching) {
   /* One stale sample closes service immediately. Keep a recently working
