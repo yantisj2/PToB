@@ -183,7 +183,7 @@ with (nullcontext(str(args.out.resolve())) if args.out else tempfile.TemporaryDi
     subprocess.run([*flags,'-DR2_LORA=1',str(APP/'tests/ui_menu_test.c'),str(APP/'src/ui_render.c'),str(APP/'src/precision.c'),str(APP/'src/core.c'),'-o',str(out/'ui_menu')],check=True,timeout=30)
     subprocess.run([str(out/'ui_menu'),str(out)],check=True,timeout=30)
 
-    subprocess.run([*flags,'-I'+str(out),'-include',str(APP/'tests/zephyr_fake.h'),str(APP/'tests/time_service_test.c'),str(APP/'src/clock.c'),str(APP/'src/nmea.c'),str(APP/'src/precision.c'),'-o',str(out/'time_service')],check=True,timeout=30)
+    subprocess.run([*flags,'-I'+str(out),'-include',str(APP/'tests/zephyr_fake.h'),'-DR2_GM7_NATIVE=1',str(APP/'tests/time_service_test.c'),str(APP/'src/clock.c'),str(APP/'src/nmea.c'),str(APP/'src/precision.c'),'-o',str(out/'time_service')],check=True,timeout=30)
     subprocess.run([str(out/'time_service')],check=True,timeout=30)
     subprocess.run([*flags,'-DR2_TZ_AUTO=1','-DR2_TZ_WIRE=1','-I'+str(out),'-include',str(APP/'tests/zephyr_fake.h'),str(APP/'tests/auto_time_zone_owner_test.c'),*[str(APP/'src'/n)for n in ['clock.c','nmea.c','precision.c','time_zone_selector.c','time_zone_database.c']],'-o',str(out/'auto_time_zone_owner')],check=True,timeout=30)
     subprocess.run([str(out/'auto_time_zone_owner')],check=True,timeout=30)

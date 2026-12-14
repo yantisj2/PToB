@@ -97,7 +97,7 @@ void r2_time_service(void)
     if(fault){r2_clock_fault(&clock_state,fault,now);r2_pps_precision_init(&precision);r2_source_clock_invalidate(&source);last_capture=0;break;}
     if(!have)break;
     if(!event.size){
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
       if(clock_state.pps_established&&(!r2_pps_precision_contiguous(&precision,event.capture)||
          event.at<0||event.at>now||now-event.at>=R2_INPUT_MAX_AGE_US)){
         r2_clock_fault(&clock_state,R2_INPUT_JUMP,now);r2_pps_precision_init(&precision);
@@ -125,9 +125,14 @@ void r2_time_service(void)
     else {r2_gnss_observe(event.bytes,event.size,event.at);r2_clock_bytes(&clock_state,event.bytes,event.size,event.at,now);}
   }
   r2_clock_advance(&clock_state,r2_time_now_us());
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
   if(!clock_state.stopped&&!clock_state.fatal&&clock_state.view.fix_active&&clock_state.view.valid&&
-     clock_state.view.pps_present&&r2_gnss_positioned_pps()&&precision.error_count>=3&&
+     clock_state.view.pps_present&&source.utc_bound&&
+     source.utc_source_epoch==clock_state.view.source_epoch&&
+#ifdef R2_HT1
+     r2_gnss_positioned_pps()&&
+#endif
+     precision.error_count>=3&&
      precision.prediction_max_ns<=2000&&source.epoch==precision.epoch&&source.count)
     clock_state.pps_established=true;
 #endif
@@ -169,7 +174,7 @@ void r2_time_service(void)
           clock_state.translated_epoch=clock_state.view.source_epoch;
         }
       }
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
       else if(clock_state.view.state==R2_TIME_PPS_HOLD){
         int64_t utc;
         if(r2_source_utc_read(&source,at,clock_state.view.source_epoch,&utc)){

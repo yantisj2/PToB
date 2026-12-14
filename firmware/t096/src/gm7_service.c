@@ -114,6 +114,10 @@ static struct {
 } yield_request;
 _Static_assert(sizeof(yield_request)==32,"One bounded owner request");
 static struct r2_group_config group;
+/* Service worker owns writes. Publish a coherent USB snapshot under lock. */
+static struct status_trace {
+  uint32_t queued, completed, failed, sequence, flags, rejected;
+} status_tx;
 static struct {
   uint64_t birth, founder, term, active, active_boot, at;
   uint64_t preferred_hot,preferred_hot_boot,hot_confirmation_until;
@@ -130,8 +134,10 @@ static struct {
   uint32_t reservation_failures;
   uint32_t time_rejects;
   uint32_t missed_bounds; /* Latency observation, never precision qualification. */
+  struct status_trace status;
+  uint32_t nominee_sequence, nominee_flags, nominee_age_ms;
 } diagnostic;
-_Static_assert(sizeof(diagnostic) == 152, "Coherent observational nominee/counter snapshot");
+_Static_assert(sizeof(diagnostic) == 192, "Coherent observational nominee/counter snapshot");
 enum {
   RESERVE_ADMITTED = 1,
   RESERVE_CONTROL,
@@ -540,8 +546,10 @@ static void ordinary_controls(struct gm7_bridge b,uint64_t frame_start,
             scheduler.job[GM7_STANDBY].state==GM7_JOB_EMPTY) {
           struct gm7_packet p;
           if (!gm7_owner_control(&owner,&p,b.hf) && p.kind==GM7_STATUS &&
-              !queue(GM7_STANDBY,&p,window(tx,enclosure),0,b))
+              !queue(GM7_STANDBY,&p,window(tx,enclosure),0,b)) {
             status_cycle=cycle;
+            if (status_tx.queued < UINT32_MAX) ++status_tx.queued;
+          }
         }
       }
       unsigned slot=gm7_status_slot(identity,boot,cycle);
@@ -614,6 +622,11 @@ static bool results(struct gm7_bridge *current) {
     struct gm7_packet packet;
     bool decoded=!gm7_ad_decode(&packet, job->ad, job->length, &group);
     if (valid && decoded) {
+      if (result.slot == GM7_STANDBY && packet.kind == GM7_STATUS) {
+        if (status_tx.completed < UINT32_MAX) ++status_tx.completed;
+        status_tx.sequence = (uint32_t)packet.body.control.sequence;
+        status_tx.flags = packet.flags;
+      }
 
       if (owner.reserved && result.slot == GM7_PRIMARY &&
           job->sequence == owner.reserved_sequence) {
@@ -671,6 +684,9 @@ static bool results(struct gm7_bridge *current) {
         if (slot == GM7_PRIMARY)
           reservation_fail(j->window.nominal, j->sequence, RESERVE_EXPIRED,
                            -ETIME, true, b.hf);
+        if (slot == GM7_STANDBY && j->kind == GM7_STATUS &&
+            j->state != GM7_JOB_COMPLETE && status_tx.failed < UINT32_MAX)
+          ++status_tx.failed;
         if (event_evidence.sequence == j->sequence &&
             (j->kind == GM7_WITHDRAW || j->negative ||
              (owner.event.valid && (owner.event.packet.flags & GM7_YIELD)))) {
@@ -845,6 +861,10 @@ static __attribute__((noinline)) void receive(struct gm7_bridge b, uint64_t utc,
 #ifdef R2_LORA_PASSIVE_SLOW
     if(was_serving&&!owner.serving)r2_lora_gm_admission(false,0,false,0,0);
 #endif
+    if (received && was_serving && packet.kind == GM7_STATUS &&
+        packet.body.control.sender == owner.nominee && packet.body.control.boot == owner.nominee_boot &&
+        status_tx.rejected < UINT32_MAX)
+      ++status_tx.rejected;
     if (!received){
       management_count(&management_accepted);
       r2_ble_note_lamp(R2_LAMP_GM,false,b.kernel_hi);
@@ -958,10 +978,19 @@ static __attribute__((noinline)) void publish(struct gm7_bridge b) {
   diagnostic.preferred_hot=owner.serving?owner.nominee:0;
   diagnostic.preferred_hot_boot=owner.serving?owner.nominee_boot:0;
   diagnostic.hot_confirmation_until=0;
+  diagnostic.status = status_tx;
+  diagnostic.nominee_sequence = diagnostic.nominee_flags = 0;
+  diagnostic.nominee_age_ms = UINT32_MAX;
   if(gm7_owner_output(&owner,b.hf))for(unsigned i=0;i<GM7_PEERS;i++){
     const struct gm7_peer *p=&owner.peer[i];
-    if(p->identity==owner.nominee&&p->boot==owner.nominee_boot&&
-       (p->flags&(GM7_ELIGIBLE|GM7_SHADOW|GM7_HOT|GM7_CAPABLE))==
+    if (!p->used || p->identity != owner.nominee || p->boot != owner.nominee_boot ||
+        p->kind != GM7_STATUS) continue;
+    diagnostic.nominee_sequence = (uint32_t)p->received.control.sequence;
+    diagnostic.nominee_flags = p->flags;
+    if (p->received.control_until >= p->received.control.max_age_us)
+      diagnostic.nominee_age_ms = gm7_duration_ms(b.hf,
+          p->received.control_until - p->received.control.max_age_us);
+    if((p->flags&(GM7_ELIGIBLE|GM7_SHADOW|GM7_HOT|GM7_CAPABLE))==
          (GM7_ELIGIBLE|GM7_SHADOW|GM7_HOT|GM7_CAPABLE)&&
        p->received.control.hot==p->identity&&p->received.control.hot_boot==p->boot&&
        gm7_candidate_mesh_current(p,&owner.scope,b.hf)){
@@ -1985,10 +2014,8 @@ void r2_service_clock(const struct r2_clock *clock) {
   bool healthy = raw_live && !clock->stopped && !clock->fatal &&
                  (clock->view.source_available ||
                   (clock->view.valid && clock->view.fix_active && clock->view.pps_present)
-#ifdef R2_HT1
-                  || (clock->view.state==R2_TIME_PPS_HOLD&&raw.utc_bound&&
-                      raw.utc_source_epoch==clock->view.source_epoch)
-#endif
+                  || (clock->view.state == R2_TIME_PPS_HOLD && raw.utc_bound &&
+                      raw.utc_source_epoch == clock->view.source_epoch)
                  );
   if (promoted_valid) {
     /* Serialize main refresh and promotion. Only a NEW physical PPS may
@@ -2083,6 +2110,7 @@ static int start(uint64_t arrival, uint32_t seconds) {
   gm7_owner_clock(&owner, hf_read, NULL);
   gm7_owner_reservation_guard(&owner, reservation_fence, NULL);
   gm7_scheduler_init(&scheduler, b.hf);
+  status_tx = (struct status_trace){0};
   (void)k_mutex_lock(&lock,K_FOREVER);
   memset(&yield_request,0,sizeof yield_request);
   yield_request.published_generation=owner.event_generation;
@@ -2462,11 +2490,7 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->local_hot_standby = fresh && s->hot_ready;
   m->gm_source_fresh = m->scope_active && s->serving &&
                        s->local_source_epoch == m->clock.source_epoch &&
-                       (m->clock.fix_active
-#ifdef R2_HT1
-                        ||m->clock.state==R2_TIME_PPS_HOLD
-#endif
-                       ) && m->clock.pps_present;
+                       (m->clock.fix_active || m->clock.state == R2_TIME_PPS_HOLD) && m->clock.pps_present;
   /* A nonbootstrap authenticated GR3 origin comes from the root physical
    * PPS-derived source map. Captured
    * corrections plus the locked receiver map establish synchronization to
@@ -2723,7 +2747,8 @@ int r2_gm7_diagnostic_format(char *out, size_t capacity, unsigned page,
       "\"hot_confirmation_available\":%s,\"ordinary_hot_confirmed\":%s,"
       "\"hot_confirmation_until_us\":%llu,\"management_rx\":%u,"
       "\"management_mac_valid\":%u,\"management_"
-      "accepted\":%u,\"event_queued\":%u,\"event_completed\":%u,\"event_"
+      "accepted\":%u,\"status_tx\":[%u,%u,%u,%u,%u],\"nominee_rx\":[%u,%u,%u,%u],"
+      "\"event_queued\":%u,\"event_completed\":%u,\"event_"
       "failed\":%u,"
       "\"event_unsent\":%u,\"yield_request_pending\":%s,\"yield_request_result\":%d,"
       "\"pt_stopped\":%s,\"pt_managed\":%s,"
@@ -2770,6 +2795,11 @@ int r2_gm7_diagnostic_format(char *out, size_t capacity, unsigned page,
       runtime_gm ? (uint32_t)atomic_get(&management_rx) : 0,
       runtime_gm ? (uint32_t)atomic_get(&management_mac) : 0,
       runtime_gm ? (uint32_t)atomic_get(&management_accepted) : 0,
+      runtime_gm ? diagnostic.status.queued : 0, runtime_gm ? diagnostic.status.completed : 0,
+      runtime_gm ? diagnostic.status.failed : 0, runtime_gm ? diagnostic.status.sequence : 0,
+      runtime_gm ? diagnostic.status.flags : 0, runtime_gm ? diagnostic.nominee_sequence : 0,
+      runtime_gm ? diagnostic.nominee_flags : 0, runtime_gm ? diagnostic.nominee_age_ms : UINT32_MAX,
+      runtime_gm ? diagnostic.status.rejected : 0,
       runtime_gm ? diagnostic.event_queued : 0,
       runtime_gm ? diagnostic.event_completed : 0,
       runtime_gm ? diagnostic.event_failed : 0,

@@ -36,10 +36,7 @@ int SNAPSHOT_BODY(struct gm7_source *out, const struct r2_clock *c,
   bool gps = c->last_rmc >= 0 && sampled >= (uint64_t)c->last_rmc &&
              sampled - (uint64_t)c->last_rmc < R2_GPS_FRESH_US &&
              c->view.fix_active;
-  bool held = false;
-#ifdef R2_HT1
-  held = c->view.state == R2_TIME_PPS_HOLD;
-#endif
+  bool held = c->view.state == R2_TIME_PPS_HOLD;
   if ((gps || held) && s.pps_healthy && c->view.valid && !c->stopped && !c->fatal &&
       c->view.source_epoch && capture.epoch) {
     uint64_t pps_until = (uint64_t)c->last_pps + R2_PPS_FRESH_US;

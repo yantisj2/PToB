@@ -133,6 +133,20 @@ legacy GS/GD meanings remain supported. See the
 [Current passive LoRa diagnostics](lora-protocol.md#diagnostic-fields) have separate scope.
 Versioned records below retain historical meanings.
 
+On GM7, `clock.pps_hold` reports continuous fitted pulses carrying a previously
+bound UTC mapping through loss of the navigation fix. This cannot establish
+time at startup. The fix stays false until navigation requalifies. A missing
+pulse, capture discontinuity, contradictory UTC or invalid map blocks this
+path. HT1 also requires verified positioned PPS configuration. Pulse continuity
+does not independently establish satellite lock or UTC accuracy.
+
+In `gm 00`, `status_tx` lists queued STATUS jobs, validated completions,
+unsuccessful retirements, last completed sequence (low 32 bits) and flags.
+`nominee_rx` lists the selected standby's last accepted STATUS sequence (low
+32 bits), flags, age in ms (UINT32_MAX if unavailable) and cumulative rejected
+authenticated nominee STATUS messages since service start. Compare sequences
+within a boot. An expired observation confers no authority.
+
 ## On-demand display and shadow PPS diagnostics
 
 The `clock` reply includes `ui_critical` and `shadow_pps` in ordinary GM/RC

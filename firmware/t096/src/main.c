@@ -164,6 +164,9 @@ static void __attribute__((noinline)) clock_reply(const struct r2_request *r,uin
   if(receiver<0||(size_t)receiver>=sizeof json-(size_t)receiver_at)return;
   writer.used+=(size_t)receiver;
 #endif
+#if defined(R2_GM7_NATIVE) && !defined(R2_HT1)
+  r2_json_format(&writer,",\"pps_hold\":%s",r2_json_bool(t.state==R2_TIME_PPS_HOLD));
+#endif
   int source_at=r2_json_result(&writer);
   if(source_at<0||(size_t)source_at>=sizeof json||reply_sequence==UINT32_MAX)return;
   int source_size=r2_console_snprintf(json+source_at,sizeof json-(size_t)source_at,clock_source,

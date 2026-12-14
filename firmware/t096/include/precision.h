@@ -35,7 +35,7 @@ struct r2_pps_precision_view {
 };
 void r2_pps_precision_init(struct r2_pps_precision *s);
 bool r2_pps_precision_add(struct r2_pps_precision *s, struct r2_capture edge);
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
 bool r2_pps_precision_contiguous(const struct r2_pps_precision *,struct r2_capture);
 #endif
 /* Separate raw oscillator drift from the applied inverse mapping correction. */

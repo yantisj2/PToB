@@ -53,6 +53,57 @@ static void mixed_inputs(void)
  struct r2_source_pps_view p;r2_time_source_pps_snapshot(&p);
  assert(p.tick==UINT64_C(0x123456789)&&p.epoch==7&&p.observations==1);
 }
+static void pulse(unsigned sec,int step)
+{
+ ticks=sec*INT64_C(1000000);
+ current_capture=ticks*16+step;
+ r2_time_input_precise_pps((struct r2_capture){current_capture,1,R2_CAPTURE_PPS},ticks);
+ r2_time_service();
+}
+static void navigation(unsigned sec,char status)
+{
+ char line[64];
+ int n=snprintf(line,sizeof line,"$GNRMC,00%02u%02u.00,%c,,,,,,,010126,,,A",sec/60,sec%60,status);
+ unsigned sum=0;
+ for(int i=1;i<n;i++)sum^=(unsigned char)line[i];
+ n+=snprintf(line+n,sizeof line-n,"*%02X\n",sum);
+ ticks+=50000;current_capture+=800000;
+ r2_time_input_bytes((uint8_t *)line,n,ticks);
+ r2_time_service();
+}
+static void qualified_hold(void)
+{
+ for(unsigned fault=0;fault<4;fault++){
+   rc_selected=false;ticks=0;current_capture=0;r2_time_init();r2_time_start();
+   pulse(1,0);navigation(1,'V');
+   assert(clock_state.view.state!=R2_TIME_PPS_HOLD);
+   for(unsigned i=2;i<=12;i++){pulse(i,0);navigation(i,'A');}
+   uint32_t epoch=clock_state.view.source_epoch;
+   assert(source.utc_bound&&clock_state.translated_epoch==epoch);
+   pulse(13,0);
+   for(unsigned i=14;i<=16;i++){pulse(i,0);navigation(i,'A');}
+   assert(clock_state.view.source_epoch==epoch&&clock_state.view.fix_active);
+   for(unsigned i=17;i<=80;i++){
+     pulse(i,0);
+     if(fault!=3)navigation(i,'V');
+     if(i>=20||fault!=3){
+       assert(clock_state.view.state==R2_TIME_PPS_HOLD&&!clock_state.view.fix_active);
+       assert(clock_state.view.source_epoch==epoch&&clock_state.translated_epoch==epoch);
+       int64_t utc;
+       assert(r2_time_source_utc_now(epoch,&utc)&&utc==INT64_C(1767225600000000)+ticks);
+     }
+   }
+   if(fault==0||fault==3){
+     for(unsigned i=81;i<=83;i++){pulse(i,0);navigation(i,'A');}
+     assert(clock_state.view.fix_active&&clock_state.view.source_epoch==epoch);
+     continue;
+   }
+   if(fault==1){pulse(81,0);navigation(82,'A');}
+   else pulse(81,33);
+   assert(clock_state.view.source_epoch!=epoch&&clock_state.view.state!=R2_TIME_PPS_HOLD);
+ }
+ puts("PASS T096 bound UTC through void and silent navigation, recovery, UTC conflict and phase step");
+}
 int main(void){
  mixed_inputs();
  r2_time_init();r2_time_start();inject=true;r2_time_service();
@@ -79,6 +130,7 @@ int main(void){
  rc_selected=true;r2_time_service();assert(witness_drains==1);
  ble_requested=false;r2_time_service();assert(witness_drains==2);
  witness_enabled=false;r2_time_service();assert(witness_drains==2);
+ qualified_hold();
  puts("time owner IRQ-after-poll accepted; genuinely stale edge still refused");
  return 0;
 }
