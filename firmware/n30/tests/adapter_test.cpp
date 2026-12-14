@@ -46,6 +46,7 @@ int main(){
  s.g1_clock_model.rate=50001;m=n30::model(s,d,1000001);assert(!m.precision.relative_known);
  // An old UI lock from the same admitted RC1 path drops at its correction
  // deadline. Authenticated functional UTC and the parent survive to service expiry.
+ s.g1_retained_estimate=false;
  for(auto at:{1099999u,1100000u,1100001u}){
   m=n30::model(s,d,at);
   assert(m.state==n30::State::Follow&&m.source==n30::Source::Rc1&&m.until_us==1150000);
