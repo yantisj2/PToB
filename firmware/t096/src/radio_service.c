@@ -89,14 +89,15 @@ static atomic_t error;
  * Publication is compared only inside the same source/train/capture scope. */
 static struct {
  uint64_t root,boot,tick,counter_epoch;
-#ifdef R2_GM7_SURVEY
-  uint8_t chm[5];
-#endif
  uint32_t source,train,capture,publication;
 #ifdef R2_BLE_CAUSAL_EVENTS
  uint64_t created_ns,expires_ns;int64_t utc_offset_ns;
 #endif
 } gm7_direct;
+#ifdef R2_GM7_SURVEY
+/* Protected by pt_lock, valid only for the nonzero authenticated header. */
+static uint8_t direct_channels[5];
+#endif
 /* CONTROL changes retire in-flight PT authority, including stop/resume ABA.
  * Saturation fails closed until the existing drained owner reset. */
 static uint32_t gm7_control_revision,gm7_precision_revision;
@@ -163,7 +164,7 @@ K_MUTEX_DEFINE(pt_lock);
 bool r2_radio_service_leader_map(uint64_t root,uint64_t boot,uint32_t train,uint8_t map[5]) {
  if (k_mutex_lock(&pt_lock,K_NO_WAIT)) return false;
  bool same=root && gm7_direct.root==root && gm7_direct.boot==boot && gm7_direct.train==train;
- if (same) memcpy(map,gm7_direct.chm,5);
+ if (same) memcpy(map,direct_channels,5);
  (void)k_mutex_unlock(&pt_lock);
  return same;
 }
@@ -961,7 +962,7 @@ static void precision_step(uint64_t now){
             pt_input.grant.root_identity==scope.root_identity&&pt_input.grant.boot==p.boot){
           gm7_direct.root=scope.root_identity;gm7_direct.boot=p.boot;
 #ifdef R2_GM7_SURVEY
-          memcpy(gm7_direct.chm,record.chm,5);
+          memcpy(direct_channels,record.chm,5);
 #endif
           gm7_direct.tick=physical.tick;gm7_direct.counter_epoch=physical.epoch;
           gm7_direct.source=p.source_epoch;gm7_direct.train=p.train;

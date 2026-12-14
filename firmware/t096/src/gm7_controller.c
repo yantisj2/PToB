@@ -285,16 +285,20 @@ static void ticker_start_complete(uint32_t status, void *param) {
 static struct gm7_native_job energy;
 static void *passive_primary;
 static uint8_t energy_rx[16] __aligned(4);
-static uint32_t energy_ppi, energy_value;
+static uint32_t energy_ppi, energy_value, cancelling;
 static uint64_t energy_expiry;
 
 void r2_gm7_primary_owner(void *lll) {
   passive_primary = lll;
 }
 
+static bool energy_cancelled(void) {
+  return __atomic_load_n(&cancelling, __ATOMIC_ACQUIRE) || energy.aborted;
+}
+
 static void energy_finish(void *param) {
   nrf_ppi_channel_disable(NRF_PPI, energy_ppi);
-  if (!energy.aborted && radio_rssi_is_ready())
+  if (!energy_cancelled() && radio_rssi_is_ready())
     energy_value = radio_rssi_get();
   radio_rssi_status_reset();
   lll_isr_status_reset();
@@ -318,7 +322,7 @@ static int energy_radio(struct lll_prepare_param *p) {
   uint32_t epoch;
   uint64_t now = hf_now(&epoch);
   if (now >= energy_expiry || epoch != energy.result.epoch ||
-      !r2_gm7_controller_scan37() || energy.aborted) {
+      !r2_gm7_controller_scan37() || energy_cancelled()) {
     energy_abort(NULL, p->param);
     return 0;
   }
@@ -345,7 +349,7 @@ static int energy_radio(struct lll_prepare_param *p) {
 
 static void energy_prepare(void *param) {
   bool other;
-  if (!r2_gm7_controller_scan37() || energy.aborted || r2_gm7_capture_busy() ||
+  if (!r2_gm7_controller_scan37() || energy_cancelled() || r2_gm7_capture_busy() ||
       (!lll_is_done(passive_primary, &other) && (!passive_primary || other)) ||
       ull_prepare_dequeue_get()) {
     __atomic_store_n(&energy.ready, 1, __ATOMIC_RELEASE);
@@ -360,7 +364,7 @@ static void energy_prepare(void *param) {
 
 static void energy_ticker(uint32_t ticks, uint32_t drift, uint32_t remainder,
                           uint16_t lazy, uint8_t force, void *param) {
-  if (lazy || energy.aborted) {
+  if (lazy || energy_cancelled()) {
     __atomic_store_n(&energy.ready, 1, __ATOMIC_RELEASE);
     return;
   }
@@ -387,7 +391,8 @@ bool r2_gm7_energy_request(unsigned channel, unsigned ppi) {
   energy.channel = channel;
   energy_ppi = ppi;
   energy_value = 0;
-  __atomic_store_n(&energy.aborted, false, __ATOMIC_RELEASE);
+  energy.aborted = false;
+  __atomic_store_n(&cancelling, false, __ATOMIC_RELEASE);
   energy.ready = 0;
   r2_gm7_thread_lock();
   uint64_t now = hf_now(&energy.result.epoch);
@@ -415,10 +420,10 @@ int r2_gm7_energy_collect(bool cancel) {
   if (!energy.owned)
     return 0;
   if (cancel)
-    __atomic_store_n(&energy.aborted, true, __ATOMIC_RELEASE);
+    __atomic_store_n(&cancelling, true, __ATOMIC_RELEASE);
   if (!__atomic_load_n(&energy.ready, __ATOMIC_ACQUIRE) || ull_ref_get(&energy.ull))
     return -EAGAIN;
-  int result = energy.aborted ? 0 : (int)energy_value;
+  int result = energy_cancelled() ? 0 : (int)energy_value;
   __atomic_store_n(&energy.owned, 0, __ATOMIC_RELEASE);
   return result;
 }
