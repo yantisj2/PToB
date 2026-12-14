@@ -33,6 +33,12 @@ src=r'''
 #include <stdint.h>
 #include <stdio.h>
 #define K_FOREVER -1
+#define IS_ENABLED(x) 0
+#define CONFIG_BT_CTLR_LLL_PRIO 0
+#define CONFIG_BT_CTLR_ULL_LOW_PRIO 1
+#define TICKER_USER_ID_THREAD 3
+#define TICKER_USER_ID_ULL_LOW 2
+#define mayfly_enable(a,b,c) assert(!"LOW_LAT must be disabled in this fixture")
 #define TICKER_STATUS_BUSY 2
 #define K_MUTEX_DEFINE(n) static pthread_mutex_t n = PTHREAD_MUTEX_INITIALIZER
 static pthread_mutex_t state = PTHREAD_MUTEX_INITIALIZER;

@@ -14,6 +14,8 @@
 #define Z_ENABLED_CONFIG_BT_TICKER_UPDATE 1
 #define BIT(n) (1UL<<(n))
 #define ARG_UNUSED(x) (void)(x)
+#define LL_ASSERT_ERR assert
+#define LL_ASSERT_DBG assert
 #define LL_ASSERT assert
 #define DEBUG_TICKER_TASK(x) ((void)0)
 #define DOUBLE_BUFFER_SIZE 2
