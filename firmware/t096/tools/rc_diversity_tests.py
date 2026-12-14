@@ -19,7 +19,7 @@ for enabled in (False, True):
                     '-fno-sanitize-recover=all', '-I', app/'include', '-I', app/'protocol',
                     '-I', tiny/'include', *(['-DR2_RC_DIVERSITY=1'] if enabled else []),
                     app/'tests/rc_diversity_test.c', app/'src/rc_boundary.c',
-                    app/'protocol/group_auth.c',
+                    app/'protocol/group_auth.c', app/'protocol/rc_dynamic.c',
                     *(tiny/'source'/n for n in ('hmac.c', 'sha256.c', 'utils.c')),
                     '-o', target], check=True, timeout=30)
     subprocess.run([target], check=True, timeout=10)

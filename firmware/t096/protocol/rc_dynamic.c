@@ -288,7 +288,7 @@ int rc7_capability_decode(struct rc7_control *c, const uint8_t *wire, size_t n,
 static bool packet_valid(const struct rc7_packet *p,
                          const struct rc7_path *path) {
   if (!p || !rc7_path_valid(path) || !origin_valid(&p->origin) ||
-      p->count > 2 || !p->publication)
+      p->count > RC7_REFERENCES || !p->publication)
     return false;
   const struct rc7_node *n = &path->node[path->depth], *root = &path->node[0];
   if (p->origin.root != root->id || p->origin.boot != root->boot ||
@@ -301,13 +301,99 @@ static bool packet_valid(const struct rc7_packet *p,
     if (!c->publication || c->publication >= p->publication ||
         c->channel > 36 || !c->generation)
       return false;
-    if (i && c->publication == p->correction[0].publication &&
-        c->event == p->correction[0].event &&
-        c->channel == p->correction[0].channel)
-      return false;
+    for (unsigned j = 0; j < i; ++j)
+      if (c->publication == p->correction[j].publication &&
+          c->event == p->correction[j].event &&
+          c->channel == p->correction[j].channel)
+        return false;
   }
   return true;
 }
+#ifdef R2_RC_DIVERSITY
+/* SID 14. The authenticated path already binds both endpoint identities,
+ * boots, epochs, sender slot and train. Carry only the variable origin tail.
+ * Never cache a proof across packets or renew the age of an older reference. */
+enum { OriginTail = 12, Proof = 52, Publication = 68, References = 72,
+       ReferenceBytes = 25, Profile = 172, Tag = 174 };
+_Static_assert(References + RC7_REFERENCES * ReferenceBytes == Profile,
+               "fixed diversity packet");
+_Static_assert(RC5_LOCK_US <= (1u << 18), "age must fit beside channel");
+
+static void encode_reference(uint8_t *w, const struct rc5_correction *c) {
+  PUT(w, c->publication, 4);
+  PUT(w + 4, c->event, 2);
+  PUT(w + 6, (c->age_us << 6) | c->channel, 3);
+  PUT(w + 9, c->generation, 4);
+  PUT(w + 13, c->tx_ns, 8);
+  PUT(w + 21, c->bound, 4);
+}
+
+int rc7_encode(uint8_t ad[190], const struct rc7_packet *p,
+               const struct rc7_path *path, const struct r2_group_config *g) {
+  uint8_t proof[16], body[190], origin[60];
+  if (!ad || !packet_valid(p, path) || rc7_origin_sign(proof, &p->origin, g) ||
+      memcmp(proof, p->proof, 16) || rc7_path_mac(body, path, g))
+    return -EINVAL;
+  memset(ad, 0, 190);
+  ad[0] = 189;
+  ad[1] = ad[2] = ad[3] = 255;
+  ad[4] = 'R';
+  ad[5] = 'D';
+  ad[6] = 1;
+  ad[7] = p->count;
+  PUT(ad + 8, g->epoch, 4);
+  origin_write(origin, &p->origin);
+  memcpy(ad + OriginTail, origin + 20, 40);
+  memcpy(ad + Proof, proof, 16);
+  PUT(ad + Publication, p->publication, 4);
+  for (unsigned i = 0; i < p->count; ++i) {
+    if (p->correction[i].age_us >= RC5_LOCK_US)
+      return -EINVAL;
+    encode_reference(ad + References + ReferenceBytes * i, &p->correction[i]);
+  }
+  ad[Profile] = RC_DYNAMIC_PROFILE;
+  memcpy(body + 16, ad, Tag);
+  return r2_group_mac(ad + Tag, g, "RC7DIV01", body, sizeof body);
+}
+
+int rc7_decode(struct rc7_packet *p, const uint8_t *ad, size_t n,
+               const struct rc7_path *path, const struct r2_group_config *g) {
+  uint8_t body[190], proof[16], origin[60];
+  if (!p || !ad || !r2_group_valid(g) || n != 190 || ad[0] != 189 ||
+      ad[1] != 255 || ad[2] != 255 || ad[3] != 255 || ad[4] != 'R' ||
+      ad[5] != 'D' || ad[6] != 1 || ad[7] > RC7_REFERENCES ||
+      GET(ad + 8, 4) != g->epoch || ad[Profile] != RC_DYNAMIC_PROFILE ||
+      ad[Profile + 1] || rc7_path_mac(body, path, g))
+    return -EINVAL;
+  memcpy(body + 16, ad, Tag);
+  if (!r2_group_verify(ad + Tag, g, "RC7DIV01", body, sizeof body))
+    return -EACCES;
+  const struct rc7_node *sender = &path->node[path->depth];
+  PUT(origin, path->node[0].id, 8);
+  PUT(origin + 8, path->node[0].boot, 8);
+  PUT(origin + 16, path->source_epoch, 4);
+  memcpy(origin + 20, ad + OriginTail, 40);
+  *p = (struct rc7_packet){.sender = sender->id, .boot = sender->boot,
+      .train = sender->train, .epoch = sender->epoch, .slot = sender->slot,
+      .depth = path->depth, .publication = GET(ad + Publication, 4), .count = ad[7]};
+  origin_read(&p->origin, origin);
+  memcpy(p->proof, ad + Proof, 16);
+  if (rc7_origin_sign(proof, &p->origin, g) || memcmp(proof, p->proof, 16))
+    return -EACCES;
+  for (unsigned i = 0; i < p->count; ++i) {
+    const uint8_t *w = ad + References + ReferenceBytes * i;
+    uint32_t packed = GET(w + 6, 3);
+    if ((packed >> 6) >= RC5_LOCK_US)
+      return -EINVAL;
+    p->correction[i] = (struct rc5_correction){
+        .publication = GET(w, 4), .event = GET(w + 4, 2), .channel = packed & 63,
+        .age_us = packed >> 6, .generation = GET(w + 9, 4),
+        .tx_ns = GET(w + 13, 8), .bound = GET(w + 21, 4)};
+  }
+  unsigned used = References + ReferenceBytes * p->count;
+  return zero(ad + used, Profile - used) && packet_valid(p, path) ? 0 : -EINVAL;
+}
+#else
 int rc7_encode(uint8_t ad[190], const struct rc7_packet *p,
                const struct rc7_path *path, const struct r2_group_config *g) {
   uint8_t proof[16], body[190];
@@ -387,6 +473,7 @@ int rc7_decode(struct rc7_packet *p, const uint8_t *ad, size_t n,
   }
   return packet_valid(p, path) ? 0 : -EINVAL;
 }
+#endif
 bool rc7_bind(struct rc7_receiver *s, const struct rc7_path *path,
               uint64_t self, bool tx, uint8_t slot,
               const struct rc5_admission *a) {

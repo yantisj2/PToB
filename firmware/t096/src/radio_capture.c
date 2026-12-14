@@ -52,6 +52,15 @@ static void observe_tx(bool address, bool done, uint8_t status)
 static void observe_followups(const uint8_t *ad, unsigned length)
 {
   uint8_t *row = tx_observations[active.event & 7];
+#ifdef R2_RC_DIVERSITY
+  /* Diagnostic 030b has room for only the two newest references. */
+  if (length == 190 && ad[4] == 'R' && ad[5] == 'D' && ad[6] == 1 && ad[7] <= 4) {
+    row[6] = ad[76];
+    row[7] = ad[101];
+    row[5] |= 0x40 | (ad[7] > 2 ? 2 : ad[7]);
+    return;
+  }
+#endif
   if (length != 190 || ad[7] > 2)
     return;
   /* Low event bytes from the RC7 or G1 relay v3 correction fields. */

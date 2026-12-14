@@ -48,12 +48,17 @@ struct rc7_control {
   uint32_t sequence, lease_us, publication_floor;
   uint64_t root_lo_ns, root_hi_ns, source_expires_ns;
 };
+#ifdef R2_RC_DIVERSITY
+#define RC7_REFERENCES 4
+#else
+#define RC7_REFERENCES 2
+#endif
 struct rc7_packet {
   struct rc5_origin origin;
   uint8_t proof[16], depth, slot, count;
   uint64_t sender, boot;
   uint32_t train, publication, epoch;
-  struct rc5_correction correction[2];
+  struct rc5_correction correction[RC7_REFERENCES];
 };
 static inline bool rc7_can_extend(const struct rc7_path *p){
   return p->depth < RC_DYNAMIC_MAX_DEPTH &&
