@@ -123,7 +123,7 @@ Clock direct_clock_seed(){Clock clock;const auto& f=Samples[0];r2_relay_packet p
  assert(clock.finalize(f.available20)&&Rc7PermissionInspect::issued_age(clock)==3);
  return clock;
 }
-#ifdef PTOB_W12_RC1_CORRECTION_AGE
+#if defined(PTOB_W12_RC1_CORRECTION_AGE) || (defined(PTOB_N30) && !defined(PTOB_TWATCH))
 Sample rc1_sample(unsigned index){
  auto sample=Samples[index];
  sample.issued=7900000000;sample.expires=sample.issued+1500000000;sample.age_us=85000;
@@ -258,7 +258,7 @@ int run_model(){
  assert(duplicate.receive_admitted_rc7(base.c,Samples[1].available20,Samples[1].now_us,base.a,base.g).kind==Clock::Rc7Kind::Refused);
  assert(duplicate.until()==good_clock.until());
  std::vector<std::string> cases={"mapped","permission-only-exact-model-unchanged","duplicate-reference","nonzero-map-generation-independent-of-train","unstamped-carrier-only-completes-live-saved-original"};
-#ifdef PTOB_W12_RC1_CORRECTION_AGE
+#if defined(PTOB_W12_RC1_CORRECTION_AGE) || (defined(PTOB_N30) && !defined(PTOB_TWATCH))
  rc1_qualification_deadlines();
  cases.emplace_back("rc1-300ms-inherited-age-source-admission-and-mapped-original");
 #endif

@@ -415,7 +415,7 @@ bool client_window_active(uint64_t now,uint32_t phase){return full_listening()||
 bool anchor_valid(uint64_t now){return anchor.valid(now);}
 bool following(uint64_t now){return usable_utc()&&anchor.live(now);}
 uint64_t corrected_publication_until(){
-#ifdef PTOB_W12_RC1_CORRECTION_AGE
+#if defined(PTOB_W12_RC1_CORRECTION_AGE) || (defined(PTOB_N30) && !defined(PTOB_TWATCH))
   return corrected_clock.qualified_until(rc_client);
 #else
   return corrected_clock.until();

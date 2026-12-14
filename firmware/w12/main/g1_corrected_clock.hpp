@@ -324,7 +324,7 @@ class G1CorrectedClock {
   uint32_t accepted()const{return accepted_;}uint32_t refused()const{return refused_;}
   uint64_t until()const{return until_;}
   uint64_t mapped_hold_until()const{return mapped_hold_until_us_;}
-#ifdef PTOB_W12_RC1_CORRECTION_AGE
+#if defined(PTOB_W12_RC1_CORRECTION_AGE) || (defined(PTOB_N30) && !defined(PTOB_TWATCH))
   uint64_t qualified_until(const Rc7Client& client)const{
     if(!client.receiver.clock.bound||client.receiver.path.depth!=1)return until_;
     // The map deadline already includes the original's inherited age and
