@@ -80,5 +80,17 @@ int main(int argc,char **argv){
  assert(!r2_ui_analog(&m,5000)&&!strcmp(r2_ui_servo_state(&m,5000),"ACQUIRING"));
  assert(!m.precision.authorized&&!m.precision.map_valid);
  assert(!r2_ui_analog(&m,5500));m.profile_switching=true;assert(!r2_ui_analog(&m,5000));
+ m=good(6000);
+ m.ble_deep_scope=m.ble_depth_estimate=true;
+ m.precision.authorized=m.precision.locked=false;
+ m.ble_valid_until_us=6030000;
+ assert(r2_ui_display_time(&m,6029,&utc,&coarse)&&coarse);
+ assert(utc==1792340000029000LL);
+ assert(!r2_ui_analog(&m,6029)&&!r2_ui_face_locked(&m,6029)&&!r2_ui_saver_allowed(&m,6029));
+ assert(!strcmp(r2_ui_servo_state(&m,6029),"RC ESTIMATE"));
+ assert(!r2_ui_display_time(&m,6030,&utc,&coarse));
+ c=(struct r2_ui_sync_display){.utc_us=utc,.at_ms=6000,.loss_ms=6001};
+ assert(!r2_ui_sync_display_time(&c,&m,6030,&utc));
+ puts("PASS deep estimated UTC expires at the owner deadline with no analog, lock or sync grace");
  puts("PASS historical RC display500ms anti-flicker preserved;120s BLE cache cannot grant analog after native loss");
 }

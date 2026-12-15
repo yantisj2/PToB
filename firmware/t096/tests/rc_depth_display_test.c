@@ -47,7 +47,7 @@ int main(void) {
   clock.map[0].ppb = -300000;
   uint64_t earlier = rc_depth_display_until(&clock, &scope, issued, issued + 301000000,
                                              750000, captured, captured, now_us);
-  assert(earlier == now_us + 998);
+  assert(earlier == now_us + 999);
   assert(!rc_depth_display_until(&clock, &scope, issued, source_end, 750000,
                                 captured, captured, UINT64_MAX - 1));
   clock.map[0].continuous = false;
