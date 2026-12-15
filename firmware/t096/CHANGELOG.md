@@ -1,6 +1,17 @@
-# T096 changelog
+# T096 and HT1 changelog
 
-## Unreleased
+## 0.15.469 — GM recovery and relay admission
+
+- Survey radio energy during cold acquisition. Skip survey work during HOT
+  takeover. Require 60 healthy seconds for initial GM admission and 15 for
+  same-owner requalification after physical admission.
+- Let a due RC7 rejoin run between attempts to synchronize a stalled periodic
+  train. Keep the first synchronization attempt for a newly admitted train.
+- Allow up to 300 ms accumulated correction age on HT1 through one admitted
+  relay. The limit is exclusive. T096 retains its 250 ms precision ceiling.
+  Label deeper local clock estimates separately from precision output.
+- Keep the T096 moving clock visible indefinitely while timing is usable.
+  HT1 retains display sleep and its external PPS indicator.
 
 - Give cold relay connections four seconds to connect and warm relay renewal
   up to twelve seconds on both T096 and HT1. The prior lease caps renewal,
@@ -24,6 +35,14 @@
   discovery and authenticated admission. Keep display estimates separate.
 - Share mobile parent selection, timing history and power-saving controls
   across T096 and HT1. Include HT1 battery and hardware PPS indications.
+
+### Offline checks on 2026-12-15
+
+The [host checks](../../docs/t096/build.md) exercised GM7 startup, source
+time, failover, RC selection, delivery, publication, renewal and admission.
+HT1 also passed its build-input checks and board-specific relay admission,
+renewal and connection cleanup fixtures. These checks do not measure
+radio availability or physical failover time.
 
 ## 0.15.426 — BLE proximity and receiver controls
 

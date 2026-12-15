@@ -6,7 +6,8 @@ The 160 × 80 landscape display puts the time, source, and reception at a glance
 [Group setup](../../docs/GETTING_STARTED.md) ·
 [Build HT1](../../docs/ht1/build.md) ·
 [Controls and screens](../../docs/ht1/operation.md#controls-and-screens) ·
-[Troubleshoot timing](../../docs/t096/diagnostics.md#events-and-interpretation)
+[Troubleshoot timing](../../docs/t096/diagnostics.md#events-and-interpretation) ·
+[Shared firmware changelog](../t096/CHANGELOG.md)
 
 ![Time Card in Grandmaster mode with a digital clock, analog dial, and PPS lamp](../../docs/ht1/images/grandmaster.png)
 
@@ -22,6 +23,14 @@ The 160 × 80 landscape display puts the time, source, and reception at a glance
 | --- | --- |
 | **GM · Grandmaster** | Serves BLE time from qualified GNSS PPS. [GM7 roles and operation](../../docs/t096/gm-operations.md) |
 | **RC · Relay clock** | Follows and can relay authenticated BLE time, with USB export and passive LoRa display fallback. [RC parent selection](../../docs/ht1/operation.md#mobile-rc-selection) · [USB timing contract](../../clients/macos/usb/README.md) · [LoRa timing](../../docs/t096/lora-protocol.md) |
+
+### GM startup and recovery
+
+HT1 surveys BLE channel energy during cold acquisition. Initial qualification
+takes 60 continuous healthy seconds. After physical admission the same GM
+can requalify in 15 healthy seconds if its timing context is intact. A ready
+HOT standby skips the survey on takeover. See [GM operation](../../docs/t096/gm-operations.md)
+for the separate election and source checks.
 
 ### When RC can serve time
 

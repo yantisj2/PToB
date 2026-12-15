@@ -688,15 +688,16 @@ owner tests cover transient raw lock after failure and relay admission.
 The real SX1262-owner/RC8/HMAC test continues through authenticated LoRa pair
 acquisition, CRC loss, total RF loss and reacquisition using synthetic peripherals.
 
-A synthetic hopping-channel test with±5ppm initial frequency and±100ppb/s rate
-change previously never locked during120s. The corrected N30 reaches the
-unchanged relative lock gate at18s and stays locked for all1280 observations
-after40s; observed causal maxima are below350ns in those two scenarios. Its
-separate dense-stream check retains all150 eligible corrections, preserves nine
-signed-envelope refusals, and records two unavailable startup predictions.
-These are deterministic software regressions, not field RF evidence or an
-independently measured UTC/PPS/output guarantee. Physical acquisition speed,
-intermittent-GM roaming and twelve-minute no-time boundary behavior still needs hardware testing.
+The synthetic hopping-channel test starts at ±5 ppm with a rate change of
+±100 ppb/s. It checks time to first lock, prediction error and lock continuity
+over the final 1,280 observations in each direction. The dense stream checks
+159 pairs, including nine that cross a signed grant boundary. Each match
+retains the original expiry. A separate case rejects an expired original
+even when its follow-up carries a fresh grant.
+
+See the [N30 changelog](../../firmware/n30/CHANGELOG.md) for observed host
+results. Physical acquisition speed, intermittent-GM roaming and the
+twelve-minute no-time boundary still need hardware testing.
 
 ## Timing diagnostics
 

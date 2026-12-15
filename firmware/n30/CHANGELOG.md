@@ -1,10 +1,28 @@
 # N30 changelog
 
-## Unreleased
+## 0.2.97 — Receiver updates since the first 0.2.97 build
+
+- Keep an established same-path admission exchange alive through short
+  upstream gaps. Allow capability or timing-free pending replies only
+  during the hold. Keep the original session and source deadlines.
 
 - Use the shared W12 300 ms accumulated age ceiling for corrected BLE time
   behind one admitted RC7 relay. Precision and relay publication require
   current corrected time. Functional FOLLOW keeps its existing age budget.
+
+### Offline checks on 2026-12-15
+
+The [recovery and priority suites](../../docs/n30/build.md) passed with
+LLVM 22 and the pinned ESP-IDF. In the synthetic hopping test, both drift
+directions locked after 19 s and stayed locked for 1,280 of 1,280 observations
+after 40 s. Maximum causal errors were 271 ns and 267 ns respectively for
+negative and positive drift. These are model results without RF or UTC
+measurement.
+
+The previous test expected nine refusals when a follow-up crossed a grant
+boundary. The clock accepts all 159 pairs under the earlier signed expiry.
+The test now verifies the matched expiry for every pair and rejects an
+expired original in a separate case. All 38 priority cases passed.
 
 ## 0.2.97 — Bound periodic receive cleanup
 

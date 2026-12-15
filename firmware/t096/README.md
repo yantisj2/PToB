@@ -27,8 +27,10 @@ received time and can make it available to downstream clients.
 
 The ordinary mesh image switches between **GM and RC**. DC requires a separate
 flash. ACTIVE/HOT/COLD are GM states; RC1 through RC4 describe publisher relay depth. A GM needs
-local GNSS fix, live PPS and source qualification, including a **60-second dwell**,
-before serving time. COLD can receive BLE timing while qualifying locally.
+a local GNSS fix, live PPS and **60 continuous healthy seconds** for initial
+qualification. After physical admission the same GM can requalify in **15
+healthy seconds** if its timing context is intact. COLD can receive BLE timing
+while qualifying locally. See [GM startup and recovery](../../docs/t096/gm-operations.md).
 After a previously qualified GM BLE/local source fails, its old LoRa timing
 watch is cleared while LoRa receive observations and replay protection remain
 active. The GM precision screen stays on native BLE/GM timing. RC mode keeps

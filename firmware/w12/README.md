@@ -47,7 +47,8 @@ lease. A six-minute lease starts renewal at three minutes. When BLE100 is still
 synchronized with the same relay, management has up to twelve seconds to connect
 and up to two seconds after connection for the authenticated exchange. Both
 windows end at the current lease expiry. Periodic timing keeps running during
-these exchanges.
+these exchanges. A new relay connection has four seconds to connect.
+A successful connection alone grants no timing permission.
 
 ## Get started
 

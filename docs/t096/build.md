@@ -414,7 +414,19 @@ python3 -m unittest discover -s firmware/t096/tests -p 'test_console*.py' -v
 
 Use a recent LLVM clang (the cutover checks use the installed Homebrew LLVM);
 Apple's system clang sanitizer runtime is not the validated runner. The host
-runner selects Homebrew LLVM when available; use `CC` to select another compiler.
+runner selects Homebrew LLVM when available. Some focused runners use
+`clang` from the shell path. To run these on macOS with Homebrew LLVM 22,
+set the compiler explicitly in the test shell.
+
+```sh
+export PATH="$(brew --prefix llvm)/bin:$PATH"
+export CC=clang CXX=clang++
+mkdir -p artifacts
+python3 firmware/t096/tools/rc_selection_tests.py --out artifacts/selection-01
+python3 firmware/t096/tools/rc_source_wait_tests.py --deps artifacts/deps --out artifacts/source-wait-01
+python3 firmware/t096/tools/rc_relay_admission_tests.py --deps artifacts/deps --ht1 --out artifacts/ht1-admission-01
+```
+
 Keep each output directory fresh. Focused runners and their invocation examples
 are retained with the relevant [release notes](../../firmware/t096/CHANGELOG.md)
 and [diagnostic schemas](diagnostics.md).

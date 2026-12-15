@@ -200,6 +200,14 @@ void relay_permission_gap_case(const std::string& which,uint64_t until){
   pump_cleanup();assert(!v12::synced&&!v12::fault);
 }
 #endif
+// The baseline client fixture uses legacy relay control. The N30 and
+// recovery-enabled W12 fixtures exercise managed BLE100 relay admission.
+#if (defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)) && !defined(PTOB_TWATCH)
+constexpr uint64_t RelayConnectUs=4000000,RelayRetryFloorUs=8000000;
+#else
+constexpr uint64_t RelayConnectUs=2000000,RelayRetryFloorUs=20000000;
+#endif
+
 int main(int argc,char** argv){
  assert(argc==2);const std::string which=argv[1];const uint8_t mac[]={2,3,4,5,6,7};
  assert(v12::r2_init(44,mac)&&v12::r2_host_init()&&v12::r2_host_sync());step(8);v12::stop_scan();
@@ -363,7 +371,8 @@ int main(int argc,char** argv){
   if(which=="legacy-control")v12::listening_percent=50;
   v12::Discovery d{};d.address=v12::sync_address;v12::connect(d,501,fake_now,relay);
   assert(connected==1&&last_supervision==(which=="control-gatt"?50u:10u));
-  assert(v12::peer.attempt_until==fake_now+(which=="control-gatt"?4000000:2000000));
+  const auto budget=relay?RelayConnectUs:(which=="control-gatt"?4000000:2000000);
+  assert(v12::peer.attempt_until==fake_now+budget);
   const auto original=v12::peer.exchange.until;
   if(which=="control-gatt"){
     fake_now+=2500000;ble_gap_event e{};e.type=BLE_GAP_EVENT_CONNECT;v12::gap(&e,conn_arg);
@@ -399,8 +408,8 @@ int main(int argc,char** argv){
   if(which=="retry-relay")v12::peer.relay=true;
   const auto original=v12::anchor.deadline();
   const auto random=UINT64_C(0x91919191);
-  const auto floor=which=="retry-relay"?20000000:5000000;
-  const auto jitter=which=="retry-bound"?original-fake_now-10000000:which=="retry-relay"?20000000:5000000;
+  const auto floor=which=="retry-relay"?RelayRetryFloorUs:5000000;
+  const auto jitter=which=="retry-bound"?original-fake_now-10000000:floor;
   v12::failed_admission(fake_now);
   assert(v12::admission_policy.retry_at==fake_now+floor+random%(jitter+1));
   assert(v12::anchor.deadline()==original&&v12::anchor.until==until&&!v12::fault);

@@ -1,16 +1,16 @@
-# Operate a T096 GM7 group
+# Operate a T096 or HT1 GM7 group
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-This guide describes **T096 0.15.209**, profile **GM7v4+S2+C1+TZ1**.
-Use the [implementation guide](gm7-implementation.md) for exact behavior and
+T096 and HT1 share the **GM7v4+S2+C1+TZ1** profile.
+Use the [implementation guide](gm7-implementation.md) for wire compatibility and
 [build guide](build.md) for preparation. This documentation grants no hardware
 operation or installation scope. Physical failover, sustained relay availability
 and calibrated UTC/output accuracy remain unqualified.
 
 ## 1. Prepare trust and source roles
 
-Use independently GNSS-capable T096s with distinct verified identities and
+Use independently GNSS-capable T096 or HT1 clocks with distinct verified identities and
 compatible coarse revisions. Provision trusted group credentials separately
 from runtime selection; discover available meshes/sources locally rather than
 pinning a production image to one mesh ID. Context changes require fresh
@@ -19,9 +19,19 @@ authenticated admission. Keep credentials/images ignored and use one
 See the [setup](../GETTING_STARTED.md) and [identity rules](../security/identity-and-names.md).
 
 Select **GM** for source-capable clocks. ACTIVE and HOT require their own valid
-GNSS/PPS and continuous 60 s independent qualification. A GM can receive before
-qualifying locally; selecting GM or receiving a good clock does not create
-source eligibility. Shared reference failures do not supply source diversity.
+local timing evidence. Initial qualification takes **60 continuous healthy
+seconds**. After physical admission the same owner can requalify in **15
+continuous healthy seconds**. A further interruption restarts the dwell.
+Owner restart, a new capture epoch or a changed UTC association requires the
+full 60 seconds. Election and physical readiness are separate checks.
+
+A navigation gap can preserve an established UTC mapping while fitted PPS
+continues and the time and source checks pass. Loss of required timing evidence
+withdraws service. Receiving another GM does not qualify the local source.
+
+During cold acquisition the radio samples energy across BLE data channels.
+Only a completed survey can select a new set. A ready HOT takeover bypasses
+this work. Neither the survey nor a clear channel establishes timing quality.
 
 ## 2. Establish ACTIVE and confirm HOT
 

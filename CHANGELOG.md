@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-15 — Clock firmware and BLE correction timing
+
+- [T096 and HT1 0.15.469](firmware/t096/CHANGELOG.md) recover relay admission
+  between radio retries, survey channels during cold acquisition and distinguish
+  initial GM qualification from recovery. HT1 shares the T096 source tree.
+- [W12 0.2.72](firmware/w12/CHANGELOG.md) and [N30 0.2.97](firmware/n30/CHANGELOG.md)
+  share one-relay correction expiry and bounded admission retries. The source
+  snapshot for all four targets is `381d3df1`. Use the revision alongside the
+  version numbers because several changes kept the same version.
+- Add [When Is a BLE Timing Correction Too Late?](papers/ble-correction-age/README.md)
+  with the reviewed draft, selected data, offline delay experiment and verifier.
+  The study does not certify these firmware builds.
+
 ## 2026-12-11 — HT1 Time Card and timing firmware source
 
 - Add the [PToB Time Card](firmware/ht1/README.md), its landscape GM/RC interface,

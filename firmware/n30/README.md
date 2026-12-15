@@ -66,6 +66,11 @@ mapped correction is less than **300 ms** old, including inherited age. A
 fresh match can restore qualification within the signed source and admission
 deadlines. Functional FOLLOW can continue through a correction-age gap.
 
+When acting as an optional BLE100 relay, N30 can keep an existing admission
+exchange open through a short upstream gap on the same authenticated path.
+It can report capabilities or a pending reply without timing. A ready reply
+requires current timing permission. The original session expiry still applies.
+
 An authenticated direct-GM follow-up can finish a pair using a saved receive
 timestamp from the same radio session. The original capture and both signed
 deadlines are required.

@@ -1,6 +1,10 @@
 # W12 changelog
 
-## Unreleased
+## 0.2.72 — Receiver updates since the first 0.2.72 build
+
+- Give new relay connections four seconds and same-parent renewal up to
+  twelve seconds to connect. Bound the exchange by the original lease.
+  Exercise delayed admission and expiry with the offline client fixtures.
 
 - Preserve the RC1 clock face through brief same-scope correction-age gaps.
   The local oscillator advances the display for up to 250 ms while
@@ -9,6 +13,13 @@
 - Apply a 300 ms accumulated correction age limit to W12 precision eligibility
   behind one authenticated RC7 relay. The last mapped original sets the age
   deadline. Functional FOLLOW retains its existing acquisition budget.
+
+### Offline checks on 2026-12-15
+
+The shared RC7 permission suite passed 37 model, 23 native client and 97
+server cases. The W12 baseline passed all 26 priority cases. Separate recovery
+tests exercised delayed admission and authenticated reacquisition. Estimated
+relay output remains unqualified.
 
 ## Host console
 
