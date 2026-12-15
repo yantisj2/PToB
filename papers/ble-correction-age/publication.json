@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "license": "MIT",
+  "author": "Jonathan Yantis",
+  "approval_date": "2026-12-15",
+  "status": "APPROVED_FOR_PUBLIC_DRAFT_REVIEW",
+  "title": "When Is a BLE Timing Correction Too Late? Scheduling Follow-Ups for Quartz Clocks on Lossy BLE Links",
+  "review_archive_sha256": "578f58c47f323ca5eb1e5ce1e53c85c8e7bb8433a12e84e965e46921c6e2d527",
+  "edition": "papers/ble-correction-age/edition.json",
+  "edition_sha256": "2fa11901d3d9671ddd523214d56628fecc528f5504b66b5fa5c79115267ad602",
+  "canonical_pdf": "papers/ble-correction-age/when-is-a-ble-timing-correction-too-late.pdf",
+  "canonical_source": "papers/ble-correction-age/when-is-a-ble-timing-correction-too-late.tex",
+  "reviewed_pdf_sha256": "96dab359d469758636d4ac62ebb039c095eddfca4dc648d27a43c1c05a53d8fa",
+  "reviewed_source_sha256": "ec84005f1a18799c6fd258e64e8602e6d253026d82dafd714608cf4b513fe882"
+}

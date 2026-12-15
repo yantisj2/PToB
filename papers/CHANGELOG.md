@@ -1,16 +1,21 @@
 # Manuscript history
 
+## 2026-12-15 — Public review of the BLE correction-age study
+
+- Add the [reviewed draft](ble-correction-age/when-is-a-ble-timing-correction-too-late.pdf) and [publication record](ble-correction-age/publication.json). The PDF and LaTeX retain their reviewed bytes. The prior edition is at cdf86a69.
+- Include delivery counts, a five-age controlled replay and a worked quartz timing budget. The replay adds no new hardware measurements.
+
 ## 2026-12-15 — BLE correction age and PPS endpoints
 
-- Revise the [author-review draft](ble-correction-age/main.pdf) with five
+- Revise the [author-review draft](ble-correction-age/when-is-a-ble-timing-correction-too-late.pdf) with five
   fully monitored windows, paired local PPS replay, selected measurements,
   [edition manifest](ble-correction-age/edition.json) and a separate
   [follow-up design](ble-correction-age/pilot/follow-up.md). The first
-  edition remains in Git at 85679e74. Public review remains unapproved.
+  edition remains in Git at 442d1257. This edition preceded public review.
 
 ## 2026-12-14 — BLE correction age and quartz holdover
 
-- Prepare the first [author-review draft](ble-correction-age/main.pdf) with
+- Prepare the first [author-review draft](ble-correction-age/when-is-a-ble-timing-correction-too-late.pdf) with
   matched clock projections, selected counters, [edition hashes](ble-correction-age/edition.json)
   and a prospective apply-or-skip pilot. No independent phase result or public
   release is claimed.

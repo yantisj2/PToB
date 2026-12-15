@@ -19,3 +19,7 @@ endpoints = json.loads(subprocess.check_output([sys.executable, "-B", root / "en
 if endpoints != json.loads((root / "endpoints.json").read_text()):
     raise SystemExit("Paired PPS replay or follow-up feasibility counts changed")
 print("PASS five PPS windows, decision cells, sensitivity and planning counts")
+delay = json.loads(subprocess.check_output([sys.executable, "-B", root / "pilot/delay.py"]))
+if delay != json.loads((root / "delay.json").read_text()):
+    raise SystemExit("Radio denominators or controlled delay comparison changed")
+print("PASS delivery counts, accepted delays, zero-delay controls and five-way replay")

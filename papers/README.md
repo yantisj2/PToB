@@ -4,12 +4,12 @@ The [PToB research library](https://ptob.dev/research/#paper-library) collects
 paper summaries, PDFs and related experiments. This index records the draft
 editions, source files and reproduction instructions.
 
-**Author-review draft, 15 December 2026**
-[When Is a BLE Timing Correction Too Late?](ble-correction-age/main.pdf)
+**Latest public review draft, 15 December 2026**
+[When Is a BLE Timing Correction Too Late?](ble-correction-age/when-is-a-ble-timing-correction-too-late.pdf)
 compares receiver eligibility, quartz projections and 11,924 paired decisions
 at local GNSS pulse edges. [Selected data and replay](ble-correction-age/README.md)
 and a [follow-up design](ble-correction-age/pilot/follow-up.md) accompany the draft.
-Public review has not been approved.
+A separate [offline delay experiment](ble-correction-age/delay.json) compares five imposed ages for 276 matched originals.
 
 **Approved public review draft, 4 November 2026 — push deferred:**
 [Sparse One-Way LoRa Clock Transfer](lora-sparse-timing/sparse-one-way-lora-clock-transfer.pdf)

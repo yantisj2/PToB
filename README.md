@@ -12,6 +12,10 @@ papers and selected measurement data.
 [ptob.dev](https://ptob.dev) · [Research papers](https://ptob.dev/research/) ·
 [Hardware guide](https://ptob.dev/hardware/) · [Packet explorer](https://ptob.dev/packet-explorer/)
 
+**Latest research** · [When Is a BLE Timing Correction Too Late?](papers/ble-correction-age/when-is-a-ble-timing-correction-too-late.pdf)
+examines how to schedule follow-ups for quartz clocks on lossy links.
+[Review the measurements and reproduce the analysis](papers/ble-correction-age/README.md).
+
 **Start with the main paper: [PToB Viability: Rooted BLE Timing Meshes for
 Heterogeneous Edge Networks](https://ptob.dev/research/ble-timing-mesh-viability/)** — research
 draft approved for public review, 30 October 2026. The 17-page revision brings

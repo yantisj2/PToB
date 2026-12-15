@@ -3,6 +3,12 @@
 These dated collections support review of specific experiments. They are not a
 single pooled benchmark or a statement of current firmware acceptance.
 
+The [December BLE correction-age study](../papers/ble-correction-age/README.md)
+keeps the selected observations and replay code with the manuscript.
+Five monitored windows yielded 11,924 paired decisions, only eight in the
+275–300 ms band. The [controlled delay replay](../papers/ble-correction-age/delay.json)
+uses 276 matched originals. Its estimates do not establish absolute UTC accuracy.
+
 The [research portal](https://ptob.dev/research/#measurements) summarizes the
 measurement methods and results alongside the papers.
 

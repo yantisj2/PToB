@@ -1,12 +1,14 @@
 # What does waiting until 275–300 ms cost?
 
-Jonathan Yantis · 15 December 2026 · proposed protocol v2, unrun
+Jonathan Yantis · 15 December 2026 · protocol v2, historical design
+
+**Author-review status.** The controlled arm was run offline on the five existing windows. See [results and deviations](../README.md#delivery-and-controlled-delay). The proposed six-hour acquisition below was never run and has been retired. It is preserved to show how the study was designed. No new lab run is scheduled. Any future lab work is capped at 90 minutes including setup and restoration.
 
 ## Decision and scope
 
 Should a receiver apply the newest valid correction when little lifetime remains, or let its trained clock continue? The primary outcome is the paired change in absolute phase error, in ns, at the next local PPS. Negative favors applying. Keep service eligibility, estimator behavior and externally measured output separate.
 
-The [first pilot](../main.pdf) yielded eight complete decisions in this band across 900 seconds. All fell between 275.297 and 277.729 ms. Six one-hour runs would yield about 192 such decisions at the pooled rate, or 32 per run. This is a planning estimate before spacing and stratification. Even six hours may supply no natural arrivals near 300 ms. Use the same recordings for two separate analyses. Never count imposed delays as field arrivals.
+The [first pilot](../when-is-a-ble-timing-correction-too-late.pdf) yielded eight complete decisions in this band across 900 seconds. All fell between 275.297 and 277.729 ms. Six one-hour runs would yield about 192 such decisions at the pooled rate, or 32 per run. This is a planning estimate before spacing and stratification. Even six hours may supply no natural arrivals near 300 ms. Use the same recordings for two separate analyses. Never count imposed delays as field arrivals.
 
 ## Bench and fixed acquisition budget
 
@@ -27,7 +29,7 @@ This is an offline estimator experiment. Each eligible original supplies five pa
 - Start from the causal **unmodified** replay immediately before each candidate, after warm-up. For targets 277.5, 282.5, 287.5, 292.5 and 297.5 ms, schedule evaluation at the receiver tick nearest the target age. Use the actual fitted rate, firmware integer rounding and original inherited age. The nominal planning tick is receive tick plus 16 times (target microseconds minus inherited microseconds). Confirm achieved age from the resulting continuous map. Discard the whole five-way set if any target misses its cell, precedes actual availability, crosses an expiry or context change, ties a reference or update, or reaches the next accepted correction. Record the reason. Never move an update earlier, change the original timestamp, fabricate parent age or reorder accepted inputs.
 - For each target, let both copies run without the candidate until that tick. Apply it once in one copy, preserving its RX tick and parent time and changing only completion time. Omit it in the other. Preserve prior slew. Give both every subsequent genuine input on its recorded schedule. Never feed a branch back into the next decision. Reject a discontinuous map or incomplete comparison as a whole set and retain the denominator.
 - Score all five contrasts at the **same first PPS after the latest target**, requiring it to be in every target's following second. Mark a pulse between targets separately if it prevents a common endpoint. Use whole-second RMC progression, the recorded 16 MHz hardware edge and the predeclared receiver bias. Never use BLE residuals for reference selection or centering. Keep the v1 sign convention. Use the first complete chronological set, then wait until the latest target plus one second before admitting the next earliest target. Preserve skipped counts. Record time to the next update and number of intervening updates before PPS. Report the subset with zero intervening updates separately.
-- The [planning counts](../endpoints.json) on five prior windows give 104, 114, 91, 93 and 89 nonoverlapping candidate sets using nominal ticks, newest-input checks and full horizons. These are feasibility counts before exact rate, reference and validity checks. The revised delayed-branch runner still needs implementation and dry validation. The v1 scorer alone cannot delay individual branches.
+- The [planning counts](../endpoints.json) on five prior windows give 104, 114, 91, 93 and 89 nonoverlapping candidate sets using nominal ticks, newest-input checks and full horizons. These are feasibility counts before exact rate, reference and validity checks. The [delayed-branch runner](delay.c) now implements the offline comparison. The v1 scorer provides the zero-delay control.
 
 ## Analysis and stopping rule
 
