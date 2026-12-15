@@ -258,6 +258,16 @@ def main():
                          'hold-expiry', 'hold-flapping', 'hold-lease-expiry'):
                 run([dual_server, case], 'dual-server-' + case)
                 receipt['server_cases'].append(case)
+            if args.tz:
+                n30_server = out / 'n30-server'
+                n30_server_flags = [flag for flag in server_flags
+                                    if flag not in ('-DPTOB_W12_BLE_RECOVERY=1','-DPTOB_W12_PORTRAIT=1')]
+                run([*n30_server_flags, '-DPTOB_N30=1', '-DPTOB_N30_DEFERRED_FOLLOWUPS=1',
+                     '-I' + str(APP.parent / 'n30/main'), out / 'server.cpp', *objects, '-o', n30_server],
+                    'n30-server-build')
+                for case in ('n30-admission-short-gap','n30-admission-hard-loss','n30-admission-ready-loss'):
+                    run([n30_server, case], case)
+                    receipt['server_cases'].append(case)
         changed = [str(p) for p in inputs if sha(p) != before[str(p)]]
         if changed:
             raise RuntimeError('Inputs changed during check: ' + ', '.join(changed))

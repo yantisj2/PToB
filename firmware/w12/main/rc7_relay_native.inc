@@ -18,6 +18,9 @@ struct RelaySession {
   uint8_t ready_child=255;
 #endif
   uint16_t handle=None;bool replied=false,terminating=false;
+#ifdef PTOB_N30
+  bool timed_reply=false;
+#endif
   ble_addr_t address{};rc7_path issued_path{};uint8_t reply[RC_DYNAMIC_CONTROL_BYTES]{};
 };
 struct RelayWrite {uint64_t at=0;uint32_t generation=0;uint16_t handle=None;uint8_t wire[RC_DYNAMIC_CONTROL_BYTES]{};};
@@ -134,6 +137,25 @@ uint8_t relay_profile=7;
 bool relay_stopping=false;uint64_t relay_stop_deadline=0;
 bool relay_admission_locked=false;
 bool relay_parent_locked(uint64_t now){return now<corrected_publication_until()&&lock_protected(now);}
+#ifdef PTOB_N30
+bool relay_acquisition_current(uint64_t now);
+#endif
+bool relay_exchange_current(uint64_t now){
+  if(relay_admission_locked)return true;
+#ifdef PTOB_N30
+  // The caller has already accepted this ACL. Keep only CAP or timing-free
+  // PENDING on the same authenticated path during its original short hold.
+  return relay_session.handle!=None&&!relay_session.terminating&&!relay_session.timed_reply&&
+#ifdef PTOB_RC9
+    relay_profile==7&&
+#endif
+    now<relay_session.until&&relay_hold.can_retain(now)&&relay_acquisition_current(now)&&
+    rc7_path_same(&relay_session.issued_path,&relay_map.path);
+#else
+  (void)now;
+  return false;
+#endif
+}
 bool relay_rescan_pending=false;
 rc_slots relay_slots{};uint8_t relay_retained_slot=0;bool relay_startup_checked=false;
 bool relay_slot_scanning(){return relay_slots.scanning;}
@@ -404,8 +426,9 @@ int relay_access(uint16_t h,uint16_t,ble_gatt_access_ctxt* ctx,void* profile){
 #else
   (void)profile;
 #endif
-  if(!relay_admission_locked||h!=relay_session.handle||relay_session.terminating||relay_stopping||closing||fault||!full_listening()||
-    micros()>=relay_session.until||ble_att_mtu(h)<226)return BLE_ATT_ERR_UNLIKELY;
+  const auto now=micros();
+  if(h!=relay_session.handle||relay_session.terminating||relay_stopping||closing||fault||!full_listening()||
+    now>=relay_session.until||!relay_exchange_current(now)||ble_att_mtu(h)<226)return BLE_ATT_ERR_UNLIKELY;
   if(ctx->offset)return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
   const auto bytes=relay_control_bytes();
   if(ctx->op==BLE_GATT_ACCESS_OP_READ_CHR){
@@ -609,7 +632,8 @@ void relay_requests(uint64_t now,uint64_t now20){
   // A cold request still establishes demand immediately to start the train.
   constexpr uint64_t reply_reserve_us=150000;
   if(relay_pa&&relay_map.path.depth>=2&&rc7_path_same(&relay_session.issued_path,&relay_map.path)&&
-     relay_session.until>now&&relay_session.until-now>reply_reserve_us&&!relay_map.ready(now20))return;
+     relay_session.until>now&&relay_session.until-now>reply_reserve_us&&
+     (!relay_admission_locked||!relay_map.ready(now20)))return;
 #elif defined(PTOB_W12_BLE_RECOVERY)
   // Cold writes establish demand immediately. For a running train, give a
   // queued write up to four frames to encounter an eligible correction,
@@ -656,7 +680,11 @@ void relay_requests(uint64_t now,uint64_t now20){
     if(!relay_map.response(response,request,relay_challenge,now20)){inc(relay_refused);relay_terminate(now);continue;}
     const bool deep=response.path.depth>RC7_LEGACY_DEPTH||
       relay_session.issued_path.depth>RC7_LEGACY_DEPTH;
-    if(!relay_pa||(deep&&!rc7_path_same(&response.path,&relay_session.issued_path))){
+    bool timing=relay_pa;
+#ifdef PTOB_N30
+    timing=timing&&relay_admission_locked;
+#endif
+    if(!timing||(deep&&!rc7_path_same(&response.path,&relay_session.issued_path))){
       response.ready=false;response.path={};response.publication_floor=0;
       response.root_lo_ns=response.root_hi_ns=response.source_expires_ns=0;
     }
@@ -665,6 +693,9 @@ void relay_requests(uint64_t now,uint64_t now20){
 #endif
     uint8_t reply[RC_DYNAMIC_CONTROL_BYTES];if(rc7_control_encode(reply,&response,&provision.group)){inc(relay_refused);relay_terminate(now);continue;}
     relay_children[at]=child;std::memcpy(relay_session.reply,reply,RC_DYNAMIC_CONTROL_BYTES);relay_session.replied=true;inc(relay_admissions);
+#ifdef PTOB_N30
+    relay_session.timed_reply=response.ready;
+#endif
 #ifdef PTOB_W12_PORTRAIT
  relay_session.ready_child=response.ready?at:255;
 #endif
@@ -780,7 +811,7 @@ bool relay_check_lock(){
     if(!parent_locked&&relay_slots.scanning)rc_slots_rollback(&relay_slots,micros());
 #endif
   }
-  if(!relay_admission_locked){
+  if(!relay_exchange_current(micros())){
     relay_terminate(micros());
     RelayWrite discard{};while(relay_writes.pop(discard)){}
   }
@@ -837,7 +868,8 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
   if(relay_session.handle!=None){
     if(now>=relay_session.until||yield_session)relay_terminate(now);
     if(relay_session.terminating&&now>=relay_session.drain)fault=true;
-    if(relay_admission_locked)relay_requests(now,now20);
+    if(!relay_session.terminating&&relay_exchange_current(micros()))
+      relay_requests(now,now20);
   }
   // A locked parent permits RQ7 discovery without child demand, avoiding a
   // demand/PA readiness cycle. Only an authenticated child lease starts SID12.
