@@ -253,6 +253,38 @@ void warm_relay_timing_case(const std::string& which){
  assert(v12::synced&&v12::sync_capture_epoch==epoch&&!v12::corrected_clock.accepted());
 }
 
+void cold_relay_timing_case(const std::string& which){
+ const uint64_t start=fake_now,relay=777;
+ v12::parent_selection.target(relay,true);
+ auto discovery=locator(relay,-40);
+ v12::connect(discovery,relay,start,true);
+ const auto until=start+v12::Rc7Client::ColdConnectUs;
+ assert(v12::peer.connecting&&!v12::peer.warm_renewal&&v12::peer.attempt_until==until);
+
+ fake_now=which=="cold-relay-connect-expired"?until:until-1000;
+ ble_gap_event event{};event.type=BLE_GAP_EVENT_CONNECT;event.connect.conn_handle=25;
+ v12::gap(&event,conn_arg);
+ if(which=="cold-relay-connect-expired"){
+   assert(v12::peer.dead&&!v12::rc_client.lease_until);return;
+ }
+ const auto att_until=fake_now+v12::Rc7Client::ExchangeUs;
+ assert(!v12::peer.dead&&v12::peer.gatt_until==att_until&&v12::peer.exchange.until==att_until);
+
+ rc7_control cap{};cap.type=RC7_CAPABILITY;cap.sender=relay;cap.sender_boot=55;cap.next_challenge=99;
+ cap.path.source_epoch=1;cap.path.depth=1;
+ cap.path.node[0]={501,601,1,1,0,0};cap.path.node[1]={relay,55,1,1,1,1};
+ v12::Incoming row{};row.incarnation=v12::peer.incarnation;row.length=RC_DYNAMIC_CONTROL_BYTES;
+ assert(!rc7_control_encode(row.bytes,&cap,&v12::provision.group));
+ fake_now=which=="cold-relay-att-expired"?att_until:fake_now+v12::Rc7Client::ColdCallbackUs-1;
+ row.at=fake_now-v12::Rc7Client::ColdCallbackUs+(which!="cold-relay-queue-expired");
+ v12::peer.stage=2;
+ assert(v12::incoming.push(row));
+ v12::receive_join(fake_now);
+ assert(!v12::rc_client.lease_until&&!v12::corrected_clock.accepted());
+ if(which=="cold-relay-delayed")assert(v12::peer.stage==5&&v12::rc_client.request.target==relay);
+ else assert(v12::peer.stage==2);
+}
+
 int main(int argc,char** argv){
  assert(argc==2);const std::string which=argv[1];const uint8_t mac[]={2,3,4,5,6,7};
  assert(v12::r2_init(44,mac)&&v12::r2_host_init()&&v12::r2_host_sync());step(8);v12::stop_scan();
@@ -267,6 +299,7 @@ int main(int argc,char** argv){
   assert(v12::connect_parameter_refusal(BLE_HS_HCI_ERR(0x3b),p));
   ++p.scan_window;assert(!v12::connect_parameter_refusal(BLE_HS_HCI_ERR(0x3b),p));
  }else if(which.starts_with("warm-relay-"))warm_relay_timing_case(which);
+ else if(which.starts_with("cold-relay-"))cold_relay_timing_case(which);
  else if(which=="permission-gap-parent")permission_gap_case();
  else if(which.starts_with("sync-loss-"))sync_loss_race_case(which);
  else if(which=="startup-unusable")startup_unusable_case();
