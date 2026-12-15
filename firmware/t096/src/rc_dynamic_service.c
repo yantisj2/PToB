@@ -654,8 +654,6 @@ static void parent_failure_record(uint64_t now, unsigned reason) {
   uint64_t id = routes.node[parent_index].id;
 #ifdef R2_RC_PROFILE
   if (parent_relay)
-    /* An unsuccessful fresh exchange can be a short outage on a previously
-     * useful relay. Keep the ranking evidence without a minutes-long veto. */
     rc_stream_record_failure(&stream_history, id, true, now, 5u);
   else
 #endif
