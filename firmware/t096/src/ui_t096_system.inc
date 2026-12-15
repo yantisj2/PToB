@@ -50,9 +50,10 @@ static bool t096_system(uint8_t *fb,const struct r2_ui_model *m,const ui_snapsho
  bool live=d.state==HT1_TIMING_LIVE,lost=d.state==HT1_TIMING_LOST;
  bool lora=s->native_lora_source&&s->native_analog_eligible;
  bool held=!lora&&!live&&m->ble_local_holdover;
- bool available=s->utc_valid&&(live||lora||held);
+ bool estimate=s->native_depth_estimate;
+ bool available=s->utc_valid&&(live||lora||held||estimate);
  bool local=!lora&&d.path==HT1_TIMING_GNSS;
- uint16_t ink=available?(held?C_AMBER:lora?C_CYAN:C_GREEN):lost?C_RED:C_AMBER;
+ uint16_t ink=available?(held||estimate?C_AMBER:lora?C_CYAN:C_GREEN):lost?C_RED:C_AMBER;
  char text[16];
 
  R2_UI_BOOL_CALL(watch_panel(fb,1,13));
@@ -61,7 +62,7 @@ static bool t096_system(uint8_t *fb,const struct r2_ui_model *m,const ui_snapsho
  R2_UI_BOOL_CALL(watch_panel(fb,17,34));
  if(available){
   const char *name=local?"LOCAL":lora||m->relay_selected?m->upstream_name:m->root_name;
-  const char *kind=lora?"LORA":local?"GNSS":held?"HOLD":ble_source_label(s->native_time_relay_hops);
+  const char *kind=lora?"LORA":estimate?"EST":local?"GNSS":held?"HOLD":ble_source_label(s->native_time_relay_hops);
   R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%.7s",*name?name:"--"));
   R2_UI_BOOL_CALL(row_label7(fb,23,text,C_WHITE));
   R2_UI_BOOL_CALL(system_right(fb,23,kind,ink));

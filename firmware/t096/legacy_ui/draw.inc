@@ -379,6 +379,7 @@ static bool digital_time(uint8_t *fb, const ui_snapshot_t *s) {
     uint16_t colon_color = s->acquiring_first_lock ? C_CYAN :
                            s->utc_valid ? C_GREEN :
                            s->cached_time_valid ? C_AMBER : C_DIM;
+    if(s->native_depth_estimate)clock_color=colon_color=C_AMBER;
 #ifdef R2_HT1
     if(s->native_rc_coarse)clock_color=colon_color=C_AMBER;
 #endif
@@ -896,6 +897,7 @@ static bool front_clock_time(uint8_t *fb,const ui_snapshot_t *s,const char *zone
                              (s->boot_elapsed_seconds >= 360000u ? "99H+" : "WAIT") :
                          s->utc_valid ? (s->state==CLOCK_HOLDOVER ? "HOLD" : s->network_time ? "NET" : "GPS") :
                          s->cached_time_valid ? "MEM" : "WAIT";
+    if(s->native_depth_estimate)source="EST";
 #ifdef R2_HT1
     if(s->native_rc_coarse)source="COARSE";
     /* The fixed PPS recess starts at x66 even during an unlocked view. */

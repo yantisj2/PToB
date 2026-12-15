@@ -61,7 +61,7 @@ struct r2_service_status {
  uint64_t source_frame_ns,time_sampled_us;
  uint64_t display_coarse_utc;
  union {uint64_t display_coarse_at,rc_display_hold_until;};
- bool display_coarse_valid;
+ bool display_coarse_valid,rc_deep_display; /* Display deadline uses rc_display_hold_until at RC2+. */
 #ifdef R2_HT1
  uint32_t rc_coarse_ttl_us; /* Display-only expiry from time_sampled_us. */
 #endif

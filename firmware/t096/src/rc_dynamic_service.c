@@ -2035,6 +2035,7 @@ static uint32_t ht1_coarse_sample(struct r2_capture now,uint64_t *utc){
 }
 #endif
 static uint32_t gate_evidence(const struct rc5_stamp *stamp, bool valid);
+static uint64_t display_deadline(struct r2_capture now, bool valid, bool locked, bool admitted);
 static void snapshot_publish(struct r2_capture now) {
   struct rc5_stamp stamp = {0};
   bool valid = node && rc5_clock_read(&local_clock, &timing, now.tick, &stamp);
@@ -2148,9 +2149,8 @@ static void snapshot_publish(struct r2_capture now) {
   status.service_until = valid && status.at <= UINT64_MAX - remaining / 16
                              ? status.at + remaining / 16
                              : 0;
-#if defined(R2_LORA) && !defined(R2_PC_PROFILE)
-  status.rc_display_hold_until = display_hold_until(now, status.at, acquisition[8]);
-#endif
+  status.rc_deep_display = upstream_path.depth >= 2;
+  status.rc_display_hold_until = display_deadline(now, valid, locked, acquisition[8]);
   status.authority_until = status.service_until;
   status.source_eligible = false;
   status.peer_delivery_confirmed = lt_responses > 0;
@@ -3026,6 +3026,28 @@ void r2_dynamic_service_acquisition_snapshot(uint32_t out[20]) {
   memcpy(out, acquisition_snapshot, sizeof acquisition_snapshot);
   k_mutex_unlock(&state_lock);
 }
+#include "rc_depth_display.h"
+static uint64_t display_deadline(struct r2_capture now, bool valid, bool locked, bool admitted) {
+  if (!status.rc_deep_display) {
+#if defined(R2_LORA) && !defined(R2_PC_PROFILE)
+    return display_hold_until(now, status.at, admitted);
+#else
+    (void)now;
+    return 0;
+#endif
+  }
+  if (!valid || !admitted || !parent_synced || !fit.valid || parent_ineligible ||
+      parent_count0_at || holdover_expired || !current_origin.root ||
+      timing.root_boot != current_origin.boot || timing.root_epoch != current_origin.epoch)
+    return 0;
+  uint64_t at = mono_us();
+  struct r2_capture physical;
+  if (!r2_capture_now(&physical) || physical.epoch != capture_epoch)
+    return 0;
+  return rc_depth_display_until(&local_clock, &timing, current_origin.issued,
+      current_origin.expires, locked ? rc5_lock_limit(&timing) : RC_DEPTH_DISPLAY_AGE_US,
+      discipline_at, physical.tick, at);
+}
 void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s) {
 #ifdef R2_TZ_WIRE
   m->tz=s->tz;m->tz_until_us=s->tz_until_us;
@@ -3063,6 +3085,7 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->time_relay_hops = parent_known ? routes.node[parent_index].depth : 0;
 #endif
   m->relay_upstream = s->relay.parent;
+  m->ble_deep_scope = s->rc_deep_display;
   m->boundary_clock = true;
   m->rc_source_held = s->relay.held_time;
   m->rc_update_age_ms = s->relay.update_age_ms;
@@ -3078,10 +3101,12 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   if (node) { /* Local GNSS remains a witness, never selected fallback. */
     m->clock.valid = false;
     m->coarse_valid = false;
+    uint64_t until = s->rc_deep_display ? s->rc_display_hold_until : s->service_until;
     r2_ui_select_ble_time(m, s->follower_utc, s->time_sampled_us, mono_us(),
-                          s->service_until, live && s->follower_clock_valid);
+                          until, live && s->follower_clock_valid);
+    m->ble_depth_estimate = s->rc_deep_display && !locked && m->ble_time_selected;
     uint64_t held_utc;uint32_t held_age;
-    if(live&&hold_read(&held_utc,&held_age)){
+    if(!s->rc_deep_display&&live&&hold_read(&held_utc,&held_age)){
       uint64_t at=mono_us();
       m->clock.utc_us=(int64_t)held_utc;m->clock.valid=true;
       uint64_t remaining=(uint64_t)(120000-held_age)*1000;
@@ -3092,7 +3117,7 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
     }
 #ifdef R2_HT1
     uint64_t at=mono_us();
-    if(live&&!m->ble_time_selected&&s->rc_coarse_ttl_us&&at>=s->time_sampled_us&&
+    if(!s->rc_deep_display&&live&&!m->ble_time_selected&&s->rc_coarse_ttl_us&&at>=s->time_sampled_us&&
        at-s->time_sampled_us<s->rc_coarse_ttl_us&&s->time_sampled_us<=UINT64_MAX-s->rc_coarse_ttl_us){
       m->coarse_valid=true;
       m->coarse_utc_us=s->display_coarse_utc;

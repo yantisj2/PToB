@@ -154,7 +154,7 @@ bool r2_service_snapshot_try(struct r2_service_status *out,r2_ui_read_boundary_f
 }
 
 void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s) {
-  m->ble_local_holdover=false;
+  m->ble_local_holdover=m->ble_deep_scope=m->ble_depth_estimate=false;
   if(r2_switch_rc_active())r2_dynamic_service_ui_logic(m,s);
   else r2_normal_service_ui_logic(m,s);
   m->profile_supported = true;

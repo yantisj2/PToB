@@ -31,20 +31,21 @@ static bool ht1_system(uint8_t *fb,const struct r2_ui_model *m,
  const bool live=diag.state==HT1_TIMING_LIVE;
  const bool backup=s->native_lora_source&&s->native_analog_eligible;
  const bool held=!backup&&!live&&m->ble_local_holdover;
- const bool sourced=s->utc_valid&&(backup||held||live);
- uint16_t ink=sourced?(held?C_AMBER:backup?C_CYAN:C_GREEN):lost?C_RED:C_AMBER;
+ const bool estimate=s->native_depth_estimate;
+ const bool sourced=s->utc_valid&&(backup||held||live||estimate);
+ uint16_t ink=sourced?(held||estimate?C_AMBER:backup?C_CYAN:C_GREEN):lost?C_RED:C_AMBER;
  R2_UI_BOOL_CALL(ht1_mast(fb,"SYSTEM",m->profile_rc?"RC":"GM",C_DIM,st->battery_level));
  R2_UI_BOOL_CALL(ht1_panel(fb,3,16,154,16));
  R2_UI_BOOL_CALL(inset_badge(fb,8,19,10,10,ink));
  if(sourced){
   const bool local=!backup&&diag.path==HT1_TIMING_GNSS;
   const char *name=local?"LOCAL":backup||m->relay_selected?m->upstream_name:m->root_name;
-  const char *kind=backup?"LORA":local?"GNSS":held?"HOLD":ble_source_label(s->native_time_relay_hops);
+  const char *kind=backup?"LORA":estimate?"EST":local?"GNSS":held?"HOLD":ble_source_label(s->native_time_relay_hops);
   ui_rf_source_t utc={.second=s->utc_second,.available=true};
   R2_UI_BOOL_CALL(ht1_compact_metric(fb,23,21,*name?name:"--",7,C_WHITE));
   R2_UI_BOOL_CALL(ht1_compact_metric(fb,63,21,kind,4,ink));
   R2_UI_BOOL_CALL(ht1_compact_metric(fb,86,21,"UTC",3,C_DIM));
-  R2_UI_BOOL_CALL(ht1_panel_time(fb,105,21,&utc,held));
+  R2_UI_BOOL_CALL(ht1_panel_time(fb,105,21,&utc,held||estimate));
  }else R2_UI_BOOL_CALL(label(fb,24,21,lost?"TIMING LOST":"WAITING FOR TIME",1,C_WHITE));
 
  if(diag.losses){

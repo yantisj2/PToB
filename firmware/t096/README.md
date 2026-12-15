@@ -65,6 +65,12 @@ relay, where the limit is 300 ms. Fresh corrections take effect immediately.
 The limit includes upstream age and cannot extend source or admission expiry. A relay must show a rooted path before selection.
 An idle relay can start its timing train on demand.
 
+An RC receiving through two or more relays can show an estimated clock labeled
+**EST** while its continuous clock map and authenticated source and parent
+permission are current. The accumulated correction age must stay below 750 ms.
+This display mode has no known UTC accuracy bound. BLE relay and USB timing
+continue to use the precision requirements above.
+
 A held clock can still drive the display. During an outage, an existing BLE
 train may carry packets with zero corrections while clients wait for recovery.
 Neither the display nor the train alone establishes timing authority. A lock
