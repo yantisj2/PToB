@@ -209,6 +209,29 @@ static void boundaries_and_scope(void){
  reply(true,&next,due+100);assert(!parent_count0_at&&lt_bindings==1&&timing.bound&&!timing.accepted);
  puts("PASS actual scope/control:500msfreshness,scheduled renewal,originalexpiry,overflow/startup/PA/unbound; forged/changedCAP+inflight/cooldown cannot refresh hint or reset budgets; actual READYbind clears it");
 }
+static void missed_pa_recovery(void) {
+  const uint64_t start=T(1000000);
+  const uint64_t stalled=start+T(2000000);
+  setup(start);
+  const uint64_t lease=timing.context_until, renewal=lt_renew_at;
+  const unsigned recoveries=upstream_recoveries;
+  parent_synced=false;
+  creating=true;
+  parent_recovery_poll(stalled);
+  assert(lt_renew_at==renewal&&upstream_recoveries==recoveries);
+  creating=false;
+  parent_recovery_poll(stalled-1);
+  assert(lt_renew_at==renewal&&upstream_recoveries==recoveries);
+  parent_recovery_poll(stalled);
+  assert(!lt_renew_at&&upstream_recoveries==recoveries+1);
+  assert(timing.context_until==lease&&timing.admission.now_tick==start);
+
+  setup(start);
+  parent_synced=false;
+  timing.accepted=0;
+  parent_recovery_poll(stalled);
+  assert(lt_renew_at==renewal); /* Cold PA retries keep their acquisition window. */
+}
 static void cold_gm_retry(void) {
   parent_known = true;
   routes.node[parent_index].id = 11;
@@ -266,4 +289,4 @@ static void direct_rollover(void) {
  assert(wire_receive(p,&upstream_path,start+300,12,false));
  assert(parent_count0_at==start+300);
 }
-int main(void){cold_gm_retry();direct_rollover();field_sequence();matcher_cases();boundaries_and_scope();puts("PASS actual source-wait recovery policy; no hardware/precision permission expansion");}
+int main(void){cold_gm_retry();direct_rollover();field_sequence();matcher_cases();boundaries_and_scope();missed_pa_recovery();puts("PASS actual source-wait recovery policy; no hardware/precision permission expansion");}

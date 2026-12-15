@@ -21,6 +21,8 @@ parts.extend(function(transport,n)for n in('lt_source_wait','lt_refuse_parent','
 s=texts[service];t=texts[transport]
 assert 'if (parent_receive_packet(&packet,physical.tick,r.event,r.channel,'in s
 assert 'parent_scope_observed(&c,digest,tick);'in s
+assert s.index('parent_recovery_poll(now.tick);')<s.index('lt_poll(now.tick, window);')<s.index('sync_try_start(lt_live(')
+assert 'if (!lt_attempt_ready && parent_count0_at != UINT64_MAX)\n      sync_try_start(' in s
 assert t.index('if (lt_conn) {',t.index('static void lt_poll('))<t.index('if(lt_source_wait(tick,need))')<t.index('bool start_limited =')
 assert 'bool fast=parent_failover_start();'in t and 'if(parent_failover_waiting())return;'in t
 assert 'lt_deadline = tick + RC_ADMISSION_EXCHANGE_TICKS;'in t and all(store in t for store in (

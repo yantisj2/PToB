@@ -812,12 +812,11 @@ static void parent_recovery_poll(uint64_t tick) {
    * Retry a deferred path change even if the old stream still delivers. */
   if(lt_attempts||lt_budget_until||lt_attempt_ready)return;
   if(parent_source_wait(tick))return;
-  /* Missing PA establishment is not evidence that the authenticated binding
-   * failed. Let the selected train retry without interleaved GATT renewals.
-   * An expired binding or an established stream with stalled corrections does
-   * need a new challenge, as does a pending authenticated path change. */
+  /* A previous physical correction allows stalled-stream recovery without PA.
+   * A cold train still gets its original PA trial after admission.
+   * Changed paths and expired authentication always need a fresh challenge. */
   if (changed || !upstream_admitted(tick) ||
-      (parent_synced && tick >= last_context_progress &&
+      ((parent_synced || (parent_relay && timing.accepted)) && tick >= last_context_progress &&
        tick - last_context_progress >= UINT64_C(32000000)))
     parent_rebind_request(tick);
 }
@@ -2348,8 +2347,6 @@ static void owner(void *a, void *b, void *c) {
     bool window = true;
     lt_guard(now.tick, window);
     if(!publication_demand_poll(now.tick)||!advertising_withdraw(now.tick))continue;
-    bool listen = upstream_admitted(now.tick) || cold_gm_listen(now.tick);
-    sync_try_start(listen && lt_live(now.tick));
 #ifdef R2_PC_PROFILE
     pc_management_scan(window);
 #else
@@ -2550,8 +2547,10 @@ static void owner(void *a, void *b, void *c) {
     }
     lt_guard(now.tick, window);
     lt_poll(now.tick, window);
+    /* Give due control and its start jitter the gap between PA creates. */
+    if (!lt_attempt_ready && parent_count0_at != UINT64_MAX)
+      sync_try_start(lt_live(now.tick) && (upstream_admitted(now.tick) || cold_gm_listen(now.tick)));
 #ifdef R2_USB_SOURCE_STREAM
-    /* USB consumes the map independently of relay TX ownership. */
     usb_offer_now();
 #endif
     if (transmitter) {

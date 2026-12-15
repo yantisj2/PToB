@@ -757,6 +757,10 @@ can be considered again after 5, 10 or at most 20 seconds of per-relay cooldown.
 Fresh locators and the separate start gate still apply. Received corrections and
 the existing quality windows determine whether the newly authenticated route
 becomes usable.
+After a relay has supplied physical corrections, repeated PA misses can trigger
+fresh authentication. The control owner gets the gap between bounded PA attempts
+when its retry is due. An authenticated path change stops new PA attempts under
+the old grant until the new path is admitted.
 From0.15.101 a repeated same-parent correction-loss poll preserves an already
 pending attempt, batch retry or prepared start jitter. The 10-second recovery
 poll leaves that retry scheduled. Authenticated changed
