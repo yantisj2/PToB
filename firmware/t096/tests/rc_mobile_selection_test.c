@@ -137,8 +137,8 @@ static void check_loud_rc1_does_not_cycle(void) {
 
   select_parent(11,true);
   parent_failure_record(fake_now,6);
-  CHECK(rc_stream_blocked(&stream_history,11,true,fake_now+19999999));
-  CHECK(!rc_stream_blocked(&stream_history,11,true,fake_now+20000000));
+  CHECK(rc_stream_blocked(&stream_history,11,true,fake_now+4999999));
+  CHECK(!rc_stream_blocked(&stream_history,11,true,fake_now+5000000));
 }
 
 #if defined(R2_HT1) && !defined(R2_RC_PROFILE)
@@ -346,7 +346,9 @@ int main(void) {
   CHECK(choose(1000000 + RC_SEARCH_COLLECT_US) == 66);
 
   bind(true);
-  parent_usable_at=fake_now;
+  /* Neither repeated failed re-admissions nor a fresh selection with no
+   * usable corrections may exclude a working candidate for minutes. */
+  parent_usable_at=0;
   for (unsigned failure = 0; failure < 3; ++failure) {
     uint64_t delay = UINT64_C(5000000) << failure;
     parent_failed = false;
@@ -355,6 +357,8 @@ int main(void) {
     CHECK(!rc_stream_blocked(&stream_history, 11, true, fake_now + delay));
     fake_now += delay;
   }
+  CHECK(rc_stream_score(&stream_history,11,true,-43,fake_now) >
+        rc_stream_score(&stream_history,22,true,-75,fake_now));
   bind(false);
   parent_failure_record(fake_now, 5);
   CHECK(rc_stream_blocked(&stream_history, 11, false, fake_now + 9999999));

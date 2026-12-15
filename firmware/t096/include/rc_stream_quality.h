@@ -8,7 +8,7 @@
 #define RC_STREAM_RETAIN_S 1800u
 #define RC_STREAM_ADMISSION_US UINT64_C(60000000)
 /* A relay may first return PENDING while its demanded train starts. Retained
- * two-starts/minute control limits can delay working admission. Keep180s for
+ * control limits can delay working admission. Keep180s for
  * admission, then300s acquisition; first PA establishment starts that stage.
  * Repeated PENDING/renewals never move either original deadline. */
 #define RC_STREAM_RELAY_ADMISSION_US UINT64_C(180000000)
@@ -166,7 +166,7 @@ static inline int rc_stream_score(struct rc_stream_history *h, uint64_t id,
   int usable=r?((int)r->usable-750)*uw/1000:0;
   unsigned age=r?(uint32_t)(now/1000000-r->failed_at):0;
   int failure_weight = 64;
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_RC_PROFILE)
   /* The cooldown already blocks a failed relay. After it expires, each
    * failure still costs 8 dB of RSSI score, so fresh signal can outweigh
    * old failures when the receiver moves back into range. */

@@ -32,7 +32,7 @@ static struct rc5_admission admission(void){
 }
 static void replay_failed_renewals(void){
  const struct rc5_admission a=admission();memset(&timing,0,sizeof timing);assert(rc5_bind(&timing,&a));
- const uint64_t until=timing.context_until;uint64_t starts[2]={0};
+ const uint64_t until=timing.context_until;uint64_t starts[3]={0};
  uint64_t now=a.now_tick+rc_admission_relay_renew_ticks();
  // Saved C1 failures:2085ms ATT refusal then27207ms backoff; next2001ms
  // connect timeout then24397ms backoff. Repeat at policy-relative times,
@@ -41,10 +41,10 @@ static void replay_failed_renewals(void){
  startup_admitted=true;parent_relay=true;lt_attempts=0;
  last_context_progress=a.now_tick;
  for(unsigned i=0;i<2;i++){
-  while(!rc_admission_start_allowed(starts,now))now+=16000;
-  assert(now<until);starts[0]=starts[1];starts[1]=now;++lt_attempts;
+  while(!rc_admission_relay_start_allowed(starts,now))now+=16000;
+  assert(now<until);starts[0]=starts[1];starts[1]=starts[2];starts[2]=now;++lt_attempts;
   now+=durations[i]*16;nonce=backoffs[i]-20000000;
-  lt_retry_after(now,0,0);assert(lt_renew_at==now+backoffs[i]*16);
+  lt_retry_after(now,0,0);assert(lt_renew_at==now+(backoffs[i]-12000000)*16);
   // Execute the actual owner recovery poll throughout the pending retry.
   // A persistent loss must not reset failure count, start jitter or budget.
   const uint64_t planned=lt_renew_at;unsigned attempts=lt_attempts;
@@ -53,8 +53,9 @@ static void replay_failed_renewals(void){
   }
   assert(timing.context_until==until);now=lt_renew_at;
  }
- while(!rc_admission_start_allowed(starts,now))now+=16000;
- assert(now-starts[0]>=UINT64_C(960000000)&&now-starts[1]>=UINT64_C(320000000));
+ while(!rc_admission_relay_start_allowed(starts,now))now+=16000;
+ assert(now-starts[2]>=UINT64_C(192000000));
+ assert(now-a.now_tick<UINT64_C(240000000)*16);
  // A new original2s challenge still fits the ORIGINAL authentication context.
  assert(now+UINT64_C(2000000)*16<until);
  assert(timing.context_until==until&&timing.admission.now_tick==a.now_tick);
@@ -65,19 +66,19 @@ static void repeated_unavailable_replies(void) {
  const struct rc5_admission a=admission();
  timing=(struct rc5_state){0};assert(rc5_bind(&timing,&a));
  const uint64_t until=timing.context_until, exchange=UINT64_C(2000000)*16;
- uint64_t starts[2]={0}, tick=a.now_tick+rc_admission_relay_renew_ticks();
+ uint64_t starts[3]={0}, tick=a.now_tick+rc_admission_relay_renew_ticks();
  startup_admitted=parent_relay=true;
- nonce=20000000; // High end of the existing warm jitter window.
+ nonce=8000000; // High end of the relay retry jitter window.
  lt_attempts=0;
  for(unsigned i=0;i<4;i++) {
-  while(tick<until&&!rc_admission_start_allowed(starts,tick))tick+=16000;
+  while(tick<until&&!rc_admission_relay_start_allowed(starts,tick))tick+=16000;
   assert(tick+exchange<until);
-  starts[0]=starts[1];starts[1]=tick;
+  starts[0]=starts[1];starts[1]=starts[2];starts[2]=tick;
   ++lt_attempts;
   lt_retry_after(tick+exchange,0,0);
   tick=lt_renew_at;
  }
- while(tick<until&&!rc_admission_start_allowed(starts,tick))tick+=16000;
+ while(tick<until&&!rc_admission_relay_start_allowed(starts,tick))tick+=16000;
  assert(tick+exchange<until);
  assert(timing.context_until==until&&timing.admission.now_tick==a.now_tick);
 }
@@ -85,7 +86,7 @@ int main(void){
  replay_failed_renewals();
  repeated_unavailable_replies();
  const struct rc5_admission a=admission();assert(rc5_bind(&timing,&a));const uint64_t until=timing.context_until;
- startup_admitted=true;parent_relay=true;lt_attempts=2;nonce=20000000;
+ startup_admitted=true;parent_relay=true;lt_attempts=2;nonce=8000000;
  uint64_t tick=until-(RC_ADMISSION_RENEW_RESERVE_US+UINT64_C(12000000))*16;
  lt_retry_after(tick,0,0);assert(lt_renew_at==until-RC_ADMISSION_RENEW_RESERVE_US*16&&timing.context_until==until);
  // Batch reset does not move authentication expiry or reset absolute starts.

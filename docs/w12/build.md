@@ -13,6 +13,14 @@ BLE50 remains client-only. The optional RC9 service carries passive-LoRa UTC
 through TIME v2 with unknown transport/output bounds; the legacy TIME v1
 signed-envelope contract remains separate.
 
+BLE100 RC7 reserves up to four seconds for a new relay connection and two
+seconds for ATT after connection. A live same-parent renewal can initiate for
+up to 12 seconds and both stages end by the original signed lease deadline.
+After corrected time has been acquired, relay control allows three starts per
+rolling minute at least 12 seconds apart. Failed warm attempts use 8–16 seconds
+of jitter, which can shorten as the lease approaches the renewal reserve. The
+existing timing, authentication and source expiry gates still govern clock use.
+
 GNSS profiles reserve a **10 KiB** host stack statically. Main-component
 sources use `-Os`. GNSS profiles share main-loop callees. Verified GNSS builds
 with LoRa use `-Oz` in the main task, display renderer and common-clock adapter.

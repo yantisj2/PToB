@@ -33,8 +33,8 @@ static inline uint64_t rc_admission_gm_renew_ticks(void)
 static inline uint64_t rc_admission_relay_renew_ticks(void)
 {return UINT64_C(180000000)*16;}
 /* Let an established publisher answer after a short source-permission gap.
- * Ten existing 62.5ms frames, with 150ms reserved on the original ACL to reply. */
-#define RC_ADMISSION_REPLY_WAIT_TICKS UINT64_C(10000000)
+ * Thirteen existing 62.5ms frames, with 150ms reserved on the original ACL to reply. */
+#define RC_ADMISSION_REPLY_WAIT_TICKS UINT64_C(13000000)
 #define RC_ADMISSION_EXCHANGE_TICKS UINT64_C(32000000)
 #define RC_ADMISSION_COLD_CONNECT_MS 4000u
 #define RC_ADMISSION_COLD_CONNECT_TICKS (UINT64_C(16000)*RC_ADMISSION_COLD_CONNECT_MS)
@@ -55,12 +55,12 @@ static inline bool rc_admission_reply_wait(uint64_t tick,uint64_t wait_until,
 }
 /* Warm same-parent RC7 renewal only. Reserve its management stages and1s
  * of scheduling margin before the original binding expires. The independent
- * two-start/60s and20s minimum start spacing remain the final start gate.
+ * rolling relay start budget remains the final start gate.
  * After expiry seek fresh authentication at the earliest allowed start; an
  * expired context never becomes usable because a retry is scheduled. */
 static inline uint64_t rc_admission_relay_retry_us(uint64_t nonce,uint64_t tick,
                                                    uint64_t context_until){
- uint64_t delay=rc_admission_warm_retry_us(nonce);
+ uint64_t delay=UINT64_C(8000000)+nonce%UINT64_C(8000001);
  if(context_until<=tick)return 0;
  uint64_t remaining=(context_until-tick)/16;
  if(remaining<=RC_ADMISSION_RENEW_RESERVE_US)return 0;
@@ -84,12 +84,12 @@ static inline bool rc_admission_start_allowed(const uint64_t starts[2],uint64_t 
  if(starts[0]&&(tick<starts[0]||tick-starts[0]<UINT64_C(960000000)))return false;
  return !starts[1]||tick-starts[1]>=UINT64_C(320000000);
 }
-/* Reserve one extra cold relay acquisition per minute. Keep at least ten
- * seconds between starts and count the extra start in the ordinary history. */
-static inline bool rc_admission_cold_reserve(const uint64_t starts[2],
-                                             uint64_t used,uint64_t tick){
- if(!starts[1]||tick<starts[1]||tick-starts[1]<UINT64_C(160000000))return false;
- return !used||(tick>=used&&tick-used>=UINT64_C(960000000));
+/* A relay can use up to three starts per minute without a separate
+ * exception for a previously admitted client starting a fresh relay. */
+static inline bool rc_admission_relay_start_allowed(const uint64_t starts[3],
+                                                    uint64_t tick){
+ if(starts[2]&&(tick<starts[2]||tick-starts[2]<UINT64_C(192000000)))return false;
+ return !starts[0]||(tick>=starts[0]&&tick-starts[0]>=UINT64_C(960000000));
 }
 /* Connected links may complete teardown through their negotiated supervision
  * timeout. Add a finite callback margin. A create/cancel has no live ACL and

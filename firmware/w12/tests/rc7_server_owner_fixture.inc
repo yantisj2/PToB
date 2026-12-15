@@ -91,6 +91,32 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
  tx_observation_fixture=which=="tx-observation"||which=="provisional-output";
  const auto* mac=v12::native_device_binding()->factory;assert(v12::r2_init(44,mac));assert(v12::r2_host_init());assert(v12::r2_host_sync());
  v12::mode=v12::R2Mode::Client;v12::relay_poll(fake_now,false);assert(discovery_configured==3&&!ext_active[1]&&!ext_active[0]&&!pa_active);
+#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
+ if(which=="rc7-cold-connect-budget"||which=="rc7-late-connect-refused"){
+   constexpr uint64_t second=1000000;
+   v12::G1AdmissionPolicy warm;
+   warm.acquired();
+   warm.started(100*second);warm.started(120*second);
+   assert(!warm.allowed(132*second,false)&&warm.allowed(132*second,false,true));
+   warm.started(132*second);
+   assert(!warm.allowed(160*second-1,false,true)&&warm.allowed(160*second,false,true));
+   warm.failed(160*second,8000000,0,false,5000000,true);
+   assert(warm.retry_at==176*second);
+   assert(v12::client.pending&&v12::client.start(fake_now));
+   v12::Discovery d{};d.address=v12::canonical(211);d.sid=13;
+   const auto start=fake_now;
+   v12::connect(d,211,fake_now,true);
+   assert(v12::peer.connecting&&v12::peer.attempt_until==start+v12::Rc7Client::ColdConnectUs);
+   assert(v12::peer.exchange.until==v12::peer.attempt_until);
+   const bool late=which=="rc7-late-connect-refused";
+   fake_now=start+(late?v12::Rc7Client::ColdConnectUs:3*second);
+   ble_gap_event e{};e.type=BLE_GAP_EVENT_CONNECT;e.connect.conn_handle=2;
+   v12::gap(&e,conn_arg);
+   assert(v12::peer.dead==late);
+   if(!late)assert(v12::peer.exchange.until==fake_now+v12::Rc7Client::ExchangeUs);
+   return 0;
+ }
+#endif
 #ifdef PTOB_W12_BLE_RECOVERY
  if(which=="relay-receive-acquisition"){
    fake_now=5000000;
@@ -583,7 +609,7 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
        v12::relay_poll(fake_now,false);
        assert(server_read().ready&&v12::relay_admissions==1);
      }else{
-       fake_now+=250000;v12::relay_poll(fake_now,false);
+       fake_now+=625000;v12::relay_poll(fake_now,false);
        const auto pending=server_read();
        assert(pending.type==RC7_RESPONSE&&!pending.ready&&v12::relay_admissions==1);
        assert(!pending.root_hi_ns&&!pending.source_expires_ns);

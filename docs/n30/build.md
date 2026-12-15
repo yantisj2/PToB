@@ -30,6 +30,11 @@ eligible parents, RC9's independently admitted fallback and operator selection
 constraints retain their own policies. Failed drains remain faults. Capture
 records retain the recovery count without expanding the ordinary status frame.
 
+BLE100 RC7 relay admission uses the shared [W12 control schedule](../w12/build.md).
+An N30 built to publish RC7 requests fresh upstream admission halfway through
+the signed lease. An already-open downstream request can wait briefly for a
+qualified correction on the same path within its original connection deadline.
+
 `N30_GM_TRIAL_AFTER_USABLE_ADMISSION_V1` starts the GM fitting trial only after
 a usable authenticated binding. An attempted or authenticated no-time first
 peer cannot suppress fresh alternatives for60s. Once bound, the original

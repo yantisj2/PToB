@@ -742,18 +742,24 @@ their sessions and explicit validity/withdrawal reporting.
 
 The current RC7 codec defines the 144-byte authenticated capability projection
 and a 360-second maximum lease. The discovery interval is local owner policy.
-T096 begins relay renewal after 180 seconds and direct-GM renewal after 240 seconds
-to leave time for failed exchanges under the rolling two-starts-per-minute
-budget and unchanged 20–40-second warm backoff. Starting at 300 seconds could consume
-the entire remaining minute after two failures. Earlier renewal does not extend
-the original context, the 500ms held-map limit, or source/proof validity; it cannot
-repair an unavailable GM source. Production renewal tests exercise failed two-second
-transactions, cancellation, minimum/maximum backoff and the actual start limiter
-against the unchanged context deadline. `rc_renewal_tests.py --legacy-gm-renewal`
+T096 begins relay renewal after 180 seconds and direct-GM renewal after 240 seconds.
+An established client can start three relay exchanges in a rolling minute, spaced
+by at least 12 seconds. Relay renewal failure waits 8–16 seconds, subject to the
+start gate and remaining original context. Direct-GM control can start twice
+in a rolling minute with at least 20 seconds between starts and a 20–40-second
+warm retry interval. Negotiation still uses the authenticated source proof, the
+original context deadline and the existing held-map limits. Production renewal
+tests exercise failed two-second transactions, cancellation, backoff and the
+start limiter against that original deadline. `rc_renewal_tests.py --legacy-gm-renewal`
 is an expected-failure control restoring the old schedule.
+An RC relay that leaves automatic selection after an unsuccessful association
+can be considered again after 5, 10 or at most 20 seconds of per-relay cooldown.
+Fresh locators and the separate start gate still apply. Received corrections and
+the existing quality windows determine whether the newly authenticated route
+becomes usable.
 From0.15.101 a repeated same-parent correction-loss poll preserves an already
-pending attempt, batch retry or prepared start jitter. It no longer resets the
-20–40-second warm retry via the10-second recovery poll. Authenticated changed
+pending attempt, batch retry or prepared start jitter. The 10-second recovery
+poll leaves that retry scheduled. Authenticated changed
 scope can still request an immediate challenge, with the same original
 transaction, authentication and rolling-start limits. The combined relay
 regression executes the production recovery/retry functions with recorded

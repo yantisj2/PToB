@@ -571,10 +571,18 @@ int64_t coarse_ns(uint64_t now){if(!usable_utc()||!anchor_valid(now)||anchor.utc
 void discipline_scope(uint64_t now){discipline.scope({anchor.root,anchor.boot,anchor.until,anchor.source_epoch,anchor.publication,periodic_rx::status().epoch,0,following(now)&&!closing&&!fault,true});}
 bool timely(){const auto now=micros();portENTER_CRITICAL(&mux);const bool ok=!parent_diagnostic.pending()&&parent_diagnostic.state!=4&&!stop_pending&&!fault&&(mode==R2Mode::Client?client.running&&!client.stopping&&!client.deadline_exceeded:lease.busy&&lease.deadline_us>=2000000&&now<lease.deadline_us-2000000);portEXIT_CRITICAL(&mux);return ok;}
 uint32_t admission_random(){uint32_t value=0;esp_fill_random(&value,sizeof value);return value;}
+bool full_rc7_admission(bool relay,bool rc9){
+#if !defined(PTOB_TWATCH) && (defined(PTOB_W12_BLE_RECOVERY) || defined(PTOB_N30))
+  return full_listening()&&relay&&!rc9;
+#else
+  (void)relay;(void)rc9;return false;
+#endif
+}
 void admission_failed(uint64_t now){
   const auto replay=(!peer.relay&&peer.identity==joined_peer&&precision_reserved(now))?anchor.deadline():0;
   admission_policy.failed(now,admission_random(),peer.warm_renewal?rc_client.lease_until:replay,
-    full_listening()&&!peer.relay,peer.warm_renewal?Rc7Client::RenewReserveUs:5000000);
+    full_listening()&&!peer.relay,peer.warm_renewal?Rc7Client::RenewReserveUs:5000000,
+    full_rc7_admission(peer.relay,peer.rc9));
 }
 void failed_admission(uint64_t now){
   if(!peer.identity||peer.selection_accepted||peer.selection_reported||closing||fault||stop_pending||parent_diagnostic.pending()||mode!=R2Mode::Client)return;
@@ -930,9 +938,11 @@ int gap(ble_gap_event* e,void* arg){
 
     if(!match||mode!=R2Mode::Client||closing||!peer.exchange.until||now>=peer.exchange.until||now>=peer.attempt_until||(!full_listening()&&now-G1Window::start(now,window_phase)>=400000))peer.dead=true;
     else{
-      if(peer.warm_renewal){
-        // A delayed CONNECT still leaves time for GATT, up to the original lease.
-        peer.exchange.until=std::min(peer.exchange.until,now+Rc7Client::ExchangeUs);
+      if(full_rc7_admission(peer.relay,peer.rc9)){
+        // The CONNECT must belong to the original initiator. Budget a separate
+        // ATT phase and keep live renewal inside the original lease.
+        const auto exchange_until=now+Rc7Client::ExchangeUs;
+        peer.exchange.until=peer.warm_renewal?std::min(peer.exchange.until,exchange_until):exchange_until;
         peer.gatt_until=peer.exchange.until;
       }
       inc(diagnostic.connect_ok);
@@ -1098,8 +1108,10 @@ void cooldown(uint64_t id,uint64_t now,uint64_t duration){unsigned slot=0;for(un
 // master procedure before returning this error. This is a failed admission,
 // not evidence of an accepted ACL, timing authority or a diagnosed controller.
 // Other controller errors and malformed requests retain terminal fault handling.
-#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
+#if !defined(PTOB_TWATCH) && (defined(PTOB_W12_BLE_RECOVERY) || defined(PTOB_N30))
+#if !defined(PTOB_N30)
 constexpr uint16_t RelayRenewScanInterval=67,RelayRenewScanWindow=8,RelayRenewConnectionInterval=20;
+#endif
 bool warm_relay_parameters(ble_gap_conn_params& p,uint64_t target,uint64_t now){
   if(!full_listening()||!synced||sync_terminating||sync_cleanup_queued||sync_cleanup_requested||
      !rc_bound()||!joined_peer||target!=joined_peer||target!=sync_identity||
@@ -1107,8 +1119,12 @@ bool warm_relay_parameters(ble_gap_conn_params& p,uint64_t target,uint64_t now){
   // Consecutive 62.5 ms PA events alternate sides of this 41.875 ms scan
   // period. The 5 ms initiator window leaves room for the fine RX association.
   // In a connected 25 ms ACL, adjacent PA events are half an ACL period apart.
+#if !defined(PTOB_N30)
   p.scan_itvl=RelayRenewScanInterval;p.scan_window=RelayRenewScanWindow;
   p.itvl_min=p.itvl_max=RelayRenewConnectionInterval;
+#else
+  (void)p;
+#endif
   return true;
 }
 #endif
@@ -1125,7 +1141,9 @@ void connect(const Discovery& d,uint64_t id,uint64_t now,bool relay=false,bool i
 #ifdef PTOB_TWATCH
   if(relay&&!is_rc9&&!watch_rc7_retry.allowed(id,now))return;
 #endif
-  if((!is_rc9&&!parent_selection.retry_allowed(id,relay,now))||!admission_policy.allowed(now,full_listening()&&!relay))return;
+  const bool managed_relay=full_rc7_admission(relay,is_rc9);
+  if((!is_rc9&&!parent_selection.retry_allowed(id,relay,now))||
+     !admission_policy.allowed(now,full_listening()&&!relay,managed_relay))return;
   relay_poll(now,true,true);if(!relay_acl_available())return;stop_scan();if(scan||!timely())return;
 #ifdef PTOB_TWATCH
   if(standby){
@@ -1139,7 +1157,7 @@ void connect(const Discovery& d,uint64_t id,uint64_t now,bool relay=false,bool i
   // slot before we install an outgoing incarnation. Keep its original drain.
   const auto checked=micros();
   if(closing||control_acl_owned()||(!is_rc9&&!parent_selection.retry_allowed(id,relay,checked))||
-     !admission_policy.allowed(checked,full_listening()&&!relay))return;
+     !admission_policy.allowed(checked,full_listening()&&!relay,managed_relay))return;
   now=checked;
 #endif
   if(nonce==UINT64_MAX){fault=true;return;}++nonce;
@@ -1157,16 +1175,17 @@ void connect(const Discovery& d,uint64_t id,uint64_t now,bool relay=false,bool i
     selection.reason==G1ParentSelection::Decision::LockTrial?G1ParentReason::LockTrial:
     parent_selection.quality().poor?G1ParentReason::LinkPoor:
     !joined_peer?G1ParentReason::Startup:!following(now)?G1ParentReason::ClockUnavailable:G1ParentReason::BestCandidate;
-  if(relay)peer.exchange.until=now+Rc7Client::ExchangeUs;
+  peer.attempt_until=now+(managed_relay?Rc7Client::ColdConnectUs:full_listening()&&!relay?4000000:2000000);
+  if(relay)peer.exchange.until=peer.attempt_until;
   else if(r2_group_join_begin(&peer.exchange,false,provision.identity,id,boot_id,nonce,now)){fault=true;return;}
-  peer.attempt_until=now+(full_listening()&&!relay?4000000:2000000);cooldown(id,now,5000000);inc(join_attempts);if(anchor_valid(now))inc(refresh_attempts);
+  cooldown(id,now,5000000);inc(join_attempts);if(anchor_valid(now))inc(refresh_attempts);
   ble_gap_conn_params p{};p.itvl_min=p.itvl_max=6;p.supervision_timeout=full_listening()&&!relay?50:10;
   // BLE100 direct control tolerates500ms supervision; BLE50 and RC7 retain
   // 100ms so their quiet/owner arbitration stays unchanged. Precision keeps
   // its separate capture/freshness limits and drains before control work.
   p.scan_itvl=32;p.scan_window=precision_reserved(micros())?8:32;
-#if defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
-  if(relay&&!is_rc9&&warm_relay_parameters(p,id,now)){
+#if !defined(PTOB_TWATCH) && (defined(PTOB_W12_BLE_RECOVERY) || defined(PTOB_N30))
+  if(managed_relay&&warm_relay_parameters(p,id,now)){
     peer.warm_renewal=true;
     peer.attempt_until=std::min(rc_client.lease_until,now+Rc7Client::RenewConnectUs);
     peer.exchange.until=rc_client.lease_until;
@@ -1412,7 +1431,9 @@ void receive_join(uint64_t now){
   Incoming row{};for(unsigned i=0;i<8&&incoming.pop(row);i++){
   // A yielding control call can queue a callback after the poll began.
   now=micros();
-  const auto max_queued=peer.warm_renewal?Rc7Client::ExchangeUs:full_listening()&&!peer.relay?1000000:50000;
+  const auto max_queued=peer.warm_renewal?Rc7Client::ExchangeUs:
+    full_rc7_admission(peer.relay,peer.rc9)?Rc7Client::ColdCallbackUs:
+    full_listening()&&!peer.relay?1000000:50000;
   r2_join_record r{};if(row.incarnation!=peer.incarnation||peer.handle==None||peer.dead||peer.terminating||now<row.at||now-row.at>=max_queued||now>=peer.exchange.until){inc(rejected);diagnostic.reason(G1Reason::JoinStale,now);continue;}
   if(peer.relay){receive_rc_control(row,now);continue;}
   if(exclude_direct_gm||row.length!=R2_GROUP_JOIN_BYTES){inc(rejected);peer.dead=true;continue;}

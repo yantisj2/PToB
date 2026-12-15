@@ -24,9 +24,8 @@ static uint32_t gm_admission_diagnostic[7];
  * No callback reads controller state or changes a recovery deadline. */
 static uint32_t lt_diagnostic[20];
 static uint64_t lt_attempt_started;
-/* Rolling two-start budget persists across rebinds; control never owns PA. */
-static uint64_t lt_start_history[2];
-static uint64_t lt_cold_reserve_used;
+/* The direct and relay start budgets share history across rebinds. */
+static uint64_t lt_start_history[3];
 static uint64_t lt_close_until;
 static uint64_t gm_sequence, lt_challenge, lt_deadline, lt_renew_at,
     lt_request_at, lt_next, lt_budget_until, lt_attempt_ready, lt_adv_check_at;
@@ -1400,13 +1399,9 @@ static void lt_poll(uint64_t tick, bool window) {
     return;
   }
   bool start_limited = need && startup_admitted &&
-      !rc_admission_start_allowed(lt_start_history,tick);
-  /* A cold relay with no live admission or PA can retry once when the
-   * ordinary budget is full. The reserve survives parent and mode changes. */
-  bool cold_reserve = start_limited && parent_relay && !parent_synced &&
-      (!timing.bound || tick >= timing.context_until) &&
-      rc_admission_cold_reserve(lt_start_history,lt_cold_reserve_used,tick);
-  if(start_limited&&!fast&&!cold_reserve)return;
+      !(parent_relay ? rc_admission_relay_start_allowed(lt_start_history,tick)
+                     : rc_admission_start_allowed(&lt_start_history[1],tick));
+  if(start_limited&&!fast)return;
   if (need && (tick >= lt_budget_until || fast)) {
     if (!lt_attempt_ready) {
       /* Finish an accepted client first, then reserve this short admission
@@ -1438,11 +1433,9 @@ static void lt_poll(uint64_t tick, bool window) {
     ++lt_attempts;
     ++lt_initiations;
     parent_failover_attempt(start_limited);
-    if(cold_reserve){
-      lt_cold_reserve_used=tick;
-      r2_timing_event(R2_TIMING_RC_RETRY,0,routes.node[parent_index].id,7,0,lt_attempts);
-    }
-    lt_start_history[0]=lt_start_history[1];lt_start_history[1]=tick;
+    lt_start_history[0]=lt_start_history[1];
+    lt_start_history[1]=lt_start_history[2];
+    lt_start_history[2]=tick;
     lt_attempt_started = mono_us();
     lt_deadline = tick + RC_ADMISSION_EXCHANGE_TICKS;
     lt_phase = LT_CONNECT;

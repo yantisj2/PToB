@@ -9,7 +9,8 @@ namespace v12 {
 // floor(4*t/5) cannot overflow and loses <62.5ns; it is not a calibration.
 inline uint64_t rc7_tick16(uint64_t t){return t/5*4+(t%5)*4/5;}
 struct Rc7Client {
-  static constexpr uint64_t ExchangeUs=2000000,RenewConnectUs=12000000;
+  static constexpr uint64_t ExchangeUs=2000000,ColdConnectUs=4000000,RenewConnectUs=12000000;
+  static constexpr uint64_t ColdCallbackUs=250000;
   static constexpr uint64_t RenewReserveUs=RenewConnectUs+ExchangeUs+1000000;
   struct Capture {periodic_rx::Stamp stamp{};uint32_t publication=0;};
   struct Challenge {uint64_t id=0,boot=0,high=0;};
@@ -104,9 +105,9 @@ struct Rc7Client {
 #endif
     }
     lease_until=now+c.lease_us;
-#if defined(V12_R2_RC7_TX_ESTIMATE_LAB) && defined(PTOB_W12_BLE_RECOVERY) && !defined(PTOB_N30)
-    // A W12 publisher needs time for more than two upstream attempts before an
-    // expiring binding takes its downstream train out of service.
+#if defined(V12_R2_RC7_TX_ESTIMATE_LAB) && (defined(PTOB_W12_BLE_RECOVERY) || defined(PTOB_N30))
+    // Renew before the latter half of the signed lease is needed for retries.
+    // An accepted renewal still requires a fresh request and source proof.
     renew_at=now+c.lease_us/2;
 #else
     renew_at=now+RC_DYNAMIC_RENEW_US;

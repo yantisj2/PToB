@@ -25,22 +25,25 @@ struct G1AdmissionPolicy {
   void leader_lost(uint64_t now){warm=false;failures=0;retry_at=now<reacquire_after?reacquire_after:now;
     reacquire_after=retry_at>UINT64_MAX-5000000?UINT64_MAX:retry_at+5000000;}
   void acquired(){warm=true;} // Actual corrected RX, never membership alone.
-  bool allowed(uint64_t now,bool continuous_direct=false)const {
+  bool allowed(uint64_t now,bool continuous_direct=false,bool rc7_relay=false)const {
     if(now<retry_at)return false;
     if(!warm)return true;
-    if(starts[1]&&(now<starts[1]||now-starts[1]<(continuous_direct?5000000:20000000)))return false;
-    const auto oldest=continuous_direct?older[0]:starts[0];
+    // Full-listening RC7 uses three starts per minute at least 12 s apart.
+    // The separate direct and half-duty treatments keep their start rules.
+    const uint64_t spacing=continuous_direct?5000000:rc7_relay?12000000:20000000;
+    if(starts[1]&&(now<starts[1]||now-starts[1]<spacing))return false;
+    const auto oldest=continuous_direct?older[0]:rc7_relay?older[3]:starts[0];
     return !oldest||(now>=oldest&&now-oldest>=60000000);
   }
   void started(uint64_t now){for(unsigned i=0;i<3;i++)older[i]=older[i+1];older[3]=starts[0];starts[0]=starts[1];starts[1]=now;}
   void failed(uint64_t now,uint64_t random,uint64_t replay_until=0,bool continuous_direct=false,
-              uint64_t reserve=5000000){
+              uint64_t reserve=5000000,bool rc7_relay=false){
     if(failures!=UINT32_MAX)++failures;
     const uint64_t base=failures<=1?250000:failures==2?500000:failures==3?1000000:10000000;
     // Background direct BLE100 control has its own recovery cadence. Keep
     // precision's authority/expiry gates separate from these waits and retries.
-    const uint64_t floor=continuous_direct?5000000:20000000;
-    uint64_t jitter=continuous_direct?5000000:20000000;
+    const uint64_t floor=continuous_direct?5000000:rc7_relay?8000000:20000000;
+    uint64_t jitter=floor;
     // A reserved stream may cap jitter to leave room for the next attempt.
     // The rate gate and minimum delay remain independent; no deadline grows.
     if(warm&&replay_until>now){

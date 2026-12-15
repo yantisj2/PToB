@@ -654,7 +654,9 @@ static void parent_failure_record(uint64_t now, unsigned reason) {
   uint64_t id = routes.node[parent_index].id;
 #ifdef R2_RC_PROFILE
   if (parent_relay)
-    rc_stream_record_failure(&stream_history, id, true, now, parent_usable_at ? 5u : 20u);
+    /* An unsuccessful fresh exchange can be a short outage on a previously
+     * useful relay. Keep the ranking evidence without a minutes-long veto. */
+    rc_stream_record_failure(&stream_history, id, true, now, 5u);
   else
 #endif
   if (!parent_relay && (parent_admission >= 2 || parent_locked))
@@ -808,7 +810,7 @@ static void parent_recovery_poll(uint64_t tick) {
     return;
   /* A continuing loss is the same recovery, not a fresh reason to erase its
    * jitter, failed batch or prepared start. Otherwise this 10s poll overrides
-   * 20..40s backoff and the rolling budget forces phase-aligned retries.
+   * the backoff and the rolling budget forces phase-aligned retries.
    * Retry a deferred path change even if the old stream still delivers. */
   if(lt_attempts||lt_budget_until||lt_attempt_ready)return;
   if(parent_source_wait(tick))return;
@@ -1332,7 +1334,7 @@ static void discover(uint64_t tick) {
    * up the current parent just to wait out the control budget on another. */
   bool mobile_search = !relay_fallback && parent_mobile_search(choose_at);
   bool mobile = !direct && parent_mobile_handoff(choose_at, mobile_search) &&
-      (!startup_admitted || rc_admission_start_allowed(lt_start_history, tick));
+      (!startup_admitted || rc_admission_relay_start_allowed(lt_start_history, tick));
   if (!lt_conn && !creating &&
       (direct || !parent_known ||
        relay_fallback || mobile ||
@@ -2695,7 +2697,7 @@ static bool cold_gm_listen(uint64_t tick) {
          gm_context.source.root == gm_context.source.sender &&
          tick >= gm_context.at_tick &&
          tick - gm_context.at_tick < RC5_CONTEXT_TICKS &&
-         !rc_admission_start_allowed(lt_start_history, tick);
+         !rc_admission_start_allowed(&lt_start_history[1], tick);
 }
 static bool __attribute__((noinline)) parent_mobile_handoff(uint64_t now, bool searching) {
   /* One stale sample closes service immediately. Keep a recently working

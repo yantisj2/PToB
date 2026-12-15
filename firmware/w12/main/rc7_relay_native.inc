@@ -636,7 +636,7 @@ void relay_requests(uint64_t now,uint64_t now20){
      (!relay_admission_locked||!relay_map.ready(now20)))return;
 #elif defined(PTOB_W12_BLE_RECOVERY)
   // Cold writes establish demand immediately. For a running train, give a
-  // queued write up to four frames to encounter an eligible correction,
+  // queued write up to ten frames to encounter an eligible correction,
   // including across source expiry. Reserve time to return PENDING on the
   // original ACL if fresh time never arrives.
   if(relay_pa&&relay_writes.count&&relay_session.until>now&&relay_session.until-now>150000&&
@@ -645,7 +645,7 @@ void relay_requests(uint64_t now,uint64_t now20){
      !relay_map.ready(now20)){
     const auto& queued=relay_writes.records[relay_writes.tail];
     if(queued.handle==relay_session.handle&&queued.generation==relay_session.generation&&
-       now>=queued.at&&now-queued.at<250000)return;
+       now>=queued.at&&now-queued.at<625000)return;
   }
 #endif
   RelayWrite row{};for(unsigned n=0;n<2&&relay_writes.pop(row);n++){

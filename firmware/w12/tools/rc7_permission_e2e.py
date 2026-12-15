@@ -249,7 +249,7 @@ def main():
                             '-DV12_R2_RC7_TX_ESTIMATE_LAB=1', '-DPTOB_W12_BLE_RECOVERY=1', '-DPTOB_W12_PORTRAIT=1']
             run([*server_flags, out / 'server.cpp', *objects, '-o', server], 'server-build')
             receipt['server_cases'] = []
-            for case in ['relay-receive-acquisition','cap-deadline-wake','cap-data-return-before','cap-data-return-boundary','cap-data-return-late','cap-data-return-backwards','cap-data-return-error','connect-owner-incoming','connect-owner-quarantine','connect-owner-closed','connect-owner-off','connect-owner-stop-error','cap-owner-preexisting','cap-owner-stop','cap-owner-configure','cap-owner-data','cap-owner-deadline','cap-owner-error','cap-data-recreate','cap-stale-advertising','cap-data-restart','cap-removed-close',*SERVER_CASES,*(['tz-publisher'] if args.tz else [])]:
+            for case in ['rc7-cold-connect-budget','rc7-late-connect-refused','relay-receive-acquisition','cap-deadline-wake','cap-data-return-before','cap-data-return-boundary','cap-data-return-late','cap-data-return-backwards','cap-data-return-error','connect-owner-incoming','connect-owner-quarantine','connect-owner-closed','connect-owner-off','connect-owner-stop-error','cap-owner-preexisting','cap-owner-stop','cap-owner-configure','cap-owner-data','cap-owner-deadline','cap-owner-error','cap-data-recreate','cap-stale-advertising','cap-data-restart','cap-removed-close',*SERVER_CASES,*(['tz-publisher'] if args.tz else [])]:
                 run([server, case], 'server-' + case)
                 receipt['server_cases'].append(case)
             dual_server = out / 'dual-server'
@@ -265,7 +265,8 @@ def main():
                 run([*n30_server_flags, '-DPTOB_N30=1', '-DPTOB_N30_DEFERRED_FOLLOWUPS=1',
                      '-I' + str(APP.parent / 'n30/main'), out / 'server.cpp', *objects, '-o', n30_server],
                     'n30-server-build')
-                for case in ('n30-admission-short-gap','n30-admission-hard-loss','n30-admission-ready-loss'):
+                for case in ('n30-admission-short-gap','n30-admission-hard-loss','n30-admission-ready-loss',
+                             'rc7-cold-connect-budget','rc7-late-connect-refused'):
                     run([n30_server, case], case)
                     receipt['server_cases'].append(case)
         changed = [str(p) for p in inputs if sha(p) != before[str(p)]]

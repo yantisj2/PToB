@@ -35,7 +35,7 @@ static uint64_t mono_us(void){return fake_tick/16;}
 static uint64_t lt_random(void){return 7;}
 #include "rc_gm_adapter.h"
 static struct rc5_gm_context gm_context;
-static uint64_t lt_start_history[2];
+static uint64_t lt_start_history[3];
 static void lt_quiesce(bool p){lt_paused=p;}
 static void lt_advertise(uint64_t tick){(void)tick;++advertises;}
 static void check(bool ok,const char *why){(void)why;assert(ok);}
@@ -212,7 +212,7 @@ static void boundaries_and_scope(void){
 static void cold_gm_retry(void) {
   parent_known = true;
   routes.node[parent_index].id = 11;
-  lt_start_history[1] = T(1000000);
+  lt_start_history[2] = T(1000000);
   gm_context = (struct rc5_gm_context){
       .authenticated = true, .rebind = true, .at_tick = T(1200000),
       .source = {.sender = 11, .root = 11}, .time = {.until = 1900000}};
