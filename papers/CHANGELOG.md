@@ -1,5 +1,13 @@
 # Manuscript history
 
+## 2026-12-15 — BLE correction age and PPS endpoints
+
+- Revise the [author-review draft](ble-correction-age/main.pdf) with five
+  fully monitored windows, paired local PPS replay, selected measurements,
+  [edition manifest](ble-correction-age/edition.json) and a separate
+  [follow-up design](ble-correction-age/pilot/follow-up.md). The first
+  edition remains in Git at 85679e74. Public review remains unapproved.
+
 ## 2026-12-14 — BLE correction age and quartz holdover
 
 - Prepare the first [author-review draft](ble-correction-age/main.pdf) with

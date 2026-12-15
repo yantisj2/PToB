@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FW = HERE.parents[2] / "firmware/t096"
+FW = HERE.parent / "clock"
 HEADER = "type,tick,rx_tick,time_ns,parent_age_us,missed_before".split(",")
 HZ = 16_000_000
 

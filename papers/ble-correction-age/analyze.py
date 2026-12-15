@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FW = HERE.parents[1] / "firmware/t096"
+FW = HERE / "clock"
 
 
 def read(name, run):

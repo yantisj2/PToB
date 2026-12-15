@@ -7,11 +7,11 @@
 \definecolor{ink}{HTML}{24465B}\definecolor{pale}{HTML}{EDF2F3}
 \definecolor{amber}{HTML}{A85F2B}\definecolor{green}{HTML}{26705B}
 \usepackage[colorlinks=true,allcolors=ink]{hyperref}
-\hypersetup{pdftitle={When Is a BLE Timing Correction Too Late?},pdfauthor={Jonathan Yantis},pdfsubject={Author-review draft, 14 December 2026}}
+\hypersetup{pdftitle={When Is a BLE Timing Correction Too Late?},pdfauthor={Jonathan Yantis},pdfsubject={Author-review draft, 15 December 2026}}
 \setlength{\parindent}{0pt}\setlength{\parskip}{4pt}\setlength{\headheight}{14pt}
 \setlength{\emergencystretch}{2em}
 \pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small PToB: correction age and quartz holdover}
-\fancyhead[R]{\small AUTHOR REVIEW -- 14 December 2026}\fancyfoot[C]{\thepage}
+\fancyhead[R]{\small AUTHOR REVIEW -- 15 December 2026}\fancyfoot[C]{\thepage}
 \newcommand{\ms}{\,\mathrm{ms}}\newcommand{\ns}{\,\mathrm{ns}}
 \newcommand{\us}{\,\mu\mathrm{s}}
 \newcommand{\capline}[1]{\par{\small\color{ink}#1\par}}
@@ -20,25 +20,22 @@
 {\LARGE\bfseries When Is a BLE Timing Correction Too Late?}\par
 \vspace{4pt}{\large Correction Age and Quartz Holdover on the nRF52840}\par
 \vspace{6pt}Jonathan Yantis\quad\textit{Independent researcher}\par
-14 December 2026\quad Author-review preprint; not submitted or peer reviewed
+15 December 2026\quad Author-review preprint (unsubmitted)
 \end{center}
 \vspace{-7pt}
 \begin{abstract}\noindent
 A relay can deliver an accurate timestamp with little remaining time to use it.
-We examine a 16 Hz Bluetooth Low Energy (BLE) timing path with one relay and
-a quartz-driven receiver. In three hardware captures the receiver counted
-time eligible for precision service under concurrent age limits of 250, 275
-and 300 ms. In the longest capture, increasing the limit from 250 to 300 ms
-raised eligibility from 7.62\% to 92.17\%, while transitions out of
-eligibility rose from 54 to 107. In a separate 60 s capture with 300 ms
-active, the receiver was eligible for 97.37\% of observed time and lost
-eligibility 31 times. We then replayed 4,727 recorded observations and
-compared each frozen clock estimate with later BLE timestamps roughly one
-packet interval apart. On 2,123 matched estimates in the longest run, relative
-phase RMS rose from 60.08 to 62.02 ns. The later absolute error was smaller
-in 1,080 pairs. Age strongly affected availability in these captures.
-Whether applying a particular late correction improves phase over keeping
-the prior clock requires a separate comparison against independent time.
+We distinguish the lifetime of a clock estimate from the value of a late
+update on a 16 Hz Bluetooth Low Energy (BLE) path. Three earlier captures
+compare age limits and the cost of projecting a quartz clock one packet
+interval further. In five subsequent windows the receiver met its service
+condition for 65.3\% of observed time at 300 ms and 34.5\% under a concurrent
+275 ms shadow rule. We replayed 11,924 decisions twice, applying or omitting
+one update, and compared both clocks at the next local GNSS pulse. Among
+203 updates aged 250 to 275 ms the median of the five window medians was
+0 ns. Only eight reached the next band, all below 278 ms. The longer
+allowance helped maintain service between arrivals. The phase evidence
+remains too sparse to decide when a correction near 300 ms should be used.
 \end{abstract}
 \vspace{-4pt}
 \section{The receiver's decision}
@@ -68,7 +65,7 @@ within a sampled tolerance~\cite{duration}. Here we examine a shorter interval
 on a different platform, with the radio still running. We first measure
 the receiver's decision to remain eligible. We then ask how much a
 \emph{given} clock estimate changed in error over one more packet interval.
-Section~\ref{sec:next} specifies the experiment needed to compare two different
+Section~\ref{sec:next} compares two different
 clock estimates at the \emph{same} instant.
 
 \newpage
@@ -127,7 +124,7 @@ for precision service. They cannot certify an electrical output.
 
 \newpage
 \section{Three concurrent comparisons at fixed cadence}
-We selected the three captures with both alternate limits instrumented on
+On 14 December we selected three captures with both alternate limits instrumented on
 the downstream receiver. Earlier two-limit trials lack a concurrent third
 control. Each row below represents a distinct time window. An HT1
 grandmaster used all 37 data channels. The relay used a standard 21-channel
@@ -304,55 +301,121 @@ therefore support descriptive comparisons. Treating thousands of maps as
 independent trials would overstate the evidence for a portable effect.
 
 \newpage
-\section{The unresolved correction decision}\label{sec:next}
-The useful counterfactual begins immediately before a delayed update. Let
-$S^-$ be the clock and fitter state then available. Branch $+$ processes
-the authenticated observation normally. Branch $-$ omits that observation
-and continues its trained rate and outstanding phase adjustment. Both
-branches subsequently receive the same inputs, in the same order. They
-may respond differently because their states now differ.
+\section{Apply or skip at a common pulse}\label{sec:next}
+On 15 December we acquired a separate series on a T096 grandmaster,
+a T096 relay and an HT1 receiver. Both trains retained 16 Hz. A receiver
+trace on build 0.15.469 recorded the authenticated original's inherited
+age, event, publication and clock context before fitting. We checked
+accepted sequence continuity, parent and root identity, and the progression
+of the delivered map at pulse edges. The receiver reacquired the relay
+before each 60 s settling interval and 180 s observation window.
 
-For each branch, evaluate its active map at the same independent reference
-edges in the following second. Denote those observed errors by $e^+_k$
-and $e^-_k$. For decision $i$ define
+Two preliminary windows on another receiver had no local pulse reference.
+We retained those for transport analysis and changed receivers. Of six
+attempts on the new path, five had complete monitoring. The sixth retained
+the downstream trace but lost grandmaster monitoring after about 11 s
+when the host could no longer verify exclusive console ownership. We
+exclude it from all results below. Both short dry captures are excluded.
+
+\subsection{One change to the estimator's history}
+After 48 inputs of fresh training in each window, clone the fitter and
+clock just before each accepted update $i$. Branch $+$ applies it.
+Branch $-$ omits it and retains the prior rate and outstanding phase
+adjustment. Both receive all subsequent accepted inputs in order. At
+the single pulse $p$ in $(t_i,t_i+1\,\mathrm{s}]$, where $t_i$ is completion
+time, compare absolute errors against the same reference $R$,
 \[
- D_i=\max_{k\in W_i}|e^+_k|-\max_{k\in W_i}|e^-_k|.
+ D_i=|C_i^+(p)-R(p)|-|C_i^-(p)-R(p)|.
 \]
-A negative value favors applying the update. Record each branch's sampled
-$1\us$ crossings and every missing reference edge. A single PPS observation
-can support an endpoint comparison, but cannot resolve the peak within a
-second. Sparse-reference outcomes require a separate endpoint analysis.
+A negative difference favors applying. The comparison holds subsequent
+traffic fixed. It measures an estimator response conditional on admission.
+The unmodified replay reproduced the observed rate fit and trim in all
+864 sampled comparisons.
 
-The accompanying prospective protocol stratifies decisions by accumulated
-age at commit and by preceding missed opportunities. It keeps the 16 Hz
-schedule fixed, scores shadows only and separates runs. A threshold would
-be persuasive only if the direction of the difference reproduced across
-runs with adequate reference coverage. A flat or inconsistent response
-would also be informative. These measurements remain prospective.
+The receiver captured its own GNSS pulse per second (PPS) on the 16 MHz
+radio timebase. The pulses never trained either branch. We required
+a fix, PPS without hold, whole-second RMC time arriving within 500 ms
+and consistent adjacent seconds. We subtracted the pre-existing 10,543 ns
+receiver correction from the reference in parent coordinates, with no
+centering on the observations. The firmware leaves absolute association
+unknown. Common GNSS errors and uncalibrated path delays limit interpretation
+to exploratory relative phase at the sampled edges.
+
+\begin{center}\small
+\begin{tabular}{@{}crrrrrr@{}}
+\toprule
+Window & Inputs & 275 ms & 300 ms & Falls at 300 ms & Paired & 250--275 ms\\
+\midrule
+1 & 2,386 & 27.3\% & 52.5\% & 132 & 2,322 & 33\\
+2 & 2,336 & 12.0\% & 37.7\% & 113 & 2,274 & 53\\
+3 & 2,492 & 38.4\% & 82.2\% & 176 & 2,434 & 43\\
+4 & 2,513 & 45.4\% & 72.9\% & 137 & 2,450 & 37\\
+5 & 2,506 & 49.4\% & 81.4\% & 157 & 2,444 & 37\\
+\bottomrule
+\end{tabular}
+\end{center}
+\capline{\textbf{Table 6.} Eligibility under the 275 ms shadow and 300 ms live rules.
+The last column counts paired decisions by age at commit. Every window
+supplied 180 usable pulses. Several decisions share each pulse.}
+
+\newpage
+\section{The difference between waiting and updating}
+Of 12,233 accepted inputs, 240 trained the five replays and 69 lacked a
+full second before the scheduled cutoff. Neither branch reached $1\us$
+at a scored endpoint. The 11,924 comparisons draw on only 900 pulse
+observations. Sharing pulses and training history makes the window the
+natural unit for reporting variation.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Age at commit & Pairs & Apply better & Skip better & Window medians of $D_i$ (ns)\\
+\midrule
+Below 225 ms & 11,702 & 5,474 & 5,456 & 0, 0, 0, 0, 0\\
+225--250 ms & 0 & --- & --- & ---\\
+250--275 ms & 203 & 83 & 104 & 0, 1, 0, 0, 4\\
+275--300 ms & 8 & 2 & 3 & 41.5, 18, 0.5, 0, $-4.5$\\
+At least 300 ms & 11 & 7 & 3 & 4, $-1$, $-4$, 0.5, $-3.5$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\capline{\textbf{Table 7.} Lower endpoints are inclusive. Remaining comparisons
+are ties. The estimator can process an input even when its age precludes
+precision service. The last row is outside the live service limit.}
+
+Of the 203 observations aged 250--275 ms, 185 followed a successful
+opportunity, 15 followed one miss and three followed at least two.
+Only the first group met the planned coverage rule within this band.
+Its five medians ranged from $-0.5$ to $+3.5\ns$ with a median of zero.
+The eight observations in the next band spanned just 275.297--277.729 ms.
+Shifting the reference by $-100\ns$ reversed the signs of the first two
+medians there. This sensitivity check supplies no calibration bound.
+
+\subsection{Why the longer lifetime helped}
+The live rule allowed 584.22 s of 894.35 observed seconds. The 275 ms
+shadow allowed 308.56 s over a nearly identical span. The 250 ms shadow
+never satisfied the eight-second condition. In window 3, extending
+eligibility by 25 ms raised the eligible fraction by 43.7 percentage
+points. Each earlier update can carry the clock further toward its
+successor. A small reduction in time spent stale can keep the rolling
+fraction above 90\%, even when very few updates arrive in that age band.
 
 \section{Discussion and conclusion}
-The shortest limit in this study could leave an entire 90 s window
-closed. At the other extreme, 97.37\% eligibility coexisted with 31 falls
-in about a minute. Reporting both quantities makes the tradeoff visible
-to an application that must bridge each interruption. A system concerned
-with the longest outage also needs the transition times.
+The service advantage of 300 ms leaves the acceptance question open.
+A follow-up should retain natural arrivals and separately delay the same
+observation in offline branches to five ages from 277.5 to 297.5 ms.
+Requiring the observation to remain the newest available input isolates
+the cost of waiting, at the price of selecting gaps. Real late deliveries
+remain necessary to test how well those comparisons transfer. No continuous
+peak, electrical output accuracy or universal cutoff follows from this pilot.
 
-The matched replay adds a narrower result. For the observed clocks,
-projecting the same estimate approximately one packet interval further
-raised BLE-relative RMS by a few nanoseconds. It did not compare the
-acceptance of a 300 ms correction with rejection of that correction.
-A late packet may repair a drifting model or disturb a good one. Until
-both alternatives are measured at the same independent edges, these
-results give no universal cutoff, continuous error bound or UTC accuracy
-claim.
-
-\begingroup\small
+\begingroup\footnotesize
 \begin{thebibliography}{9}
-\setlength{\itemsep}{1pt}
+\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
 \bibitem{cheep} S. Sridhar, P. Misra, G. S. Gill and J. Warrior, \emph{CheepSync: A Time Synchronization Service for Resource Constrained Bluetooth Low Energy Advertisers}, \href{https://arxiv.org/abs/1501.06479}{arXiv:1501.06479}, 2016 revision.
 \bibitem{duration} J. Yantis, \emph{Empirical Sub-Microsecond Holdover on BLE-Trained Software Clocks}, PToB research draft, 30 October 2026.
 \bibitem{zephyr} J. Yantis, \emph{Trustworthy Hardware Timestamps in Zephyr: Event Association, Clock Continuity, and Service Availability}, PToB research draft, 1 November 2026.
-\bibitem{data} J. Yantis, \emph{Correction age on the nRF52840}, selected counter endpoints, receiver observations and replay, accompanying author-review edition, 14 December 2026. Repository directory \texttt{papers/ble-correction-age}.
+\bibitem{data} J. Yantis, \emph{Correction age on the nRF52840}, selected counters, receiver observations and PPS replay, accompanying author-review edition, 15 December 2026. Repository directory \texttt{papers/ble-correction-age}.
 \end{thebibliography}
 \endgroup
 {\footnotesize Copyright \copyright\ 2026 Jonathan Yantis. Manuscript, figures and selected data: \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}.}

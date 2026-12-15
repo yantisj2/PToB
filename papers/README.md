@@ -4,11 +4,11 @@ The [PToB research library](https://ptob.dev/research/#paper-library) collects
 paper summaries, PDFs and related experiments. This index records the draft
 editions, source files and reproduction instructions.
 
-**Author-review draft, 14 December 2026**
+**Author-review draft, 15 December 2026**
 [When Is a BLE Timing Correction Too Late?](ble-correction-age/main.pdf)
-compares concurrent receiver age limits with BLE-relative quartz projections
-on the nRF52840. The [selected measurements and replay](ble-correction-age/README.md)
-are separate from the [planned independent-reference test](ble-correction-age/pilot/README.md).
+compares receiver eligibility, quartz projections and 11,924 paired decisions
+at local GNSS pulse edges. [Selected data and replay](ble-correction-age/README.md)
+and a [follow-up design](ble-correction-age/pilot/follow-up.md) accompany the draft.
 Public review has not been approved.
 
 **Approved public review draft, 4 November 2026 — push deferred:**

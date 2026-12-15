@@ -15,3 +15,7 @@ actual = json.loads(subprocess.check_output([sys.executable, root / "analyze.py"
 if actual != json.loads((root / "results.json").read_text()):
     raise SystemExit("Numerical replay changed")
 print("PASS edition hashes and gate / phase replay")
+endpoints = json.loads(subprocess.check_output([sys.executable, "-B", root / "endpoints.py"]))
+if endpoints != json.loads((root / "endpoints.json").read_text()):
+    raise SystemExit("Paired PPS replay or follow-up feasibility counts changed")
+print("PASS five PPS windows, decision cells, sensitivity and planning counts")

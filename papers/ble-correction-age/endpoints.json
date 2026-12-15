@@ -1,0 +1,494 @@
+{
+  "gate_percent": {
+    "250": 0.0,
+    "275": 34.501289276678435,
+    "300": 65.32339287943334
+  },
+  "fit_checks": 864,
+  "runs": [
+    {
+      "run": "1",
+      "inputs": 2386,
+      "pulses": 180,
+      "truncated": 16,
+      "cells": {
+        "0": {
+          "n": 2284,
+          "median_ns": 0.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/0": {
+          "n": 2006,
+          "median_ns": 0.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/1": {
+          "n": 228,
+          "median_ns": 1.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/2+": {
+          "n": 24,
+          "median_ns": -1.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/unknown": {
+          "n": 26,
+          "median_ns": -2.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2": {
+          "n": 33,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2/0": {
+          "n": 30,
+          "median_ns": -0.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2/1": {
+          "n": 3,
+          "median_ns": 3,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "3": {
+          "n": 2,
+          "median_ns": 41.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "3/0": {
+          "n": 1,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "3/1": {
+          "n": 1,
+          "median_ns": 83,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "4": {
+          "n": 3,
+          "median_ns": 4,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "4/0": {
+          "n": 3,
+          "median_ns": 4,
+          "apply_cross": 0,
+          "skip_cross": 0
+        }
+      },
+      "late_us": [
+        277031,
+        277729
+      ],
+      "late_sensitivity_ns": {
+        "-100": -30.5,
+        "100": 41.5
+      },
+      "nominal_opportunities": {
+        "277500": 221,
+        "282500": 213,
+        "287500": 213,
+        "292500": 213,
+        "297500": 213
+      },
+      "spaced_common": 104
+    },
+    {
+      "run": "2",
+      "inputs": 2336,
+      "pulses": 180,
+      "truncated": 14,
+      "cells": {
+        "0": {
+          "n": 2217,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/0": {
+          "n": 1915,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/1": {
+          "n": 243,
+          "median_ns": 1,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/2+": {
+          "n": 23,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/unknown": {
+          "n": 36,
+          "median_ns": 0.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2": {
+          "n": 53,
+          "median_ns": 1,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2/0": {
+          "n": 43,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2/1": {
+          "n": 7,
+          "median_ns": 3,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2/2+": {
+          "n": 3,
+          "median_ns": 1,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "3": {
+          "n": 1,
+          "median_ns": 18,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "3/0": {
+          "n": 1,
+          "median_ns": 18,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "4": {
+          "n": 3,
+          "median_ns": -1,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "4/0": {
+          "n": 2,
+          "median_ns": -3.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "4/2+": {
+          "n": 1,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        }
+      },
+      "late_us": [
+        276585
+      ],
+      "late_sensitivity_ns": {
+        "-100": -18,
+        "100": 18
+      },
+      "nominal_opportunities": {
+        "277500": 246,
+        "282500": 239,
+        "287500": 239,
+        "292500": 239,
+        "297500": 239
+      },
+      "spaced_common": 114
+    },
+    {
+      "run": "3",
+      "inputs": 2492,
+      "pulses": 180,
+      "truncated": 10,
+      "cells": {
+        "0": {
+          "n": 2388,
+          "median_ns": 0.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/0": {
+          "n": 2157,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/1": {
+          "n": 207,
+          "median_ns": -1,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/2+": {
+          "n": 20,
+          "median_ns": 0.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/unknown": {
+          "n": 4,
+          "median_ns": 3.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2": {
+          "n": 43,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2/0": {
+          "n": 41,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2/1": {
+          "n": 2,
+          "median_ns": 0.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "3": {
+          "n": 2,
+          "median_ns": 0.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "3/0": {
+          "n": 2,
+          "median_ns": 0.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "4": {
+          "n": 1,
+          "median_ns": -4,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "4/0": {
+          "n": 1,
+          "median_ns": -4,
+          "apply_cross": 0,
+          "skip_cross": 0
+        }
+      },
+      "late_us": [
+        275297,
+        277476
+      ],
+      "late_sensitivity_ns": {
+        "-100": 1.5,
+        "100": 0.5
+      },
+      "nominal_opportunities": {
+        "277500": 183,
+        "282500": 176,
+        "287500": 176,
+        "292500": 176,
+        "297500": 176
+      },
+      "spaced_common": 91
+    },
+    {
+      "run": "4",
+      "inputs": 2513,
+      "pulses": 180,
+      "truncated": 15,
+      "cells": {
+        "0": {
+          "n": 2410,
+          "median_ns": 0.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/0": {
+          "n": 2221,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/1": {
+          "n": 168,
+          "median_ns": 2.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/2+": {
+          "n": 21,
+          "median_ns": 1,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2": {
+          "n": 37,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2/0": {
+          "n": 37,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "3": {
+          "n": 1,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "3/0": {
+          "n": 1,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "4": {
+          "n": 2,
+          "median_ns": 0.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "4/0": {
+          "n": 2,
+          "median_ns": 0.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        }
+      },
+      "late_us": [
+        277139
+      ],
+      "late_sensitivity_ns": {
+        "-100": 0,
+        "100": 0
+      },
+      "nominal_opportunities": {
+        "277500": 169,
+        "282500": 160,
+        "287500": 160,
+        "292500": 160,
+        "297500": 160
+      },
+      "spaced_common": 93
+    },
+    {
+      "run": "5",
+      "inputs": 2506,
+      "pulses": 180,
+      "truncated": 14,
+      "cells": {
+        "0": {
+          "n": 2403,
+          "median_ns": 0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/0": {
+          "n": 2178,
+          "median_ns": 0.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/1": {
+          "n": 206,
+          "median_ns": 0.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/2+": {
+          "n": 10,
+          "median_ns": 6.0,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "0/unknown": {
+          "n": 9,
+          "median_ns": 1,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2": {
+          "n": 37,
+          "median_ns": 4,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2/0": {
+          "n": 34,
+          "median_ns": 3.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "2/1": {
+          "n": 3,
+          "median_ns": 4,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "3": {
+          "n": 2,
+          "median_ns": -4.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "3/0": {
+          "n": 2,
+          "median_ns": -4.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "4": {
+          "n": 2,
+          "median_ns": -3.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        },
+        "4/0": {
+          "n": 2,
+          "median_ns": -3.5,
+          "apply_cross": 0,
+          "skip_cross": 0
+        }
+      },
+      "late_us": [
+        275699,
+        275953
+      ],
+      "late_sensitivity_ns": {
+        "-100": -4.5,
+        "100": -4.5
+      },
+      "nominal_opportunities": {
+        "277500": 168,
+        "282500": 164,
+        "287500": 164,
+        "292500": 164,
+        "297500": 164
+      },
+      "spaced_common": 89
+    }
+  ]
+}

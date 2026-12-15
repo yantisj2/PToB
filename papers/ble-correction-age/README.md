@@ -1,10 +1,10 @@
 # When Is a BLE Timing Correction Too Late?
 
-Jonathan Yantis · 14 December 2026 · six-page author-review draft. No publication approval.
+Jonathan Yantis · 15 December 2026 · seven-page author-review draft. No publication approval.
 
-[Paper](main.pdf) · [LaTeX](main.tex) · [Computed tables](results.json) · [Prospective experiment and scorer](pilot/README.md) · [Edition and hashes](edition.json)
+[Paper](main.pdf) · [LaTeX](main.tex) · [Computed tables](results.json) · [PPS results](endpoints.json) · [Follow-up design](pilot/follow-up.md) · [Edition and hashes](edition.json)
 
-Three separate hardware windows compare settled eligibility on a 16 Hz path at 250, 275 and 300 ms. Offline replay then asks how two later BLE observations compare with the same frozen map. Neither analysis measures the advantage of accepting a late update against independent time. The experiment is prepared and unrun.
+The earlier three-window BLE study and the new five-window local PPS pilot answer different questions. The new pilot recorded 65.3% eligibility at 300 ms and 34.5% under the concurrent 275 ms shadow rule. Only eight of 11,924 complete comparisons fell in the 275–300 ms band. The follow-up separates natural arrivals from controlled offline delays.
 
 ## Reproduce
 
@@ -14,11 +14,23 @@ Run from this directory in this repository at the paper edition. Use Python 3.9+
 python3 analyze.py > /tmp/ptob-correction-replay.json
 diff -u results.json /tmp/ptob-correction-replay.json
 python3 -B pilot/test_score.py
-python3 verify.py
+python3 -B endpoints.py > /tmp/ptob-endpoints.json
+diff -u endpoints.json /tmp/ptob-endpoints.json
+python3 -B verify.py
 tectonic main.tex
 ```
 
-Verify the committed PDF before rebuilding if exact byte identity matters. Rebuilds can change PDF dates or identifiers. The verifier checks the edition bytes. The replay links the repository's [clock routines](../../firmware/t096/src/rc_boundary.c) with unused radio functions discarded. Use the source from this edition. Source revision 72e5c82c contains the same clock code. The harness initializes a fresh estimator per run. The projected observations do not reproduce admission decisions.
+Verify the committed PDF before rebuilding if exact byte identity matters. Rebuilds can change PDF dates or identifiers. The verifier checks the edition bytes. Both replays compile the [frozen estimator](clock/src/rc_boundary.c) with unused radio functions discarded. The C file, matching include/rc_boundary.h and protocol/group_auth.h are byte-identical selections from firmware/t096 at 381d3df11918fcdae5dbd444774dbf6be099cc5d. They retain [Apache-2.0](../../LICENSES/Apache-2.0.txt) notices. No device configuration or keys are included. The snapshot keeps replay independent of later changes in the firmware tree.
+
+## Local PPS pilot, 15 December
+
+The [original protocol](pilot/README.md) preceded acquisition. The first route supplied two transport-only attempts with no receiver PPS. The other four planned attempts were withdrawn before acquisition. The replacement route used a T096 grandmaster, a T096 relay and an HT1 client on 0.15.469 with a receiver-only diagnostic extension (6c321f4a). It appended authenticated age and match context to the bounded trace. Five of six attempts had full monitoring. The sixth lost the GM host monitor about 11 seconds into scoring. Its 2,551 received updates and 180 pulses are excluded throughout. Dry runs are excluded. The first replacement window's setup overlapped restoration of the earlier receiver. Exact placement and external interference were uncontrolled.
+
+[Window metadata](data/pps/windows.csv) gives counter deltas in microseconds from complete polls inside each interval. The live and 250 ms control share live_span_us. The 275 ms control uses other_span_us. Falls count transitions out of eligibility. The last two hashes identify the original merged replay input and the private receiver stream respectively. Fit checks count sampled agreements for both fitted and applied rates. The capture checks, match, loss alignment and gate deltas precede export and cannot be independently reconstructed from the selections alone.
+
+Files 1–5 in [data/pps](data/pps/) retain all accepted inputs in the 180 s windows plus bracketing pulse rows. Each window ends at tick 2,928,000,000 after a common translation of capture and completion ticks. Parent and pulse nanoseconds share a translation placing the first included reference at one second. The provisional +10,543 ns receiver bias has already been subtracted from the pulse coordinate. No phase centering is applied. Loss codes 0, 1, 2 and 3 mean zero, one, two or more and unknown. Use endpoints.py for this edition. It preserves unknowns separately and enforces the scheduled cutoff even where the drain contains another edge.
+
+In endpoints.json the keys 0–4 indicate bands beginning at 0, 225, 250, 275 and 300 ms. A slash adds the preceding loss class. Missing cells have zero observations. Sensitivity shifts reference times by ±100 ns. Nominal opportunity counts are planning calculations only. All selections and derived data are credited to Jonathan Yantis under CC BY 4.0.
 
 ## Selected evidence and provenance
 
