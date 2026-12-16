@@ -160,11 +160,55 @@ During service `gm_tx=EST` identifies the experimental owner. `pubs` counts
 periodic payload submissions and `joins` counts submitted JOIN accepts.
 Check remote admission and advancing corrections independently. The root
 maps the matched descriptor's programmed 1M event to the ADDRESS endpoint
-through the local PPS model, adds the configured GM TX residual and signs
+through the local PPS model, adjusts controller phase, adds the configured
+GM TX residual and signs
 GR3 with unknown uncertainty. Use only receiver shadow rows with BLE input,
 matching direct parent and root boots, valid maps, and associated fix and
 PPS. Report invalid or missing edges separately. Relative phase includes
 receiver calibration and both physical PPS paths.
+
+The primary averages the difference between the controller schedule and
+local timer across at most 32 verified events. It retains the existing four
+bracket readings for each event. A train change, a gap over four events, an
+inconsistent slot increment or a phase step over 500 ns restarts the average.
+It cannot synthesize an event. RC, relay, LoRa and GNSS reception do not use
+this filter. A constant residual changes bias independently of this filter.
+
+#### Inspect GM transmit timing
+
+On an experimental primary, send `v12 txprobe NONCE` with a fresh nonzero
+16-digit hexadecimal nonce. Verify the response like a status frame, including
+factory, source, build, session, nonce, both CRCs and deadline. The header
+reports the residual and latest sequence. Eight rows follow, newest first.
+Ignore zero sequences. A row describes a submitted follow-up, not a measured
+RF edge. A stopped transmitter may retain old rows. Require advancing
+sequences and independent confirmation of active service.
+
+Save unique rows in ascending sequence as integer-valued JSONL. Preserve
+gaps. `tick` is the programmed 20 MHz timer estimate, `p0` through `p3`
+are signed differences from that estimate in ticks, and `width` is the
+narrowest bracket in ticks. `cookie` is the programmed half-slot.
+`utc` is the projected ADDRESS time in ns before adjustments. `adjust_ns`
+and `samples` describe the phase average. `wire` is the rounded correction
+in the GM relative time domain. `pps`, `second` and `gen` identify the
+last fitted PPS tick, its UTC second and model generation.
+
+Collect simultaneous `radio-audit` and `shadow` records from two independent
+direct receivers. Use one folder per witness with decoded `audit.jsonl`
+and `edges.jsonl` from the same receiver boot. Keep one GM boot and train
+per trace. Pass the residual from the header.
+
+```sh
+python3 firmware/hv4/tools/tx_probe.py "$TRACE" "$RESIDUAL_NS" "$A" "$B" "$ROOT" "$BOOT"
+```
+
+This offline analysis joins the publication, event, channel and correction
+to receiver MATCH rows, then interpolates ADDRESS between adjacent local
+PPS edges. The paired midpoint includes both receivers' calibration and
+antenna paths. The unfiltered replay recomputes rounding at the same
+residual on the same observations. It estimates the contribution from the
+phase average before the receiver servo. Evaluate delivered Shadow PPS
+separately, including gaps, restarts and direct-map availability.
 
 To analyze one receiver session, pass a JSONL stream of decoded shadow
 records, followed by the observed 16-digit hexadecimal root and boot.

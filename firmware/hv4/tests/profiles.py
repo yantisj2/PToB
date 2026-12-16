@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import build
 import shadow
 import paired_shadow
+import tx_probe
 
 
 class Profiles(unittest.TestCase):
@@ -53,6 +54,43 @@ class Profiles(unittest.TestCase):
                 with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
                     build.main()
                 self.assertIn('GM TX residual requires', errors.getvalue())
+
+    def test_matched_radio_probe(self):
+        root, boot = self.device['device_id'], '000000000000000a'
+        first = 1797000000
+        trace = []
+        for i in range(3):
+            utc = (first+i)*10**9+125000000+i*50
+            wire = tx_probe.correction(utc, 4026)-first*10**9
+            trace.append(dict(utc=utc, wire=wire, tick=1+20000000*i+i, cookie=3200*i,
+                              pub=i+1, seq=i+1, event=i*16, train=1, channel=4))
+
+        def witness(unit):
+            edges, audit = [], []
+            for i in range(4):
+                second = first+i
+                tick = (i+1)*16000000
+                edges.append(dict(silicon=unit, source='test', boot='1', reason=0, sequence=i+1,
+                                  map_valid=True, input='BLE_LOCAL_HOLD', parent=root, root=root,
+                                  parent_boot=boot, root_boot=boot, reference_seen=True, reference_pps=True,
+                                  reference_fix=True, association=0, rmc_utc_us=second*1000000,
+                                  utc_ns=second*10**9, phase_ns=0, root_epoch=1, parent_epoch=1,
+                                  train=1, applied_phase_correction_ns=10543, accepted=i+1, edge_epoch=1,
+                                  edge_tick=tick, discipline_tick=tick-1000))
+                if i<3:
+                    audit.append(dict(silicon=unit, source='test', boot='1', kind=3, publication=i+1,
+                                      peer_boot=boot, root_boot=boot, epoch=1, root_epoch=1, peer_epoch=1,
+                                      event=i*16, train=1, channel=4, ns=trace[i]['wire'], tick=tick+2000233))
+            return edges, audit
+
+        a, b = witness('one'), witness('two')
+        result = tx_probe.report(trace, 4026, a, b, root, boot)
+        self.assertEqual(result['midpoint'], result['unfiltered_replay'])
+        self.assertEqual(result['midpoint']['n'], 3)
+        self.assertLess(result['midpoint']['max_abs_ns'], 200)
+        b[1][1]['channel'] = 5
+        with self.assertRaisesRegex(ValueError, 'tuple mismatch'):
+            tx_probe.report(trace, 4026, a, b, root, boot)
 
     def test_direct_shadow_populations(self):
         root = self.device['device_id']
