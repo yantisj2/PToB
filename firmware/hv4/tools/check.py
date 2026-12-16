@@ -75,6 +75,16 @@ def check(out):
     else:
         build.validate(device, json.loads((out / 'local/enrollment.json').read_text()),
                        build.w12.load_registry(out / 'local/registry.json'), receipt['fine_clock'], receipt['sx1262'])
+    gm_tx = receipt.get('gm_tx_residual_ns')
+    override = receipt.get('gm_tx_override')
+    expected = [str(gm_tx)] if receipt['gm7_serving'] else []
+    if (type(override) is not bool or
+            (receipt['gm7_serving'] and (type(gm_tx) is not int or not 0 <= gm_tx <= 10000)) or
+            (not receipt['gm7_serving'] and gm_tx is not None) or
+            (override and (not receipt['gm7_serving'] or receipt['binding'] != 'FACTORY_MAC')) or
+            (not override and receipt['gm7_serving'] and gm_tx != build.BLE['relay_residual_ns']) or
+            re.findall(r'^#define HV4_GM_TX_RESIDUAL_NS (.*)$', header, re.MULTILINE) != expected):
+        raise ValueError('GM TX residual does not match the commissioned profile')
     if receipt['phase_offsets_ns'] != [7671, 4026] or receipt['lora_event_delay_ns'] != (
             99328000 if receipt['lora_rx'] else None):
         raise ValueError('Unexpected transferred timing profile')

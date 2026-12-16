@@ -91,11 +91,19 @@ def main():
     parser.add_argument('--fault-journal', action='store_true',
                         help='Opt in to guarded boot-only fault append on the reviewed coredump partition')
     parser.add_argument('--experimental-primary', action='store_true')
+    parser.add_argument('--gm-tx-residual-ns', type=int,
+                        help='Replace the experimental GM ADDRESS residual on this commissioned device')
     args = parser.parse_args()
     if args.fault_journal and not (args.experimental_primary and args.commissioning_mac):
         parser.error('Fault append requires an exact commissioning candidate with GM primary enabled')
     if args.experimental_primary and (args.profile != 'GM' or not args.estimated_relay):
         parser.error('Experimental primary needs GM and estimated TX')
+    if args.gm_tx_residual_ns is not None and (
+            not args.experimental_primary or not args.commissioning_mac or
+            not 0 <= args.gm_tx_residual_ns <= 10000):
+        parser.error('GM TX residual requires a commissioned primary and 0..10000 ns')
+    gm_tx = (BLE['relay_residual_ns'] if args.gm_tx_residual_ns is None
+             else args.gm_tx_residual_ns) if args.experimental_primary else None
     gm = args.profile == 'GM'
     if gm and (not args.fine_clock or args.listening_percent != 100):
         parser.error('GM requires BLE100, fine capture')
@@ -149,13 +157,14 @@ def main():
     for name, data in [('device', device), ('registry', registry), ('enrollment', enrollment)]:
         w12.dump(local / (name + '.json'), data)
     (local / 'ptob_device.h').write_text(w12.device_header(device) +
+        (f'#define HV4_GM_TX_RESIDUAL_NS {gm_tx}\n' if gm_tx is not None else '') +
         f'#define HV4_BATTERY {int(battery)}\n' +
         f'#define HV4_FAULT_JOURNAL {int(args.fault_journal)}\n' +
         '#define HV4_OFFLINE ' + str(int(bool(args.offline))) + '\n')
     (local / 'ptob_registry.h').write_text(w12.registry_header(registry))
     (local / 'w12_fine_config.h').write_text(w12.fine_header(device, args.fine_clock))
     (local / 'w12_lora_config.h').write_text(w12.lora_header(device, enrollment, ZERO, bool(args.sx1262)))
-    digest = hashlib.sha256(json.dumps([args.profile, args.experimental_primary, args.fault_journal, snapshot, device, registry, args.fine_clock,
+    digest = hashlib.sha256(json.dumps([args.profile, args.experimental_primary, gm_tx, args.fault_journal, snapshot, device, registry, args.fine_clock,
         args.estimated_relay, args.listening_percent], sort_keys=True).encode()).hexdigest()
     (local / 'r2-enrollment.h').write_text(
         '/* HV4 ' + digest + ' */\nstatic const r2_group_enrollment provision={{{' +
@@ -175,7 +184,9 @@ def main():
         estimated_relay=args.estimated_relay, fine_clock=args.fine_clock, installed=False,
         precision='UNQUALIFIED', status='INCOMPLETE',
         phase_offsets_ns=[BLE['receive_ns'], BLE['relay_residual_ns']],
-        phase_source='W12_PROVISIONAL_UNMEASURED_HV4', sx1262=args.sx1262,
+        gm_tx_residual_ns=gm_tx,
+        gm_tx_override=args.gm_tx_residual_ns is not None,
+        phase_source='W12_PROVISIONAL_RX_AND_RELAY', sx1262=args.sx1262,
         lora_rx=bool(args.sx1262), lora_event_delay_ns=LORA_DELAY_NS if args.sx1262 else None,
         lora_calibration='N30_FIXED500_HEADER_VALID_UNMEASURED_HV4' if args.sx1262 else None,
         watchdog_policy='ALL_MIN5S_STALL5S_FAULT120S_NOTIME720S_RETAIN_V3')

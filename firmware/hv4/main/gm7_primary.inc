@@ -133,7 +133,10 @@ W12_STACK_FRAME bool publish(const periodic_tx::EstimateRecord* record){
         if(!record->estimated||address>tick||tick-address>4000000||
            tx_estimate::publication(sel.data)!=publication||
            !hv4::gm::project(address,tx_utc))return true; // wait for a fresh event
-        const auto ns=uint64_t(tx_utc-offset+W12PhaseOffsets::RelayNs);
+        // Only the primary's estimated ADDRESS timestamp receives this term.
+        // RC relay and client calibration remain independent.
+        static_assert(HV4_GM_TX_RESIDUAL_NS>=0 && HV4_GM_TX_RESIDUAL_NS<=10000);
+        const auto ns=uint64_t(tx_utc-offset+HV4_GM_TX_RESIDUAL_NS);
         if(ns<frame||ns>=local)return true;
         packet.correction[0]={publication,sel.event,record->channel,(ns*2+62)/125,s.train};
         packet.count=1;

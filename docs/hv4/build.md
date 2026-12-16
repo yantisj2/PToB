@@ -160,7 +160,7 @@ During service `gm_tx=EST` identifies the experimental owner. `pubs` counts
 periodic payload submissions and `joins` counts submitted JOIN accepts.
 Check remote admission and advancing corrections independently. The root
 maps the matched descriptor's programmed 1M event to the ADDRESS endpoint
-through the local PPS model, adds the provisional W12 residual and signs
+through the local PPS model, adds the configured GM TX residual and signs
 GR3 with unknown uncertainty. Use only receiver shadow rows with BLE input,
 matching direct parent and root boots, valid maps, and associated fix and
 PPS. Report invalid or missing edges separately. Relative phase includes
@@ -194,6 +194,21 @@ also run the experimental estimated relay. Its transmit and UTC bounds are
 unknown. HV4 starts with the W12 receiver adjustment of +7,671 ns and
 estimated relay residual of +4,026 ns above the nominal BLE1M ADDRESS
 conversion. Both are provisional. A two-clock comparison includes the receiver bias.
+
+The experimental primary defaults to the same +4,026 ns. For a commissioned
+primary, `--gm-tx-residual-ns N` replaces that value for GM transmission
+only (0 through 10,000 ns). The receipt records the value and override flag.
+Increasing it advances advertised time, subject to 62.5 ns quantization.
+RC reception and relay timing remain unchanged.
+
+Run `python3 firmware/hv4/tools/paired_shadow.py A.jsonl B.jsonl ROOT BOOT`
+with independent receiver logs and the expected GM identity and boot strings.
+The report matches whole GNSS seconds, requires advancing direct maps at
+most 250 ms old, and separates trains, input types, epochs and corrections.
+Compare signed medians, absolute tails, minute distributions and exclusions.
+Count gaps against the full scheduled interval including acquisition losses.
+Use separate validation runs across restarts. Agreement measures relative
+timing and can include shared receiver bias.
 
 Optional passive SX1262 reception uses the N30 fixed500 timing model. The
 receiver projects TX time forward by 99,328,000 ns to HeaderValid once.

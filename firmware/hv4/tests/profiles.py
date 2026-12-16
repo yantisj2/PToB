@@ -10,6 +10,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import build
 import shadow
+import paired_shadow
 
 
 class Profiles(unittest.TestCase):
@@ -42,6 +43,17 @@ class Profiles(unittest.TestCase):
                     build.main()
                 self.assertIn('Experimental primary needs', errors.getvalue())
 
+    def test_tx_residual_guard(self):
+        base = ['build', '--idf', '.', '--out', 'artifacts/hv4-refused-test',
+                '--profile', 'GM', '--fine-clock', '--experimental-primary', '--estimated-relay']
+        mac = ['--commissioning-mac', self.device['factory_mac']]
+        for value, extra in [('4026', []), ('-1', mac), ('10001', mac)]:
+            with patch.object(sys, 'argv', base + extra + ['--gm-tx-residual-ns', value]):
+                errors = io.StringIO()
+                with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+                    build.main()
+                self.assertIn('GM TX residual requires', errors.getvalue())
+
     def test_direct_shadow_populations(self):
         root = self.device['device_id']
         boot = '000000000000000a'
@@ -57,6 +69,16 @@ class Profiles(unittest.TestCase):
             dict(root_boot='old'), dict(input='LORA'), dict(reference_fix=False),
             dict(input='BLE'), dict(train=2)), 1)]
         rows[-1]['sequence'] += 1
+        a = dict(rows[0], edge_epoch=1)
+        b = dict(a, silicon='other', phase_ns=20, utc_ns=1000000020)
+        pair = paired_shadow.compare([a], [b], root, boot)
+        stats = pair['groups'][0]['summary']
+        self.assertEqual(stats['midpoint']['median_ns'], -10)
+        self.assertEqual(stats['first_minus_second']['p99_ns'], 60)
+        with self.assertRaises(ValueError):
+            paired_shadow.compare([a], [a], root, boot)
+        for changes in (dict(train=2), dict(reference_hold=True), dict(edge_tick=5000000)):
+            self.assertFalse(paired_shadow.compare([a], [dict(b, **changes)], root, boot)['groups'])
         result = shadow.summarize(rows, root, boot)
         self.assertEqual(result['counts'], dict(missing=1, invalid_2=1, other_path=3, unassociated=1))
         self.assertEqual(len(result['relative_phase']), 3)

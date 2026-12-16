@@ -8,7 +8,7 @@ from pathlib import Path
 import statistics
 
 
-def summarize(records, identity, boot):
+def populations(records, identity, boot):
     records = list(records)
     if not records or not int(identity, 16) or not int(boot, 16):
         raise ValueError('Expected shadow edges and a nonzero root and boot')
@@ -38,6 +38,11 @@ def summarize(records, identity, boot):
             key = (r['input'], r['root_epoch'], r['parent_epoch'], r['train'],
                    r['applied_phase_correction_ns'])
             groups[key].append(r)
+    return receiver, len(records), counts, groups
+
+
+def summarize(records, identity, boot):
+    _, total, counts, groups = populations(records, identity, boot)
     summary = []
     for (mode, epoch, parent_epoch, train, correction), edges in groups.items():
         values = [e['phase_ns'] for e in edges]
@@ -48,9 +53,10 @@ def summarize(records, identity, boot):
                             rms_ns=math.sqrt(statistics.mean(v*v for v in values)),
                             sd_ns=statistics.pstdev(values), maximum_abs_ns=max(absolute),
                             p95_abs_ns=absolute[math.ceil(.95 * len(values))-1],
+                            p99_abs_ns=absolute[math.ceil(.99 * len(values))-1],
                             accepted_first=edges[0]['accepted'], accepted_last=edges[-1]['accepted'],
                             max_map_age_ms=max((e['edge_tick']-e['discipline_tick']) / 16000 for e in edges)))
-    return dict(observed=len(records), counts=dict(counts), relative_phase=summary)
+    return dict(observed=total, counts=dict(counts), relative_phase=summary)
 
 
 if __name__ == '__main__':
