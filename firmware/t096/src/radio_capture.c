@@ -6,7 +6,7 @@
 #include <errno.h>
 #include <hal/nrf_radio.h>
 #include <hal/nrf_timer.h>
-#include <nrfx_ppi.h>
+#include "r2_ppi.h"
 #include <string.h>
 #include <zephyr/irq.h>
 #define R2_LOCK_UNIT 8u
@@ -23,6 +23,9 @@ static struct {
   uint16_t event;
   uint32_t reservation_us, prepare_us, widening_us, receive_window_us;
   uint8_t channel;
+#ifdef R2_GM7_SURVEY
+  uint8_t chm[5];
+#endif
   bool tx, armed;
 } active;
 static uint32_t completed, aborted, invalid, overflow;
@@ -30,6 +33,43 @@ static struct r2_radio_rx_stats rx_stats;
 static struct {
   uint32_t armed, completed, no_done, bad_crc;
 } channels[37];
+#ifdef R2_RX_OBSERVATIONS
+/* Only the LLL producer writes these. No failed PDU enters the timing queue. */
+static uint8_t observations[4][4];
+static uint8_t tx_observations[8][8];
+
+/* Local periodic TX only. Never read a packet on abort or export its payload.
+ * Record terminal outcomes separately from timing queue admission. */
+static void observe_tx(bool address, bool done, uint8_t status)
+{
+  uint8_t *row = tx_observations[active.event & 7];
+  row[0] = (uint8_t)active.event;
+  row[1] = (uint8_t)(active.event >> 8);
+  row[2] = active.channel | (address << 6) | (done << 7);
+  row[3] = (uint8_t)NRF_RADIO->FREQUENCY;
+  row[4] = (uint8_t)NRF_RADIO->TXPOWER;
+  row[5] = status;
+  row[6] = row[7] = 0;
+}
+
+static void observe_followups(const uint8_t *ad, unsigned length)
+{
+  uint8_t *row = tx_observations[active.event & 7];
+  if (length != 190 || ad[7] > 2)
+    return;
+  /* Low event bytes from the RC7 or G1 relay v3 correction fields. */
+  if (ad[4] == 'R' && ad[5] == 'C' && ad[6] == 7) {
+    row[6] = ad[122];
+    row[7] = ad[149];
+  } else if (ad[4] == 'G' && ad[5] == 'R' && ad[6] == 3) {
+    row[6] = ad[140];
+    row[7] = ad[159];
+  } else {
+    return;
+  }
+  row[5] |= 0x40 | ad[7];
+}
+#endif
 static struct r2_rx_loss_capsule loss;
 _Static_assert(sizeof loss<=160,"RX capsule budget");
 static void loss_event(uint64_t tuple,uint32_t outcome,void *owner,bool freeze){
@@ -101,6 +141,12 @@ int r2_radio_capture_disable(void) {
   irq_unlock(key);
   return armed ? -EBUSY : 0;
 }
+#ifdef R2_GM7_SURVEY
+void r2_radio_capture_chm(void *owner, const uint8_t map[5]) {
+  if (active.armed && !active.tx && active.owner == owner)
+    memcpy(active.chm, map, 5);
+}
+#endif
 void r2_radio_capture_arm(void *owner, const void *pdu, uint16_t event,
                           uint8_t channel, uint8_t phy, bool tx) {
   if (!__atomic_load_n(&enabled, __ATOMIC_ACQUIRE))
@@ -118,6 +164,9 @@ void r2_radio_capture_arm(void *owner, const void *pdu, uint16_t event,
     return;
   }
   active.owner = owner;
+#ifdef R2_GM7_SURVEY
+  memset(active.chm, 0, 5);
+#endif
   active.pdu = pdu;
   active.event = event;
   active.channel = channel;
@@ -144,6 +193,10 @@ void r2_radio_capture_metadata(void *owner, uint32_t reservation_us,
 }
 void r2_radio_capture_abort_site(void *owner,uint8_t site) {
   if (active.armed && active.owner == owner) {
+#ifdef R2_RX_OBSERVATIONS
+    if (active.tx)
+      observe_tx(false, false, 0x80 | (site & 0x7f));
+#endif
     if(!active.tx){loss_event(rx_tuple(site),16,owner,true);inc(&rx_stats.aborted);rx_stats.last_abort=rx_tuple(site);
       rx_stats.last_abort_owner=(uint32_t)(uintptr_t)owner;}
     disarm();
@@ -156,10 +209,28 @@ void r2_radio_capture_abort(void *owner) {
 void r2_radio_capture_complete(void *owner, bool done, bool crc) {
   if (!active.armed || active.owner != owner)
     return;
+  /* The controller's TX scheduling helper can report success without END.
+   * Never use an address-only transmission to certify its timestamp. */
+  if (active.tx)
+    done = done && nrf_radio_event_check(NRF_RADIO, NRF_RADIO_EVENT_END);
   bool address = nrf_radio_event_check(NRF_RADIO, NRF_RADIO_EVENT_ADDRESS);
   uint32_t raw = nrf_timer_cc_get(NRF_TIMER3, NRF_TIMER_CC_CHANNEL1);
   if (!disarm())
     return;
+#ifdef R2_RX_OBSERVATIONS
+  if (active.tx)
+    observe_tx(address, done, 0x10);
+  uint8_t sample = 0;
+  if (!active.tx) {
+    if (address && nrf_radio_event_check(NRF_RADIO, NRF_RADIO_EVENT_RSSIEND))
+      sample = nrf_radio_rssi_sample_get(NRF_RADIO);
+    uint8_t *row = observations[active.event & 3];
+    row[0] = (uint8_t)active.event;
+    row[1] = active.channel | (done << 6) | (crc << 7);
+    row[2] = (uint8_t)NRF_RADIO->FREQUENCY;
+    row[3] = sample | (address << 7);
+  }
+#endif
   if(!active.tx)loss_event(rx_tuple(0),(done?1u:0u)|(address?2u:0u)|(crc?4u:0u),owner,!done||!address||!crc);
   if (!done || !address || (!active.tx && !crc)) {
     if(!active.tx){
@@ -188,6 +259,10 @@ void r2_radio_capture_complete(void *owner, bool done, bool crc) {
     inc(&invalid);
     return;
   }
+#ifdef R2_RX_OBSERVATIONS
+  if (active.tx)
+    observe_followups(ad, ad_length);
+#endif
   uint32_t h = __atomic_load_n(&head, __ATOMIC_RELAXED),
            t = __atomic_load_n(&tail, __ATOMIC_ACQUIRE);
   if (h - t >= R2_RADIO_CAPTURE_QUEUE) {
@@ -206,21 +281,28 @@ void r2_radio_capture_complete(void *owner, bool done, bool crc) {
   r->event = active.event;
   r->channel = active.channel;
   r->tx = active.tx;
+#ifdef R2_GM7_SURVEY
+  memcpy(r->chm, active.chm, 5);
+#endif
   r->length = ad_length;
 #ifdef R2_HT1
   if (!active.tx) {
-    /* The controller already measures RSSI for periodic RX and clears the
-     * event after this hook. A missing sample must not reuse the register. */
-    uint8_t sample = nrf_radio_event_check(NRF_RADIO, NRF_RADIO_EVENT_RSSIEND)
-                         ? nrf_radio_rssi_sample_get(NRF_RADIO) : 0;
     r->rssi_dbm = sample && sample <= INT8_MAX ? -(int)sample : INT8_MAX;
   } else
 #endif
     r->pdu_length=(uint8_t)length;
   memcpy(r->ad, ad, ad_length);
   __atomic_store_n(&head, h + 1, __ATOMIC_RELEASE);
+#ifdef R2_RX_OBSERVATIONS
+  if (active.tx)
+    tx_observations[active.event & 7][5] |= 0x20;
+#endif
   inc(&completed);
   if(!active.tx){inc(&rx_stats.completed);inc(&channels[active.channel].completed);rx_stats.last_complete=rx_tuple(0);}
+}
+bool r2_radio_capture_pending(void) {
+  uint32_t t = __atomic_load_n(&tail, __ATOMIC_RELAXED);
+  return t != __atomic_load_n(&head, __ATOMIC_ACQUIRE);
 }
 bool r2_radio_capture_pop(struct r2_radio_record *out) {
   uint32_t t = __atomic_load_n(&tail, __ATOMIC_RELAXED),
@@ -251,15 +333,21 @@ void r2_radio_capture_stats(struct r2_radio_capture_stats *out) {
 int r2_radio_capture_channel_read(unsigned page, uint8_t out[64]) {
   if (page >= R2_RADIO_RX_CHANNEL_PAGES || !out)
     return -EINVAL;
-  unsigned first = page * 4;
-  unsigned count = sizeof channels / sizeof channels[0] - first;
-  if (count > 4)
-    count = 4;
-  /* The controller target is little-endian and every row is four u32s. */
-  _Static_assert(sizeof channels[0] == 16, "RX channel page layout");
-  memset(out, 0, 64);
+  _Static_assert(sizeof channels == 9 * 64 + 16, "RX channel pages");
+  const void *data;
+#ifdef R2_RX_OBSERVATIONS
+  if (page == 11)
+    data = tx_observations;
+  else if (page == 10)
+    data = observations;
+  else
+#endif
+    data = &channels[page * 4];
+  unsigned bytes = (page == 9 || page == 10) ? 16 : 64;
+  if (bytes == 16)
+    memset(out + 16, 0, 48);
   unsigned key = irq_lock();
-  memcpy(out, &channels[first], count * sizeof channels[0]);
+  memcpy(out, data, bytes);
   irq_unlock(key);
   return 0;
 }

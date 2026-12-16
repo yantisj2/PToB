@@ -46,7 +46,16 @@ try:
  zephyr=a.deps.resolve()/'zephyr';assembly=zephyr/'arch/arm/core/cortex_m/fault_s.S';header=zephyr/'include/zephyr/arch/arm/thread.h';fault=zephyr/'arch/arm/core/cortex_m/fault.c'
  text=assembly.read_text();assert 'push {r0, lr}'in text and 'push { r1, r2 }'in text and 'push {r4-r11}'in text and 'mov  r3, sp'in text and 'add sp, #40'in text
  h=header.read_text();names=['v1','v2','v3','v4','v5','v6','v7','v8','psp'];assert [h.index('uint32_t '+n+';')for n in names]==sorted(h.index('uint32_t '+n+';')for n in names)
- assert '.callee = callee_regs, .exc_return = exc_return, .msp = msp'in fault.read_text()
+ # nRF52840 uses the non-secure wrapper's saved registers directly.
+ body=fault.read_text()
+ start=body.index('_callee_saved_t *fault_callee_regs = callee_regs;')
+ secure=body.index('#if defined(CONFIG_ARM_SECURE_FIRMWARE)',start)
+ end=body.index('#endif /* CONFIG_ARM_SECURE_FIRMWARE */',secure)
+ assert secure<body.index('fault_callee_regs = &secure_callee_regs;',start)<end
+ assignments=' '.join(body[end:].split())
+ assert ('esf_copy.extra_info.callee = fault_callee_regs; '
+         'esf_copy.extra_info.exc_return = exc_return; '
+         'esf_copy.extra_info.msp = msp;') in assignments
  (out/'decoded.json').write_text(json.dumps(decoded,indent=2)+'\n')
  inputs.extend([assembly,header,fault]);bound.update({str(f):sha(f)for f in inputs})
  assert all(sha(Path(f))==v for f,v in bound.items());passed=True

@@ -38,6 +38,19 @@ BOARDS = {
                      ('ble-menu-hop', 'Min Hop 2 active'), ('ble-menu-off', 'BLE RX off')],
     'proximity': [('proximity-direct', 'Direct RC1 timing'), ('proximity-roam', 'LoRa time during a BLE roam'),
                   ('proximity-relay', 'RC2 via a new parent'), ('proximity-ble-off', 'BLE RX off opens the map')],
+    'battery-states': [('battery-four', 'Four segments'), ('battery-three', 'Three segments'),
+                       ('battery-two', 'Two segments'), ('battery-one', 'Low battery'),
+                       ('battery-unknown', 'Reading unavailable'), ('battery-usb', 'USB power detected'),
+                       ('battery-profile-switch', 'RC clock during profile change'), ('clock-rc', 'RC clock with BLE reception')],
+    'battery-headers': [('clock-gm', 'Grandmaster'), ('ble-panel-gm', 'BLE / System'),
+                        ('precision-active', 'Precision'), ('battery-shadow-full', 'Shadow PPS'),
+                        ('proximity-direct', 'BLE Proximity'), ('battery-lora-usb', 'LoRa Timing on USB'),
+                        ('menu-rc', 'Menu'), ('clock-rc', 'Relay clock')],
+    'clock-reception': [('clock-rc', 'Relay clock'), ('saver-left', 'Analog saver, left'),
+                        ('saver-center', 'Analog saver, center'), ('saver-right', 'Analog saver, right')],
+    'system': [('system-live', 'BLE relay timing'), ('system-loss', 'Follow-up gap'),
+               ('system-gnss', 'Local GNSS'), ('system-lora', 'LoRa fallback'),
+               ('system-fault', 'Confirmed device fault'), ('system-wait', 'Waiting for first timing')],
 }
 GM_STATUS_NOTES = (
     'GM  Serving     SR  Source ready     LR  Live LoRa input     RT  PPS rate',
@@ -96,7 +109,7 @@ def main():
     subprocess.run([
         os.environ.get('CC', 'clang'), '-std=c11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
         '-Wno-unused-parameter', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
-        '-DR2_HT1=1', '-DR2_GM7_NATIVE=1', '-DR2_UI_PARTIAL_JOBS=1',
+        '-DR2_HT1=1', '-DR2_TIMING_DIAGNOSTICS=1', '-DR2_GM7_NATIVE=1', '-DR2_UI_PARTIAL_JOBS=1',
         '-DR2_LORA=1', '-DR2_LORA_PASSIVE_SLOW=1', '-DR2_TZ_WIRE=1',
         '-DPTOB_NAME_REGISTRY=1', '-I' + str(out),
         '-I' + str(APP / 'include'), '-I' + str(APP / 'protocol'), *flags,

@@ -2,6 +2,7 @@
  * Synthetic review frames from the same palette and renderer as HT1. */
 #include "ui.h"
 #include "ui_ht1_layout.h"
+#include "ht1_timing_diag.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,6 +14,9 @@
 
 static uint8_t frame[R2_UI_FRAME_BYTES];
 static uint64_t now=125000;
+static struct ht1_timing_diag preview_timing;
+
+void ht1_timing_diag_snapshot(struct ht1_timing_diag *out){*out=preview_timing;}
 
 static void save(const char *dir,const char *name,const struct r2_ui_model *m,const struct r2_ui_status *s)
 {
@@ -51,6 +55,120 @@ static void verify_regions(const struct r2_ui_model *m,struct r2_ui_status *s)
    assert(tile[i]==frame[i]);
   else assert(tile[i]==255);
  }
+}
+
+static void preview_system(const char *dir,struct r2_ui_model m)
+{
+ struct r2_ui_status s={.page=R2_UI_SYSTEM_PAGE,.battery_level=HT1_BATTERY_HIGH};
+ assert(r2_ui_next_page(R2_UI_LORA_PAGE)==R2_UI_SYSTEM_PAGE);
+ assert(r2_ui_next_page(R2_UI_SYSTEM_PAGE)==R2_UI_MINIMAP_PAGE);
+ assert(r2_ui_next_page(R2_UI_MINIMAP_PAGE)==0);
+ preview_timing=(struct ht1_timing_diag){.state=HT1_TIMING_LIVE,.path=HT1_TIMING_GNSS};
+ save(dir,"system-gnss",&m,&s);
+ preview_timing=(struct ht1_timing_diag){0};
+ m.profile_rc=true;
+ save(dir,"system-wait",&m,&s);
+ m.role=R2_UI_FOLLOWER;m.boundary_clock=true;m.authenticated_gm=true;
+ m.ble_time_selected=true;m.ble_valid_until_us=(now+1000)*1000;m.time_relay_hops=2;
+ m.relay_selected=true;
+ memcpy(m.upstream_name,"TC-03",6);
+ preview_timing=(struct ht1_timing_diag){.last_loss_ms=now-42000,.last_duration_ms=460,
+  .losses=23,.external_losses=4,.internal_losses=1,.unknown_losses=18,
+  .state=HT1_TIMING_LIVE,.path=HT1_TIMING_BLE,.last_cause=HT1_TIMING_CORRECTIONS};
+ save(dir,"system-live",&m,&s);
+ m.ble_time_selected=false;m.clock.valid=false;m.precision.map_valid=false;
+ preview_timing.state=HT1_TIMING_LOST;
+ preview_timing.last_loss_ms=now-2000;
+ preview_timing.last_duration_ms=0;
+ preview_timing.last_gap_flags=HT1_GAP_EVIDENCE_VALID|HT1_GAP_WINDOW|HT1_GAP_QUEUED|
+  HT1_GAP_CAPTURE|HT1_GAP_DECODE|HT1_GAP_PARENT|HT1_GAP_ORIGINAL;
+ save(dir,"system-loss",&m,&s);
+ struct r2_ui_model backup=m;
+ memcpy(backup.upstream_name,"TC-02",6);
+ backup.lora=(struct r2_lora_view){.requested=true,.active=true,.sampled_us=now*1000,
+  .until_us=(now+5000)*1000,.choice=RC8_SELECT_LORA,.state=RC8_AVAILABLE,
+  .utc_us=36642750000LL,.time_valid=true,.context_known=true,.quality_known=true};
+ assert(r2_ui_lora_primary(&backup,now)&&r2_ui_analog(&backup,now));
+ save(dir,"system-lora",&backup,&s);
+ preview_timing.last_cause=HT1_TIMING_INTERNAL;
+ preview_timing.internal_losses=23;
+ preview_timing.external_losses=0;
+ preview_timing.unknown_losses=0;
+ preview_timing.losses=23;
+ s.battery_level=HT1_BATTERY_USB;
+ save(dir,"system-fault",&m,&s);
+}
+
+static void verify_battery(const char *dir,struct r2_ui_model m)
+{
+ const int16_t raw[HT1_BATTERY_SAMPLES]={4095,2621,-25,2625,2619,2621,3450,2622};
+ assert(ht1_battery_mv(raw)==3763);
+ const unsigned nominal[]={0,3400,3650,3890,4120};
+ for(unsigned i=HT1_BATTERY_LOW;i<=HT1_BATTERY_HIGH;i++){
+  struct ht1_battery_filter f={0};
+  ht1_battery_observe(&f,nominal[i],1000);
+  assert(ht1_battery_recent(&f,1000)==i);
+ }
+ struct ht1_battery_filter f={0};
+ ht1_battery_observe(&f,3810,1000);
+ ht1_battery_observe(&f,3750,6000);
+ assert(ht1_battery_recent(&f,6000)==HT1_BATTERY_LEVEL_3);
+ ht1_battery_observe(&f,3600,11000);
+ ht1_battery_observe(&f,4900,16000); /* Invalid sample interrupts confirmation. */
+ ht1_battery_observe(&f,3600,21000);
+ assert(ht1_battery_recent(&f,21000)==HT1_BATTERY_LEVEL_3);
+ ht1_battery_observe(&f,3600,26000);
+ assert(ht1_battery_recent(&f,26000)==HT1_BATTERY_LEVEL_2);
+ assert(ht1_battery_recent(&f,46000)==HT1_BATTERY_UNKNOWN);
+ f.sampled_ms=UINT32_MAX-10;
+ assert(ht1_battery_recent(&f,20)==HT1_BATTERY_LEVEL_2);
+
+ const char *names[]={"battery-unknown","battery-one","battery-two","battery-three",
+                      "battery-four","battery-usb"};
+ struct r2_ui_status s={0};
+ for(unsigned i=HT1_BATTERY_UNKNOWN;i<=HT1_BATTERY_USB;i++){
+  s.battery_level=(uint8_t)i;
+  save(dir,names[i],&m,&s);
+  if(i>=HT1_BATTERY_LOW&&i<=HT1_BATTERY_HIGH){
+   for(unsigned bar=0;bar<HT1_BATTERY_HIGH;bar++){
+    unsigned p=(HT1_BATTERY_Y+2)*R2_UI_WIDTH+HT1_BATTERY_X+2+bar*3;
+    uint8_t on=i==HT1_BATTERY_LOW?R2_UI_COLOR_AMBER:R2_UI_COLOR_DIM;
+    assert(frame[p]==(bar<i?on:R2_UI_COLOR_BEZEL));
+   }
+  }
+ }
+ const struct r2_ui_status screens[]={
+  {0},{.page=1},{.page=1,.help=true},{.help=true},
+  {.page=R2_UI_PRECISION_PAGE},{.page=R2_UI_SHADOW_PAGE},{.page=R2_UI_LORA_PAGE},
+  {.page=R2_UI_MINIMAP_PAGE},
+  {.menu.open=true},{.menu.open=true,.menu.ble=true},{.menu.open=true,.menu.lora=true},
+ };
+ static uint8_t baseline[R2_UI_FRAME_BYTES];
+ for(unsigned i=0;i<sizeof screens/sizeof screens[0];i++){
+  s=screens[i];
+  r2_ui_render(baseline,&m,&s,now);
+  s.battery_level=HT1_BATTERY_LOW;
+  r2_ui_render(frame,&m,&s,now);
+  assert(frame[(HT1_BATTERY_Y+2)*R2_UI_WIDTH+HT1_BATTERY_X+2]==R2_UI_COLOR_AMBER);
+  for(unsigned y=0;y<R2_UI_HEIGHT;y++)for(unsigned x=0;x<R2_UI_WIDTH;x++)
+   if(x<HT1_BATTERY_X||x>=HT1_BATTERY_X+HT1_BATTERY_W||
+      y<HT1_BATTERY_Y||y>=HT1_BATTERY_Y+HT1_BATTERY_H)
+    assert(frame[y*R2_UI_WIDTH+x]==baseline[y*R2_UI_WIDTH+x]);
+ }
+ assert(r2_ui_saver_allowed(&m,now));
+ for(unsigned pos=0;pos<3;pos++){
+  s=(struct r2_ui_status){.screensaver=true,.screensaver_position=pos};
+  r2_ui_render(baseline,&m,&s,now);
+  s.battery_level=HT1_BATTERY_USB;
+  r2_ui_render(frame,&m,&s,now);
+  assert(!memcmp(baseline,frame,sizeof frame));
+ }
+ s=(struct r2_ui_status){.page=R2_UI_MINIMAP_PAGE};
+ m.ble_rx_requested=false;
+ r2_ui_render(baseline,&m,&s,now);
+ s.battery_level=HT1_BATTERY_USB;
+ r2_ui_render(frame,&m,&s,now);
+ assert(!memcmp(baseline,frame,sizeof frame));
 }
 
 static void rf_example(struct r2_ui_model *m)
@@ -101,12 +219,23 @@ static void preview_gm_status(const char *dir,struct r2_ui_model m,struct r2_ui_
  assert(frame[gm_lamp]==R2_UI_COLOR_LCD&&frame[hot_lamp]==R2_UI_COLOR_LCD);
 }
 
+static void assert_dial_bars(unsigned dial_x,unsigned bottom,unsigned bars)
+{
+ for(unsigned i=0;i<4;i++)
+  assert(frame[(bottom-1)*R2_UI_WIDTH+dial_x+HT1_WATCH_BARS_X+i*4]==
+         (i<bars?R2_UI_COLOR_BLUE:R2_UI_COLOR_BEZEL));
+}
+
 static void verify_watch_bars(const struct r2_ui_model *m,uint64_t at,unsigned bars)
 {
  const struct r2_ui_status status={0};
+ if(r2_ui_saver_allowed(m,at)){
+  struct r2_ui_status saver={.screensaver=true,.screensaver_position=1};
+  r2_ui_render(frame,m,&saver,at);
+  assert_dial_bars(ht1_saver_x(1),HT1_SAVER_BARS_BOTTOM,bars);
+ }
  r2_ui_render(frame,m,&status,at);
- for(unsigned i=0;i<4;i++)
-  assert(frame[75*R2_UI_WIDTH+139+i*4]==(i<bars?R2_UI_COLOR_BLUE:R2_UI_COLOR_BEZEL));
+ assert_dial_bars(83,HT1_WATCH_BARS_BOTTOM,bars);
 }
 
 static void verify_watch_reception(struct r2_ui_model m)
@@ -174,7 +303,7 @@ static void verify_proximity(const char *dir,struct r2_ui_model m)
 {
  verify_scan_wrap();
  const uint64_t start=now;
- const struct r2_ui_status s={.page=R2_UI_MINIMAP_PAGE};
+ const struct r2_ui_status s={.page=R2_UI_MINIMAP_PAGE,.battery_level=HT1_BATTERY_LEVEL_3};
  const struct r2_ui_model empty={0};
  /* IDs are synthetic keys from the public registry example. */
  struct ht1_peer_scan scan={0};
@@ -393,7 +522,9 @@ int main(int argc,char **argv)
   .pps_precision={.epoch=1,.age_us=100000,.rate_valid=true,.samples=64,.prediction_rms_ns=100},
   .lora={.requested=true,.active=true},
   .tz={.id=2,.offset_min=-300},.tz_until_us=126000000};
- struct r2_ui_status s={0};
+ struct r2_ui_status s={.battery_level=HT1_BATTERY_HIGH};
+ verify_battery(dir,m);
+ preview_system(dir,m);
  r2_ui_holds_update(&s.holds,&m,now);
  assert(r2_ui_face_locked(&m,now));
  struct r2_ui_model pulse=m;
@@ -439,14 +570,6 @@ int main(int argc,char **argv)
  save(dir,"precision-hot",&m,&s);
  s.page=0;
  save(dir,"clock-hot",&m,&s);
- s.screensaver=true;
- for(unsigned pos=0;pos<3;pos++){
-  const char *name[]={"saver-left","saver-center","saver-right"};
-  s.screensaver_position=pos;
-  save(dir,name[pos],&m,&s);
-  verify_regions(&m,&s);
- }
- s.screensaver=false;
 
  s.page=1;
  rf_example(&m);
@@ -498,6 +621,23 @@ int main(int argc,char **argv)
  m.time_relay_hops=1;
  strcpy(m.upstream_name,"TC-03");
  save(dir,"clock-rc",&m,&s);
+ assert_dial_bars(83,HT1_WATCH_BARS_BOTTOM,4);
+ assert(r2_ui_saver_allowed(&m,now));
+ struct r2_ui_status saver=s;
+ saver.screensaver=true;
+ const char *saver_frames[]={"saver-left","saver-center","saver-right"};
+ for(unsigned pos=0;pos<3;pos++){
+  saver.screensaver_position=pos;
+  save(dir,saver_frames[pos],&m,&saver);
+  assert_dial_bars(ht1_saver_x(pos),HT1_SAVER_BARS_BOTTOM,4);
+  verify_regions(&m,&saver);
+ }
+ struct r2_ui_model longest=m;
+ strcpy(longest.upstream_name,"PARENT08");
+ struct r2_ui_status switching=s;
+ switching.battery_level=HT1_BATTERY_LOW;
+ switching.profile_flash_until=now+850; /* 125000 ms falls in the on phase. */
+ save(dir,"battery-profile-switch",&longest,&switching);
  verify_watch_reception(m);
  s.page=R2_UI_PRECISION_PAGE;
  s.shadow=(struct r2_shadow_session_view){.state=R2_SHADOW_RUNNING,.active=true,.valid=true,
@@ -520,6 +660,10 @@ int main(int argc,char **argv)
  s.page=R2_UI_SHADOW_PAGE;
  save(dir,"shadow-pps",&m,&s);
  save(dir,"shadow-pps-no-fix",&acquiring,&s);
+ struct r2_ui_status full=s;
+ full.shadow.state=R2_SHADOW_FULL;
+ full.battery_level=HT1_BATTERY_LEVEL_3;
+ save(dir,"battery-shadow-full",&m,&full);
  s.menu=(struct r2_ui_menu){.open=true,.item=R2_MENU_LORA,.seconds=4};
  save(dir,"menu-rc",&m,&s);
  s.menu.item=R2_MENU_BLE;save(dir,"menu-ble",&m,&s);
@@ -536,6 +680,9 @@ int main(int argc,char **argv)
  s.page=R2_UI_LORA_PAGE;
  m.lora.link_samples=7;m.lora.link_rms_ns=1840;
  save(dir,"lora-rx",&m,&s);
+ struct r2_ui_status usb=s;
+ usb.battery_level=HT1_BATTERY_USB;
+ save(dir,"battery-lora-usb",&m,&usb);
 #ifdef R2_HT1_MINIMAP
  verify_minimap(dir,m);
 #else

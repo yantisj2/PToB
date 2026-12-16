@@ -21,6 +21,8 @@
 #define ENABLED_CONFIG_BT_CTLR_LOW_LAT 0
 #define ENABLED_CONFIG_BT_TICKER_LOW_LAT 0
 #define __packed __attribute__((packed))
+#define FLEXIBLE_ARRAY_DECLARE(type, name) struct { struct {} unused; type name[]; }
+#define PDU_CHANNEL_MAP_SIZE 5
 #include "actual_pdu.inc"
 #include "expected-sites.h"
 typedef int memq_link_t;
@@ -40,6 +42,8 @@ struct node_rx_pdu{struct{unsigned type,handle;memq_link_t *link;}hdr;struct nod
 struct mayfly{int a,b;memq_link_t *link;void(*fp)(void*);void *param;};
 static struct ll_scan_set scan_set;static struct ll_sync_set sync_set;static struct ll_scan_aux_set aux_set;
 static bool allocated;static unsigned releases,queued_count,schedules,starts,stop_result;static int assertion_line;static const char *assertion;static jmp_buf failed;
+#define LL_ASSERT_DBG LL_ASSERT
+#define LL_ASSERT_ERR LL_ASSERT
 #define LL_ASSERT(q) do{if(!(q)){assertion=#q;assertion_line=__LINE__;longjmp(failed,1);}}while(0)
 #define HDR_LLL2ULL(p) (((struct lll_hdr*)(p))->parent)
 #define BT_HCI_LE_EXT_SCAN_PHY_1M 1
@@ -69,6 +73,15 @@ static bool allocated;static unsigned releases,queued_count,schedules,starts,sto
 #define TICKER_STATUS_BUSY 1
 #define TICKER_STATUS_FAILURE 2
 #define BDADDR_SIZE 6
+#define ADVA_SIZE 6
+#define TARGETA_SIZE 6
+#define CTEINFO_SIZE 1
+#define TXPOWER_SIZE 1
+#define CHM_USED_COUNT_MAX 37
+#define ARG_UNUSED(x) ((void)(x))
+#define ull_scan_aux_ext_hdr_is_complete ull_scan_aux_lll_ext_hdr_is_complete
+#define CONFIG_BT_CTLR_SCAN_AUX_SET 1
+#define ll_scan_aux_pool (&aux_set)
 #define PDU_AC_EXT_HEADER_SIZE_MIN 1
 #define PDU_AC_EXT_PAYLOAD_RX_SIZE 255
 #define OFFS_UNIT_300_US 300
@@ -96,7 +109,7 @@ static bool allocated;static unsigned releases,queued_count,schedules,starts,sto
 #define HAL_TICKER_TICKS_TO_US(x) (x)
 #define PDU_AC_US(a,b,c) (10)
 #define PDU_AC_MAX_US(a,b) (10)
-struct pdu_cte_info{unsigned char v;};struct pdu_adv_sync_info{unsigned char v;};
+struct pdu_cte_info{unsigned char v;};
 static void flush(void*);static void flush_safe(void*);static void done_disabled_cb(void*);static void aux_sync_partial(void*);static void aux_sync_incomplete(void*);static void ticker_op_cb(uint32_t,void*);
 static struct ll_scan_set *ull_scan_is_valid_get(void *p){return p==&scan_set?&scan_set:NULL;}
 static struct ll_sync_set *ull_sync_is_valid_get(void *p){return p==&sync_set?&sync_set:NULL;}
@@ -142,6 +155,29 @@ static void terminal_ull(void){begin_sync();packet(1,NODE_RX_TYPE_EXT_AUX_REPORT
 static void continued(bool lll){begin_sync();packet(1,NODE_RX_TYPE_EXT_AUX_REPORT,&aux_set.lll,true,lll);ull_scan_aux_setup(&links[1],&nodes[1]);
  packet(2,NODE_RX_TYPE_EXT_AUX_REPORT,lll?(void*)&sync_set.lll:(void*)&aux_set.lll,false,false);ull_scan_aux_setup(&links[2],&nodes[2]);
  assert(!allocated&&releases==1&&nodes[0].seen==1&&nodes[1].seen==1&&nodes[2].seen==1&&nodes[7].seen==1);}
+#ifdef FIXED
+#define BT_HCI_ERR_CMD_DISALLOWED 12
+static int terminate_aux(struct ll_sync_set *sync)
+{
+ struct lll_scan_aux *lll_aux;
+ int err;
+#include "terminate.inc"
+ return 0;
+}
+static void orphan_stop(void)
+{
+ begin_sync();
+ assert(aux_set.lll.window_size_us>0);
+ assert(aux_set.ull.ticks_slot==13+aux_set.lll.window_size_us);
+ struct ll_sync_set other={0};
+ assert(!terminate_aux(&other)&&allocated&&!releases);
+ sync_set.is_stop=1;
+ sync_set.lll.lll_aux=NULL;
+ stop_result=(unsigned)-EALREADY;
+ assert(!terminate_aux(&sync_set)&&!allocated&&releases==1);
+ assert(!terminate_aux(&sync_set)&&releases==1);
+}
+#endif
 static void sync_stop(void){begin_sync();sync_set.is_stop=1;packet(1,NODE_RX_TYPE_EXT_AUX_REPORT,&aux_set.lll,true,false);ull_scan_aux_setup(&links[1],&nodes[1]);assert(allocated&&!releases&&nodes[1].seen==1);stop_result=EALREADY;stop_result=(unsigned)-EALREADY;assert(!ull_scan_aux_stop(&aux_set));assert(!allocated&&releases==1&&nodes[7].seen==1);}
 static void scanner(bool stop){packet(0,NODE_RX_TYPE_EXT_1M_REPORT,&scan_set.lll,true,false);ull_scan_aux_setup(&links[0],&nodes[0]);assert(allocated&&!nodes[0].seen);scan_set.is_stop=stop;packet(1,NODE_RX_TYPE_EXT_AUX_REPORT,&aux_set.lll,false,false);ull_scan_aux_setup(&links[1],&nodes[1]);if(stop){assert(allocated&&!releases);assert(!ull_scan_aux_stop(&aux_set));}assert(!allocated&&releases==1&&nodes[0].seen==1&&nodes[1].seen==1);}
 static void call(void(*test)(void),const char *name,bool failure){reset();int rc=setjmp(failed);if(!rc)test();assert(!!rc==failure);if(rc){const char *expr="scan";unsigned site=EXPECT_SCAN_SCHEDULE_LINE;if(!strcmp(name,"periodic-ULL-terminal")){expr="sync_lll";site=EXPECT_SYNC_FLUSH_LINE;}else if(!strcmp(name,"periodic-ULL-to-LLL-terminal"))site=EXPECT_SCAN_FLUSH_LINE;assert(assertion&&!strcmp(assertion,expr)&&assertion_line==(int)site);}printf("%s %s",rc?"EXPECTED_ASSERT":"PASS",name);if(rc)printf(" at %s line%d",assertion,assertion_line);putchar('\n');}
@@ -157,6 +193,7 @@ int main(void){
  call(terminal_ull,"periodic-ULL-terminal",failure);call(continued_lll,"periodic-ULL-to-LLL-terminal",failure);call(continued_ull,"periodic-ULL-to-ULL-terminal",failure);call(sync_stop,"periodic-sync-stop-drain",failure);
  call(scan_running,"extended-scan-terminal",false);call(scan_stopping,"extended-scan-stop-drain",false);
 #ifdef FIXED
+ call(orphan_stop,"periodic-orphan-stop",false);
  call(deferred_sync_flush,"deferred-periodic-flush-ref1",false);call(deferred_scan_flush,"deferred-scanner-flush-ref1",false);
 #endif
  return 0;

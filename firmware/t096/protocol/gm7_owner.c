@@ -281,7 +281,11 @@ static bool selected_same(const struct gm7_owner *o,
 static void select_peer(struct gm7_owner *o, const struct gm7_peer *p) {
   struct gm7_scope next =
       scope_of(&p->received.control, p->received.control.timing_epoch);
-  if (!gm7_scope_same(o->scope, next)) {
+  /* ROLE may have observed this exact descriptor before ANN arrived.
+   * The first selected ANN still starts a new control commitment. Never
+   * carry the previous term's WITHDRAW or fixed yield into that term. */
+  bool new_leader = !selected_same(o, &p->received.control);
+  if (new_leader || !gm7_scope_same(o->scope, next)) {
     /* Stop losing output and pending positive work BEFORE publishing follow. */
     o->serving = false;
     o->active_since = 0;
@@ -295,7 +299,7 @@ static void select_peer(struct gm7_owner *o, const struct gm7_peer *p) {
     count(&o->transitions);
     o->reason = GM7_R_MERGE;
   }
-  if (!selected_same(o, &p->received.control))
+  if (new_leader)
     o->selected_contact = 0;
   o->selected = p->received.control;
   /* Accepted control_until is the checked, unchanged receipt+max_age sum.
@@ -479,9 +483,17 @@ int gm7_owner_receive(struct gm7_owner *o, const uint8_t *ad, size_t size,
    * avoiding receive-order selection from partial simultaneous cohorts. */
   return 0;
 }
+static bool input_healthy(const struct gm7_source *source) {
+#ifdef MHAT_PTP_OBSERVER
+  return source->ptp_shadow && source->physical_ready &&
+         !source->gnss_healthy && !source->pps_healthy &&
+         !source->commissioned_utc_association && !source->measured_quality;
+#else
+  return source->gnss_healthy && source->pps_healthy;
+#endif
+}
 static bool source_current(const struct gm7_owner *o, uint64_t now) {
-  return o->source_observing && o->source.gnss_healthy &&
-         o->source.pps_healthy && o->source.utc_available &&
+  return o->source_observing && input_healthy(&o->source) && o->source.utc_available &&
          now >= o->source.sampled_us && now < o->source.until_us;
 }
 static bool project(const struct gm7_source *s, uint64_t now, uint64_t *utc) {
@@ -517,11 +529,15 @@ static int policy_compare(struct gm7_quality a, struct gm7_quality b) {
   if (a.priority2 != b.priority2) return a.priority2 < b.priority2 ? -1 : 1;
   return 0; /* accuracy/variance fluctuations never displace an incumbent */
 }
-static bool candidate_scope(const struct gm7_peer *p,const struct gm7_scope *s) {
+static bool nominee_scope_compatible(const struct gm7_peer *p,const struct gm7_scope *s) {
   const struct gm7_control *c=&p->received.control;
   return c->birth_us==s->birth && c->founder==s->founder && c->term==s->term &&
       c->active==s->active && c->active_boot==s->boot &&
-      c->timing_epoch==s->timing_epoch && c->train_gen==s->train;
+      c->timing_epoch==s->timing_epoch &&
+      /* STATUS without SHADOW must omit train_gen. Keep only the
+       * preference during grace. remote_prepared still requires a match. */
+      (c->train_gen==s->train ||
+       (p->kind==GM7_STATUS && !(p->flags&GM7_SHADOW) && !c->train_gen));
 }
 static void nominate(struct gm7_owner *o) {
   const struct gm7_peer *best=NULL,*current=NULL;
@@ -539,7 +555,7 @@ static void nominate(struct gm7_owner *o) {
     else if((current->flags&(GM7_ELIGIBLE|GM7_CAPABLE))!=(GM7_ELIGIBLE|GM7_CAPABLE))why=GM7_N_INELIGIBLE;
     /* Missing association is an unavailable observation, not a new mesh.
      * Preserve preference briefly; a positively different scope still fences. */
-    else if(current->received.control.birth_us && !candidate_scope(current,&o->scope))why=GM7_N_SCOPE;
+    else if(current->received.control.birth_us && !nominee_scope_compatible(current,&o->scope))why=GM7_N_SCOPE;
     else if(remote_prepared(o,current))o->nominee_ready_at=o->now;
     else if(o->now>=o->nominee_ready_at && o->now-o->nominee_ready_at<GM7_NOMINEE_GRACE_US) {
       /* Keep preference only. An expired report is never a confirmed HOT. */
@@ -569,6 +585,22 @@ static void nominate(struct gm7_owner *o) {
                 policy_compare(quality(&chosen->received.control),
                                     o->source.quality) < 0;
   if (!better) {
+#ifdef MHAT_COMMISSIONED_BUILD
+    /* Retain *preference* through a short gap in STATUS reception only.
+     * A stale peer cannot trigger YIELD. An explicit loss of HOT, a changed
+     * boot, a changed scope or a worse priority restarts the dwell. */
+    if (chosen && chosen == current && chosen->kind == GM7_STATUS &&
+        chosen->identity == o->quality_better_id &&
+        chosen->boot == o->quality_better_boot &&
+        (chosen->flags & (GM7_HOT | GM7_SHADOW)) == (GM7_HOT | GM7_SHADOW) &&
+        nominee_scope_compatible(chosen, &o->scope) &&
+        policy_compare(quality(&chosen->received.control), o->source.quality) < 0 &&
+        o->now >= chosen->received.control_until &&
+        o->now - chosen->received.control_until < 2000000) {
+      o->yield_ready = false;
+      return;
+    }
+#endif
     o->quality_better_since = o->quality_better_id = o->quality_better_boot = 0;
     o->yield_ready = false;
     return;
@@ -643,7 +675,7 @@ void gm7_owner_update(struct gm7_owner *o, const struct gm7_source *source,
                          previous.association_gen != source->association_gen;
   uint64_t utc = 0;
   bool utc_valid = project(source, now, &utc);
-  bool healthy = o->gm_capable && source->gnss_healthy && source->pps_healthy &&
+  bool healthy = o->gm_capable && input_healthy(source) &&
                  utc_valid && source->source_gen && source->capture_gen &&
                  source->association_gen && !source->leap_ambiguous;
   /* The existing GNSS parser/source owner fences large discontinuities. Retain
@@ -673,6 +705,12 @@ void gm7_owner_update(struct gm7_owner *o, const struct gm7_source *source,
     o->pps_observing = false;
     o->pps_since = 0;
   }
+  /* Only a completed admission in this owner and capture/UTC association
+   * permits recovery. A PPS loss may advance source_gen, but never carries
+   * forward time served toward the new continuous observation interval. */
+  if (previous.capture_gen != source->capture_gen ||
+      previous.association_gen != source->association_gen)
+    o->admitted_once = false;
   if (!healthy) {
     o->source_observing = o->eligible = false;
     o->source_since = 0;
@@ -682,7 +720,9 @@ void gm7_owner_update(struct gm7_owner *o, const struct gm7_source *source,
       o->source_since = now;
       o->source_observing = true;
     }
-    o->eligible = now - o->source_since >= GM7_DWELL_US;
+    o->eligible = now - o->source_since >= gm7_dwell_us(o);
+    if (o->eligible && source->physical_ready)
+      o->admitted_once = true;
     o->last_utc = utc;
     o->last_utc_at = now;
   }
@@ -754,8 +794,7 @@ void gm7_owner_update(struct gm7_owner *o, const struct gm7_source *source,
    * envelope. The receiver's stricter precision PLL label remains descriptive. */
   bool physical = scope && prep->map_valid && prep->fit_valid &&
                   prep->correction_age_us < GM7_ARM_RETAIN_US && prep->phase_available &&
-                  prep->phase_enclosure_us <= 2000 && !prep->health_lost &&
-                  true;
+                  prep->phase_enclosure_us <= 2000 && !prep->health_lost;
   if (!prep->map_valid)
     o->blockers |= GM7_B_MAP;
   if (!prep->fit_valid)
@@ -821,6 +860,7 @@ void gm7_owner_update(struct gm7_owner *o, const struct gm7_source *source,
   if (!o->armed)
     for (unsigned i=0;i<GM7_PEERS;i++)
       incumbent = incumbent || observed_incumbent(o,&o->peer[i],now);
+  o->incumbent = incumbent;
   if (incumbent || o->armed) {
     o->quiet = false;
     o->initial_due = false;
@@ -873,12 +913,21 @@ static bool hot_cause_at(const struct gm7_owner *o, uint64_t action) {
          action - o->selected_contact < GM7_ARM_RETAIN_US &&
          (o->withdrawn || silence || fixed_yield);
 }
+/* ESP32 lab build bounds the entire submit-to-controller-completion
+ * interval. This envelope cannot provide an actual RF start or end. */
+#ifdef PTOB_HV4_PRIMARY
+#define RESERVATION_US 60000
+#define COMPLETION_US 60000
+#else
+#define RESERVATION_US 4000
+#define COMPLETION_US 2000
+#endif
 bool gm7_owner_takeover_at(const struct gm7_owner *o, uint64_t nominal,
                            uint64_t end, uint64_t now) {
   uint64_t bound;
   return o && !o->failed && !o->stopped && !o->serving && !o->reserved &&
          o->gm_capable && now >= o->now && nominal >= now &&
-         nominal - now <= 250000 && end >= nominal && end - nominal <= 4000 &&
+         nominal - now <= 250000 && end >= nominal && end - nominal <= RESERVATION_US &&
          o->eligible && source_current(o, now) && o->source.physical_ready &&
          o->source.until_us > end && hot_cause_at(o, nominal) &&
          add(o->selected_contact, GM7_ARM_RETAIN_US, &bound) &&
@@ -886,6 +935,14 @@ bool gm7_owner_takeover_at(const struct gm7_owner *o, uint64_t nominal,
 }
 static int activate(struct gm7_owner *o, uint64_t nominal, uint64_t complete,
                     uint64_t now, bool reserve) {
+#ifdef MHAT_PTP_OBSERVER
+#ifdef MHAT_COMMISSIONED_BUILD
+  extern bool mhat_gm_permitted(void);
+  if(!mhat_gm_permitted())return -EACCES;
+#else
+  return -EACCES;
+#endif
+#endif
   if (!clock_now(o, now) || o->reserved || o->stopped || !o->gm_capable ||
       !o->eligible || !source_current(o, now) || !o->source.physical_ready ||
       o->source.until_us <= complete ||
@@ -895,7 +952,7 @@ static int activate(struct gm7_owner *o, uint64_t nominal, uint64_t complete,
     return -EACCES;
   if ((!reserve && (now < nominal || now - nominal > 2000)) ||
       (reserve && (nominal < now || nominal - now > 250000)) ||
-      complete < nominal || complete < now || complete - nominal > 4000) {
+      complete < nominal || complete < now || complete - nominal > RESERVATION_US) {
     count(&o->time_rejects);
     return -ETIME;
   }
@@ -1177,7 +1234,7 @@ int gm7_owner_reservation_commit(struct gm7_owner *o, uint64_t first,
                                  uint64_t end, uint64_t now) {
   if (!clock_now(o, now) || !o->reserved || !o->reserved_sequence ||
       first < o->reserved_nominal || first - o->reserved_nominal > 2000 ||
-      end < first || end - first > 2000 || end > o->reserved_end || end > now ||
+      end < first || end - first > COMPLETION_US || end > o->reserved_end || end > now ||
       !o->eligible || !source_current(o, now) || !o->source.physical_ready ||
       (!o->initial_due && !hot_cause_at(o, first)))
     return -ESTALE;
@@ -1190,8 +1247,12 @@ int gm7_owner_reservation_commit(struct gm7_owner *o, uint64_t first,
   o->reserved = false;
   o->serving = true;
   o->active_since = now;
+#ifdef PTOB_HV4_PRIMARY
+  o->first_announce_start = o->first_announce_end = 0;
+#else
   o->first_announce_start = first;
   o->first_announce_end = end;
+#endif
   o->role = GM7_ACTIVE;
   o->reason = o->scope.term == 1 ? GM7_R_INITIAL : GM7_R_TAKEOVER;
   o->armed = o->prepared = false;

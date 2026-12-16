@@ -1,16 +1,16 @@
 {
   "schema": 1,
-  "description": "Failure-only latency-cancel hook and bounded fault-only ticker scalar getter; no controller behavior change.",
+  "description": "Skip redundant zero-latency and retired-handle cancellation, retain the failure hook, assertion and bounded fault snapshot.",
   "original_additions": "Copyright (c) 2026 Jonathan Yantis. MIT. Surrounding Zephyr code remains Apache-2.0.",
-  "patch_sha256": "68b26d9a4662959f287b725468d7d6ad1fb6a70b54991c1ee559304c48354337",
+  "patch_sha256": "560c38535b62e40a99ed1aa8b38a89c8241f8aceeaa69068bdaed98123a332e3",
   "files": {
     "subsys/bluetooth/controller/ll_sw/ull_peripheral.c": {
-      "before": "3806d00bc5780937e86419b6a492059a52c5fd0036873acee3a7fc5e25d9a9c8",
-      "after": "a2bd050ae7ba175903c358f614cbf30b329e044b644d36213bb416f1654fe3b4"
+      "before": "2e18c95009426747bf70dbf8166d97e4a5adb0ac3d5d2acfa7464a0032130a78",
+      "after": "4619c7c949ec6c6a4feea801ed71eaf94c3f8caa937a154cdf6f449e30f44494"
     },
     "subsys/bluetooth/controller/ticker/ticker.c": {
-      "before": "6c129532d11db2310aa5f53ea266b6822aa87e82f708b64a8b1448ddcc86ca30",
-      "after": "ea722429404dfa1e6cfaf09161976ae74ca3b177d09e5cbbd8d0e338288b9d46"
+      "before": "80ef3345811d195fe027f057b27a21810b5b37ba026c75414564c35c1174de3b",
+      "after": "7b128bb3ba2fb9ea6b47203a3c438e5a32776677da9c3bbe8f901a72606b04fd"
     }
   }
 }

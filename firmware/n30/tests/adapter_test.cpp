@@ -10,6 +10,7 @@ int main(){
  s.requested=s.clock_valid=s.following=true;d.valid=d.r2_relative_lock=true;d.rms_ns=65;
  s.root_identity=1;s.root_boot=2;s.source_epoch=3;s.publication=4;
  s.follower_snapshot_us=1000000;s.follower_utc_us=123456789;s.g1_anchor_deadline_us=1200000;s.g1_corrected_until_us=1100000;
+ s.service_until_us=1150000;
  auto m=n30::model(s,d,1000001);assert(m.valid&&m.locked&&m.until_us==1100000);assert(m.delivery==UINT16_MAX&&m.source==n30::Source::Ble);
  // Direct GM signal is current-parent RF, independent of delivery/clock fit.
  s.synced=true;s.joined_peer=1;s.n30_signal={1,1000000,7,-45};m=n30::model(s,d,1000001);assert(n30::rf_bars(m,1000001)==4);
@@ -43,6 +44,18 @@ int main(){
  assert(m.precision.valid&&m.precision.rms_ns==170&&m.rms_ns==170&&!m.precision.relative_known&&m.precision.scope==7);
  s.g1_clock_model.rate=std::nan("");m=n30::model(s,d,1000001);assert(!m.precision.relative_known);
  s.g1_clock_model.rate=50001;m=n30::model(s,d,1000001);assert(!m.precision.relative_known);
+ // An old UI lock from the same admitted RC1 path drops at its correction
+ // deadline. Authenticated functional UTC and the parent survive to service expiry.
+ s.g1_retained_estimate=false;
+ for(auto at:{1099999u,1100000u,1100001u}){
+  m=n30::model(s,d,at);
+  assert(m.state==n30::State::Follow&&m.source==n30::Source::Rc1&&m.until_us==1150000);
+  assert(n30::time(m,at,utc)&&!n30::time(m,1150000,utc));
+  assert(m.precision.until_us==1100000&&m.precision.valid==(at<1100000));
+  assert(m.locked==(at<1100000)&&m.serving==(at<1100000));
+ }
+ auto fresh=s;fresh.g1_corrected_until_us=1120000;
+ m=n30::model(fresh,d,1100001);assert(m.locked&&m.serving&&m.precision.valid);
  // Root identity and relative residual are independent of the parent/raw trim.
  m=n30::model(s,d,1000001,"ROOT-02");assert(!std::strcmp(m.root,"ROOT-02")&&!std::strcmp(m.parent,"TC-02"));
  n30::relative_rate(m,1,2,3,-123,true,1000000,1000001);assert(m.precision.relative_known&&m.precision.relative_ppb==-123);

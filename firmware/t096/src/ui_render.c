@@ -547,7 +547,7 @@ static bool ble_display_time(const struct r2_ui_model *m,uint64_t now,int64_t *u
  if(m->clock.valid&&m->clock.utc_us>=0&&(!m->ble_time_selected||r2_ui_ble_current(m,now))){
   uint64_t delta=m->ble_time_selected?(now-m->sampled_ms)*1000:0;
   if(delta>(uint64_t)(INT64_MAX-m->clock.utc_us))return false;
-  *utc=m->clock.utc_us+(int64_t)delta;return true;
+  *utc=m->clock.utc_us+(int64_t)delta;*coarse=m->ble_depth_estimate;return true;
  }
  if(!m->coarse_valid||now>UINT64_MAX/1000||now*1000<m->coarse_at_us||
     m->coarse_utc_us>INT64_MAX||now*1000-m->coarse_at_us>(uint64_t)INT64_MAX-m->coarse_utc_us)return false;
@@ -561,7 +561,7 @@ static bool ble_analog(const struct r2_ui_model *m,uint64_t now)
 {
  if(now<m->sampled_ms||now-m->sampled_ms>2500||!m->platform_ready||!m->clock.valid||m->clock.utc_us<0||!m->scope_active)return false;
  if(m->role==R2_UI_GM)return m->clock.source_available||m->gm_source_fresh;
- if(m->boundary_clock)return m->role==R2_UI_FOLLOWER&&m->authenticated_gm&&r2_ui_ble_current(m,now)&&m->precision.map_valid;
+ if(m->boundary_clock)return !m->ble_depth_estimate&&m->role==R2_UI_FOLLOWER&&m->authenticated_gm&&r2_ui_ble_current(m,now)&&m->precision.map_valid;
  return m->role==R2_UI_FOLLOWER&&m->authenticated_gm&&r2_ui_ble_current(m,now)&&m->follower_pps_valid&&m->precision.map_valid&&m->sync_age_ms<=2500;
 }
 
@@ -591,6 +591,7 @@ bool r2_ui_face_locked(const struct r2_ui_model *m,uint64_t now)
 }
 static const char *ble_servo_state(const struct r2_ui_model *m,uint64_t now)
 {
+ if(m->ble_depth_estimate&&r2_ui_ble_current(m,now))return "RC ESTIMATE";
  if(m->boundary_clock)return ble_analog(m,now)?(m->ble_local_holdover?"LOCAL HOLD":m->rc_source_held?"HELD SOURCE":"RECEIVING"):"ACQUIRING";
  if(ble_face_locked(m,now))return "LOCKED";
  if(now<m->sampled_ms||now-m->sampled_ms>2500||(m->ble_time_selected&&!r2_ui_ble_current(m,now))||!m->scope_active||
@@ -630,7 +631,7 @@ bool r2_ui_saver_allowed(const struct r2_ui_model *m,uint64_t now)
 #endif
   ;
 #endif
- /* Saver has no dial loss grace: wake on actual source/map/PLL withdrawal.
+ /* Saver eligibility has no dial loss grace.
   * A follower's local GPS is a witness and cannot stand in for BLE sync. */
  if(!r2_ui_face_locked(m,now)||!r2_ui_analog(m,now)||!m->scope_active||
 #ifndef R2_DC_PROFILE
@@ -644,13 +645,6 @@ bool r2_ui_saver_allowed(const struct r2_ui_model *m,uint64_t now)
  return m->precision.authorized&&m->precision.map_valid&&
    (m->boundary_clock||(m->precision.locked&&m->follower_pps_valid));
 }
-#ifdef R2_HT1
-bool r2_ui_saver_expired(const struct r2_ui_model *m,uint64_t now,uint64_t since)
-{
- return now>=since&&now-since>=HT1_UI_SAVER_DURATION_MS&&
-  (m->clock.fix_active||m->clock.state==R2_TIME_PPS_HOLD)&&!m->clock.input_error&&local_pps_current(m,now);
-}
-#endif
 bool r2_ui_display_time(const struct r2_ui_model *m,uint64_t now,int64_t *utc,bool *coarse)
 {
  *coarse=false;
@@ -731,7 +725,7 @@ const char *r2_ui_clock_zone(const struct r2_ui_model *m,uint64_t now,int64_t ut
 }
 #endif
 static bool sync_display_context(const struct r2_ui_model *m,uint64_t now){
- return m->profile_supported&&m->profile_rc&&m->boundary_clock&&
+ return m->profile_supported&&m->profile_rc&&m->boundary_clock&&!m->ble_deep_scope&&
    !m->profile_switching&&m->platform_ready&&m->ble_active&&
    now>=m->sampled_ms&&now-m->sampled_ms<=2500;
 }
@@ -838,6 +832,11 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
 #endif
  int64_t display_utc=0;bool coarse=false;
  s->utc_valid=r2_ui_display_time(m,now,&display_utc,&coarse);
+ s->native_depth_estimate=s->utc_valid&&m->ble_depth_estimate&&r2_ui_ble_current(m,now);
+#ifdef R2_LORA
+ s->native_depth_estimate=s->native_depth_estimate&&!r2_ui_lora_primary(m,now);
+#endif
+ if(s->native_depth_estimate){s->native_rms_valid=false;s->native_rms[0]=0;}
  if(sync_grace){s->utc_valid=true;display_utc=grace_utc;coarse=true;}
 #ifdef R2_HT1
  s->native_rc_coarse=m->profile_rc&&m->boundary_clock&&m->coarse_valid&&coarse&&s->utc_valid&&!sync_grace;
@@ -866,7 +865,7 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
  s->utc_second=s->utc_valid?(uint32_t)(display_utc/1000000):0;
  s->subsecond_quarter=s->utc_valid?(display_utc%1000000)/250000:0;
  s->state=!s->utc_valid?CLOCK_NO_TIME:s->native_analog_eligible?CLOCK_LOCKED:CLOCK_ACQUIRING;
- if(m->ble_local_holdover&&s->utc_valid)s->state=CLOCK_HOLDOVER;
+ if((m->ble_local_holdover&&s->utc_valid)||s->native_depth_estimate)s->state=CLOCK_HOLDOVER;
  bool settling=now>=m->sampled_ms&&now-m->sampled_ms<=2500&&(m->sync_attempt||(m->boundary_clock&&m->ble_active&&!r2_ui_ble_current(m,now)))&&!s->native_analog_eligible;
  if(settling)s->state=CLOCK_ACQUIRING;
  s->native_reason=settling?UI_NATIVE_NONE:coarse&&!face_locked?UI_NATIVE_SOURCE_STALE:!fresh?UI_NATIVE_SOURCE_STALE:!s->utc_valid?UI_NATIVE_NO_TIME:
@@ -893,7 +892,10 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
  s->native_rx_known=model_fresh&&m->ble_active&&m->ble_reception_valid;
  if(s->native_rx_known&&m->ble_rx_age_ms<1500&&now-m->sampled_ms<1500-m->ble_rx_age_ms)
   s->native_rx_bars=m->ble_delivery_per_mille>=900?4:m->ble_delivery_per_mille>=750?3:m->ble_delivery_per_mille>=500?2:m->ble_delivery_per_mille?1:0;
- if(settling||(face_visible&&m->role!=R2_UI_GM)||(fresh&&m->role==R2_UI_FOLLOWER&&m->scope_active))
+ /* Cached names survive temporary metadata loss. Only a live RC scope
+  * may put a BLE parent in the header, never a search or a local GM. */
+ if(m->role!=R2_UI_GM&&(!m->boundary_clock||m->scope_active)&&
+    (settling||face_visible||(fresh&&m->role==R2_UI_FOLLOWER&&m->scope_active)))
   R2_UI_BOOL_CALL(snprintf(s->ui_role.header,sizeof(s->ui_role.header),"%s>%.8s",m->unit,m->relay_selected?m->upstream_name:m->root_name));
  else R2_UI_BOOL_CALL(snprintf(s->ui_role.header,sizeof(s->ui_role.header),"%s",m->unit));
 #ifdef R2_LORA
@@ -1037,6 +1039,8 @@ static bool lora_tx_page(uint8_t *fb,const struct r2_lora_view *v,bool fresh,boo
 
 #ifdef R2_HT1
 #include "ui_ht1.inc"
+#elif defined(R2_TIMING_DIAGNOSTICS)
+#include "ui_t096_system.inc"
 #endif
 
 static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *status,uint64_t now)
@@ -1292,6 +1296,9 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
   else R2_UI_BOOL_CALL(snprintf(value,sizeof(value),"%s",why));
   R2_UI_BOOL_CALL(row_label4(fb,141,value,C_DIM));return true;
  }
+#if defined(R2_TIMING_DIAGNOSTICS) && !defined(R2_HT1)
+ return t096_system(fb,m,&s,now);
+#else
  R2_UI_BOOL_CALL(watch_panel(fb,1,13));R2_UI_BOOL_CALL(row_label7(fb,4,"SYSTEM",C_WHITE));
  char text[16];R2_UI_BOOL_CALL(row_label5(fb,23,"UPTIME",C_DIM));
  R2_UI_OPTIONAL_CALL(r2_ui_uptime_text(text,now));R2_UI_BOOL_CALL(row_label5(fb,35,text,C_WHITE));
@@ -1305,6 +1312,7 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
  R2_UI_BOOL_CALL(row_label5(fb,149,"HOLD: MENU",C_DIM));
 
  return true;
+#endif
 }
 
 bool r2_ui_local_pulse(const struct r2_ui_model *m,uint64_t now){

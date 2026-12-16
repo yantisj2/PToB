@@ -67,7 +67,7 @@ static struct {
   int64_t translated_utc_us, translated_at_us, last_pps, last_rmc, last_rmc_utc,
       last_pair_edge, last_pair_utc;
   uint32_t translated_epoch;
-  bool stopped, fatal;
+  bool stopped, fatal, pps_established;
 } input;
 /* One retained delivered coordinate; raw GNSS remains in the time owner and
  * input metadata. Promotion never becomes evidence of GNSS eligibility. */
@@ -114,6 +114,10 @@ static struct {
 } yield_request;
 _Static_assert(sizeof(yield_request)==32,"One bounded owner request");
 static struct r2_group_config group;
+/* Service worker owns writes. Publish a coherent USB snapshot under lock. */
+static struct status_trace {
+  uint32_t queued, completed, failed, sequence, flags, rejected;
+} status_tx;
 static struct {
   uint64_t birth, founder, term, active, active_boot, at;
   uint64_t preferred_hot,preferred_hot_boot,hot_confirmation_until;
@@ -130,8 +134,10 @@ static struct {
   uint32_t reservation_failures;
   uint32_t time_rejects;
   uint32_t missed_bounds; /* Latency observation, never precision qualification. */
+  struct status_trace status;
+  uint32_t nominee_sequence, nominee_flags, nominee_age_ms;
 } diagnostic;
-_Static_assert(sizeof(diagnostic) == 152, "Coherent observational nominee/counter snapshot");
+_Static_assert(sizeof(diagnostic) == 192, "Coherent observational nominee/counter snapshot");
 enum {
   RESERVE_ADMITTED = 1,
   RESERVE_CONTROL,
@@ -276,6 +282,7 @@ static __attribute__((noinline)) int source_read(struct gm7_source *s,
   clock->last_pair_utc = input.last_pair_utc;
   clock->stopped = input.stopped;
   clock->fatal = input.fatal;
+  clock->pps_established = input.pps_established;
   *map = functional_source;
   /* Main may publish a PPS/UTC sample after the cycle's earlier bridge. Pair
    * processing time after this coherent copy so fresh input is not evaluated
@@ -540,8 +547,10 @@ static void ordinary_controls(struct gm7_bridge b,uint64_t frame_start,
             scheduler.job[GM7_STANDBY].state==GM7_JOB_EMPTY) {
           struct gm7_packet p;
           if (!gm7_owner_control(&owner,&p,b.hf) && p.kind==GM7_STATUS &&
-              !queue(GM7_STANDBY,&p,window(tx,enclosure),0,b))
+              !queue(GM7_STANDBY,&p,window(tx,enclosure),0,b)) {
             status_cycle=cycle;
+            if (status_tx.queued < UINT32_MAX) ++status_tx.queued;
+          }
         }
       }
       unsigned slot=gm7_status_slot(identity,boot,cycle);
@@ -614,6 +623,11 @@ static bool results(struct gm7_bridge *current) {
     struct gm7_packet packet;
     bool decoded=!gm7_ad_decode(&packet, job->ad, job->length, &group);
     if (valid && decoded) {
+      if (result.slot == GM7_STANDBY && packet.kind == GM7_STATUS) {
+        if (status_tx.completed < UINT32_MAX) ++status_tx.completed;
+        status_tx.sequence = (uint32_t)packet.body.control.sequence;
+        status_tx.flags = packet.flags;
+      }
 
       if (owner.reserved && result.slot == GM7_PRIMARY &&
           job->sequence == owner.reserved_sequence) {
@@ -671,6 +685,9 @@ static bool results(struct gm7_bridge *current) {
         if (slot == GM7_PRIMARY)
           reservation_fail(j->window.nominal, j->sequence, RESERVE_EXPIRED,
                            -ETIME, true, b.hf);
+        if (slot == GM7_STANDBY && j->kind == GM7_STATUS &&
+            j->state != GM7_JOB_COMPLETE && status_tx.failed < UINT32_MAX)
+          ++status_tx.failed;
         if (event_evidence.sequence == j->sequence &&
             (j->kind == GM7_WITHDRAW || j->negative ||
              (owner.event.valid && (owner.event.packet.flags & GM7_YIELD)))) {
@@ -845,6 +862,10 @@ static __attribute__((noinline)) void receive(struct gm7_bridge b, uint64_t utc,
 #ifdef R2_LORA_PASSIVE_SLOW
     if(was_serving&&!owner.serving)r2_lora_gm_admission(false,0,false,0,0);
 #endif
+    if (received && was_serving && packet.kind == GM7_STATUS &&
+        packet.body.control.sender == owner.nominee && packet.body.control.boot == owner.nominee_boot &&
+        status_tx.rejected < UINT32_MAX)
+      ++status_tx.rejected;
     if (!received){
       management_count(&management_accepted);
       r2_ble_note_lamp(R2_LAMP_GM,false,b.kernel_hi);
@@ -958,10 +979,19 @@ static __attribute__((noinline)) void publish(struct gm7_bridge b) {
   diagnostic.preferred_hot=owner.serving?owner.nominee:0;
   diagnostic.preferred_hot_boot=owner.serving?owner.nominee_boot:0;
   diagnostic.hot_confirmation_until=0;
+  diagnostic.status = status_tx;
+  diagnostic.nominee_sequence = diagnostic.nominee_flags = 0;
+  diagnostic.nominee_age_ms = UINT32_MAX;
   if(gm7_owner_output(&owner,b.hf))for(unsigned i=0;i<GM7_PEERS;i++){
     const struct gm7_peer *p=&owner.peer[i];
-    if(p->identity==owner.nominee&&p->boot==owner.nominee_boot&&
-       (p->flags&(GM7_ELIGIBLE|GM7_SHADOW|GM7_HOT|GM7_CAPABLE))==
+    if (!p->used || p->identity != owner.nominee || p->boot != owner.nominee_boot ||
+        p->kind != GM7_STATUS) continue;
+    diagnostic.nominee_sequence = (uint32_t)p->received.control.sequence;
+    diagnostic.nominee_flags = p->flags;
+    if (p->received.control_until >= p->received.control.max_age_us)
+      diagnostic.nominee_age_ms = gm7_duration_ms(b.hf,
+          p->received.control_until - p->received.control.max_age_us);
+    if((p->flags&(GM7_ELIGIBLE|GM7_SHADOW|GM7_HOT|GM7_CAPABLE))==
          (GM7_ELIGIBLE|GM7_SHADOW|GM7_HOT|GM7_CAPABLE)&&
        p->received.control.hot==p->identity&&p->received.control.hot_boot==p->boot&&
        gm7_candidate_mesh_current(p,&owner.scope,b.hf)){
@@ -1073,12 +1103,10 @@ static __attribute__((noinline)) void publish(struct gm7_bridge b) {
   status.gm_cold = !owner.serving && !owner.armed && !owner.prepared;
   status.gm_capable = true;
   status.source_eligible = owner.eligible;
-  status.admission_ms =
-      owner.source_observing && b.hf >= owner.source_since &&
-              b.hf - owner.source_since < GM7_DWELL_US
-          ? (uint32_t)((GM7_DWELL_US - (b.hf - owner.source_since) + 999) /
-                       1000)
-          : 0;
+  uint64_t dwell = gm7_dwell_us(&owner);
+  uint64_t observed = owner.source_observing && b.hf >= owner.source_since
+                          ? b.hf - owner.source_since : dwell;
+  status.admission_ms = observed < dwell ? (uint32_t)((dwell - observed + 999) / 1000) : 0;
   status.quality = (struct r2_clock_quality){
       .identity = identity,
       .priority1 = owner.source.quality.priority1,
@@ -1149,6 +1177,207 @@ static void worker_stage_locked(uint64_t now,unsigned next){
 static void worker_stage(unsigned next){
  (void)k_mutex_lock(&lock,K_FOREVER);worker_stage_locked(kernel_now(),next);(void)k_mutex_unlock(&lock);
 }
+#ifdef R2_GM7_SURVEY
+#include "gm7_channel_survey.h"
+#include "r2_ppi.h"
+
+/* Single GM worker. No survey work in the handoff, no new election timer.
+ * Only a complete cold survey can supply a new periodic set. */
+static struct gm7_survey survey;
+static struct gm7_scope leader;
+static nrf_ppi_channel_t survey_route;
+static bool routed, pending;
+static uint64_t next_sample, completed_dwell;
+static uint32_t attempts, received, busy_samples;
+static uint8_t coverage[2];
+static unsigned survey_channel;
+static uint32_t survey_skipped, survey_late, survey_no_rssi;
+static uint8_t distribution[19];
+static uint8_t scan_page[64], chosen[5], map_kind;
+
+void r2_gm7_survey_snapshot(uint8_t out[64]) {
+  unsigned key = irq_lock();
+  memcpy(out, scan_page, 64);
+  irq_unlock(key);
+}
+
+static void survey_report(uint32_t ms) {
+  uint32_t words[] = {1, ms, attempts, received, busy_samples, map_kind};
+  unsigned key = irq_lock();
+  memcpy(scan_page, words, sizeof words);
+  memcpy(scan_page + sizeof words, chosen, 5);
+  memcpy(scan_page + 29, coverage, 2);
+  memcpy(scan_page + 32, &survey_skipped, 4);
+  memcpy(scan_page + 36, &survey_late, 4);
+  memcpy(scan_page + 40, &survey_no_rssi, 4);
+  memcpy(scan_page + 44, distribution, sizeof distribution);
+  irq_unlock(key);
+}
+
+static void survey_map(unsigned kind, const uint8_t *map) {
+  map_kind = kind;
+  if (kind)
+    memcpy(chosen, map, 5);
+  else
+    memset(chosen, 0, 5);
+  r2_gm7_train_map(chosen);
+}
+
+static void survey_retire(void) {
+  gm7_survey_cancel(&survey);
+  if (!routed || r2_gm7_energy_collect(true, NULL) == -EAGAIN)
+    return;
+  nrfx_ppi_channel_free(survey_route);
+  routed = pending = false;
+}
+
+static void survey_stop(void) {
+  survey_retire();
+  completed_dwell = 0;
+  leader = (struct gm7_scope){0};
+  survey_map(0, NULL);
+  survey_report(0);
+}
+
+static void survey_poll(uint64_t now) {
+  if (owner.serving || owner.reserved || takeover_preparing ||
+      gm7_survey_local_scope(owner.scope.active, owner.scope.boot,
+                             owner.identity, owner.boot, owner.armed,
+                             owner.incumbent)) {
+    if (routed || survey.token)
+      survey_retire();
+    return;
+  }
+  if (owner.armed || owner.scope.active || owner.incumbent) {
+    completed_dwell = 0;
+    if (routed || survey.token)
+      survey_retire();
+    if (map_kind == 1 || !gm7_scope_same(leader, owner.scope)) {
+      leader = owner.scope;
+      survey_map(0, NULL);
+      survey_report(0);
+    }
+    /* Cache while following. A stop/drain can retire the receiver before
+     * the first new periodic advertising set is allocated. */
+    uint8_t map[5];
+    if (owner.scope.active && owner.scope.active != identity &&
+        r2_radio_service_leader_map(owner.scope.active, owner.scope.boot,
+                                   owner.scope.train, map) &&
+        (map_kind != 2 || memcmp(map, chosen, 5))) {
+      survey_map(2, map);
+      survey_report(0);
+    }
+    return;
+  }
+  /* Energy is independent of UTC. Collect once per cold GM startup,
+   * including acquisition and transient PPS gaps. The owner still requires
+   * its separate continuous healthy-source dwell before it may serve. */
+  if (!owner.gm_capable || !now || (survey.token && now < survey.token) ||
+      owner.failed || owner.stopped) {
+    if (survey.token || routed || map_kind || completed_dwell)
+      survey_stop();
+    return;
+  }
+  if (completed_dwell) {
+    if (routed)
+      survey_retire();
+    return;
+  }
+  uint64_t token = survey.token ? survey.token : now;
+  if (!survey.token) {
+    survey_stop();
+    if (routed)
+      return;
+    gm7_survey_begin(&survey, token);
+    coverage[0] = coverage[1] = 0;
+    attempts = received = busy_samples = survey_channel = 0;
+    survey_skipped = survey_late = survey_no_rssi = 0;
+    memset(distribution, 0xff, sizeof distribution);
+    next_sample = now;
+  }
+  uint32_t ms = (now - token) / 1000;
+  gm7_survey_extend(&survey, ms);
+  if (ms >= survey.end_ms) {
+    uint8_t map[5];
+    memset(distribution, 0, sizeof distribution);
+    /* Low nibble first. 0..14 in 2% bins, 15 means too few samples. */
+    for (unsigned i = 0; i < 37; ++i) {
+      unsigned n = survey.heard[0][i] + survey.heard[1][i];
+      unsigned count = survey.busy[0][i] + survey.busy[1][i];
+      unsigned bin = !gm7_survey_covered(&survey,0,i) || !gm7_survey_covered(&survey,1,i)
+                         ? 15 : MIN(14u, 50 * count / n);
+      distribution[i / 2] |= bin << (4 * (i % 2));
+    }
+    if (gm7_survey_finish(&survey, token, true, ms, map))
+      survey_map(1, map);
+    completed_dwell = token;
+    survey_retire();
+    survey_report(ms);
+    return;
+  }
+  if (pending) {
+    uint64_t sample_us = 0;
+    int level = r2_gm7_energy_collect(false, &sample_us);
+    if (level == -EAGAIN)
+      return;
+    pending = false;
+    if (level > 0 && level < 127 && sample_us >= token && sample_us - token < 180000000) {
+      /* nRF52 RSSISAMPLE is the absolute value of received dBm. */
+      bool busy = level <= 75;
+      unsigned half = (sample_us - token) / 1000 >= survey.split_ms;
+      bool was_covered = gm7_survey_covered(&survey, half, survey_channel);
+      gm7_survey_observe(&survey, token, sample_us - token, survey_channel, busy);
+      if (!was_covered && gm7_survey_covered(&survey, half, survey_channel))
+        ++coverage[half];
+      /* Provisional energy bins are visible before the final coverage
+       * check. The classifier uses the original two halves, not these bins. */
+      unsigned ch = survey_channel, shift = 4 * (ch % 2);
+      unsigned hits = survey.busy[0][ch] + survey.busy[1][ch];
+      unsigned n = survey.heard[0][ch] + survey.heard[1][ch];
+      distribution[ch / 2] = (distribution[ch / 2] & ~(15u << shift)) |
+                              (MIN(14u, 50 * hits / n) << shift);
+      ++received;
+      busy_samples += busy;
+    } else if (level == -ETIME) {
+      ++survey_late;
+    } else if (level == -EBUSY || level == -ECANCELED) {
+      next_sample = now;
+      ++survey_skipped;
+    } else {
+      ++survey_no_rssi;
+    }
+  }
+  if (now < next_sample || ms + 10 >= survey.end_ms)
+    return;
+  /* Aim for 48 readings per channel per half. Retry a veto
+   * at the next normal owner tick without spinning or delaying discovery. */
+  unsigned half = ms >= survey.split_ms;
+  if (coverage[half] == 37 && survey.heard[half][(received * 13u) % 37u] >= 48)
+    return;
+  next_sample = now + 6500 + (now ^ (attempts * 2654435761u)) % 4501;
+  if (!routed) {
+    if (nrfx_ppi_channel_alloc(&survey_route) != NRFX_SUCCESS)
+      return;
+    if (nrfx_ppi_channel_assign(survey_route,
+        r2_gm7_energy_trigger(),
+        (uint32_t)(uintptr_t)&NRF_RADIO->TASKS_RSSISTART) != NRFX_SUCCESS) {
+      nrfx_ppi_channel_free(survey_route);
+      return;
+    }
+    routed = true;
+  }
+  /* Rotate only after a completed measurement. A repeating collision
+   * must not starve the same subset of frequencies on every pass. */
+  survey_channel = (received * 13u) % 37;
+  ++attempts;
+  pending = r2_gm7_energy_request(survey_channel, survey_route);
+  if (!pending) {
+    next_sample = now;
+    ++survey_skipped;
+  }
+  survey_report(ms);
+}
+#endif
 static void cycle(struct k_work *work) {
   (void)work;
   uint64_t cycle_started = kernel_now();
@@ -1174,6 +1403,9 @@ static void cycle(struct k_work *work) {
     r2_gm7_controller_cancel(0);
     r2_gm7_controller_precision(false, 0, 0, 0);
     gm7_owner_stop(&owner, UINT64_MAX);
+#ifdef R2_GM7_SURVEY
+    survey_stop();
+#endif
     if (bridge_result == -ESTALE) {
       resource_fault = true;
       status.error = bridge_result;
@@ -1239,6 +1471,9 @@ static void cycle(struct k_work *work) {
     goto finished;
   }
   if (atomic_get(&stopping)) {
+#ifdef R2_GM7_SURVEY
+    survey_stop();
+#endif
     if (!stop_begun) {
       r2_health_gm_witness(false);
       fence(GM7_R_STOP, b.hf);
@@ -1376,6 +1611,9 @@ static void cycle(struct k_work *work) {
   if (!continue_bridge(&b))
     goto finished;
   gm7_owner_update(&owner, &source, &prep, b.hf);
+#ifdef R2_GM7_SURVEY
+  survey_poll(b.hf);
+#endif
 #ifdef R2_LORA_PASSIVE_SLOW
   if(!gm7_owner_output(&owner,b.hf))r2_lora_gm_admission(false,0,false,0,0);
 #endif
@@ -1564,7 +1802,7 @@ static void cycle(struct k_work *work) {
             ++owner.missed_bounds;
             owner.reason = GM7_R_MISSED_BOUND;
           }
-          if (ready && !promoted_valid) {
+          if (ready && !promoted_valid && gm7_can_promote_pps(&source)) {
             uint64_t raw_pps = map.last_edge;
             struct r2_capture current;
             bool inherited = r2_capture_now(&current) &&
@@ -1739,7 +1977,7 @@ int r2_service_configure(const struct r2_identity *id,
   r2_radio_service_continuous(true);
   k_work_queue_start(&owner_queue, owner_stack,
                      K_THREAD_STACK_SIZEOF(owner_stack), 9, NULL);
-  k_thread_name_set(&owner_queue.thread, "gm7_owner");
+  k_thread_name_set(k_work_queue_thread_get(&owner_queue), "gm7_owner");
   rc = r2_ble_owner_bind(k_work_queue_thread_get(&owner_queue));
   if (rc)
     return rc;
@@ -1772,13 +2010,12 @@ void r2_service_clock(const struct r2_clock *clock) {
   input.last_pair_utc = clock->last_pair_utc;
   input.stopped = clock->stopped;
   input.fatal = clock->fatal;
+  input.pps_established = clock->pps_established;
   bool healthy = raw_live && !clock->stopped && !clock->fatal &&
                  (clock->view.source_available ||
                   (clock->view.valid && clock->view.fix_active && clock->view.pps_present)
-#ifdef R2_HT1
-                  || (clock->view.state==R2_TIME_PPS_HOLD&&raw.utc_bound&&
-                      raw.utc_source_epoch==clock->view.source_epoch)
-#endif
+                  || (clock->view.state == R2_TIME_PPS_HOLD && raw.utc_bound &&
+                      raw.utc_source_epoch == clock->view.source_epoch)
                  );
   if (promoted_valid) {
     /* Serialize main refresh and promotion. Only a NEW physical PPS may
@@ -1873,6 +2110,7 @@ static int start(uint64_t arrival, uint32_t seconds) {
   gm7_owner_clock(&owner, hf_read, NULL);
   gm7_owner_reservation_guard(&owner, reservation_fence, NULL);
   gm7_scheduler_init(&scheduler, b.hf);
+  status_tx = (struct status_trace){0};
   (void)k_mutex_lock(&lock,K_FOREVER);
   memset(&yield_request,0,sizeof yield_request);
   yield_request.published_generation=owner.event_generation;
@@ -2084,7 +2322,7 @@ int r2_service_name(const char *next) {
 uint32_t r2_service_stack_unused(void) {
 #ifdef CONFIG_INIT_STACKS
   size_t unused;
-  if (configured && !k_thread_stack_space_get(&owner_queue.thread, &unused) &&
+  if (configured && !k_thread_stack_space_get(k_work_queue_thread_get(&owner_queue), &unused) &&
       unused <= UINT32_MAX)
     return (uint32_t)unused;
 #endif
@@ -2252,11 +2490,7 @@ void r2_service_ui_logic(struct r2_ui_model *m,const struct r2_service_status *s
   m->local_hot_standby = fresh && s->hot_ready;
   m->gm_source_fresh = m->scope_active && s->serving &&
                        s->local_source_epoch == m->clock.source_epoch &&
-                       (m->clock.fix_active
-#ifdef R2_HT1
-                        ||m->clock.state==R2_TIME_PPS_HOLD
-#endif
-                       ) && m->clock.pps_present;
+                       (m->clock.fix_active || m->clock.state == R2_TIME_PPS_HOLD) && m->clock.pps_present;
   /* A nonbootstrap authenticated GR3 origin comes from the root physical
    * PPS-derived source map. Captured
    * corrections plus the locked receiver map establish synchronization to
@@ -2513,7 +2747,8 @@ int r2_gm7_diagnostic_format(char *out, size_t capacity, unsigned page,
       "\"hot_confirmation_available\":%s,\"ordinary_hot_confirmed\":%s,"
       "\"hot_confirmation_until_us\":%llu,\"management_rx\":%u,"
       "\"management_mac_valid\":%u,\"management_"
-      "accepted\":%u,\"event_queued\":%u,\"event_completed\":%u,\"event_"
+      "accepted\":%u,\"status_tx\":[%u,%u,%u,%u,%u],\"nominee_rx\":[%u,%u,%u,%u],"
+      "\"event_queued\":%u,\"event_completed\":%u,\"event_"
       "failed\":%u,"
       "\"event_unsent\":%u,\"yield_request_pending\":%s,\"yield_request_result\":%d,"
       "\"pt_stopped\":%s,\"pt_managed\":%s,"
@@ -2560,6 +2795,11 @@ int r2_gm7_diagnostic_format(char *out, size_t capacity, unsigned page,
       runtime_gm ? (uint32_t)atomic_get(&management_rx) : 0,
       runtime_gm ? (uint32_t)atomic_get(&management_mac) : 0,
       runtime_gm ? (uint32_t)atomic_get(&management_accepted) : 0,
+      runtime_gm ? diagnostic.status.queued : 0, runtime_gm ? diagnostic.status.completed : 0,
+      runtime_gm ? diagnostic.status.failed : 0, runtime_gm ? diagnostic.status.sequence : 0,
+      runtime_gm ? diagnostic.status.flags : 0, runtime_gm ? diagnostic.nominee_sequence : 0,
+      runtime_gm ? diagnostic.nominee_flags : 0, (unsigned)(runtime_gm ? diagnostic.nominee_age_ms : UINT32_MAX),
+      runtime_gm ? diagnostic.status.rejected : 0,
       runtime_gm ? diagnostic.event_queued : 0,
       runtime_gm ? diagnostic.event_completed : 0,
       runtime_gm ? diagnostic.event_failed : 0,

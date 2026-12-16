@@ -17,7 +17,8 @@ struct r2_capture {
   enum r2_capture_kind kind;
 };
 struct r2_pps_precision {
-  uint64_t epoch, last, rate_q16, ticks[R2_PPS_FIT_POINTS];
+  uint64_t epoch, last, rate_q16;
+  int16_t interval_error[R2_PPS_FIT_POINTS];
   unsigned count, head;
   int32_t drift_ppb, raw_rate_ppb, last_error_ns;
   uint32_t fit_rms_ns, prediction_rms_ns, prediction_max_ns, rejected;
@@ -34,7 +35,7 @@ struct r2_pps_precision_view {
 };
 void r2_pps_precision_init(struct r2_pps_precision *s);
 bool r2_pps_precision_add(struct r2_pps_precision *s, struct r2_capture edge);
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
 bool r2_pps_precision_contiguous(const struct r2_pps_precision *,struct r2_capture);
 #endif
 /* Separate raw oscillator drift from the applied inverse mapping correction. */

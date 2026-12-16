@@ -67,7 +67,7 @@ def main():
         source.write_text(code)
         built = subprocess.run([cc, '-std=c++17', '-O1', '-g',
                                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
-                                '-I' + str(a.deps / 'modules/hal/nordic/nrfx/mdk'),
+                                '-I' + str(a.deps / 'modules/hal/nordic/nrfx/bsp/stable/mdk/nrf52/nrf52840'),
                                 *(['-DR2_USB_AWAKE_CONTROL=0'] if name == 'fixed-explicit-off' else []),
                                 str(source), '-o', str(binary)], capture_output=True, text=True)
         (out / (name + '-build.log')).write_text(built.stdout + built.stderr)
@@ -83,7 +83,7 @@ def main():
     (out / 'receipt.json').write_text(json.dumps(dict(
         status='PASS_HOST_SOF_RESUME_BOUNDARIES_OFFLINE', hardware=False,
         generated_sha256=hashlib.sha256(body.encode()).hexdigest(),
-        sdk_bitfields_sha256=sha(a.deps / 'modules/hal/nordic/nrfx/mdk/nrf52840_bitfields.h'),
+        sdk_bitfields_sha256=sha(a.deps / 'modules/hal/nordic/nrfx/bsp/stable/mdk/nrf52/nrf52840/nrf52840_bitfields.h'),
         inputs={n: sha(APP / n) for n in inputs}, results=results,
         limits='Actual production bodies; explicit SOF, PHY-ready and MMIO boundaries. '
                'No reproduction or qualification of the physical outage.'), indent=2) + '\n')

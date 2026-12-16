@@ -60,7 +60,7 @@ typedef struct {
     bool native_analog_eligible; /* Functional serving GM or fresh authenticated BLE follower. */
     char native_rms[16];
     bool native_rms_valid, native_pll_locked;
-    bool native_boundary_clock,native_boundary_held;
+    bool native_boundary_clock,native_boundary_held,native_depth_estimate;
     bool native_profile_supported,native_profile_rc,native_rc_serving_clients;uint8_t native_time_relay_hops;
     bool native_hot_standby; /* Current local hot standby, never mere selection. */
     bool native_ble_time; /* Selected network UTC; local GPS remains diagnostic only. */

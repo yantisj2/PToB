@@ -1,0 +1,2 @@
+# Preserve hash-checked unified diff context.
+cmake/*.patch -text -whitespace

@@ -36,10 +36,10 @@ int SNAPSHOT_BODY(struct gm7_source *out, const struct r2_clock *c,
   bool gps = c->last_rmc >= 0 && sampled >= (uint64_t)c->last_rmc &&
              sampled - (uint64_t)c->last_rmc < R2_GPS_FRESH_US &&
              c->view.fix_active;
-  bool held = false;
-#ifdef R2_HT1
-  held = c->view.state == R2_TIME_PPS_HOLD;
-#endif
+  /* A silent UART can cross fix expiry between main and GM worker
+   * snapshots. Already-qualified pulses own the horizon on BOTH sides
+   * of the boundary, but only while their physical map remains valid. */
+  bool held = c->view.state == R2_TIME_PPS_HOLD || (!gps && c->pps_established);
   if ((gps || held) && s.pps_healthy && c->view.valid && !c->stopped && !c->fatal &&
       c->view.source_epoch && capture.epoch) {
     uint64_t pps_until = (uint64_t)c->last_pps + R2_PPS_FRESH_US;
@@ -61,6 +61,8 @@ int SNAPSHOT_BODY(struct gm7_source *out, const struct r2_clock *c,
       s.utc_us = (uint64_t)translated / 1000;
       s.utc_available = gm7_utc_valid(s.utc_us);
       s.physical_ready = s.utc_available;
+      if (s.physical_ready && c->pps_established)
+        s.until_us = pps_until;
     } else if (held) {
       /* Retain only the original physical UTC mapping in PPS hold. */
       s.gnss_healthy = false;

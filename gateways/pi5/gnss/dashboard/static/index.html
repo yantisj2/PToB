@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>GNSS timing bench</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to timing status</a>
+  <header class="masthead"><div class="wrap mast-inner"><span>Pi 5 <span class="mast-separator">/</span> GNSS reference</span><a href="/api/export" download>Export observations</a></div></header>
+  <main id="main" class="wrap">
+    <div class="heading">
+      <div><h1>GNSS timing bench</h1><p id="headline" role="status">Connecting to the Pi…</p></div>
+      <p id="sample-time" class="sample-time">Awaiting an observation</p>
+    </div>
+    <ol class="path" aria-label="Timing stages">
+      <li id="stage-gps"><span>GPS receiver</span><strong id="gps-state">Awaiting fix</strong><small id="gps-detail">UART · 9600 baud</small></li>
+      <li id="stage-pps"><span>GPIO6 PPS</span><strong id="pps-state">Awaiting edge</strong><small id="pps-detail">Physical pin 31</small></li>
+      <li id="stage-clock"><span>System UTC / NTP</span><strong id="clock-state">Awaiting chrony</strong><small id="clock-detail">GPPS · stratum pending</small></li>
+      <li id="stage-eth"><span>Ethernet PHC / PTP</span><strong id="eth-state">Awaiting link</strong><small id="eth-detail">Hardware timestamps · domain 24</small></li>
+    </ol>
+    <section aria-labelledby="live-heading" class="section">
+      <div class="section-head">
+        <div><h2 id="live-heading">Phase and clock transfer</h2><p>Local measurements in nanoseconds, sampled once per second.</p></div>
+        <label>Window <select id="window"><option value="60">1 minute</option><option value="300" selected>5 minutes</option></select></label>
+      </div>
+      <div class="plots">
+        <figure>
+          <figcaption><h3>GPIO PPS phase</h3><p id="pps-value">No fresh edge</p></figcaption>
+          <canvas id="phase-chart" role="img" aria-label="Recent GPS pulse phase relative to the system clock"></canvas>
+          <p id="phase-caption" class="caption">Waiting for PPS samples</p>
+        </figure>
+        <figure>
+          <figcaption><h3>Ethernet PHC residual</h3><p id="phc-value">No current PHC observation</p></figcaption>
+          <canvas id="phc-chart" role="img" aria-label="Recent Ethernet hardware clock residual against local system TAI"></canvas>
+          <p id="phc-caption" class="caption">Waiting for PHC samples</p>
+        </figure>
+      </div>
+    </section>
+    <section aria-labelledby="link-heading" class="section evidence">
+      <div class="section-head"><div><h2 id="link-heading">Ethernet link test</h2><p id="bench-detail">A peer transfer result appears after a completed bench window.</p></div></div>
+      <dl>
+        <div><dt>Current PTP role</dt><dd id="ptp-role">Unknown</dd></div>
+        <div><dt>UTC to TAI offset</dt><dd id="tai">Unknown</dd></div>
+        <div><dt>PHC read bracket</dt><dd id="bracket">Unknown</dd></div>
+        <div><dt>GPS serial sample</dt><dd id="coarse-age">Unknown</dd></div>
+        <div><dt>Peer servo offset</dt><dd id="peer-offset">No synchronized peer</dd></div>
+        <div><dt>Mean peer delay</dt><dd id="peer-delay">No synchronized peer</dd></div>
+      </dl>
+      <p id="last-test" class="last-test">No peer measurement has been recorded.</p>
+    </section>
+    <footer>GPIO phase is relative to the disciplined Pi clock. PHC residual is a local comparison against system TAI. Peer servo results and independent UTC accuracy are separate measurements.</footer>
+  </main>
+</body>
+</html>

@@ -1,4 +1,8 @@
 // Synthetic callback schedules exercise native owners, not RF delivery.
+#ifdef PTOB_N30
+bool n30_fine_backend_selected(){return false;}
+int n30_fine_backend_receive(v12::periodic_rx::Stamp&){return -1;}
+#endif
 unsigned owner_inject_at=0,scan_stop_action=0;
 void server_late_connect();void server_disconnect();
 void owner_inject(unsigned at){if(owner_inject_at==at){owner_inject_at=0;server_late_connect();}}
@@ -377,6 +381,45 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
    // startup cases above exercise both scans through the production owner.
    rc_slots_init(&v12::relay_slots,v12::relay_map.path.node[1].slot,0);
    v12::relay_retained_slot=v12::relay_map.path.node[1].slot;v12::relay_startup_checked=true;
+#ifdef PTOB_N30
+   if(which=="n30-admission-short-gap"||which=="n30-admission-hard-loss"){
+     assert(v12::client.pending&&v12::client.start(fake_now));
+     v12::joined_peer=v12::sync_identity=11;v12::joined_boot=22;
+     v12::synced=true;v12::sync_handle=17;
+     v12::anchor={true,11,22,1700000000000000000,fake_now,fake_now+500000,9,1,500,
+                  fake_now+10000000};
+     v12::relay_poll(fake_now,false);server_connect();
+     const auto original=v12::relay_session.until;
+     const auto cap=server_read();
+     v12::Rc7Client child;
+     assert(child.make_request(cap,300,400,1,fake_now,false));
+     fake_now+=20000;fixture_parent_locked=false;
+     if(which=="n30-admission-hard-loss")v12::sync_cleanup_requested=true;
+     v12::relay_poll(fake_now,false);
+     assert(!ext_active[1]&&!v12::relay_admission_locked);
+     if(which=="n30-admission-hard-loss"){
+       assert(!server_connected&&v12::relay_admissions==0);
+       return 0;
+     }
+     assert(server_connected&&v12::relay_session.until==original);
+     const auto repeated=server_read();
+     assert(repeated.type==RC7_CAPABILITY&&repeated.next_challenge==cap.next_challenge&&
+            rc7_path_same(&repeated.path,&cap.path));
+     server_request(child.request);
+     const auto pending=server_read();
+     assert(pending.type==RC7_RESPONSE&&pending.nonce==child.request.nonce&&
+            !pending.ready&&rc7_path_empty(&pending.path)&&!pending.source_expires_ns&&
+            !pending.root_hi_ns&&!pending.publication_floor&&v12::relay_admissions==1);
+     fake_now=original-1;
+     assert(server_read().nonce==child.request.nonce);
+     fake_now=original;
+     os_mbuf bytes;ble_gatt_access_ctxt access{};access.op=BLE_GATT_ACCESS_OP_READ_CHR;access.om=&bytes;
+     assert(v12::relay_access(33,0,&access,nullptr)==BLE_ATT_ERR_UNLIKELY&&bytes.bytes.empty());
+     v12::relay_poll(fake_now,false);
+     assert(!server_connected&&v12::relay_admissions==1);
+     return 0;
+   }
+#endif
    if(which=="lock-startup"){
      fixture_parent_locked=false;v12::relay_poll(fake_now,false);
      assert(!ext_active[0]&&!ext_active[1]&&!pa_active&&!v12::relay_admission_locked);
@@ -494,6 +537,23 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
    v12::relay_data_dirty=v12::relay_cap_dirty=true;v12::relay_poll(fake_now,false);fake_now+=16000;v12::relay_poll(fake_now,false);
    assert(pa_active&&ext_active[0]&&v12::periodic_tx::tx_installed);estimate_queued=true;v12::relay_poll(fake_now,false);
    assert(v12::relay_map.ready(fake_now*20)&&v12::relay_selected==1);
+#ifdef PTOB_N30
+   if(which=="n30-admission-ready-loss"){
+     assert(v12::client.pending&&v12::client.start(fake_now));
+     v12::joined_peer=v12::sync_identity=11;v12::joined_boot=22;
+     v12::synced=true;v12::sync_handle=17;
+     v12::anchor={true,11,22,1700000000000000000,fake_now,fake_now+500000,9,1,500,
+                  fake_now+10000000};
+     v12::Rc7Client child;server_connect();const auto cap=server_read();
+     assert(child.make_request(cap,300,400,1,fake_now,false));
+     server_request(child.request);
+     assert(server_read().ready&&v12::relay_session.timed_reply);
+     fake_now+=20000;fixture_parent_locked=false;v12::relay_poll(fake_now,false);
+     assert(!server_connected&&v12::relay_admissions==1&&pa_active);
+     server_unadmitted();
+     return 0;
+   }
+#endif
 #ifdef PTOB_W12_BLE_RECOVERY
    if(which.rfind("running-admission-",0)==0){
      v12::Rc7Client child;server_connect();const auto cap=server_read();
@@ -589,13 +649,22 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
      const auto epoch=v12::periodic_rx::capture_epoch,train=v12::relay_map.path.node[1].train;
      const auto demand=v12::relay_demand_until(),lost_at=fake_now;
      if(which=="hold-withdrawal"){
+       const auto path=v12::relay_map.path;
        v12::changed_scope(fake_now,v12::G1Reason::PeriodicScope,false,v12::G1ParentReason::Manual);
-       assert(!v12::relay_map.valid);
-       v12::relay_close(fake_now);
-       assert(!pa_active&&!v12::fault);
-       puts("PASS manual scope retirement withdraws authority and stops the old periodic train");return 0;
+       assert(v12::final_notice.deadline && !v12::relay_map.valid);
+       v12::relay_close(fake_now);assert(pa_active && !v12::fault && v12::final_notice.queued);
+       rc7_receiver bound{};bound.path=path;bound.clock.bound=true;bound.clock.context_until=UINT64_MAX;
+       assert(withdrawal_receive(pa_wire.data(),pa_wire.size(),&bound,1,&v12::provision.group));
+       const auto limit=v12::final_notice.deadline;
+       fake_now=limit;v12::relay_close(fake_now);
+       assert(!pa_active&&!v12::final_notice.deadline&&!v12::fault);
+       puts("PASS manual scope retirement withdrew local authority, queued authenticated terminal PA on old train, released it at original bounded notice deadline");return 0;
      }
-     if(which=="hold-drain-deadline"){server_connect();server_slow=true;}
+     if(which=="hold-drain-deadline"||which=="hold-inflight-admission"||
+        which=="hold-inflight-ready"){
+       server_connect();server_slow=true;
+     }
+     const auto session_until=v12::relay_session.until;
      if(which=="hold-queue-loss"){queue_drop_lock=true;v12::relay_data_dirty=true;}
      else fixture_parent_locked=false;
      v12::relay_poll(fake_now,false);
@@ -628,6 +697,56 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
 #else
        assert(v12::relay_hold.deadline()==deadline);
 #endif
+     }else if(which=="hold-inflight-admission"||which=="hold-inflight-ready"){
+       assert(!v12::relay_session.terminating&&v12::relay_session.until==session_until);
+       const auto cap=server_read();
+       v12::Rc7Client child;
+       assert(child.make_request(cap,500,600,1,fake_now,false));
+       auto saw_reply=[](uint8_t stage){
+         for(const auto& row:v12::diagnostic_records)
+           if(row.kind==26&&row.bytes[1]==stage)return true;
+         return false;
+       };
+       v12::fixture_log_status.capture_active=true;
+       server_request(child.request);
+       assert(!v12::relay_session.replied&&server_read().type==RC7_CAPABILITY);
+#if defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX)
+       const auto request_until=v12::relay_session.request_until;
+       assert(request_until==lost_at+900000&&request_until<session_until);
+#else
+       const auto request_until=session_until-200000;
+#endif
+#ifdef PTOB_W12_LORA_RX
+       v12::anchor.until=session_until;
+#endif
+       if(which=="hold-inflight-ready"){
+         fake_now+=300000;
+         recover();
+         fake_now+=40;estimate_queued=true;v12::relay_poll(fake_now,false);
+         fake_now+=100;v12::relay_poll(fake_now,false);
+         const auto ready=server_read();
+         assert(ready.type==RC7_RESPONSE&&ready.ready&&ready.nonce==child.request.nonce);
+         assert(ready.source_expires_ns==origin.expires&&v12::relay_session.until==session_until);
+         assert(saw_reply(1)&&saw_reply(2));
+         puts("PASS fresh correction replaces CAP with READY on the original authenticated ACL");
+         return 0;
+       }
+       fake_now+=250000;
+       v12::relay_poll(fake_now,false);
+       assert(server_read().type==RC7_CAPABILITY);
+       fake_now=request_until;
+       v12::relay_poll(fake_now,false);
+       const auto pending=server_read();
+       assert(pending.type==RC7_RESPONSE&&!pending.ready&&rc7_path_empty(&pending.path));
+       assert(pending.challenge==child.request.challenge&&pending.nonce==child.request.nonce);
+       assert(!pending.source_expires_ns&&!v12::relay_map.ready(fake_now*20));
+       assert(saw_reply(1)&&saw_reply(3));
+       assert(!v12::relay_session.terminating&&v12::relay_session.until==session_until);
+       v12::synced=false;
+       v12::relay_poll(fake_now,false);
+       assert(v12::relay_session.terminating&&v12::relay_session.until==session_until);
+       puts("PASS same-PA permission loss retains exact ACL, returns authenticated PENDING and closes on PA loss");
+       return 0;
      }else if(which=="hold-management"){
        v12::Rc7Client child;const auto reply=child_request(child,500,80000);
        assert(!reply.ready&&v12::relay_admissions==1&&pa_active&&!v12::relay_map.ready(fake_now*20));

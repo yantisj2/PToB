@@ -1,0 +1,20 @@
+# Copyright 2026 Jonathan Yantis. MIT.
+[Unit]
+Description=Local M-HAT role selector
+Wants=chrony.service
+After=ptob-reverse-client.service chrony.service
+BindsTo=ptob-reverse-client.service
+
+[Service]
+ExecStart=/usr/bin/python3 -B /opt/ptob/pi5/bridge/bridge_mode.py --restore
+StateDirectory=ptob-bridge
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run/ptob-reverse
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UMask=0077

@@ -17,7 +17,7 @@ constexpr uint64_t RetainedHoldUs=500000;
 constexpr uint64_t ReadoutGraceUs=500000;
 enum class Screen:uint8_t {Launcher,Clock,Diagnostics};
 enum class Face:uint8_t {Instrument,UtcRegister,ReferenceWatch,EpochCounter,Count};
-enum class Source:uint8_t {None,Grandmaster,Relay1,Relay2,Rc9,Retained};
+enum class Source:uint8_t {None,Grandmaster,Relay1,Relay2,Rc9,Retained,Relay3,Relay4};
 enum class State:uint8_t {Search,Acquire,Locked,Hold,Fault};
 enum class Action:uint8_t {None,OpenClock,OpenDiagnostics,Home,NextFace,PreviousDiagnostic,NextDiagnostic};
 struct Model {

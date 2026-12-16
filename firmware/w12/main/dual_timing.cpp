@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 #include "dual_timing.hpp"
 #include "native_r2.hpp"
+#include "g1_ble_eligibility.hpp"
 #include "bounded_log.hpp"
 #include "fine_counter.hpp"
 #if W12_GNSS_VERIFIED_INPUTS
@@ -64,15 +65,28 @@ void dual_timing_update(const v12::R2Status& b,const w12_lora_view& l,uint64_t b
  }
  latest.until=live?lu:0;
  ClockInput ble;
- if(ble_ready&&b.group_member&&b.root_identity==b.g1_clock_origin){
-  const auto utc=b.g1_clock_model.at(tick);
-  if(utc>0)ble={uint64_t(utc),deadline(std::min({b.g1_corrected_until_us,b.g1_anchor_deadline_us,b.service_until_us,b.follower_snapshot_us+250000}),now,before),
-   b.g1_corrected_original20,(uint64_t(b.g1_relative_quality.scope_generation)<<32)|b.publication,int32_t(std::lround(b.g1_clock_model.rate))};
+ uint64_t rc1_scope=0,rc1_until=0;
+ if(b.group_member&&b.root_identity==b.g1_clock_origin){
+  const auto scope=(uint64_t(b.g1_relative_quality.scope_generation)<<32)|b.publication;
+  if(ble_ready){
+   const auto utc=b.g1_clock_model.at(tick);
+   if(utc>0)ble={uint64_t(utc),deadline(std::min({b.g1_corrected_until_us,b.g1_anchor_deadline_us,b.service_until_us,b.follower_snapshot_us+250000}),now,before),
+    b.g1_corrected_original20,scope,int32_t(std::lround(b.g1_clock_model.rate))};
+  }else if(b.rc7_bound&&b.rc7_depth==1&&b.rc7_lease_until_us>now&&b.g1_corrected_until_us&&
+           now>=b.g1_corrected_until_us&&now-b.g1_corrected_until_us<ptob_ble::SnapshotMaxUs&&
+           ptob_ble::ble_lock_refusal(b,now)==ptob_ble::BleCorrectedExpiry){
+   const auto left=std::min({ptob_ble::SnapshotMaxUs-(now-b.g1_corrected_until_us),
+      ptob_ble::SnapshotMaxUs-(now-b.follower_snapshot_us),b.g1_anchor_deadline_us-now,
+      b.service_until_us-now,b.rc7_lease_until_us-now});
+   rc1_scope=scope;
+   rc1_until=deadline(now+left,now,before);
+  }
  }
- clock.update(tick,ble,{latest.at(tick),latest.until,latest.id,latest.epoch,latest.rate});
+ clock.update(tick,ble,{latest.at(tick),latest.until,latest.id,latest.epoch,latest.rate},rc1_scope,rc1_until);
 }
 
 const ClockSegment& dual_timing_segment(uint64_t tick){return clock.segment(tick);}
+bool dual_timing_rc1_hold(uint64_t tick){return clock.rc1_hold(tick);}
 
 void dual_timing_diag(v12::ConsoleFrame& frame,uint64_t tick){
  const auto& c=clock.segment(tick);
@@ -82,8 +96,24 @@ void dual_timing_diag(v12::ConsoleFrame& frame,uint64_t tick){
 }
 
 #if W12_GNSS_VERIFIED_INPUTS
+#ifdef PTOB_HV4
+// A single prior-model residual, independent of the front clock and BLE stats.
+static struct {
+ uint64_t tick, capture, emitter, root, pair;
+ uint32_t epoch;
+ int32_t phase;
+} hv4_last;
+int32_t hv4_lora_phase(const w12_lora_view& v,uint64_t tick,uint32_t epoch){
+ if(!hv4_last.tick||tick<hv4_last.tick||tick-hv4_last.tick>=30000000||
+    epoch!=hv4_last.epoch||v.capture_epoch!=hv4_last.capture||v.emitter!=hv4_last.emitter||
+    v.root!=hv4_last.root||v.edge_tick!=hv4_last.pair||!v.model_valid)return INT32_MIN;
+ return hv4_last.phase;
+}
+#endif
 void dual_timing_pps(const gnss_pps::Observation& edge,const v12::G1GpsShadow::Score& ble,uint32_t epoch,uint32_t second){
+#ifndef PTOB_HV4
  if(!v12::log_status().capture_active)return;
+#endif
  const auto tick=edge.tick;
  const auto& l=tick>latest.active?latest:previous;
  const auto guard=(uint64_t(edge.map_bracket_ns)+149)/50;
@@ -93,6 +123,15 @@ void dual_timing_pps(const gnss_pps::Observation& edge,const v12::G1GpsShadow::S
   (tick>=latest.lo||latest.lo-tick<=guard)&&latest.active;
  const bool mapped=edge.mapped&&edge.map_bracket_ns!=UINT32_MAX;
  const auto ns=mapped&&!race&&tick>l.active&&tick-l.active>guard&&l.until>tick&&l.until-tick>guard?l.at(tick):0;
+#ifdef PTOB_HV4
+ hv4_last={};
+ if(ns&&ble.row.reference&&ble.row.reason!=v12::G1GpsShadow::Duplicate){
+  int64_t phase=int64_t(ns%1000000000);
+  if(phase>=500000000)phase-=1000000000;
+  hv4_last={tick,l.epoch,l.emitter,l.root,l.id,epoch,int32_t(phase)};
+ }
+ if(!v12::log_status().capture_active)return;
+#endif
  const auto& c=clock.segment(tick);
  std::printf("W12_DUAL_PPS n=%" PRIu32 " tick=%" PRIu64 " raw=%" PRIu64 " map=%u ref=%u epoch=%" PRIu32 " rmc=%" PRIu32
   " ble=%" PRIu64 " why=%u br=%016" PRIx64 " bs=%" PRIu32 " lora=%" PRIu64 " pair=%" PRIu64 " cap=%" PRIu64

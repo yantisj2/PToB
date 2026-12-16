@@ -15,6 +15,18 @@ K_THREAD_STACK_DEFINE(platform_stack,2048);
 static struct k_thread platform_thread;
 static void bluetooth_ready(int result)
 {
+#ifdef R2_BLE_CHANNEL_MAP
+  /* Set once before publishing Bluetooth readiness. The controller inherits
+   * this map at local train creation. Peer RX always uses the peer's map. */
+  if (!result) {
+    _Static_assert(!(R2_BLE_CHANNEL_MAP & 0xe0) &&
+                   __builtin_popcountll(R2_BLE_CHANNEL_MAP) >= 21, "Invalid BLE channel map");
+    uint8_t map[5];
+    for (unsigned i = 0; i < sizeof map; ++i)
+      map[i] = (uint8_t)(R2_BLE_CHANNEL_MAP >> (8 * (4 - i)));
+    result = bt_le_set_chan_map(map);
+  }
+#endif
   k_spinlock_key_t key=k_spin_lock(&lock);
   state.bt_result=result; state.bt_end=k_uptime_get(); state.bt_done=true;
   k_spin_unlock(&lock,key);

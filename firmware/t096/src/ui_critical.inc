@@ -1,5 +1,6 @@
 /* Copyright(c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT.
  * Included by the sole UI owner; static/nonreentrant, no IRQ/timer owner. */
+#include "console_formats.h"
 #ifdef R2_HT1
 #include "ui_ht1_layout.h"
 #define UI_BAND_ROWS HT1_BAND_ROWS
@@ -96,6 +97,9 @@ static void critical_observe(uint64_t now){
  struct r2_ui_critical_status *v=&ui_partial_state.metrics;
  bool visible=started&&!atomic_get(&stop_requested)&&!status.help&&!status.menu.open&&!status.poweroff&&
   (status.screensaver||status.page==0);
+#ifdef R2_UI_SAVER_POWER
+ if(status.screen_off){visible=false;ui_partial_state.lamp_lit=false;}
+#endif
  bool time_visible=visible&&!status.screensaver;
  uint8_t pop=status.screensaver?1:0;
  bool changed=ui_partial_state.seen&&(ui_partial_state.context!=model_context||ui_partial_state.hint!=model_hint||
@@ -154,7 +158,11 @@ static void critical_observe(uint64_t now){
   if(pulse_changed||delta)request_tile(UI_PULSE);
   if(time_visible&&ui_partial_state.seen&&analog!=ui_partial_state.analog)request_tile(UI_TIME);
   if(!analog&&(!ui_partial_state.seen||changed||analog!=ui_partial_state.analog||
-      logic_revision!=ui_partial_state.policy))request_tile(UI_LOSS);
+      logic_revision!=ui_partial_state.policy)
+#ifdef R2_HT1
+      &&!status.screensaver
+#endif
+    )request_tile(UI_LOSS);
   if(analog)atomic_and(&ui_critical_dirty,~(atomic_val_t)UI_LOSS);
  }else atomic_set(&ui_critical_dirty,0);
  /* Erase a physically lit old lamp before moving or hiding its region. The
@@ -242,8 +250,7 @@ bool r2_ui_critical_append(char *json,size_t capacity){
      !ui_json_array(&j,",\"late_gt100_ms\":[",v->late_gt100_ms,5)||
      !ui_json_array(&j,",\"jobs\":[",v->jobs,8)||
      !ui_json_array(&j,",\"fence\":[",v->fence,6))return false;
- int r=snprintf(j.out+j.used,j.capacity-j.used,
-  ",\"attempt\":%u,\"last\":[%u,%u,%u,%u,%lld,%llu,%llu,%llu],\"digital\":[%lld,%llu,%llu,%llu,%u]}}",
+ int r=r2_console_snprintf(j.out+j.used,j.capacity-j.used,ui_diagnostic_1,",\"attempt\":%u,\"last\":[%u,%u,%u,%u,%lld,%llu,%llu,%llu],\"digital\":[%lld,%llu,%llu,%llu,%u]}}",
    v->attempt,v->tile,v->edge,v->pulse,v->valid,(long long)v->rendered_utc_us,(unsigned long long)v->render_ms,
    (unsigned long long)v->submit_ms,(unsigned long long)v->retire_ms,(long long)v->digital_utc_us,
    (unsigned long long)v->digital_render_ms,(unsigned long long)v->digital_submit_ms,
@@ -542,6 +549,32 @@ static void worker(void *a,void *b,void *c){
    if(!job_copy(&job,true)){atomic_set(&ui_worker_phase,UI_READY);k_sleep(K_MSEC(1));continue;}
   uint64_t now=k_uptime_get();
   if(job.control!=observed_control){observed_control=job.control;due=now;}
+#ifdef R2_UI_SAVER_DURATION_MS
+  if(s.screen_off||atomic_get(&panel_dark)){
+   if(s.screen_off!=!!atomic_get(&panel_dark)&&worker_priority(9)){
+    /* Panel power changes and wake initialization always run at base 9. */
+    atomic_set(&ui_worker_phase,UI_UNSAFE);
+    if(job_current(&job)){
+     int result=s.screen_off?r2_display_off():r2_display_init();
+     if(!result&&!s.screen_off)result=r2_display_brightness(100);
+     key=ui_take();status.error=result;
+     if(!result){
+      atomic_set(&panel_dark,s.screen_off);
+      status.brightness_percent=brightness=s.screen_off?0:100;
+      ui_partial_state.background.remaining=0;
+     }
+     ui_drop(key);
+    }
+   }else if(s.screen_off&&optional_enter()){
+#ifdef R2_TIMING_CHECKPOINT
+    r2_timing_checkpoint_poll((uint32_t)now);
+    if(!optional_enter())continue;
+#endif
+    shadow_tick(&m,&s,now,true,job.context,job.hint,job.control);
+   }
+   atomic_set(&ui_worker_phase,UI_READY);k_sleep(K_MSEC(20));continue;
+  }
+#endif
   unsigned bits=(unsigned)atomic_get(&ui_critical_dirty);
   if(bits&&!rc){
     job.bit=bits&UI_CLEAR?UI_CLEAR:bits&UI_TIME?UI_TIME:bits&UI_PULSE?UI_PULSE:UI_LOSS;
@@ -598,6 +631,14 @@ static void worker(void *a,void *b,void *c){
    continue;
   }
   if(!optional_enter())continue;
+#ifdef R2_TIMING_CHECKPOINT
+  r2_timing_checkpoint_poll((uint32_t)now);
+  if(!optional_enter())continue;
+#endif
+#ifdef CONFIG_BOARD_HT1
+  s.battery_level=r2_ht1_battery_tick((uint32_t)now);
+  if(!optional_enter())continue;
+#endif
    unsigned wanted=s.screensaver?50:100;
    if(brightness!=wanted){
     rc=r2_display_brightness(wanted);draw_failed=rc<0;
@@ -619,6 +660,9 @@ static void worker(void *a,void *b,void *c){
     atomic_set(&ui_worker_phase,UI_READY);k_sleep(K_MSEC(1));continue;
    }
    bool enter=!s.screensaver&&allowed&&!s.menu.open&&!job.stable&&!job.wake_press&&
+#if defined(R2_TIMING_DIAGNOSTICS) && !defined(R2_HT1)
+    s.page!=R2_UI_SYSTEM_PAGE&&
+#endif
     now>=idle&&now-idle>=R2_UI_IDLE_MS;
    uint64_t period=s.screensaver?(now-saver_since)/R2_UI_SAVER_MOVE_MS:0;
    bool move=s.screensaver&&period!=saver_period;
@@ -629,7 +673,7 @@ static void worker(void *a,void *b,void *c){
      control_change();status.screensaver=true;
      if(enter){
       saver_since=now;saver_period=0;status.screensaver_position=0;
-#ifdef R2_HT1
+#ifdef R2_UI_SAVER_POWER
       input_idle_since=now;
 #endif
      }
@@ -717,6 +761,9 @@ static void worker(void *a,void *b,void *c){
  }
  atomic_set(&input_ready,0);
  (void)worker_priority(9);atomic_set(&ui_worker_phase,UI_UNSAFE);
+#ifdef CONFIG_BOARD_HT1
+ r2_ht1_battery_stop();
+#endif
  r2_shadow_session_stop(&shadow_session,k_uptime_get());
 #if !defined(R2_BOUNDARY_FIELD) || defined(R2_SWITCHABLE_FIELD)
  r2_shadow_enable(false);

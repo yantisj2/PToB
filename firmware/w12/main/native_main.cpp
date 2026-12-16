@@ -59,11 +59,25 @@ extern "C" bool clock_reference_read(uint64_t*);
 #include "gnss_pps.hpp"
 #include "w12_device_profile.hpp"
 #include "display.hpp"
+#if defined(PTOB_HV4) && HV4_BATTERY
+#include "battery.hpp"
+#endif
 #include "w12_button.hpp"
 #ifdef PTOB_W12_PORTRAIT
+#ifdef PTOB_HV4
+#include "menu.hpp"
+#else
 #include "portrait_menu.hpp"
+#endif
 #include "portrait_saver.hpp"
 #include "portrait_hold.hpp"
+#endif
+#ifdef PTOB_HV4_PRIMARY
+#include "esp_attr.h"
+#include "esp_partition.h"
+#include "esp_system.h"
+#include "journal.hpp"
+#include "clock_pair.hpp"
 #endif
 #include <cstdio>
 #include <cstring>
@@ -81,13 +95,23 @@ uint32_t console_max_us=0,commands_rejected=0,physical_pps=0;
 char factory_text[18]{};
 uint8_t page=display_pages::Front;
 #ifdef PTOB_W12_PORTRAIT
+#ifdef PTOB_HV4
+hv4::Menu menu;
+bool wake_tap=false;
+#else
 w12::PortraitMenu menu;
+#endif
 w12::PortraitSaver saver;
 w12::PortraitHold portrait_hold;
 void saver_loss(){
  if(saver.active()){page=display_pages::Front;last_ui=0;}
  saver.reset();
 }
+#ifdef PTOB_HV4_GM
+bool shown_gm=true;
+#elif defined(PTOB_HV4)
+constexpr bool shown_gm=false;
+#endif
 bool ble_parked=false,shown_ble=false,shown_lora=false,shown_relay=false;
 int8_t die_c=INT8_MIN;
 #if defined(PTOB_W12_LORA_RX) && PTOB_W12_LORA_ENABLED
@@ -136,6 +160,9 @@ uint64_t ticks(){uint64_t t=0;
 uint64_t micros(){const int64_t t=esp_timer_get_time();return t>0?uint64_t(t):0;}
 #ifdef PTOB_G1_PPS_DIAGNOSTIC
 v12::G1PpsDiagnostic production_pps_diagnostic;
+#ifdef PTOB_HV4
+hv4::Tails hv4_tails;
+#endif
 // Complete an independent model snapshot before consuming queued physical PPS.
 // Uncertain activation, later models and original expiry remain unscorable.
 [[gnu::noinline]] void observe_production_pps_diagnostic(){
@@ -146,6 +173,10 @@ v12::G1PpsDiagnostic production_pps_diagnostic;
   const auto ref=gnss_pps::reference();
   const auto score=production_pps_diagnostic.edge(edge.tick,edge.number,edge.map_bracket_ns,edge.mapped,
     {ref.rmc20,ref.second,ref.epoch,ref.fix&&ref.coherent>=3});
+#ifdef PTOB_HV4
+  hv4_tails.edge(score.row.session,score.map.scope,edge.tick,
+                 score.row.reason==v12::G1GpsShadow::Ok,score.row.phase_ns);
+#endif
 #ifdef PTOB_W12_LORA_RX
   w12::dual_timing_pps(edge,score,ref.epoch,ref.second);
 #else
@@ -455,7 +486,18 @@ void pps(const gnss_pps::Observation& edge){
     " sh_session=%" PRIu32 " sh_mean_ns=%" PRId32 " sh_rms_ns=%" PRIu32 " sh_max_ns=%" PRIu32 " sh_reason=%u sh_edges=%" PRIu32 " sh_over=%" PRIu32 " precision=UNAVAILABLE\n",
     unsigned(gps_ready),unsigned(gps.valid),physical_pps,gps_activity.packets,unsigned(gps_activity.fix),unsigned(ui_gps_lamps),gnss_pps::aid_state(),sh.samples,sh.session,sh.mean_ns,sh.rms_ns,sh.max_ns,unsigned(sh.reason),sh.edges,sh.overwritten);
 #else
-  response.format("W12_V12_GPS inputs=%u coarse=%u PPS=%" PRIu32 " utc_ns=%" PRId64
+#ifdef PTOB_HV4_GM
+  const auto gm=hv4::gm::status();
+  response.format("W12_V12_GPS profile=%s pending=%u menu=%u hold_pct=%u button=%u min_hop=%u status_q=%" PRIu32 " status_err=%" PRIu32 " gm_tx=%s hot=%u backup_hot=%u pubs=%u joins=%u why=%u leader=%016" PRIx64 " leader_boot=%016" PRIx64
+      " dwell_s=%" PRIu32 " eligible=%u blockers=%u accepted=%" PRIu32 " failed=%u ",
+      mesh.gm_enabled?"GM":"RC",unsigned(mesh.gm_changing),unsigned(menu.item),unsigned(menu.progress),
+      unsigned(gpio_get_level(GPIO_NUM_0)==0),unsigned(mesh.hv4_min_hop),mesh.gm_queued,mesh.gm_errors,
+      gm.serving?"EST":"OFF",unsigned(gm.armed),unsigned(gm.fallback),unsigned(gm.sent),unsigned(gm.clients),unsigned(gm.reason),
+      gm.leader,gm.boot,gm.dwell,unsigned(gm.eligible),unsigned(gm.blockers),gm.accepted,unsigned(gm.failed));
+#else
+  response.format("W12_V12_GPS ");
+#endif
+  response.format("inputs=%u coarse=%u PPS=%" PRIu32 " utc_ns=%" PRId64
     " pps_age_ticks=%" PRIu64 " rmc_age_ticks=%" PRIu64 " enclosure_ns=%" PRIu32
     " rx=%" PRIu32 " gps_fix=%u ui_lamps=%u aid=%u precision=UNAVAILABLE\n",
     unsigned(gps_ready),unsigned(gps.valid),physical_pps,gps.ns,gps.pps_age_ticks,gps.rmc_age_ticks,gps.map_bracket_ns,gps_activity.packets,unsigned(gps_activity.fix),unsigned(ui_gps_lamps),gnss_pps::aid_state());
@@ -618,7 +660,13 @@ void pps(const gnss_pps::Observation& edge){
 #endif
   state.precision_live=w12::synchronized_until(mesh,micros())!=0;
 #ifdef PTOB_W12_PORTRAIT
+#ifdef PTOB_HV4
+#include "dashboard.inc"
+#endif
   state.temperature_c=die_c;
+#ifdef PTOB_HV4_GM
+  shown_gm=mesh.gm_enabled;
+#endif
   state.menu_item=menu.item;state.menu_progress=menu.progress;state.menu_feedback=menu.feedback;
   state.lora_supported=portrait_lora;
   shown_ble=state.ble_rx_enabled;shown_relay=state.r2_relay_only;
@@ -647,11 +695,16 @@ void pps(const gnss_pps::Observation& edge){
   state.lora_time_valid=w12::lora_time(lv,lora_now,lora_utc);
   state.lora_ui_phase=w12::lora_ui_phase(lv,PTOB_W12_LORA_ENABLED!=0,lora_now,state.lora_time_valid,mesh.fault);
   state.lora_time_valid=state.lora_ui_phase==w12::LoRaUiPhase::Live;
+#if defined(PTOB_HV4) && W12_GNSS_VERIFIED_INPUTS
+  if(state.lora_time_valid&&panel.pps&&panel.fix)
+    panel.lora_phase=w12::hv4_lora_phase(lv,indicator_tick,local.generation);
+#endif
   state.lora_sampled_us=lora_now;state.lora_utc_us=state.lora_ui_phase==w12::LoRaUiPhase::Live?lora_utc:0;state.lora_emitter=lv.metadata_known?v12::R2Dashboard::name(lv.emitter):"NONE";
   state.lora_pair_age_ms=lv.age_ms;state.lora_meta_age_ms=lv.snapshot_age_ms;state.lora_fit_span_ms=lv.fit_span_ms;state.lora_rx_done=lv.rx_done;state.lora_link_rms_ns=lv.link_rms_ns;state.lora_link_samples=lv.link_samples;state.lora_crc=lv.crc_bad;
   const auto common_tick=ticks();
   const auto& common=w12::dual_timing_segment(common_tick);
   const auto common_ns=common.at(common_tick);
+  const bool rc1_hold=w12::dual_timing_rc1_hold(common_tick);
   if(common_ns){
    const auto mode=common.mode_at(common_tick);
    selected_utc=common_ns/1000;selected_at=micros();
@@ -660,7 +713,9 @@ void pps(const gnss_pps::Observation& edge){
    state.precision_live=mode!=w12::ClockMode::Hold;
    state.precision_rate_ppb=common.rate;
    state.timing_source=state.precision_lora?DisplayState::Lora:mode==w12::ClockMode::Ble?DisplayState::Ble:DisplayState::NoSource;
-   if(mode!=w12::ClockMode::Ble){
+   if(rc1_hold){
+    state.role="FOLLOW";state.r2_relative_lock=false;state.hold_1us_ms=0;state.r2_lock_seconds=0;
+   }else if(mode!=w12::ClockMode::Ble){
     state.role=state.precision_lora?"LORA":"HOLD";state.r2_connection=state.role;
     state.followed_clock=state.precision_lora?state.lora_emitter:"NONE";
     state.r2_root_clock=state.precision_lora?v12::R2Dashboard::name(lv.root):"NONE";
@@ -671,7 +726,7 @@ void pps(const gnss_pps::Observation& edge){
 #ifdef PTOB_RC9
   const auto rc9_clock=v12::r2_rc9_status();uint64_t rc9_utc=0;
   state.rc9_serving=rc9_clock.serving;state.rc9_clients=rc9_clock.clients;
-  if((!common_ns||common.mode_at(common_tick)==w12::ClockMode::Hold||mesh.rc_parent.target==rc9_clock.server)&&
+  if(!rc1_hold&&(!common_ns||common.mode_at(common_tick)==w12::ClockMode::Hold||mesh.rc_parent.target==rc9_clock.server)&&
      !w12::ble_locked(mesh,micros())&&w12::rc9_time(rc9_clock,micros(),rc9_utc)){
    selected_utc=rc9_utc;selected_at=micros();state.valid=true;state.utc=uint32_t(rc9_utc/1000000);
    state.timing_source=DisplayState::Rc9;state.role="RC9";state.followed_clock=v12::R2Dashboard::name(rc9_clock.server);
@@ -684,7 +739,11 @@ void pps(const gnss_pps::Observation& edge){
 #ifdef PTOB_W12_DUAL_UI
 #ifdef PTOB_W12_PORTRAIT
   w12::PortraitSaver::Source saver_source{};
-  if(!menu.busy()&&!update_gate.latched()&&state.valid){
+  if(!menu.busy()&&!update_gate.latched()&&state.valid
+#ifdef PTOB_HV4_GM
+     && !shown_gm
+#endif
+  ){
    if(state.timing_source==DisplayState::Ble&&state.ble_model_live&&state.r2_relative_lock&&w12::ble_locked(mesh,micros()))
     saver_source={w12::PortraitSaver::Ble,mesh.joined_peer,mesh.joined_boot,mesh.root_identity,mesh.root_boot,
                  mesh.g1_relative_quality.scope_generation,mesh.source_epoch};
@@ -725,6 +784,11 @@ void pps(const gnss_pps::Observation& edge){
   )ui_deadline.painted(state.lora_sampled_us,state.lora_ui_phase==w12::LoRaUiPhase::Live,state.lora_utc_us);
   else
 #endif
+#ifdef PTOB_HV4_GM
+  if(shown_gm&&page==display_pages::Front)
+    ui_deadline.painted(now_us,panel.gps!=0,panel.gps?uint64_t(local.ns/1000):0);
+  else
+#endif
   ui_deadline.painted(selected_at,state.valid,selected_utc);
   std::snprintf(ui_follow,sizeof ui_follow,"%s",state.followed_clock);
   for(auto& ch:ui_follow)if(ch==' ')ch='_'; // Console V3 fields remain single tokens; the OLED keeps spaces.
@@ -734,6 +798,17 @@ void pps(const gnss_pps::Observation& edge){
   if(state.shadow_holdover&&state.timing_source!=DisplayState::Lora){ui_hold_percentile=99;ui_hold_ms=state.horizon_ready?state.horizon_ms:0;ui_hold_samples=state.horizon_trials;}
 #endif
   ui_rms_ns=state.rms_ns;
+#ifdef PTOB_HV4_GM
+  if(shown_gm&&page==display_pages::Front){
+    ui_valid=panel.gps&&panel.fix&&panel.pps;
+    ui_utc=ui_valid?panel.gps:0;
+    ui_utc_us=ui_valid?uint64_t(local.ns/1000):0;
+    ui_rms_ns=panel.fit_rms;
+    ui_state=panel.gm.failed?"FAULT":panel.gm.serving?"ACTIVE":panel.gm.armed?"HOT":
+             panel.gm.eligible?"READY":panel.gm.observing?"DWELL":"COLD";
+    std::snprintf(ui_follow,sizeof ui_follow,"%s",ui_valid?"GNSS":"NONE");
+  }
+#endif
 #if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13
   if(v12::log_status().capture_active){
     const auto begin=micros();
@@ -762,12 +837,24 @@ void stop_all(){
 // response calls status() from this parser and must not stack both snapshots.
 [[gnu::noinline]] bool r2_command_off_ack(){return v12::r2_status().off_ack;}
 #endif
+#ifdef PTOB_HV4_PRIMARY
+#include "diagnostics.inc"
+#endif
 [[gnu::noinline]] void command(const char* text){
   // Unbound OFF is a safety-only stop request. It carries no completed/fresh
   // receipt and cannot admit or prolong any RF/capture operation.
   if(!std::strcmp(text,"v12 off")){stop_all();v12::capture_stop();return;}
   char nonce_text[17]{},ticket_text[17]{},mac[18]{},boot_text[17]{};char extra=0;uint64_t nonce=0,permit=0,boot=0;
   const uint64_t admitted=micros();
+#ifdef PTOB_HV4_PRIMARY
+  unsigned page_index=0;
+  if(::siscanf(text,"v12 faults %16s %3u %c",nonce_text,&page_index,&extra)==2 && page_index<=136 &&
+     v12::hex_id(nonce_text,nonce) && nonce!=last_nonce){
+    last_nonce=nonce;
+    diagnostics::report(nonce,admitted,page_index);
+    return;
+  }
+#endif
   if(::siscanf(text,"v12 status %16s %c",nonce_text,&extra)==1&&v12::hex_id(nonce_text,nonce)&&nonce!=last_nonce){
     last_nonce=nonce;last_command={nonce,admitted,true,"STATUS","READ_ONLY"};status(nonce,admitted);return;
   }
@@ -784,6 +871,13 @@ void stop_all(){
     const bool ok=update_gate.begin(admitted);if(ok){stop_all();v12::capture_stop();}
     last_command={nonce,admitted,ok,"PREPARE_UPDATE",ok?"ORIGINAL_2S_DRAIN":"LATCHED_OR_EXHAUSTED"};
   }else if(update_gate.latched()){last_command.reason="UPDATE_GATE_LATCHED";}
+#ifdef PTOB_HV4_GM
+  else if(!std::strcmp(action,"profile gm")||!std::strcmp(action,"profile rc")){
+    const bool ok=v12::r2_gm_profile(!std::strcmp(action,"profile gm"));
+    if(ok){menu.cancel();saver.reset();page=display_pages::Front;last_ui=0;}
+    last_command={nonce,admitted,ok,"PROFILE",ok?"VOLATILE_REBIND":"PROFILE_BUSY"};
+  }
+#endif
 #ifdef PTOB_W12_HOLDOVER_PRODUCTION
   else if(::siscanf(action,"holdover test %" SCNu32 " %c",&duration,&extra)==1){
     const bool ok=v12::r2_holdover_test(duration);last_command={nonce,admitted,ok,"HOLDOVER_TEST",ok?"QUEUED_FINITE_LOCAL_HOLD_BLE_WITNESS":"NOT_READY_OR_BOUND"};
@@ -791,6 +885,15 @@ void stop_all(){
 #endif
 #ifdef PTOB_W12_DUAL_UI
   else if(::siscanf(action,"ui page %" SCNu32 " %c",&duration,&extra)==1){
+#ifdef PTOB_HV4
+   const bool ok=duration==display_pages::System||duration==display_pages::Gps||
+       duration==display_pages::Front||duration==display_pages::Precision||
+       (portrait_lora&&duration==display_pages::LoraRx)
+#ifdef PTOB_HV4_GM
+       ||(shown_gm&&duration==display_pages::Network)
+#endif
+       ;
+#else
    const bool ok=duration==display_pages::Front||duration==display_pages::Precision||
 #ifdef PTOB_W12_PORTRAIT
        (portrait_lora&&duration==display_pages::LoraRx)||
@@ -798,6 +901,7 @@ void stop_all(){
        duration==display_pages::LoraRx||
 #endif
        (gps_ready&&duration==display_pages::Gps);
+#endif
    if(ok){
 #ifdef PTOB_W12_PORTRAIT
     menu.cancel();saver.reset();
@@ -1045,6 +1149,10 @@ void stop_all(){
   if(phase!=displayed_phase||(sample&&mode!=common_mode)){displayed_phase=phase;last_ui=0;}
   if(sample)common_mode=mode;
   auto sync_until=w12::synchronized_until(mesh,lora_time,micros());
+#ifdef PTOB_HV4_GM
+  const auto local_gm=hv4::gm::status();
+  if(mesh.gm_enabled&&local_gm.observing)sync_until=std::max(sync_until,local_gm.expires);
+#endif
 #ifdef PTOB_RC9
   if(rc9_current)sync_until=std::max(sync_until,std::min(rc9.until_us,rc9.sampled_us+w12::SyncSnapshotMaxUs));
 #endif
@@ -1062,7 +1170,14 @@ void stop_all(){
    previously_locked=locked;
   }
 #endif
+#ifdef PTOB_HV4_GM
+  const auto gm=hv4::gm::status();
+  const bool local_ready=mesh.gm_enabled&&gm.observing;
+  v12::fault_watchdog_sync_progress(no_time_retention.observe(mesh.requested&&!update_gate.latched(),local_ready||w12::ble_boot_learned(mesh),false),
+    std::max(w12::synchronized_until(mesh,micros()),local_ready?gm.expires:uint64_t(0)));
+#else
   v12::fault_watchdog_sync_progress(no_time_retention.observe(mesh.requested&&!update_gate.latched(),w12::ble_boot_learned(mesh),false),w12::synchronized_until(mesh,micros()));
+#endif
 #endif
 #endif
   if(mesh.fault||mesh.client.deadline_exceeded||mesh.rx_capture.fault)mask|=v12::FaultR2;
@@ -1080,7 +1195,7 @@ void stop_all(){
 #ifdef V12_R2_ENABLED
 [[gnu::noinline]] bool r2_authority_update_needed(){return dashboard.needs_authority_update(v12::r2_status());}
 #endif
-#if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13 && !defined(V12_GPS_SHADOW_OBSERVER)
+#if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13 && !defined(V12_GPS_SHADOW_OBSERVER) && !defined(PTOB_HV4_GM)
 [[gnu::noinline]] void aid_gnss_from_ble(){
   // Preserve the existing authenticated JOIN snapshot and aid gates. Do not
   // reserve this large snapshot across every other operation in app_main().
@@ -1144,21 +1259,61 @@ static void portrait_button(bool pressed,uint64_t now){
  if(pressed){
   const bool wake=saver.active();
   saver.reset();
+#ifdef PTOB_HV4
+  if(wake){wake_tap=true;page=display_pages::Front;last_ui=0;}
+#else
   if(wake){menu.reset(true);last_ui=0;return;} // Consume the whole wake gesture, including a long hold.
+#endif
  }
  const auto old_item=menu.item;const auto old_progress=menu.progress;
+#ifdef PTOB_HV4
+ const auto was_release=menu.release;
+ const auto action=menu.update(pressed,now,portrait_lora,shown_gm,shown_ble);
+ using Action=hv4::Menu::Action;
+ if(was_release!=menu.release)last_ui=0;
+ if(wake_tap&&!menu.busy()){
+  wake_tap=false;
+  if(action==Action::Page)return;
+ }
+ if(menu.item!=hv4::Menu::Closed)wake_tap=false;
+#else
  const auto action=menu.update(pressed,now,portrait_lora);
+
  using Action=w12::PortraitMenu::Action;
+#endif
  bool accepted=false;
  switch(action){
  case Action::None:break;
+ case Action::Profile:
+#ifdef PTOB_HV4_GM
+  accepted=v12::r2_gm_profile(!shown_gm);
+  menu.result(accepted);
+  if(accepted){page=display_pages::Front;saver.reset();}
+  else if(!shown_ble)menu.feedback="TURN BLE ON FIRST";
+#endif
+  break;
+#ifdef PTOB_HV4
+ case Action::Details:page=display_pages::LoraRx;break;
+#endif
  case Action::Page:
+#ifdef PTOB_HV4
+  if(page==display_pages::Gps&&portrait_lora)page=display_pages::LoraRx;
+  else if((page==display_pages::Gps||page==display_pages::LoraRx)&&shown_gm)page=display_pages::Network;
+  else if(page==display_pages::Gps||page==display_pages::Network||page==display_pages::LoraRx){
+   page=display_pages::Front;menu.open(now);
+  }else page=display_pages::next(page);
+#else
   if(page==display_pages::Front)page=display_pages::Precision;
   else if(page==display_pages::Precision&&portrait_lora)page=display_pages::LoraRx;
   else if(page!=display_pages::Gps&&gps_ready)page=display_pages::Gps;
   else page=display_pages::Front;
+#endif
   break;
+#ifdef PTOB_HV4
+ case Action::Parent:accepted=v12::r2_min_hop(menu.item-hv4::Menu::Parent);break;
+#else
  case Action::Parent:accepted=v12::r2_set_relay_only(!shown_relay);break;
+#endif
  case Action::Ble:
   if(shown_ble){ble_parked=true;v12::r2_stop();accepted=true;}
   else if(v12::r2_client_start(now)){ble_parked=false;accepted=true;}
@@ -1170,6 +1325,9 @@ static void portrait_button(bool pressed,uint64_t now){
   break;
  case Action::Power:
   if(power_off.request(update_gate,now)){stop_all();v12::capture_stop();display_blank();}
+#ifdef PTOB_HV4
+  else menu.feedback="POWER OFF REFUSED";
+#endif
   break;
  }
  if(action==Action::Parent||action==Action::Ble||action==Action::LoRa)menu.feedback=accepted?"REQUESTED":"REFUSED";
@@ -1182,11 +1340,20 @@ extern "C" void app_main(){
     factory[0],factory[1],factory[2],factory[3],factory[4],factory[5]);
   const auto device=v12::native_device_binding();
   identity=device&&!std::memcmp(factory,device->factory,6);esp_fill_random(&session,sizeof(session));
+#ifdef PTOB_HV4
+  // A zero enrollment can never match a usable factory address. Keep the
+  // entire application linked for offline image and memory checks.
+  static const volatile bool offline=HV4_OFFLINE;
+  identity=identity&&!offline;
+#endif
   std::printf("W12_V12_BOOT unit=%s factory=%s identity=%u session=%016" PRIx64
     " source=%s build=%s\n",
     V12_UNIT,factory_text,unsigned(identity),session,V12_SOURCE_REVISION,V12_BUILD_ID);
   if(!identity||!session){std::printf("W12_V12_FATAL reason=BINDING peripherals=UNTOUCHED\n");return;}
   if(!v12::fault_watchdog_start(factory,session)){std::printf("W12_V12_FATAL reason=FAULT_SUPERVISOR\n");return;}
+#ifdef PTOB_HV4_PRIMARY
+  diagnostics::start();
+#endif
   // This initial diagnostic candidate never initializes, migrates or writes
   // legacy NVS. Native credentials remain refused until that separate gate.
   gptimer_config_t timer{};timer.clk_src=GPTIMER_CLK_SRC_XTAL;
@@ -1244,13 +1411,48 @@ extern "C" void app_main(){
     observe_production_pps_diagnostic();
 #endif
     gnss_pps::poll(ticks());
+#ifdef PTOB_HV4_GM
+    static uint64_t next_sample;
+    const auto sampled=micros();
+    if(sampled>=next_sample){
+      next_sample=sampled+50000;
+#ifdef PTOB_HV4_PRIMARY
+      const auto pair=hv4_fine_pair(diagnostics::pairs);
+      const auto sample_tick=pair.tick;
+      const auto associated=pair.at;
+#else
+      const auto sample_tick=ticks();
+      const auto associated=sampled;
+#endif
+      const auto view=gnss_pps::shadow_view(sample_tick);
+#ifdef PTOB_HV4_PRIMARY
+      hv4::gm::model(gnss_pps::mapped_model(),sample_tick,view.ns);
+#endif
+      const auto ref=gnss_pps::reference();
+      const bool ready=ref.fix&&ref.coherent>=3&&ref.epoch==view.generation&&
+                       view.valid&&view.ns>0&&gnss_pps::source_models_ready();
+      hv4::gm::Evidence evidence{};
+#ifdef PTOB_HV4_PRIMARY
+      evidence={ref.coherent,gnss_pps::source_rejected(),
+          (!sample_tick?2048u:0u)|(!ref.fix?1u:0u)|(ref.coherent<3?2u:0u)|(ref.epoch!=view.generation?4u:0u)|
+          (!view.valid||view.ns<=0?8u:0u)|(!gnss_pps::source_models_ready()?16u:0u),
+          gnss_pps::source_break()};
+#endif
+      hv4::gm::sample(associated,ready?view.ns/1000:0,view.pps_age_ticks,view.rmc_age_ticks,view.generation,evidence);
+#ifdef PTOB_HV4_PRIMARY
+      diagnostics::checkpoint(sampled);
+#endif
+    }
+#endif
     #endif
     input();
 #ifdef V12_GPS_SHADOW_OBSERVER
     observe_gps_actuator();
 #else
 #if defined(V12_R2_ENABLED) && V12_R2_CONFIG == 13
+#ifndef PTOB_HV4_GM
     aid_gnss_from_ble();
+#endif
 #endif
 #endif
 #ifdef V12_GPS_SHADOW_OBSERVER
@@ -1371,6 +1573,9 @@ extern "C" void app_main(){
       ui_subus=lamps.subus;ui_gps_present=lamps.gps;
       ui_gps_lamps=uint8_t(lamps.pps)|(uint8_t(lamps.rx)<<1)|(uint8_t(lamps.tx)<<2);
 #ifdef PTOB_W12_PORTRAIT
+#ifdef PTOB_HV4
+      display_physical_pps(gps_ready&&lamps.pps);
+#endif
       display_packet_lamps(radio.packet_mask);
 #else
 #ifdef PTOB_W12_DUAL_UI

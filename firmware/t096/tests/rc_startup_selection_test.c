@@ -29,14 +29,16 @@ static bool prefer_rc1;
 #define R2_RC1_PREFERRED prefer_rc1
 static struct r2_link_quality delivery;
 static struct {bool valid;} fit;
-static struct {uint64_t expires;} current_origin;
+static struct {uint64_t expires,root,boot;} current_origin;
 static unsigned local_clock;
 static struct {bool bound;uint64_t context_until;} timing;
 static uint64_t discipline_at;
-struct rc5_stamp {uint64_t ns;bool pll_tracking;};
+static struct rc_stream_sample stream_sample;
+enum {RC5_LOCKED=1};
+struct rc5_stamp {uint64_t ns;bool pll_tracking;unsigned state;};
 static bool captured,tracking;
 static bool parent_synced;
-static bool rc5_clock_capture(void *c,void *t,uint64_t tick,struct rc5_stamp *stamp){(void)c;(void)t;*stamp=(struct rc5_stamp){.ns=tick,.pll_tracking=tracking};return captured;}
+static bool rc5_clock_capture(void *c,void *t,uint64_t tick,struct rc5_stamp *stamp){(void)c;(void)t;*stamp=(struct rc5_stamp){.ns=tick,.pll_tracking=tracking,.state=RC5_LOCKED};return captured;}
 static struct {struct {uint64_t id;} node[4];} routes;
 #include "selection_under_test.h"
 _Static_assert(sizeof(node)==1&&sizeof(parent_index)==1&&sizeof(parent_admission)==1,
@@ -48,12 +50,13 @@ static void clear(void) {
  memset(candidates,0,sizeof candidates);candidate_since=upstream_bad_since=0;
  parent_search=(struct rc_search){0};
  gm_failover=(struct rc_gm_failover){0};
- parent_selected_at=parent_stage_at=relay_usable_at=0;fake_now=0;
+ parent_selected_at=parent_stage_at=parent_usable_at=0;fake_now=0;
  upstream_usable=relay_fallback=startup_admitted=startup_attempted=prefer_rc1=false;
  exclude_direct=parent_known=parent_synced=parent_failed=parent_locked=parent_relay=parent_ineligible=false;
  forced_parent=parent_admission=parent_min_hop=0;delivery=(struct r2_link_quality){0};
  stream_history=(struct rc_stream_history){0};stream_sample=(struct rc_stream_sample){0};
  captured=tracking=fit.valid=false;current_origin.expires=UINT64_MAX;
+ current_origin.root=current_origin.boot=0;
  timing.bound=false;timing.context_until=discipline_at=0;
 }
 static void seen(uint64_t id,bool relay,bool publishing,int8_t rssi,uint64_t now){bt_addr_le_t address={{0}};candidate_seen(&address,id,relay,publishing,relay,rssi,now);}
@@ -65,7 +68,7 @@ static uint64_t choose(uint64_t now){
 static bool loss_due(uint64_t now){return parent_loss_due(now,now*16);}
 static void select_parent(uint64_t id,bool relay) {
  parent_selected_at=parent_stage_at=upstream_bad_since=fake_now;
- relay_usable_at=0;
+ parent_usable_at=0;
  parent_known=parent_synced=startup_attempted=startup_admitted=true;
  parent_failed=parent_locked=parent_ineligible=tracking=false;
  upstream_usable=relay_fallback=false;stream_sample=(struct rc_stream_sample){0};
@@ -91,9 +94,18 @@ static void sample(unsigned seconds,bool flicker) {
  sample_delivery(seconds, flicker, 16);
 }
 /* Complete actual host-owner exposure, with no controller airtime claim. */
-static void collect(uint64_t start) {
+static void collect_silent(uint64_t start) {
  for(uint64_t elapsed=0;elapsed<=RC_SEARCH_COLLECT_US;elapsed+=62500)
   rc_search_observe(&parent_search,true,start+elapsed);
+}
+/* Live advertisers repeat throughout collection. */
+static void collect(uint64_t start) {
+ collect_silent(start);
+ for(unsigned i=0;i<8;i++){
+  struct candidate c=candidates[i];
+  if(c.relay&&c.fresh&&c.seen==start)
+   candidate_seen(&c.address,c.id,true,c.publishing,c.depth,c.rssi,start+RC_SEARCH_COLLECT_US);
+ }
 }
 int main(void) {
  const uint64_t collected=1000000+RC_SEARCH_COLLECT_US;
@@ -104,6 +116,10 @@ int main(void) {
  fake_now=4;parent_wait(1);CHECK(parent_admission==3&&parent_stage_at==3);
  clear();seen(22,true,false,-40,1000000);
  CHECK(!choose(collected-1));collect(1000000);CHECK(choose(collected)==22);
+ // A disappeared relay cannot recruit its former peer from the cache.
+ clear();seen(22,true,true,-30,1000000);collect_silent(1000000);
+ CHECK(!choose(collected));
+ seen(22,true,false,-30,collected);collect(collected);CHECK(choose(collected+RC_SEARCH_COLLECT_US)==22);
  // A selected parent ends collection; paused scans cannot manufacture exposure.
  candidate_defer(22,collected);CHECK(!candidate_since&&!parent_search.owned);
  struct rc_search scan={0};rc_search_observe(&scan,true,1000000);
@@ -118,7 +134,7 @@ int main(void) {
  struct rc_stream_row *good=rc_stream_obtain(&stream_history,33,true,1000000);
  good->usable=good->delivery=1000;good->usable_samples=good->delivery_samples=32;
  collect(1000000);CHECK(choose(collected)==33);
- // Every recovery recollects, retaining a locator from early in that scan.
+ // Every recovery recollects and requires a recent relay sighting.
  candidate_defer(33,collected);seen(44,true,false,-30,12000000);
  CHECK(!choose(12000000+RC_SEARCH_COLLECT_US-1));collect(12000000);
  CHECK(choose(12000000+RC_SEARCH_COLLECT_US)==44);
@@ -152,7 +168,7 @@ int main(void) {
  CHECK(!parent_failover_candidate(fake_now)&&!choose(fake_now));
  parent_synced=false;
  CHECK(!parent_failover_candidate(fake_now)&&!choose(fake_now));
- CHECK(loss_due(relay_usable_at+RC_STREAM_RELAY_OUTAGE_US));
+ CHECK(loss_due(parent_usable_at+RC_STREAM_RELAY_OUTAGE_US));
  forced_parent=11;
  CHECK(!parent_failover_candidate(fake_now)&&!choose(fake_now));
  forced_parent=0;
@@ -165,6 +181,17 @@ int main(void) {
  // A positively authenticated non-root cannot trap direct-root search.
  bind(false);fake_now=4000000;candidate_nonroot(11,fake_now);
  CHECK(parent_ineligible);delivery_tick(fake_now,fake_now);CHECK(relay_fallback);
+ // Reject a newly cyclic route even if the previous map still looked usable.
+ bind(true);sample(10,false);CHECK(upstream_usable);
+ bt_addr_le_t invalid={{0}};
+ candidate_seen(&invalid,11,true,false,0,-30,fake_now);
+ CHECK(parent_ineligible&&loss_due(fake_now));
+ bind(true);parent_admission=0;parent_synced=false;timing.bound=false;
+ candidate_since=fake_now;collect_silent(fake_now);
+ CHECK(loss_due(fake_now+RC_SEARCH_COLLECT_US));
+ seen(11,true,false,-40,fake_now+RC_SEARCH_COLLECT_US);
+ CHECK(!loss_due(fake_now+RC_SEARCH_COLLECT_US));
+ parent_wait(1);CHECK(!loss_due(fake_now+RC_SEARCH_COLLECT_US+RC_RELAY_HINT_US));
  // Full admission, then first PA establishes its single five-minute stage.
  bind(true);parent_admission=0;parent_synced=false;
  uint64_t selected=parent_selected_at;
@@ -296,7 +323,7 @@ int main(void) {
  // Explicit relay-only diagnostics retain their fast collection and role fence.
  clear();exclude_direct=true;seen(11,false,false,-20,1000000);
  seen(22,true,false,-40,1000000);CHECK(choose(1040000)==22);
- // A known shallow path is excluded. An authenticated cold locator can be probed.
+ // A known shallow path is excluded. A pathless locator also revokes an earlier rooted hint.
  for(unsigned floor=1;floor<=3;floor++){
   clear();parent_min_hop=floor;
   bt_addr_le_t address={{0}};
@@ -310,7 +337,11 @@ int main(void) {
   candidate_seen(&address,21+floor,true,true,floor-1,-40,1000001);
   CHECK(!candidate_find(21+floor,true)->fresh);
   candidate_seen(&address,41,true,false,0,-40,1000002);
+  CHECK(!candidate_find(41,true));
+  candidate_seen(&address,41,true,false,floor,-40,1000003);
   CHECK(candidate_find(41,true)->fresh);
+  candidate_seen(&address,41,true,false,0,-40,1000004);
+  CHECK(!candidate_find(41,true)->fresh);
  }
  printf("PASS %u production field-selection assertions\n",checks);
  return 0;

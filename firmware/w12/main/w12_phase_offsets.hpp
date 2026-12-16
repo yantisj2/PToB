@@ -4,7 +4,7 @@
 namespace v12 {
 // Operator-selected relative-PPS adjustments, measured on one W12 fine receiver
 // and a T096 child with its existing receiver correction. These are provisional
-// transfers to other W12 units/profiles, not identified RF endpoint calibrations
+// transfers to other W12 units/profiles and HV4, not identified RF endpoint calibrations
 // or UTC uncertainty bounds. Never fit these constants from live GNSS data.
 struct W12PhaseOffsets {
   static constexpr int32_t ReceiveNs=7671;

@@ -10,11 +10,12 @@
 #define BT_LE_SCAN_TYPE_PASSIVE 0
 #define unlikely(x) (x)
 #define LL_ASSERT(x) assert(x)
+#define LL_ASSERT_ERR(x) assert(x)
 struct bt_le_scan_param {unsigned type,interval,window;};
 struct lll_prepare_param {int unused;};
 typedef int (*lll_prepare_cb_t)(struct lll_prepare_param *);
 struct lll_conn {struct {bool initiated;} central;};
-struct lll_scan {struct lll_conn *conn;unsigned duration_reload,duration_expire,ticks_window,state,is_aux_sched;};
+struct lll_scan {struct lll_conn *conn;unsigned duration_reload,duration_expire,ticks_window,state,is_aux_sched,is_stop;};
 static unsigned clocks;
 static int lll_hfclock_on(void){++clocks;return 0;}
 static int resume_prepare_cb(struct lll_prepare_param *p){(void)p;return 0;}
@@ -35,6 +36,10 @@ int main(void){
  }
  struct lll_scan continuous={0};lll_prepare_cb_t resume=NULL;
  assert(is_abort_cb((void*)1,&continuous,&resume)==-EAGAIN&&resume==resume_prepare_cb&&clocks==1);
+ continuous.is_stop=1;resume=NULL;
+ assert(is_abort_cb((void*)1,&continuous,&resume)==-ECANCELED&&!resume&&clocks==1);
+ assert(is_abort_cb(&continuous,&continuous,&resume)==-ECANCELED&&!resume&&clocks==1);
+ continuous.is_stop=0;
  struct lll_conn conn={.central={.initiated=true}};continuous.conn=&conn;resume=NULL;
  assert(!is_abort_cb((void*)1,&continuous,&resume)&&!resume);
  puts("PASS actual finite RC search/watch + pinned preemption; continuous negative path resumes; initiated connection remains protected; not hardware queue reproduction");

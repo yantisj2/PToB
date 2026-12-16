@@ -5,7 +5,7 @@
  /*
   * Copyright (c) 2017-2021 Nordic Semiconductor ASA
   *
-@@ -2086,6 +2087,43 @@
+@@ -2209,6 +2210,43 @@
  	ull_rx_sched();
  }
  
@@ -49,7 +49,7 @@
  struct lll_event *ull_prepare_enqueue(lll_is_abort_cb_t is_abort_cb,
  				      lll_abort_cb_t abort_cb,
  				      struct lll_prepare_param *prepare_param,
-@@ -2097,7 +2135,7 @@
+@@ -2220,7 +2258,7 @@
  
  	idx = MFIFO_ENQUEUE_GET(prep, (void **)&e);
  	if (!e) {

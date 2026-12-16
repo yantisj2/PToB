@@ -20,6 +20,7 @@
   };
   app_pins {
     compatible = "gpio-leds";
+    battery_sense_enable: battery_sense_enable { gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>; };
     gnss_enable: gnss_enable { gpios = <&gpio0 4 GPIO_ACTIVE_LOW>; };
     gnss_reset: gnss_reset { gpios = <&gpio0 26 GPIO_ACTIVE_LOW>; };
     gnss_pps_led: gnss_pps_led { gpios = <&gpio0 16 GPIO_ACTIVE_LOW>; };
@@ -69,6 +70,8 @@
 &gpio0 { status = "okay"; };
 &gpio1 { status = "okay"; };
 &gpiote { status = "okay"; };
+/* HT1's optional UI worker owns single-channel SAADC directly, without IRQ. */
+&adc { status = "disabled"; };
 &pinctrl {
   display_spi_default: display_spi_default {
     group1 { psels = <NRF_PSEL(SPIM_SCK, 1, 0)>, <NRF_PSEL(SPIM_MOSI, 0, 24)>; };

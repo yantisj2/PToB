@@ -13,7 +13,21 @@ constexpr unsigned Banks=4;
 enum class Provenance:uint8_t { None, ProgrammedHalfSlotAndCsa2=1, ProgrammedHalfSlotMean4AndCsa2=2 };
 inline uint32_t le32(const uint8_t* p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
 inline uint64_t le64(const uint8_t* p){return le32(p)|(uint64_t(le32(p+4))<<32);}
+inline uint32_t publication(const uint8_t* p){
+#ifdef PTOB_HV4_PRIMARY
+  if(p[4]=='G')return le32(p+120);
+#endif
+  return le32(p+110);
+}
 inline bool validate(const uint8_t* p,unsigned n){
+#ifdef PTOB_HV4_PRIMARY
+  if(p&&n==190&&p[4]=='G')
+    return p[0]==189&&p[1]==255&&p[2]==255&&p[3]==255&&p[5]=='R'&&p[6]==3&&p[7]<=2&&
+      p[8]==50&&!p[9]&&le32(p+10)&&le64(p+14)&&le64(p+30)&&le32(p+38)&&
+      le64(p+14)==le64(p+90)&&le64(p+14)==le64(p+98)&&!p[106]&&!p[107]&&
+      le64(p+30)==le64(p+108)&&le32(p+116)&&publication(p)&&le32(p+124)&&
+      le32(p+128)==le32(p+116)&&le32(p+132)==UINT32_MAX;
+#endif
   if(!p||n!=190||p[0]!=189||p[1]!=255||p[2]!=255||p[3]!=255||
      p[4]!='R'||p[172]!=5||p[173]||
      !le32(p+8)||!le64(p+12)||!le64(p+20)||!le32(p+28)||
@@ -27,6 +41,11 @@ inline bool validate(const uint8_t* p,unsigned n){
   return true;
 }
 inline bool same_scope(const uint8_t* a,const uint8_t* b){
+#ifdef PTOB_HV4_PRIMARY
+  if(a[4]=='G'||b[4]=='G')return a[4]==b[4]&&le32(a+10)==le32(b+10)&&
+      le64(a+14)==le64(b+14)&&le64(a+30)==le64(b+30)&&le32(a+38)==le32(b+38)&&
+      le32(a+116)==le32(b+116)&&le32(a+124)==le32(b+124);
+#endif
   return le64(a+12)==le64(b+12)&&le64(a+20)==le64(b+20)&&
     le32(a+28)==le32(b+28)&&le64(a+88)==le64(b+88)&&
     a[96]==b[96]&&a[97]==b[97]&&le64(a+98)==le64(b+98)&&
@@ -59,7 +78,7 @@ struct BankPool {
     if(previous<Banks){
       if(equal190(bytes[previous],p))return true;
       if(previous!=current||!same_scope(bytes[previous],p)||
-         le32(p+110)<=le32(bytes[previous]+110))return false;
+         publication(p)<=publication(bytes[previous]))return false;
     }
     for(unsigned j=0;j<Banks;++j){
       if(j==current||j==prepared)continue;

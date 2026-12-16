@@ -2,11 +2,12 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-Experimental tools that timestamp the Pi gateway's existing PPS input with the
-Raspberry Pi 5's RP1 PIO block instead of a Linux GPIO interrupt, and relate
-that count to the system clock. They observe GPIO16 alongside the unchanged
-[M-HAT/GPIO chrony path](../README.md). They never set a clock, and nothing
-here has been qualified on hardware.
+Experimental tools that timestamp an existing PPS input in the Raspberry Pi
+5's RP1 PIO block alongside the Linux GPIO interrupt. The M-HAT gateway uses
+GPIO16 and the [standalone GPS reference](../gnss/README.md) uses GPIO6.
+Capture leaves the selected chrony reference in place. The observer measures
+period scatter and supports comparison with the host clock through markers.
+Its timing is uncalibrated against UTC.
 
 Read the [Pi setup](../../../docs/pi5/setup.md),
 [timing notes](../../../docs/pi5/timing.md) and
@@ -26,19 +27,142 @@ The three series observe one physical input through different paths. None is an
 independent reference, and they are never pooled into one figure.
 
 Two state machines share a 22-word input-only program and one synchronous
-enable. One pushes its counter when GPIO16 rises. The other pushes the same
+enable. One pushes its counter when the selected PPS input rises. The other pushes the same
 counter when the host writes a token: a **marker**. The host reads its clocks
 around each marker, so it knows the marker's time only to within that bracket.
 A fit through marker midpoints maps PIO cycles to `CLOCK_MONOTONIC_RAW`, and
 the adjacent clock reads carry that to `CLOCK_REALTIME`.
 
-**Direct markers** are the primary kind. The host stores the token into the
+**Direct markers** are available on the M-HAT gateway. The host stores the token into the
 query machine's TX FIFO register and loads the reply from its RX FIFO register
 through `/dev/mem`, so the bracket holds two register accesses across the PCIe
 link and no firmware call. **Firmware markers** go through the `rp1-pio`
 driver's firmware interface and have a bracket several times wider. They are
 the fallback, and in direct mode one marker in ten is a firmware marker so the
-two kinds can be compared on the same capture.
+two kinds can be compared on the same capture. The GPS profile uses firmware
+markers exclusively.
+
+## Rapid shadow sessions
+
+The paired observer runs from a workstation with the two existing, separately
+enrolled Pi profiles. It requires authorization for both devices. Each Pi
+retains its installed clock owners. The active reader uses GPIO6 on the GPS
+Pi or GPIO16 on the M-HAT Pi, mailbox markers and read-only timestamps from
+the Ethernet PHC identified by sysfs and the running transfer guard. No
+timestamp mode, PTP role or clock setting is requested. By default the
+observer relies on the interface's existing multicast reception.
+The peer listens for domain 24 Ethernet Sync and Follow_Up frames from the
+other Pi. Both directions require actual packet observations.
+
+With `--independent-rx`, the target observer holds its own socket reference
+to the primary PTP Ethernet multicast address on eth0. The other Pi keeps
+the default behavior. Closing the socket releases this temporary reference.
+This can preserve the reverse observation when the local serving guard
+stops ptp4l. It gives no authority to serve. The observer records membership
+before and after, Sync gaps in both directions, hardware receive timestamps
+and sampled server status. An absent timestamp, a missing frame and a
+withdrawn server have separate counts. Use the per-Pi `health.reception`
+summary to inspect Sync frames between consecutive fresh off samples.
+An interval of missing reception alone cannot identify a transmitter fault.
+
+Choose a fresh run name in an existing private directory under `artifacts/`.
+An example of a four-minute diagnostic window with ten seconds of baseline
+follows. It operates hardware. The observers include a further 24 seconds for
+launch and closure. Run the monitor in a second terminal after the first
+observer record appears.
+
+```sh
+python3 -B -m gateways.pi5.pio.session artifacts/pi5 trial-01 \
+  --gps ~/.config/ptob/pi5-gnss.json --ble ~/.config/ptob/pi5.json \
+  --target ble --baseline 10 --seconds 240
+python3 -B -m gateways.pi5.pio.monitor artifacts/pi5 trial-01 --target ble
+```
+
+Open [Shadow on the workstation](http://127.0.0.1:8791/shadow). This
+companion to the GNSS bench uses local files, a loopback listener and one
+shared snapshot producer. It exits after 20 minutes by default. Browsers
+can disconnect without affecting acquisition. The main reader is a bounded
+transient unit. If SSH fails, keep the partial observations and fetch the
+completed reader file separately. The common and packet streams can have
+unrecoverable gaps. Restarting the viewer replays complete local lines.
+
+Paired sessions accept 10–3600 seconds of reader time and 5–180 seconds of
+baseline. The observer budget also includes 24 seconds for launch and
+closure. Use `--marker-ms 250` for four mailbox queries per second or keep
+the 500 ms default. For an hour of reader time, start the monitor with
+`--lifetime 3864` to include setup and closure. Keep the workstation awake
+and the management links connected. The session checks local disk space
+and the Pi checks reader storage before launch. A refused launch ends both
+observers early. Preserve those partial streams under their original name.
+
+For M-HAT telemetry with `pps_loss`, the selected second also shows the
+current owner gate, usable windows, longest poll gap in that report and
+last missed-compare evidence. Cross-check the [receiver flags](../../../firmware/mhat/README.md)
+against RP1 and kernel edges. USB summaries count changes within each
+receiver boot. When several slots disappear between reports only the last
+has retained flags. Earlier reasons remain unknown. The paired age counters
+exclude reset intervals and measure modeled clock availability, independent
+of pulse delivery or PTP guard state.
+
+After a completed paired session, the following offline commands check the
+live bytes against the reader digest, write a summary, pulse CSV and analysis,
+and package a self-contained replay. All outputs contain private bench data.
+Use a new output filename. Add `--compare` with a previous run name of the
+same target to compare selected elapsed seconds.
+
+```sh
+python3 -B -m gateways.pi5.pio.rapid artifacts/pi5 trial-01 --target ble --final
+python3 -B -m gateways.pi5.pio.monitor artifacts/pi5 trial-01 --target ble \
+  --export artifacts/pi5/trial-01.html
+python3 -B -m unittest gateways.pi5.pio.test_rapid
+```
+
+The rapid summary uses fixed exploratory windows for a 780-second GPS
+capture after 120 seconds of baseline, or a 240-second M-HAT capture.
+Longer plans also get an `extension` interval through the planned end.
+Workload labels describe planned windows. Confirm request records before
+attributing load. The session command generates no HTTP workload and opens
+no USB port. Optional local viewer and USB records are separate observations.
+
+The `--observe-phc` reader option requires mailbox mode without a chrony feed.
+Each marker adds `phc0`, `phcp` and `phc1` arrays with opening raw time,
+PHC time, closing raw time in nanoseconds, and errno. These surround delivery
+and reply retrieval. The intermediate PHC read adds work to the full bracket.
+The causal comparison uses up to 16 earlier completed markers, requires eight,
+and restarts after an invalid observation, segment break or suspected step.
+Its direct estimate maps PIO cycles to PHC midpoints. Its host estimate maps
+cycles to raw host time, then raw time to PHC. Neither changes a packet.
+
+### Estimate edge times on the Ethernet clock
+
+For offline analysis of a 100 ms mailbox capture with PHC reads, run
+
+```sh
+python3 -B -m gateways.pi5.pio.edge_phc path/to/capture.jsonl
+python3 -B -m unittest gateways.pi5.pio.test_edge_phc
+```
+
+Each JSON line gives an edge index, its unwrapped tick and either an estimated
+PHC time in nanoseconds or a reason the estimate is unavailable. Check the
+final counts, resets and end record alongside the original capture and its
+digest. The reader's eligibility checks and the independent kernel sequence
+checks still apply.
+
+The estimator fits RP1 drift against 80 previous mailbox midpoints. It uses
+the last six marker groups for the faster offset change between host raw
+time and PHC. It excludes markers within 2 ms of the edge, rejects estimates
+older than 160 ms and discards history on a context change or discontinuity.
+Mailbox asymmetry can introduce a fixed bias and can vary under load.
+Compare intervals on common edges and verify phase with a separate reference.
+This command has no output path to a clock, servo or transmitter.
+
+The monitor separates missed pulse slots, overdue reports, stale data,
+clock mapping and guard state. A 1.65-second silence timer and 20 µs short
+bracket warning are diagnostic thresholds. Incident windows include up to
+60 seconds before detection and 30 seconds after recovery. Cross-board
+elapsed cursors are for inspection. Use each board's own monotonic times,
+source identities and packet IDs for analysis. Absolute pulse labels and
+one-way timing accuracy require additional evidence.
 
 ## Pilot results
 
@@ -147,6 +271,8 @@ python3 gateways/pi5/pio/shadow.py status --name day-01 \
   --out artifacts/pi5/pio/day-01.status-01.json
 python3 gateways/pi5/pio/shadow.py fetch --name day-01 \
   --out artifacts/pi5/pio/day-01.jsonl
+python3 gateways/pi5/pio/shadow.py pilot --target gps --name gps-01 --seconds 305 \
+  --marker-ms 1000 --out artifacts/pi5/pio/gps-01.json
 ```
 
 `pilot` stays attached for at most 900 seconds and replays its result. `start`
@@ -156,9 +282,20 @@ matches. `stop` ends a run early with its terminal accounting intact.
 `--markers mailbox` captures with firmware markers only.
 
 The guarded call verifies the enrolled Pi model, factory serial, image and SSH
-host pin. Preflight then requires the reviewed kernel, the requested RP1 L1
-state, no other PIO holder or diagnostic probe, GPIO16 already an input, the
-PPS interrupt on CPU 3, a 200 MHz PIO clock and a complete admitted source.
+host pin. For GPS, prepare a private, owner-only
+`~/.config/ptob/pi5-gnss.json` containing `host` (explicit `user@host`),
+`serial` (16 lowercase hex digits from the Pi), `image_id` (the exact
+`/var/lib/cloud/data/instance-id`), `identity_file`, `known_hosts` (with the
+verified ED25519 key), and its `host_key_alias`. The two SSH access files must
+be owner-only and outside the repository. Use `--connection` to select a
+different profile.
+
+Preflight checks the exact profile kernel, the requested RP1 L1 state, an
+unclaimed PIO device, an existing PPS input and IRQ, a 200 MHz PIO clock and a
+fresh timing source. On the M-HAT gateway it requires the admitted receiver
+and CPU 3 PPS interrupt. On GPS it checks live GPIO6, selected `GPPS` and
+fresh coarse `NMEA` UTC; the default expected L1 state is enabled. Use
+`--l1` to declare a different population. Capture never changes that state.
 For direct markers it takes the FIFO window's address from the kernel's own
 resource list and refuses anything but one 32-byte `pio` resource. A fault on
 a register access would stop a kernel that does not reboot on panic, so the

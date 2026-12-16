@@ -4,8 +4,9 @@ import argparse,hashlib,json,os,shutil,subprocess
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--out',required=True,type=Path);a=p.parse_args()
 app=Path(__file__).resolve().parents[1];out=a.out.resolve();out.mkdir(exist_ok=False)
-src=app/'src/rc_dynamic_service.c';text=src.read_text()
+src=app/'src/rc_dynamic_service.c';delivery=app/'src/rc_dynamic_delivery.inc'
 def function(name):
+ text=(delivery if name=='holdover_poll' else src).read_text()
  start=text.index('static void '+name+'(');end=text.index('{',start)+1;depth=1
  while depth:
   depth+=(text[end]=='{')-(text[end]=='}');end+=1
@@ -19,5 +20,5 @@ try:
   subprocess.run([str(out/'test')],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
  passed=True
 finally:
- (out/'receipt.json').write_text(json.dumps({'passed':passed,'hardware':False,'sources':{str(f.relative_to(app)):hashlib.sha256(f.read_bytes()).hexdigest() for f in [src,app/'tests/rc_delivery_test.c',Path(__file__).resolve()]},'command':cmd},indent=2)+'\n')
+ (out/'receipt.json').write_text(json.dumps({'passed':passed,'hardware':False,'sources':{str(f.relative_to(app)):hashlib.sha256(f.read_bytes()).hexdigest() for f in [src,delivery,app/'tests/rc_delivery_test.c',Path(__file__).resolve()]},'command':cmd},indent=2)+'\n')
 print('PASS production RC delivery transition diagnostics under ASan/UBSan')

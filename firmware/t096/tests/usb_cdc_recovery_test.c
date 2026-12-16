@@ -37,6 +37,14 @@ static bool ring_buf_is_empty(struct ring_buf *r){return !r->count;}
 static unsigned ring_buf_put(struct ring_buf *r,const uint8_t *b,unsigned n){unsigned size=n<128-r->count?n:128-r->count;memcpy(r->data+r->count,b,size);r->count+=size;return size;}
 static unsigned ring_buf_get_claim(struct ring_buf *r,uint8_t **b,unsigned n){*b=r->data;r->claim=r->count<n?r->count:n;return r->claim;}
 static int ring_buf_get_finish(struct ring_buf *r,unsigned n){assert(n<=r->claim);r->count-=n;memmove(r->data,r->data+n,r->count);r->claim=0;return 0;}
+static unsigned ring_buf_get_ptr(struct ring_buf *r,uint8_t **p,size_t off)
+{
+ assert(off<=r->count);*p=r->data+off;return r->count-off;
+}
+static void ring_buf_consume(struct ring_buf *r,size_t n)
+{
+ assert(n<=r->count);r->count-=n;memmove(r->data,r->data+n,r->count);
+}
 static unsigned ring_buf_get(struct ring_buf *r,uint8_t *b,unsigned n){uint8_t *p;unsigned size=ring_buf_get_claim(r,&p,n);memcpy(b,p,size);ring_buf_get_finish(r,size);return size;}
 static struct k_work_delayable *k_work_delayable_from_work(struct k_work *w){return CONTAINER_OF(w,struct k_work_delayable,work);}
 static int k_work_submit_to_queue(int *q,struct k_work *w){(void)q;(void)w;++callbacks;return 1;}

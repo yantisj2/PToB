@@ -2,12 +2,29 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT, including these documentation screenshots.
 
-A read-only web view of BLE source admission, M-HAT hardware PPS, chrony clock
-discipline and NTP/PTP service readiness. The device runs a small Python service
+A web view of the paired BLE and Ethernet timing comparison, with
+M-HAT, chrony and service diagnostics available separately. The device runs a small Python service
 with plain HTML/CSS/JavaScript; it requires no frontend framework or external
 assets. Use the [Pi setup guide](../../../docs/pi5/setup.md) to install it.
 
-## Timing path and source reporting
+## Paired comparison
+
+The front page plots the PToB-disciplined system clock minus the GPS-sourced
+Ethernet PHC on the same receiver. A second plot shows the Ethernet receive
+servo offset. The BLE plots show GPIO16 PPS phase and let the operator switch
+between the M-HAT fit RMS and chrony tracking RMS. Statistics use eligible
+observations from the selected window before rendering. Clock transfer,
+receiver fit and system-clock estimates have distinct measurement boundaries.
+
+Use the window control to inspect the latest paired run. The plots share a time
+cursor. Hover, tap or use the arrow keys on a plot to inspect an observation.
+Export the full paired run as JSON, including acquisition and ineligible rows.
+The `/api/comparison` endpoint serves the active or latest run and available
+samples. A completed window remains visible with its start time. The front page
+shows recorded BLE history when no paired run exists. The live status row
+continues to show both paths independently. See the [paired capture procedure](../../../docs/pi5/clock-chain.md#30-minute-ble-and-ethernet-capture).
+
+## Gateway diagnostics
 
 ![Generic Pi timing monitor overview](images/overview.jpg)
 
@@ -24,6 +41,28 @@ is explicit when PPS stops, even if chrony keeps selecting its previous source.
 Ethernet readiness uses fresh PHC-transfer and PTP-server guard state; a running
 supervisor does not by itself mean a child is serving. Link absence remains
 visible. None of those states measures output accuracy.
+
+The receiver panel separates missed timer slots since M-HAT boot from GPIO16
+gaps since collector startup. A gap requires consecutive kernel assertions at
+least 1.5 seconds apart in both kernel timestamps and monotonic observations.
+The last such gap remains visible after recovery. A skipped kernel sequence
+is counted separately because an observer may miss a sample. During an ongoing
+outage, use edge age and the receiver's current run of missed slots. See the
+[firmware diagnostics](../../../firmware/mhat/README.md) for settling and loss flags.
+
+When local holdover is available, the receiver shows the output mode, age
+limit and hold-assisted rises. A held pulse can keep GPIO16 continuous while
+the live clock is unavailable. The [GPIO16 server](../../../docs/pi5/clock-chain.md#gpio16-continuity)
+requires full live admission at startup. During bounded local continuity
+the dashboard shows the local PTP mode and seconds since live timing. The
+receiver and historical samples retain their original admission state.
+Local tracking during RF recovery means fresh corrections are steering an
+already qualified pin while the rolling quality score remains below the live
+threshold. Recovery and holdover counts can overlap on a single pulse.
+
+The direct Ethernet panel reports local PHC residual and read bracket, and
+shows the active role and peer port during an instrumented P2P test. A peer
+result is labeled separately from the live system and PHC observations.
 
 Source reporting separates the admitted GM from the immediate BLE parent,
 shows source incarnation and recovery progress, and retains the last valid root
@@ -61,8 +100,21 @@ History is recorded at 1 Hz, held locally for up to 24 hours and written in
 ten seconds. Large HTTP responses use negotiated gzip compression to reduce
 transfer load without removing measurements or extrema. The collector commits
 its last history batch on a normal service stop and continues without a browser
-open. The read-only
-server does not flash firmware, reset a radio or write any clock.
+open. These histories belong to the receiver collector. The collector releases
+the UART during GPS input.
+
+## Switchable bridge
+
+When the separate [mode manager](../../../docs/pi5/reverse.md) is installed,
+the landing page shows the bridge. The persistent profile displays the saved
+restart direction in the footer. A Pi reboot restores the last confirmed
+receiver or preparation direction with new timing checks. No trial permission
+survives reboot. Open `/comparison` for the paired plots or
+`/diagnostics` for receiver details. Reading any page is passive. The explicit
+direction change requires an operator key and restarts the HAT. The web service
+has no firmware writer, clock device access or GM release command. A root-owned
+Unix socket mediates role changes. Use a verified loopback tunnel or private
+HTTPS origin. Keep both operator credentials out of URLs and exports.
 
 ## Files, API and access
 
@@ -95,7 +147,8 @@ From the repository root, Python 3.9+ is sufficient:
 python3 -B gateways/pi5/dashboard/preview.py --port 8090
 ```
 
-Open `http://127.0.0.1:8090/`; `/#trends-title` opens the history panel. Add
+Open `http://127.0.0.1:8090/`; `/diagnostics#trends-title` opens the gateway
+history panel. Add
 `--holdover` to demonstrate source withdrawal, or choose another unused port.
 Stop with Ctrl-C. This serves the production static files with synthetic status
 and history and changes only the demo/private-access labels in the preview HTML.

@@ -39,6 +39,6 @@ if a.n30:
 cases+=('advertising-holdoff',)
 for case in cases:
  with (out/(case+'.log')).open('w') as f:subprocess.run([out/'native',case],stdout=f,stderr=subprocess.STDOUT,check=True,timeout=15)
-paths=[APP/'main/native_g1.cpp',APP/'main/g1_parent_selection.hpp',APP/'main/rc7_relay_native.inc',APP/'main/rc9_client_native.inc',APP/'main/rc9_server_native.inc',APP/'main/rc9_source_policy.hpp',APP/'tests/native_g1_test.cpp',APP/'tools/rc7_permission_e2e.py',APP/'tests/rc9_native_client_fixture.inc',APP/'tests/rc9_native_fixture.inc',APP/'tests/rc7_server_owner_fixture.inc',Path(__file__)]
+paths=[APP/'main/native_g1.cpp',APP/'main/g1_parent_selection.hpp',APP/'main/rc7_relay_native.inc',APP/'main/rc9_client_native.inc',APP/'main/rc9_server_native.inc',APP/'main/rc9_source_policy.hpp',APP/'tests/native_g1_test.cpp',APP/'tools/rc7_permission_e2e.py',APP/'tests/rc9_native_client_fixture.inc',APP/'tests/rc9_native_fixture.inc',Path(__file__)]
 (out/'receipt.json').write_text(json.dumps(dict(status='PASS',cases=cases,target='N30' if a.n30 else 'W12',hardware_access=False,scope='ACTUAL_NATIVE_RC9_CLASS_AUTH_LEASE_WITHDRAW_SNAPSHOT_RACE_OFF_ORIGINAL_DRAIN_ASAN_UBSAN',sources={str(p):sha(p) for p in paths}),indent=2)+'\n')
 print('PASS native RC9 controller')

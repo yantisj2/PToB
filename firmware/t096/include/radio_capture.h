@@ -6,6 +6,9 @@
 #define R2_RADIO_CAPTURE_QUEUE 16u
 #define R2_RADIO_CAPTURE_AD_MAX 190u
 struct r2_radio_record {
+#ifdef R2_GM7_SURVEY
+  uint8_t chm[5];
+#endif
   uint32_t raw, epoch;
   uint32_t address_raw; /* Immutable hardware CC1, before event normalization. */
   uint32_t reservation_us, prepare_us, widening_us, receive_window_us;
@@ -52,16 +55,27 @@ int r2_radio_capture_disable(void);
 /* Serialized owner transition only. Refuses while the RADIO capture is armed;
  * an old queued owner pointer cannot cross the new public lifecycle. */
 int r2_radio_capture_flush(void);
+bool r2_radio_capture_pending(void);
 bool r2_radio_capture_pop(struct r2_radio_record *out);
 void r2_radio_capture_stats(struct r2_radio_capture_stats *out);
 #define R2_RADIO_RX_CHANNEL_PAGE_BASE 0x300u
+#if defined(R2_HT1) || defined(CONFIG_BOARD_T096_R2)
+#define R2_RX_OBSERVATIONS 1
+/* Page 10 contains four recent RX observations indexed by event modulo 4. */
+/* Page 11 is eight periodic TX witnesses, indexed by event modulo 8. */
+#define R2_RADIO_RX_CHANNEL_PAGES 12u
+#else
 #define R2_RADIO_RX_CHANNEL_PAGES 10u
+#endif
 /* Four BLE data channels per page. Each row is four little-endian u32s:
  * armed, completed, no DONE, and bad CRC. Unused final rows are zero. */
 int r2_radio_capture_channel_read(unsigned page, uint8_t out[64]);
 /* Pinned LLL observation points only. One RADIO event can be armed at a time.
  * No kernel calls, dynamic allocation, crypto, flash or controller task writes.
  */
+#ifdef R2_GM7_SURVEY
+void r2_radio_capture_chm(void *owner, const uint8_t map[5]);
+#endif
 void r2_radio_capture_arm(void *owner, const void *pdu, uint16_t event,
                           uint8_t channel, uint8_t phy, bool tx);
 /* Passive snapshot of selected controller reservation; never schedules events. */

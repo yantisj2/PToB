@@ -114,7 +114,9 @@ class R2Dashboard {
         state.hold_percentile=0; // Explicit model estimate, never P99 trials.
         const auto left=mesh.g1_anchor_deadline_us>mesh.follower_snapshot_us?mesh.g1_anchor_deadline_us-mesh.follower_snapshot_us:0;
         const auto raw_hold=q.hold_ms(now,mesh.g1_clock_model,left);
-        const auto shown=quality_display.update(now,q.scope_generation,q.rms_ns,raw_hold,q.locked(now,mesh.g1_clock_model));
+        const bool qualification_live=!mesh.rc7_bound||mesh.rc7_depth!=1||mesh.follower_snapshot_us<mesh.g1_corrected_until_us;
+        const auto shown=quality_display.update(now,q.scope_generation,q.rms_ns,raw_hold,
+          qualification_live&&q.locked(now,mesh.g1_clock_model));
         state.rms_ns=shown.rms_ns;state.hold_1us_ms=shown.hold_ms;state.hold_trials=0;
         state.r2_relative_lock=shown.locked;
         if(state.r2_relative_lock&&following)state.role="LOCK_EST";

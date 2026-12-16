@@ -8,7 +8,7 @@ static int64_t absolute(int64_t v) { return v<0?-v:v; }
 static int64_t scale(int64_t dt,int32_t ppb) { return dt/1000000000*ppb+(dt%1000000000)*ppb/1000000000; }
 static void epoch(struct r2_clock *c) { if(c->view.source_epoch==UINT32_MAX)c->fatal=true;else ++c->view.source_epoch; }
 void r2_clock_source_fence(struct r2_clock *c) { epoch(c); c->translated_epoch=0; }
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
 void r2_clock_pps_break(struct r2_clock *c)
 {
   if(c->pps_established){c->pps_established=false;r2_clock_source_fence(c);}
@@ -28,7 +28,7 @@ static void refresh(struct r2_clock *c,int64_t now)
   if(available!=v->source_available)epoch(c);
   v->source_available=available&&!c->fatal;
   bool pps_hold=false;
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
   pps_hold=c->pps_established&&v->pps_present&&!v->fix_active&&!c->stopped;
 #endif
   v->valid=c->mapped&&!c->fatal&&c->last_good>=0&&(now-c->last_good<R2_HOLDOVER_US||pps_hold);
@@ -80,7 +80,7 @@ void r2_clock_advance(struct r2_clock *c,int64_t now)
     c->wall+=dt+rate+adjust;c->phase-=adjust;
   }
   if(c->last_rmc>=0&&now-c->last_rmc>=R2_GPS_FRESH_US){c->run_rmc=0;c->phase=0;c->slew_remainder=0;}
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
   if(c->pps_established){
     if(c->last_pps<0||now-c->last_pps>=R2_PPS_FRESH_US)r2_clock_pps_break(c);
     else if(!c->run_rmc)c->last_rmc=-1;
@@ -97,7 +97,7 @@ void r2_clock_fault(struct r2_clock *c,enum r2_clock_fault reason,int64_t now)
   c->position.valid=false;
 #endif
   r2_clock_advance(c,now);sat(&c->view.faults);c->view.reason=reason;
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
   if(reason==R2_INPUT_VOID&&c->pps_established){
     /* A void navigation solution does not relabel an already-bound pulse. */
     c->run_rmc=c->run_pair=c->fit_count=c->used=0;
@@ -133,7 +133,7 @@ void r2_clock_pps(struct r2_clock *c,int64_t edge,int64_t now)
     int64_t delta=edge-c->last_pps;
     if(delta<=250000) {sat(&c->view.pps_rejected);return;} /* bounce/replay never refreshes */
     if(delta<998000||delta>1002000) {
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
       r2_clock_pps_break(c);
 #endif
       sat(&c->view.pps_rejected);c->run_pair=c->fit_count=0;c->last_pair_edge=-1;c->phase=0;
@@ -143,11 +143,18 @@ void r2_clock_pps(struct r2_clock *c,int64_t edge,int64_t now)
 }
 static void rmc(struct r2_clock *c,int64_t utc,int64_t received,int64_t now)
 {
-#ifdef R2_HT1
-  if(c->view.state==R2_TIME_PPS_HOLD&&c->translated_epoch==c->view.source_epoch&&
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
+  /* One lost 1 Hz sentence can return before the 2.5 s fix expiry.
+   * Reacquire navigation against the pulse map instead of treating an
+   * exactly matching two-second advance as a receiver time step. */
+  bool skipped=c->pps_established&&c->last_rmc>=0&&received-c->last_rmc>1500000&&
+    utc-c->last_rmc_utc==2000000&&c->translated_epoch==c->view.source_epoch&&
+    c->translated_at_us<=now;
+  if((c->view.state==R2_TIME_PPS_HOLD||skipped)&&c->translated_epoch==c->view.source_epoch&&
      c->translated_at_us<=now&&absolute(utc+(now-received)-(c->translated_utc_us+now-c->translated_at_us))>=500000){
     sat(&c->view.rejected);r2_clock_fault(c,R2_INPUT_JUMP,now);return;
   }
+  if(skipped){c->last_rmc=c->last_pair_edge=-1;c->run_rmc=c->run_pair=c->fit_count=0;}
 #endif
   if(c->last_rmc>=0) {
     int64_t delta=utc-c->last_rmc_utc;

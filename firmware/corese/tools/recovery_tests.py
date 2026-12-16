@@ -6,12 +6,10 @@ Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 import argparse,ast,io,json,os,shutil,subprocess,sys,tarfile
 from pathlib import Path
 from live_build import APP,REPO,RECOVERY_POLICY,RECOVERY_REF,LEADER_POLICY,LEADER_REF,freeze_shared,sha,module
-from prepare_runtime import prepare
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--out',type=Path,required=True);p.add_argument('--objects',type=Path,required=True);a=p.parse_args()
 out=a.out.resolve();out.mkdir(parents=True,exist_ok=False);root=out/'source';sources=freeze_shared(root,with_precision=False)
-prepare(out/'runtime',root) # Also require every target-local overlay anchor.
 # Freeze the matching reviewed fixtures as other targets advance independently.
-# Production receiver retains the pinned baseline plus the scoped backports.
+# Historical receiver used the pinned baseline plus the scoped backports.
 fixture_ref=LEADER_REF # Reviewed current fixtures; server cases are excluded below.
 data=subprocess.check_output(['git','-C',str(REPO),'archive',fixture_ref,'firmware/w12/tests','firmware/w12/tools'])
 with tarfile.open(fileobj=io.BytesIO(data)) as archive:
@@ -36,7 +34,7 @@ p=root/'firmware/w12/tools/rc9_native_tests.py';runner=p.read_text();lines=runne
 p.write_text('\n'.join('cases='+repr(client_cases)if n.startswith('cases=')else n for n in lines)+'\n')
 command=[sys.executable,str(root/'firmware/w12/tools/rc9_native_tests.py'),'--out',str(out/'native'),'--objects',str(a.objects.resolve())]
 subprocess.run(command,check=True,env=os.environ.copy())
-# Compile the actual pinned production native receiver with the current
+# Compile the historical native receiver with the current
 # source-loss/new-leader tests; no calibrated W12 or N30 clock is imported.
 leader=out/'leader';leader.mkdir()
 (leader/'ptob_device.h').write_text('#define PTOB_FACTORY_MAC {2,0,0,0,0,5}\n#define PTOB_DEVICE_LABEL "C-1"\n#define PTOB_LEGACY_WIRE_ID 3\n')
@@ -62,5 +60,5 @@ for case in harness.NATIVE_CASES:
  with (rc7/(case+'.log')).open('w')as f:subprocess.run([rc7/'native',case],stdout=f,stderr=subprocess.STDOUT,check=True,timeout=15)
 r=json.loads((out/'native/receipt.json').read_text())
 assert r['status']=='PASS'
-(out/'receipt.json').write_text(json.dumps(dict(status='PASS',scope='PINNED_SHARED_RECEIVER_BACKPORT_AND_CORESE_OVERLAY_ANCHORS',policy=RECOVERY_POLICY,recovery_commit=RECOVERY_REF,leader_policy=LEADER_POLICY,leader_commit=LEADER_REF,leader_patch_sha256=sha(APP/'tools/leader_recovery.patch'),leader_cases=leader_cases,rc7_cases=harness.NATIVE_CASES,fixture_baseline=fixture_ref,patch_sha256=sha(APP/'tools/auto_rc9_recovery.patch'),production_sources=sources,cases=r['cases'],hardware_access=False),indent=2)+'\n')
+(out/'receipt.json').write_text(json.dumps(dict(status='PASS',scope='HISTORICAL_CORESE_035_RECEIVER_BACKPORT',policy=RECOVERY_POLICY,recovery_commit=RECOVERY_REF,leader_policy=LEADER_POLICY,leader_commit=LEADER_REF,leader_patch_sha256=sha(APP/'tools/leader_recovery.patch'),leader_cases=leader_cases,rc7_cases=harness.NATIVE_CASES,fixture_baseline=fixture_ref,patch_sha256=sha(APP/'tools/auto_rc9_recovery.patch'),production_sources=sources,cases=r['cases'],hardware_access=False),indent=2)+'\n')
 print('PASS CoreSE pinned receiver recovery; actual RF handover remains a separate hardware check')

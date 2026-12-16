@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "credit": "Jonathan Yantis",
+  "license": "MIT",
+  "scope": "W12_PRODUCTION_RENDERER_SYNTHETIC_FRAMES",
+  "hardware_access": false,
+  "source_version": "0.2.70",
+  "native_dimensions": [
+    64,
+    128
+  ],
+  "image_scale": 4,
+  "reproduce": "python3 firmware/w12/tools/portrait_preview.py --out artifacts/w12-portrait-preview",
+  "sources": {
+    "firmware/w12/legacy/display.cpp": "4c524a36896d299edf52caa1c9ca941830bd39db1c372ec41ac1553efd9623dc",
+    "firmware/w12/legacy/display.hpp": "68f80c87cd3dad6eb9b9cad38f83bbe57a2e8069b782aa1c70d7514161713239",
+    "firmware/w12/legacy/display_comparison.inc": "c820f323e05be59459cb21c56e0896f9e55c006a703eaff776beb741b21fef67",
+    "firmware/w12/legacy/display_pages.hpp": "01c973bb42814ebed86afedf9b0644fe0572acf327e7bee6074059fb8bb7087f",
+    "firmware/w12/legacy/display_timing.hpp": "19bf8d3237bd29646fced086cc4ce2a8caa11e03da3dd9c51fc9194be080c107",
+    "firmware/w12/legacy/display_transfer.hpp": "01c6717aaafdb33ec302ecdc03fe5473f1f8a79bc276029a52cb8a501537aa9b",
+    "firmware/w12/legacy/hold_status.hpp": "a4a728fa4791ab4c5af530abbe80cd949cd394feb75f3ab32257b9753914ac65",
+    "firmware/w12/legacy/portrait.inc": "c57dc4cf0082b2ae570bb912d8e8ddb2a5e3d5a3aae844712b702ce4c105874a",
+    "firmware/w12/legacy/ptob_ui_role.h": "02cc5cd42b007c6d7fc47b166667982812120d3c262d872e6229f0a9057f59b2",
+    "firmware/w12/legacy/reference/clock_prediction.hpp": "a2b9d4bb7a5b43dfda1d776c6fccadf78d1c0f8439f40a551968a9ef8cc034a5",
+    "firmware/w12/legacy/reference/clock_statistics.hpp": "6db694f31fbc8c196ad2ac6067cc5000226bac1a8ba527cd9ddfbd8e9db27ea4",
+    "firmware/w12/legacy/reference/hold_timer.hpp": "42f9bb1d7a27c9e8de8ef88c179c21ff4b189b75623178b2e2c724d23050de98",
+    "firmware/w12/legacy/w12_board_profile.hpp": "de8dc9292cb94ce9393a93fdc24b851e6397baae95602dc6d87230a132e08405",
+    "firmware/w12/main/coarse_time_zone.hpp": "f39ec8ae00641b407b1c70ecc91ae05ef26ecbe318304fb0ccc079b11c125506",
+    "firmware/w12/main/lora_ui.hpp": "c5f5d36e557763c18b604aeec5f6011c38d46ebb6d94d922b0a655d5f609958b",
+    "firmware/w12/main/lora_view.h": "ce030344641324f43dbaad003b1ce3eea79a2e2eba8d47b77ed6698682d59835",
+    "firmware/w12/main/portrait_hold.hpp": "68de56e8356c444c8ce5527e3dfae86db3ebabda7c05a4a66bcdb2dc013b0df6",
+    "firmware/w12/main/portrait_time_zone.hpp": "9af247bd3222feb9949d897df0386739aa33cb2cbaad49e040e9cd600bd017b8",
+    "firmware/w12/main/r2/r2-g1/time_zone.h": "32c5c86867f8c19f85efe4f19badee55ee7744d2e0164fbd8e79438df163329d",
+    "firmware/w12/tools/portrait_preview.cpp": "f8b33a324db76487cd73be06242f7f8def2715bd80d067ace4f45633e9c20230",
+    "firmware/w12/tools/portrait_preview.py": "b08ed67c77627f7f8595034910f064cdc98238b02a96f2d032f8c1fb1c31786a"
+  },
+  "images": [
+    {
+      "file": "w12-clock-preview.png",
+      "generated_file": "w12-clock-preview.png",
+      "fixtures": [
+        "clock"
+      ],
+      "dimensions": [
+        256,
+        512
+      ],
+      "sha256": "4b1ce2012adc58121a807b4737f931418168be9287a31c85faf383ea1416ba4b"
+    },
+    {
+      "file": "w12-precision-preview.png",
+      "generated_file": "w12-precision-preview.png",
+      "fixtures": [
+        "precision"
+      ],
+      "dimensions": [
+        256,
+        512
+      ],
+      "sha256": "cde5b82889182717250367272f0cb3aad774cd151de90225dc114fc62c049342"
+    },
+    {
+      "file": "w12-lora-preview.png",
+      "generated_file": "w12-lora-preview.png",
+      "fixtures": [
+        "lora"
+      ],
+      "dimensions": [
+        256,
+        512
+      ],
+      "sha256": "f762f8bac0b08042a33f5557272f1c80b99fc55319f3ebfebc4e4c47fba89504"
+    },
+    {
+      "file": "w12-menu-preview.png",
+      "generated_file": "w12-menu-preview.png",
+      "fixtures": [
+        "menu"
+      ],
+      "dimensions": [
+        256,
+        512
+      ],
+      "sha256": "06aa5185f87da15a3684936202fcc6b3575d21c9ca34624475a34c796702af85"
+    },
+    {
+      "file": "w12-gnss-shadow-preview.png",
+      "generated_file": "w12-gnss-shadow-preview.png",
+      "fixtures": [
+        "gnss-shadow"
+      ],
+      "dimensions": [
+        256,
+        512
+      ],
+      "sha256": "153c845504156fd31634af4ac326b752f935a407555a4287dc9d2963c38411e6"
+    },
+    {
+      "file": "w12-deep-chain.png",
+      "generated_file": "deep-chain.png",
+      "fixtures": [
+        "RC3-clock",
+        "RC3-precision",
+        "RC4-clock",
+        "RC4-precision",
+        "wait",
+        "hold"
+      ],
+      "dimensions": [
+        1676,
+        552
+      ],
+      "sha256": "a96d0dc2b17767552555ef5f4966cf7f6fa579e9d4b80d51a87811e596996e0a"
+    },
+    {
+      "file": "w12-portrait.png",
+      "generated_file": "w12-portrait.png",
+      "fixtures": [
+        "clock",
+        "precision",
+        "lora",
+        "menu"
+      ],
+      "dimensions": [
+        1124,
+        552
+      ],
+      "sha256": "ed858057c18c6fbedd239850f76bc6a44eed323759b37bac6c5c5709fea7f8a6"
+    },
+    {
+      "file": "w12-screensaver.png",
+      "generated_file": "w12-screensaver.png",
+      "fixtures": [
+        "clock",
+        "saver-0",
+        "saver-3"
+      ],
+      "dimensions": [
+        848,
+        552
+      ],
+      "sha256": "0d74f9767ebcf341f4d61c7a76514f2f2e9d7cc6edc775c1ed918d95f28099cd"
+    }
+  ]
+}

@@ -94,6 +94,10 @@ static struct {
  uint64_t created_ns,expires_ns;int64_t utc_offset_ns;
 #endif
 } gm7_direct;
+#ifdef R2_GM7_SURVEY
+/* Protected by pt_lock, valid only for the nonzero authenticated header. */
+static uint8_t direct_channels[5];
+#endif
 /* CONTROL changes retire in-flight PT authority, including stop/resume ABA.
  * Saturation fails closed until the existing drained owner reset. */
 static uint32_t gm7_control_revision,gm7_precision_revision;
@@ -156,6 +160,15 @@ _Static_assert(sizeof(struct pt_output)==736,"Original728B plus8B descriptive da
  * Service -> PT is the only nested mutex order; PT never acquires service. */
 K_MUTEX_DEFINE(pt_lock);
 #ifdef R2_GM7_NATIVE
+#ifdef R2_GM7_SURVEY
+bool r2_radio_service_leader_map(uint64_t root,uint64_t boot,uint32_t train,uint8_t map[5]) {
+ if (k_mutex_lock(&pt_lock,K_NO_WAIT)) return false;
+ bool same=root && gm7_direct.root==root && gm7_direct.boot==boot && gm7_direct.train==train;
+ if (same) memcpy(map,direct_channels,5);
+ (void)k_mutex_unlock(&pt_lock);
+ return same;
+}
+#endif
 void r2_radio_service_gm7_contact(uint64_t *root,uint64_t *boot,uint64_t *tick,uint64_t *epoch){
  (void)k_mutex_lock(&pt_lock,K_FOREVER);
  *root=gm7_direct.root;*boot=gm7_direct.boot;*tick=gm7_direct.tick;*epoch=gm7_direct.counter_epoch;
@@ -502,6 +515,40 @@ static int generic_decode(struct r2_precision_packet *out,const uint8_t *ad,size
   p.correction[i].ticks,p.correction[i].generation,p.origin.expires_ns};
  return 0;
 }
+/* A prospective grant has no serving authority. Only a validated physical
+ * TX in the overlap can carry its first correction. Keep the old original's
+ * signed deadline in sent[] and track independent source coverage here. */
+static uint64_t overlap_start, overlap_until;
+static uint32_t overlap_publication;
+static uint64_t overlap_followed;
+static bool overlap_retried;
+/* A prepared grant can race the controller's last use of the old PDU.
+ * Only a captured original with independently sufficient source coverage may
+ * supply a correction in the new grant. Never rewrite its signed expiry. */
+static struct {
+ uint64_t old_created, old_expires;
+ struct { uint64_t ticks, until; } capture[2];
+} rollover;
+static void overlap_capture(const struct r2_precision_packet *original,uint64_t expiry,
+                            uint64_t ticks){
+ if(!overlap_start){
+  if(!rollover.old_expires)return;
+  rollover.capture[1]=rollover.capture[0];
+  rollover.capture[0].ticks=ticks;
+  rollover.capture[0].until=original->created_ns==rollover.old_created &&
+     original->expires_ns==rollover.old_expires &&
+     original->utc_offset_ns==generic_origin.utc_offset_ns &&
+     original->boot==generic_origin.boot && original->source_epoch==generic_origin.source_epoch
+     ? expiry : 0;
+  return;
+ }
+ if(original->created_ns==generic_origin.created_ns &&
+    original->expires_ns==generic_origin.expires_ns && original->utc_offset_ns==generic_origin.utc_offset_ns){
+  overlap_publication=original->publication;
+  overlap_followed=original->count?original->correction[0].ticks:0;
+  if(expiry<overlap_until)overlap_until=expiry;
+ }else overlap_start=0;
+}
 static int generic_encode(uint8_t ad[190],const struct r2_precision_packet *p){
  /* RC2 needed up to 623ms from grant issue to a matched correction during
   * ordinary reception. Reserve another two 62.5ms advertising events when a
@@ -517,19 +564,59 @@ static int generic_encode(uint8_t ad[190],const struct r2_precision_packet *p){
   generic_origin.frame_ns==generic_frame&&generic_origin.utc_offset_ns==p->utc_offset_ns&&
   p->created_ns>=generic_origin.created_ns&&p->created_ns<generic_origin.expires_ns;
  bool restriction=same_origin&&permit<generic_origin.expires_ns;
+ bool renew=same_origin&&generic_origin.expires_ns-p->created_ns<=renew_below_ns&&
+            p->expires_ns>generic_origin.expires_ns;
+ uint64_t issued=p->created_ns;
+ bool bridge=false;
+ if(renew&&generic_frame&&p->count&&generic_origin.expires_ns-issued>serving_margin_ns){
+  /* Begin an overlap under the current proof. A missing physical
+   * capture never delays the next preparation. */
+  if(!overlap_start){
+   overlap_publication=0;
+   overlap_retried=false;
+   overlap_start=issued;
+   overlap_until=p->expires_ns;
+   renew=false;
+  }else{
+   uint64_t ticks=p->correction[0].ticks;
+   uint64_t tx=ticks<=UINT64_MAX/125?ticks*125/2:0;
+   if(overlap_publication&&overlap_publication==p->correction[0].publication&&
+      tx>=overlap_start&&tx<issued&&overlap_until>generic_origin.expires_ns){
+    /* A delayed PDU did not carry the preceding event's follow-up.
+     * Give that original one final carrier under its existing grant, only
+     * with a complete interval of margin. A retry cannot rearm the wait. */
+    if(!overlap_retried && p->count==2 &&
+       p->correction[1].ticks!=overlap_followed &&
+       generic_origin.expires_ns-issued>serving_margin_ns+R2_PRECISION_INTERVAL_NS){
+     overlap_retried=true;
+     renew=false;
+    }else{
+     issued=overlap_start;
+     bridge=true;
+     if(permit>overlap_until+serving_margin_ns)permit=overlap_until+serving_margin_ns;
+    }
+   }
+  }
+ }
+ if(!same_origin||renew||p->expires_ns<=generic_origin.expires_ns)overlap_start=0;
+ if(restriction||!same_origin||renew){
+  memset(&rollover,0,sizeof rollover);
+  if(bridge){
+   rollover.old_created=generic_origin.created_ns;
+   rollover.old_expires=generic_origin.expires_ns;
+   rollover.capture[0].ticks=p->correction[0].ticks;
+   rollover.capture[0].until=overlap_until;
+  }
+ }
  if(restriction){
-  /* A tighter source/control deadline narrows the existing signed scope;
-   * do not discard physical corrections for sub-microsecond projection drift. */
   generic_origin.expires_ns=permit;
-  int rc=r2_group_origin_sign3(generic_proof,&generic_origin,&enrollment.group,enrollment.identity);if(rc)return rc;
- }else if(!same_origin||(generic_origin.expires_ns-p->created_ns<=renew_below_ns&&
-                        p->expires_ns>generic_origin.expires_ns)){
-  /* Require the underlying source deadline to advance past the old signed
-   * grant. Repeated publications and projection rounding cannot renew it. */
-  const uint64_t ceiling=p->created_ns+max_lifetime_ns;
+ }else if(!same_origin||renew){
+  const uint64_t ceiling=issued+max_lifetime_ns;
   if(permit>ceiling)permit=ceiling;
   generic_origin=(struct r2_relay_origin){p->root,(p->root+1)%4,p->boot,p->source_epoch,
-   p->created_ns,permit,generic_frame,p->utc_offset_ns,0,0};
+   issued,permit,generic_frame,p->utc_offset_ns,0,0};
+ }
+ if(restriction||!same_origin||renew){
   int rc=r2_group_origin_sign3(generic_proof,&generic_origin,&enrollment.group,enrollment.identity);if(rc)return rc;
  }
  struct r2_relay_packet q={.origin=generic_origin,.route={.transmitter=p->root,.parent=p->root,
@@ -537,9 +624,12 @@ static int generic_encode(uint8_t ad[190],const struct r2_precision_packet *p){
   .map_generation=p->train,.bound_ns=R2_RELAY_BOUND_UNKNOWN}};
  for(unsigned i=0;i<p->count;i++){
   const struct r2_precise_correction *c=&p->correction[i];
+  uint64_t coverage=c->expires_ns;
+  if(rollover.old_expires && c->ticks==rollover.capture[i].ticks &&
+     rollover.capture[i].until>coverage)coverage=rollover.capture[i].until;
   if(!generic_frame||c->ticks>UINT64_MAX/125||c->ticks*125/2<generic_origin.created_ns||
-     c->ticks*125/2>=generic_origin.expires_ns||c->expires_ns>INT64_MAX-serving_margin_ns||
-     c->expires_ns+serving_margin_ns<generic_origin.expires_ns)continue;
+     c->ticks*125/2>=generic_origin.expires_ns||coverage>INT64_MAX-serving_margin_ns||
+     coverage+serving_margin_ns<generic_origin.expires_ns)continue;
   /* Source-clock revisions qualify each captured sample upstream. GR route
    * generation fences this transport train, including count-zero envelopes. */
   q.correction[q.count++]=(struct r2_relay_correction){c->publication,c->event,c->channel,c->ticks,p->train};
@@ -817,6 +907,7 @@ static void precision_step(uint64_t now){
         bool saved=r2_radio_precision_tx(&precision, &p, physical, record.event,
                                     record.channel, ns, generation, expiry,
                                     now);
+        if(saved&&enrollment.group.id)overlap_capture(&p,expiry,precision.sent[0].ticks);
 #ifdef R2_GM7_NATIVE
         if(saved&&!out.gm7.first_tx_lo&&physical.tick>657){
          /* G1 retains ADDRESS semantics; enclose standard LE1M preamble+AA,
@@ -870,6 +961,9 @@ static void precision_step(uint64_t now){
             !pt_input.stopped&&pt_input.grant.follower&&
             pt_input.grant.root_identity==scope.root_identity&&pt_input.grant.boot==p.boot){
           gm7_direct.root=scope.root_identity;gm7_direct.boot=p.boot;
+#ifdef R2_GM7_SURVEY
+          memcpy(direct_channels,record.chm,5);
+#endif
           gm7_direct.tick=physical.tick;gm7_direct.counter_epoch=physical.epoch;
           gm7_direct.source=p.source_epoch;gm7_direct.train=p.train;
           gm7_direct.capture=p.capture_epoch;gm7_direct.publication=p.publication;
@@ -1335,7 +1429,15 @@ static int start_gm(const struct pt_output *out,const struct r2_gnss_record *ref
  int rc=bt_le_ext_adv_create(&param,NULL,&advertiser);
  r2_health_operation(R2_HEALTH_PA,R2_HEALTH_ADV_CREATE,rc);
  const struct bt_le_per_adv_param periodic={.interval_min=R2_PRECISION_INTERVAL_UNITS,.interval_max=R2_PRECISION_INTERVAL_UNITS};
- if(!rc){r2_health_operation(R2_HEALTH_PA,R2_HEALTH_ADV_PARAM,-EINPROGRESS);rc=bt_le_per_adv_set_param(advertiser,&periodic);r2_health_operation(R2_HEALTH_PA,R2_HEALTH_ADV_PARAM,rc);}
+ if(!rc){r2_health_operation(R2_HEALTH_PA,R2_HEALTH_ADV_PARAM,-EINPROGRESS);
+#ifdef R2_GM7_SURVEY
+  r2_gm7_train_begin(true);
+#endif
+  rc=bt_le_per_adv_set_param(advertiser,&periodic);
+#ifdef R2_GM7_SURVEY
+  r2_gm7_train_begin(false);
+#endif
+  r2_health_operation(R2_HEALTH_PA,R2_HEALTH_ADV_PARAM,rc);}
  if(!rc)rc=install_data(out);
  if(!rc)install_role_status(out,service_now(),reference);
  if(!rc&&!native_live(out,service_now()))rc=-ESTALE;

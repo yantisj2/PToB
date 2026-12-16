@@ -32,7 +32,7 @@ try:
   import re
   m=re.search(r'^(?:static )?(?:inline )?(?:void|bool|int|uint32_t) '+name+r'\([^;]*?\)\s*\{',body,re.M);assert m,name
   return body[m.start():body.index('\n}',body.index('{',m.start()))+2]
- lll=(out/'lll/lll.c').read_text();ticker=(out/'backport/ticker/ticker.c').read_text()
+ lll=(out/'lll/lll_prepare_pipeline.c').read_text();ticker=(out/'backport/ticker/ticker.c').read_text()
  (out/'prepare_context.inc').write_text(fn(ticker,'ptob_ticker_snapshot_locked')+'\n'+fn(lll,'is_done_sync')+'\n'+fn(lll,'r2_controller_diag_lll_context_locked')+'\n')
  for mode in ['failure-only','verbose']:
   hooks.generate(out/'backport/ll_sw/ull.c',out/mode,mode)

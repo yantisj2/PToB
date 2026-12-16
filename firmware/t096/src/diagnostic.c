@@ -15,8 +15,25 @@ union r2_diag_scratch r2_diag_scratch __aligned(8);
 #endif
 static uint32_t package[128] __aligned(4),previous[16],current[16],commands[3][4];
 static struct r2_identity identity;
-static struct r2_service_status last_service;
-static struct r2_clock_view last_clock;
+/* Only these values survive the main owner's diagnostic sample. Keep the
+ * source widths so event predicates and schema8 records stay exact. */
+static struct {
+ uint64_t at,root_boot,standby_boot,hot_withdrawal_at;
+ uint64_t service_until,pair_until,management_until;
+ uint32_t source_epoch,pair_epoch,drops,hot_withdrawals,hot_withdrawal_reason,hot_refusal;
+ uint32_t overflows,samples,train;
+#if defined(R2_BOUNDARY_FIELD) || defined(R2_SWITCHABLE_FIELD)
+ uint32_t slot_changes,slot_rollbacks;
+#endif
+ unsigned coordinator;
+ int error;
+ bool hot_ready,serving_or_following,quiet;
+} last_service;
+static struct {
+ int64_t pps_age_us;
+ uint32_t faults;
+ unsigned reason;
+} last_clock;
 static uint64_t previous_root_boot,previous_standby_boot,generation;
 static uint32_t previous_pair_epoch,seen_signature;
 static unsigned command_count,command_next,automatic_count;
@@ -79,8 +96,8 @@ static int submit(unsigned reason,int error){
  memcpy(&package[4],&identity.boot,8);memcpy(&package[6],identity.silicon,16);
  memcpy(&package[10],R2_SOURCE_SHA,64);
  memcpy(&package[26],&previous_standby_boot,8);package[28]=previous_pair_epoch;
- package[29]=last_service.precision.train;package[30]=r2_ui_stack_unused();package[31]=totals.coalesced;
- package[32]=last_service.precision.overflows;package[33]=(previous[0]?1u:0u)|(have_sample?2u:0u);
+ package[29]=last_service.train;package[30]=r2_ui_stack_unused();package[31]=totals.coalesced;
+ package[32]=last_service.overflows;package[33]=(previous[0]?1u:0u)|(have_sample?2u:0u);
  uint64_t now=k_uptime_get(),trigger=(reason&64)&&last_service.hot_withdrawal_at?last_service.hot_withdrawal_at/1000:now;
  memcpy(&package[34],&trigger,8);package[37]=have_sample?2:0;package[38]=command_count;
  package[41]=UINT32_MAX; /* no diagnostic storage thread */
@@ -88,7 +105,7 @@ static int submit(unsigned reason,int error){
  int ui_error;uint32_t ui_max_frame_ms,ui_missed;r2_ui_diag_snapshot(&ui_error,&ui_max_frame_ms,&ui_missed);
  package[50]=ui_error;package[51]=ui_max_frame_ms;
  memcpy(&package[52],&last_service.root_boot,8);memcpy(&package[54],&last_service.standby_boot,8);
- package[56]=last_service.source_epoch;package[57]=last_service.pair_epoch;package[58]=last_service.precision.samples;
+ package[56]=last_service.source_epoch;package[57]=last_service.pair_epoch;package[58]=last_service.samples;
  package[59]=(reason&64)?last_service.hot_withdrawal_reason:last_service.hot_refusal;
  package[60]=remaining(last_service.service_until,last_service.at);package[61]=remaining(last_service.pair_until,last_service.at);
  package[62]=remaining(last_service.management_until,last_service.at);package[63]=last_clock.pps_age_us>=0?millis(last_clock.pps_age_us):UINT32_MAX;
@@ -120,17 +137,46 @@ void r2_diag_sample(const struct r2_service_status *s,const struct r2_clock_view
   if(s->root_boot!=last_service.root_boot||s->source_epoch!=last_service.source_epoch||s->coordinator!=last_service.coordinator||s->standby_boot!=last_service.standby_boot)reason|=4;
   if(s->hot_ready!=last_service.hot_ready)reason|=8;
   if(s->hot_withdrawals!=last_service.hot_withdrawals)reason|=64;
-  if((last_service.serving||last_service.follower)&&!s->serving&&!s->follower&&!s->relay.quiet&&!last_service.relay.quiet)reason|=16;
+  if(last_service.serving_or_following&&!s->serving&&!s->follower&&!s->relay.quiet&&!last_service.quiet)reason|=16;
 #if defined(R2_BOUNDARY_FIELD) || defined(R2_SWITCHABLE_FIELD)
-  if(s->field_profile&&(s->relay.slot_changes!=last_service.relay.slot_changes||s->relay.slot_rollbacks!=last_service.relay.slot_rollbacks))reason|=128;
+  if(s->field_profile&&(s->relay.slot_changes!=last_service.slot_changes||s->relay.slot_rollbacks!=last_service.slot_rollbacks))reason|=128;
 #endif
   /* Ordinary map warmup/route transitions stay in bounded RAM/status.
    * They do not initiate RAM record updates on a healthy field clock. */
   if((s->error&&s->error!=last_service.error)||s->drops>last_service.drops||ui_error)reason|=1;
-  if(s->precision.overflows>last_service.precision.overflows||(clock->faults>last_clock.faults&&(clock->reason==R2_INPUT_DRIVER||clock->reason==R2_INPUT_OVERFLOW||clock->reason==R2_INPUT_TIMEBASE)))reason|=32;
+  if(s->precision.overflows>last_service.overflows||(clock->faults>last_clock.faults&&(clock->reason==R2_INPUT_DRIVER||clock->reason==R2_INPUT_OVERFLOW||clock->reason==R2_INPUT_TIMEBASE)))reason|=32;
  }
  if(!have_sample||now>=sample_due){memcpy(previous,current,sizeof previous);previous_root_boot=last_service.root_boot;previous_standby_boot=last_service.standby_boot;previous_pair_epoch=last_service.pair_epoch;sample_due=now+250;}
- snapshot(current,s,ui_max_frame_ms,ui_missed);last_service=*s;last_clock=*clock;have_sample=true;
+ snapshot(current,s,ui_max_frame_ms,ui_missed);
+ last_service.at=s->at;
+ last_service.root_boot=s->root_boot;
+ last_service.standby_boot=s->standby_boot;
+ last_service.hot_withdrawal_at=s->hot_withdrawal_at;
+ last_service.service_until=s->service_until;
+ last_service.pair_until=s->pair_until;
+ last_service.management_until=s->management_until;
+ last_service.source_epoch=s->source_epoch;
+ last_service.pair_epoch=s->pair_epoch;
+ last_service.drops=s->drops;
+ last_service.hot_withdrawals=s->hot_withdrawals;
+ last_service.hot_withdrawal_reason=s->hot_withdrawal_reason;
+ last_service.hot_refusal=s->hot_refusal;
+ last_service.overflows=s->precision.overflows;
+ last_service.samples=s->precision.samples;
+ last_service.train=s->precision.train;
+#if defined(R2_BOUNDARY_FIELD) || defined(R2_SWITCHABLE_FIELD)
+ last_service.slot_changes=s->relay.slot_changes;
+ last_service.slot_rollbacks=s->relay.slot_rollbacks;
+#endif
+ last_service.coordinator=s->coordinator;
+ last_service.error=s->error;
+ last_service.hot_ready=s->hot_ready;
+ last_service.serving_or_following=s->serving||s->follower;
+ last_service.quiet=s->relay.quiet;
+ last_clock.pps_age_us=clock->pps_age_us;
+ last_clock.faults=clock->faults;
+ last_clock.reason=clock->reason;
+ have_sample=true;
  if(phase==2)phase=5;
  if(!reason)return;
  if(!normal||quiescing||finish_requested||r2_diag_state()<1)return;

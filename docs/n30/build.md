@@ -288,7 +288,7 @@ Each input contains the console parser's `begin` and `rows` objects. The decoder
 
 For current-map refusals, the counter records the first applicable condition in the listed order at the worker decision. An expired age or grant remains visible after the map was suspended. The clock projection diagnostics in `tx4` further distinguish missing readings and excessive spread within index 2.
 
-For a deep comparison, record both the receiver's time source and the change in its event counters over the full post-admission interval. On N30, `map_expiries` counts transitions across the corrected-map deadline, including signed permission and inherited age. The T096 reference counter increments when the time since its last local discipline crosses the holdover limit. Divide its change by the observed minutes at that depth to compare with the W12 reference. Count sampled BLE availability separately, since a valid map at poll time can hide expiries between polls. [W12 reference observations](../../evidence/ble-relays/2026-12-04/README.md) · [N30 comparison](../../firmware/n30/CHANGELOG.md#comparison-with-both-n30-relays-on-0282)
+For a deep comparison, record both the receiver's time source and the change in its event counters over the full post-admission interval. On N30, `map_expiries` counts transitions across the corrected-map deadline, including signed permission and inherited age. The T096 reference counter increments when the time since its last local discipline crosses the holdover limit. Divide its change by the observed minutes at that depth to compare with the W12 reference. Count sampled BLE availability separately, since a valid map at poll time can hide expiries between polls. [W12 reference rates](../w12/long-timing-chains.md#reproduced-outcomes) · [N30 comparison](../../firmware/n30/CHANGELOG.md#comparison-with-both-n30-relays-on-0282)
 
 In the lab, check receipt identity, admitted depth, selected source and correction expiry separately for RC3 and RC4. Record failed acquisitions, time under observation and accepted corrections. The first mixed-target run observed a leaf renewing RC4 across its original lease. Its selected source frequently returned to LoRa. Sustained availability and independently measured PPS remain open. See the [N30 bench results](../../firmware/n30/CHANGELOG.md#mixed-target-bench-observation-5-december-2026).
 
@@ -366,10 +366,11 @@ admits exactly ten N30 rows, and uses a compact GPS-absent row to fund the
 display status. Tests exercise the actual firmware submission/output worker and
 render both receiver/experimental-relay formats at maximum numeric widths.
 
-The `W12_V12_STATUS` fields `heap_free`, `heap_min`, and `heap_largest`
-report current free internal heap, the boot low-water mark, and the largest
-available internal allocation in bytes. Compare current free and largest
-block at the same point in repeated operating cycles.
+`W12_V12_STATUS` reports internal heap in bytes. `heap_free` is current free
+space, `heap_min` is the boot low-water mark and `heap_largest` is the largest
+free block available to an individual allocation. Compare current free space
+and the largest block at the same point in repeated operating cycles. The
+low-water mark retains earlier transient demand for the rest of the boot.
 
 Ticket-bound display-only page commands are routed before the BLE
 ownership fence, after identity and maintenance checks. The physical buttons
@@ -512,16 +513,6 @@ previews remain software preparation; physical reception/coexistence, RF endpoin
 delay, independent UTC/output accuracy and availability require separate tests.
 
 ## Parent acquisition and recovery
-
-When a cancelled periodic sync establishes late, N30 fences receive work and
-retires that handle within the original drain deadline. If the controller has
-already lost an established sync, the matching loss callback closes the owner.
-A loss callback arriving after the deadline still records a drain timeout.
-
-On an estimated N30 relay, controller error `0x207` on RC7 or RC9 timing
-advertising retires the affected downstream publication. The worker waits
-one second before retrying with a current map and the original child lease.
-Upstream reception and local LoRa timing keep their existing owners.
 
 On an N30 estimated relay, controller capacity error `0x207` on a paused
 RC7 or RC9 capability advertisement permits two retries at 100 ms spacing
@@ -731,12 +722,13 @@ receiver snapshot counters. When `same_rx=0`, the interval counts are
 unavailable for the prior owner. Missing callbacks alone cannot distinguish
 an upstream transmission gap from RF reception or controller reporting loss.
 
-For a comparison run, start scoring after the signed RC1 route first qualifies. Use the same configuration and a fixed wall-clock
+For a reduction run, start scoring after the signed C-1 → N30 RC1 route
+first qualifies. Use the same configuration and a fixed wall-clock
 exposure, including time in HOLD, fallback or reacquisition. Keep loss
 edges per minute, valid RC1 polls, boots and route changes. Count map
 expiries separately. Retain gaps in journal coverage explicitly, and use
-simultaneous upstream status when the N30 reports stop. Compare the rate
-against a matched baseline.
+simultaneous C-1 status when the N30 reports stop. Compare the rate against a
+matched baseline. The 80% reduction threshold is 20% of its loss rate.
 
 ### Timing packet observer
 

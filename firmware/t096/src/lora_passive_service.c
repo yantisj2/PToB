@@ -4,6 +4,7 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
  * Passive receivers and one background owner.
  * PPS witnesses never feed this estimator. No normal-source authority is exported. */
+#include "console_formats.h"
 #include "lora_service.h"
 #include "lora_passive_core.h"
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
@@ -279,7 +280,7 @@ static struct lp_audit audits[1];static uint8_t audit_kind;
 static struct lp_audit audits[4];
 #define AUDIT_INDEX(kind) ((kind)-1)
 #endif
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
 struct lp_sync_witness {
  uint32_t done_ticks;
  int16_t rssi_half_dbm;
@@ -304,7 +305,7 @@ struct lp_diagnostics {
  uint32_t hold_short_guard,hold_long_guard;bool hold_selected;
  uint64_t model_tick,model_ns;int32_t model_phase;
  uint32_t raw_rms;uint8_t raw_samples;
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
  struct lp_sync_witness sync_witness;
  bool adaptive_hold_selected;
 #endif
@@ -817,7 +818,7 @@ int r2_lora_utc_json(char *out,size_t capacity,int result){
  k_spinlock_key_t key=k_spin_lock(&lock);j=utc_job;v=published;d=diagnostics;k_spin_unlock(&lock,key);
  uint32_t span=d.fit_span_us,remain=span>=LP_TRAIN_US?0:(uint32_t)LP_TRAIN_US-span;
  unsigned clock_reason=v.choice==RC8_SELECT_LORA?0:v.display_acquiring?5:v.display_held?4:!v.time_valid?1:!v.quality_known?2:3;
- return snprintf(out,capacity,"{\"utc_job\":1,\"supported\":%s,\"result\":%d,\"boot\":\"%016llx\",\"token\":\"%016llx\",\"floor\":\"%016llx\",\"state\":%u,\"reason\":%u,\"wait_reason\":%u,\"admitted\":%u,\"completed\":%u,\"refused\":%u,\"expired\":%u,\"deferrals\":%u,\"due_us\":%llu,\"deadline_us\":%llu,\"over_cap\":%s,\"reserved_us\":%u,\"source_kind\":%u,\"source_root_boot\":\"%016llx\",\"source_epoch\":%u,\"capture_epoch\":%llu,\"clock_reason\":%u,\"time_valid\":%s,\"trained\":%s,\"fit_n\":%u,\"fit_span_us\":%u,\"train_remaining_us\":%u}",
+ return r2_console_snprintf(out,capacity,lora_reply_1,"{\"utc_job\":1,\"supported\":%s,\"result\":%d,\"boot\":\"%016llx\",\"token\":\"%016llx\",\"floor\":\"%016llx\",\"state\":%u,\"reason\":%u,\"wait_reason\":%u,\"admitted\":%u,\"completed\":%u,\"refused\":%u,\"expired\":%u,\"deferrals\":%u,\"due_us\":%llu,\"deadline_us\":%llu,\"over_cap\":%s,\"reserved_us\":%u,\"source_kind\":%u,\"source_root_boot\":\"%016llx\",\"source_epoch\":%u,\"capture_epoch\":%llu,\"clock_reason\":%u,\"time_valid\":%s,\"trained\":%s,\"fit_n\":%u,\"fit_span_us\":%u,\"train_remaining_us\":%u}",
 #if defined(R2_LORA_PASSIVE_SLOW) && !defined(R2_LORA_BW_EXPERIMENT)
  "true",
 #else
@@ -1026,7 +1027,7 @@ static void __attribute__((noinline)) report(uint64_t now){
   d->hold_short_guard=r->hold_short_guard;d->hold_long_guard=r->hold_long_guard;d->hold_selected=r->trained&&r->hold_selected;}
  if(!transmitter){d->model_tick=role.rx.display_tick;d->model_ns=role.rx.display_ns;d->model_phase=role.rx.display_phase_ns;
  d->raw_rms=role.rx.rms_ns;d->raw_samples=role.rx.fit_count;
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
  d->sync_witness=role.rx.have_pair?last_sync_witness:(struct lp_sync_witness){0};
  d->adaptive_hold_selected=role.rx.trained&&role.rx.adaptive_hold_selected;
 #endif
@@ -1756,7 +1757,7 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
   (void)lp_receiver_watch_sync(&role.watch,p.cursor,h->tick,h->capture_epoch,event,now);
 #endif
   if(lp_rx_sync(r,p.cursor,h->tick,h->capture_epoch,event,now)){
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
    pending_sync_witness=(struct lp_sync_witness){h->rx_done_after_header_ticks,h->rssi_half_dbm,
      h->snr_quarter_db,h->packet_status_valid};
 #endif
@@ -1773,7 +1774,7 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
   uint64_t predicted=0;
   bool prediction=r->pending&&lp_rx_estimate(r,r->pending_tick,h->capture_epoch,r->pending_us,&predicted);
   bool accepted=lp_rx_follow(r,&p,NULL,h->capture_epoch,now);
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
   if(accepted)last_sync_witness=pending_sync_witness;
 #endif
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
@@ -2383,7 +2384,7 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #undef TA
  const void *bases[]={&d,&v,&x,events,sync_stats,reads,&timing};struct r2_json j;r2_json_init(&j,out,capacity);
  r2_json_text(&j,"{");r2_json_fields(&j,first,sizeof first/sizeof first[0],bases,7);
-#ifdef R2_LORA_RX_DONE_WITNESS
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
  r2_json_format(&j,",\"sync_rx_done_ticks\":%u,\"sync_signal\":[%s,%d,%d],\"adaptive_hold_selected\":%s",
   d.sync_witness.done_ticks,r2_json_bool(d.sync_witness.signal_valid),d.sync_witness.rssi_half_dbm,
   d.sync_witness.snr_quarter_db,r2_json_bool(d.adaptive_hold_selected));

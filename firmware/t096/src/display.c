@@ -27,7 +27,7 @@ static const struct gpio_dt_spec panel_power=PIN(vext_enable),button_aux=PIN(tft
 #define PANEL_Y_OFFSET 0u
 #endif
 static uint8_t brightness=UINT8_MAX;
-static const struct spi_config config={.frequency=8000000,.operation=SPI_OP_MODE_MASTER|SPI_WORD_SET(8)|SPI_TRANSFER_MSB};
+static const struct spi_config config={.frequency=8000000,.operation=SPI_OP_MODE_CONTROLLER|SPI_WORD_SET(8)|SPI_TRANSFER_MSB};
 static struct spi_buf tx;
 static struct spi_buf_set tx_set={.buffers=&tx,.count=1};
 static uint8_t command_bytes[16];
@@ -249,12 +249,12 @@ int r2_display_temperature(int16_t *quarter_c)
   const struct device *clock=DEVICE_DT_GET(DT_NODELABEL(clock));
   if(!device_is_ready(clock)||clock_control_get_status(clock,CLOCK_CONTROL_NRF_SUBSYS_HF)!=CLOCK_CONTROL_STATUS_ON)return -EAGAIN;
   const nrfx_temp_config_t cfg={.interrupt_priority=6};
-  if(nrfx_temp_init(&cfg,NULL)!=NRFX_SUCCESS)return -EBUSY;
-  nrfx_err_t rc=nrfx_temp_measure();
-  int32_t q=rc==NRFX_SUCCESS?nrfx_temp_result_get():0;
+  if(nrfx_temp_init(&cfg,NULL)!=0)return -EBUSY;
+  int rc=nrfx_temp_measure();
+  int32_t q=rc==0?nrfx_temp_result_get():0;
   nrfx_temp_uninit();
   uint64_t end=k_uptime_get();
-  if(rc!=NRFX_SUCCESS||end<now||end-now>=2||q<-160||q>340)return -EAGAIN;
+  if(rc!=0||end<now||end-now>=2||q<-160||q>340)return -EAGAIN;
   cached=(int16_t)q;observed=end;valid=true;now=end;
  }
  if(!valid||now<observed||now-observed>12000)return -EAGAIN;

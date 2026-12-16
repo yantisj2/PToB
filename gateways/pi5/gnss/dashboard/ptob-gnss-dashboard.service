@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Jonathan Yantis. MIT.
+[Unit]
+Description=Read-only GPS PPS and Ethernet timing monitor
+After=network-online.target chrony.service ptob-gnss-gpsd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=PTOB_DASHBOARD_ARGS=--port=8080
+EnvironmentFile=-/etc/ptob/pi5-gnss/dashboard.env
+ExecStart=/usr/bin/python3 -B /opt/ptob/pi5-gnss/dashboard/server.py $PTOB_DASHBOARD_ARGS
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+DevicePolicy=closed
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

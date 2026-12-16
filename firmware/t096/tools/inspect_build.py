@@ -6,6 +6,7 @@ import argparse,contextlib,hashlib,importlib.util,json,re,struct,sys,tempfile
 from pathlib import Path
 from elftools.elf.elffile import ELFFile
 from uf2 import verify
+from ble_channels import channel_map
 from tz_compile_mode import require_tz_compile_mode
 import ht1_inputs
 import ht1_map_asset
@@ -77,7 +78,7 @@ def fault_only_retention(gm7,version,symbols):
                 usb_observation_is_reset_cause=False,
                 observation_runtime_flash_writer=False)
 
-def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False,ht1=False,minimap=False,proximity_bytes=0):
+def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compact_ui=False,ht1=False,minimap=False,proximity_bytes=0,saver_power=False,zephyr45=False,always_visible=False):
     """All new writable UI objects, independently of the old LoRa composite."""
     if not enabled:
         names={'ui_partial_state','ui_raster','ui_region_budget_mode','ui_rf_optional_cache','ui_shadow_observer','ui_query_scratch','ui_worker_phase','ui_critical_dirty','ui_read_owner','ui_control_revision','ui_policy_revision','ui_urgent_revision'}
@@ -91,8 +92,14 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
     units=baseline['units']
     scalar_names={'ui_worker_phase','ui_critical_dirty','ui_read_owner',
                   'ui_control_revision','ui_policy_revision','ui_urgent_revision'}
-    if 'unsigned r2_ui_take_ble_hop(void)' in (out/'source/src/ui_service.c').read_text():
+    service_source=(out/'source/src/ui_service.c').read_text()
+    if 'unsigned r2_ui_take_ble_hop(void)' in service_source:
         scalar_names.add('ble_hop')
+    if saver_power or ht1 and 'static atomic_t panel_dark;' in service_source:
+        scalar_names.add('saver_loss_since')
+        # T096 keeps outage detection but has no idle panel power state.
+        if ht1 or not always_visible:
+            scalar_names.add('panel_dark')
     expected={('ui_service.c',n):4 for n in scalar_names}
     expected.update({('ui_service.c','ui_partial_state'):None,
                      ('ui_service.c','ui_shadow_observer'):64,
@@ -120,6 +127,11 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
             elif unit=='ui_service.c' and name=='shadow_session' and compact_shadow:
                 require(allocation['bytes']==4272 and actual==dict(allocation,bytes=3616),
                         'Compact shadow session must save exactly656B')
+            elif unit=='ui_service.c' and name=='thread' and zephyr45:
+                # The new kernel's k_thread grows by 16 bytes for every owner.
+                # Keep the stack and all UI-specific allocation checks separate.
+                require(allocation['bytes']==160 and actual==dict(allocation,bytes=176),
+                        'Unexpected Zephyr 4.5 UI thread control block')
             elif unit=='ui_service.c' and name=='model' and compact_ui:
                 size=(752 if minimap else 728)+proximity_bytes
                 require(allocation['bytes']==752 and actual==dict(allocation,bytes=size),
@@ -189,16 +201,17 @@ def inspect(out,allow_development=False):
                 0x26000 <= (reset_vector & ~1) < 0x26000+len(binary), 'HT1 application vector table')
         header = (out/'target/ptob_device.h').read_text().splitlines()
         device = json.loads((out/'device.json').read_text())
-        identity = device['device_id']
+        identity, label = device['device_id'], device['label']
         fixture = r['enrollment_mode'] == ht1_inputs.FIXTURE_MODE
-        require((identity == ht1_inputs.OFFLINE_ID) == fixture and device == ht1_inputs.device_config(identity) and
+        require((identity == ht1_inputs.OFFLINE_ID) == fixture and (not fixture or label == ht1_inputs.LABEL) and
+                device == ht1_inputs.device_config(identity, label) and
                 f'#define PTOB_DEVICE_ID "{identity}"' in header and
                 f'#define PTOB_DEVICE_OFFLINE {int(fixture)}' in header and
-                f'#define PTOB_DEVICE_LABEL "{ht1_inputs.LABEL}"' in header,
+                f'#define PTOB_DEVICE_LABEL "{label}"' in header,
                 'HT1 compiled identity differs from the review mode or device receipt')
         entries = json.loads((out/'registry.json').read_text())['devices']
         entry = entries.get(identity, {})
-        require((entry.get('target'), entry.get('alias')) == ('ht1', ht1_inputs.LABEL) and
+        require((entry.get('target'), entry.get('alias')) == ('ht1', label) and
                 (ht1_inputs.OFFLINE_ID in entries) == fixture, 'HT1 registry identity mismatch')
     else:
         image=out/'t096.uf2';verify(image,0x26000)
@@ -291,6 +304,10 @@ def inspect(out,allow_development=False):
         for entry in mapped['sites']:
             require(resolve(out,r['watchdog_binding_sha256'],entry['site'],allow_development=allow_development)['resolved'],'RC map not bound to original source')
     config=(out/'target/zephyr/.config').read_text()
+    if 'ble_tx_dbm' in r:
+        dbm = r['ble_tx_dbm']
+        require(gm7 and type(dbm) is int and dbm in (0, 4, 8) and
+                f'CONFIG_BT_CTLR_TX_PWR_DBM={dbm}' in config.splitlines(), 'BLE transmit power mismatch')
     rx_recovery_added=0
     if gm7 and tuple(map(int,r['version'].split('.')))>=(0,15,375):
         for key,(before,after) in rx_memory_layout.items():
@@ -299,6 +316,7 @@ def inspect(out,allow_development=False):
             rx_recovery_added+=after-before
     fault_retention=fault_only_retention(gm7,tuple(map(int,r['version'].split('.'))),allocations)
     boot_fault_store=None
+    timing_checkpoint=None
     causal_expected=gm7 and tuple(map(int,r['version'].split('.')))>=(0,15,302)
     causal_added=causal_mutable_bytes
     if causal_expected:
@@ -384,7 +402,10 @@ def inspect(out,allow_development=False):
     require(ui_partial_enabled==ui_partial_expected,'Production partial UI definition mismatch')
     compact_shadow=tuple(map(int,r['version'].split('.')))>=(0,15,366)
     ui_partial=ui_partial_accounting(out,ui_partial_enabled,ui_partial_objects,passive,compact_shadow,
-                                     tuple(map(int,r['version'].split('.')))>=(0,15,370),ht1=ht1,minimap=bool(minimap),proximity_bytes=proximity_bytes)
+                                     tuple(map(int,r['version'].split('.')))>=(0,15,370),ht1=ht1,minimap=bool(minimap),proximity_bytes=proximity_bytes,
+                                     saver_power='-DR2_TIMING_DIAGNOSTICS=1' in commands,
+                                     always_visible=not ht1 and tuple(map(int,r['version'].split('.')))>=(0,15,469),
+                                     zephyr45=tuple(map(int,r['version'].split('.')))>=(0,15,447))
     # TZ1 wire/cache allocation is208B versus the inspected .201 GM/RC image.
     # Source205 adds a bounded64B for leased TZ snapshots used by the UI.
     # Charge it to its own bounded feature allocation, not the RC8 allowance.
@@ -524,7 +545,7 @@ def inspect(out,allow_development=False):
             for name,hashes in manifest['files'].items():
                 relative=Path(name).relative_to('subsys/bluetooth/controller')
                 generated=(out/'target/r2_controller'/relative).read_bytes()
-                if name.endswith('ticker/ticker.c') and tuple(map(int,r['version'].split('.'))) >= (0,15,194):
+                if name.endswith('ticker/ticker.c') and (0,15,194) <= tuple(map(int,r['version'].split('.'))) < (0,15,447):
                     # Verify the upstream correction, then the pinned diagnostic body.
                     before=b'while (user->first != user->last)'
                     after=b'while (user->first != user->middle)'
@@ -548,13 +569,16 @@ def inspect(out,allow_development=False):
                     'generator_sha256':sha(out/'source/tools/controller_prepare_context.py')}
             require(prepare==expected_prepare,'Prepare observer receipt mismatch')
             if tuple(map(int,r['version'].split('.'))) >= (0,15,163):
-                require(('/r2_controller_diag/lll.c' in commands)==context,'LLL context source mode mismatch')
-                candidates=[c['file'] for c in json.loads(commands) if c['file'].endswith('/lll/lll.c') or c['file'].endswith('/r2_controller_diag/lll.c')]
+                pipeline='lll_prepare_pipeline.c' if tuple(map(int,r['version'].split('.'))) >= (0,15,447) else 'lll.c'
+                if pipeline!='lll.c':
+                    require(sum(c['file'].endswith('/nordic/lll/lll.c') for c in json.loads(commands))==1,'Unique Nordic LLL')
+                require((('/r2_controller_diag/'+pipeline) in commands)==context,'LLL context source mode mismatch')
+                candidates=[c['file'] for c in json.loads(commands) if c['file'].endswith('/'+pipeline)]
                 require(len(candidates)==1,'Missing/duplicate LLL core')
                 if context:
                     pinned_context=json.loads((out/'source/cmake/controller-prepare-context.json').read_text())
                     require(json.loads((out/'target/r2_controller_diag/lll-context-manifest.json').read_text())==pinned_context,'LLL generated manifest mismatch')
-                    require(sha(out/'target/r2_controller_diag/lll.c')==pinned_context['output_sha256'],'LLL context hash mismatch')
+                    require(sha(out/'target/r2_controller_diag'/pipeline)==pinned_context['output_sha256'],'LLL context hash mismatch')
                     require(sha(out/'source/cmake/controller-prepare-context.patch')==pinned_context['patch_sha256'],'LLL context patch hash mismatch')
             pinned=json.loads((out/'source/cmake/controller-prepare-diag.json').read_text())
             generated=json.loads((out/'target/r2_controller_diag/manifest.json').read_text())
@@ -567,7 +591,12 @@ def inspect(out,allow_development=False):
                     'Prepare generated ULL hash mismatch')
     if tuple(map(int,r['version'].split('.'))) >= (0,15,163):
         radio_fixes=r.get('controller_radio_fixes')
-        if dc or pc:
+        if tuple(map(int,r['version'].split('.'))) >= (0,15,447):
+            require(radio_fixes is None and '/r2_radio_fixes/' not in commands,'Unexpected legacy radio patch')
+            if not dc:
+                for leaf in ('radio.c','lll_conn.c'):
+                    require(sum(c['file'].endswith('/'+leaf) and '/ll_sw/nordic/' in c['file'] for c in json.loads(commands))==1,'Unique Nordic radio source: '+leaf)
+        elif dc or pc:
             require(radio_fixes is None,'Radio fixes leaked into DC/PC')
             require('/r2_radio_fixes/' not in commands,'Radio fixes source leaked into DC/PC')
         else:
@@ -703,7 +732,10 @@ def inspect(out,allow_development=False):
         macro='#define R2_LORA_TRANSMITTER_FACTORY UINT64_C(0x'+transmitter+')'
         require(macro in (out/'target/build_identity.h').read_text(),'LoRa private binding mismatch')
         require('/src/lora_hw.c' in commands and 'R2_LORA=1' in commands,'Missing LoRa owner')
-        require('CONFIG_NRFX_SPIM1=y' in config and 'CONFIG_NRFX_TIMER4=y' in config,'Missing LoRa peripheral owner')
+        if tuple(map(int,r['version'].split('.'))) >= (0,15,447):
+            require(all(k+'=y' in config for k in ['CONFIG_NRFX_SPIM','CONFIG_NRFX_TIMER','CONFIG_NRFX_GPPI']),'Missing LoRa peripheral owner')
+        else:
+            require('CONFIG_NRFX_SPIM1=y' in config and 'CONFIG_NRFX_TIMER4=y' in config,'Missing LoRa peripheral owner')
         # The measured0.15.122 normal-image margin is8740B. Preserve the
         # separately agreed4096B incremental RC8 ceiling as well as1024B gate.
         # .180-.186 GM have a separately verified512B retained crash record and
@@ -740,11 +772,29 @@ def inspect(out,allow_development=False):
         else:
             require('/src/fault_boot.c' in commands and '/src/fault_store.c' in commands and
                     '-DR2_FAULT_DURABLE=1' in commands,'Missing startup-only fault store membership')
-            # This owner may READ/WRITE only; no erase/settings/runtime journal owner.
+            checkpoint=r.get('timing_checkpoint',False)
+            require(type(checkpoint) is bool and checkpoint==('-DR2_TIMING_CHECKPOINT=1' in commands),
+                    'Timing checkpoint build binding')
+            if checkpoint:
+                require(slow and not ht1 and '/src/timing_checkpoint.c' in commands and
+                        '/src/ht1_timing_store.c' in commands,'Dedicated timing checkpoint owner')
+                tree=(out/'target/zephyr/zephyr.dts').read_text()
+                require(re.search(r'partition@e3000\s*\{[^}]*reg\s*=\s*<\s*0xe3000\s+0x1000\s*>',tree),
+                        'Missing exact diagnostic checkpoint page')
+                require('CONFIG_SOC_FLASH_NRF_RADIO_SYNC_TICKER=y' in config,
+                        'Timing checkpoints require the radio-synchronized flash driver')
+                source=(Path(__file__).resolve().parents[1]/'src/timing_checkpoint.c').read_text()
+                require('||!nrf_flash_sync_is_required()' in source and 'flash_erase(' not in source,
+                        'Timing write must use the synchronized driver and never erase')
+                timing_checkpoint=dict(start_address='0xe3000',bytes=4096,slots=64,automatic_erase=False,
+                                       owner='timing_checkpoint.c',driver='RADIO_SYNC_TICKER')
+            # These owners may only read/program their independent diagnostic pages.
             owner_undefined=subprocess.check_output([nm,'-A','-u',str(archive)],text=True)
             for row in owner_undefined.splitlines():
                 hit=re.search(r'\b(?:z_impl_|z_vrfy_)?((?:flash_(?:read|write|erase)|nvs_(?:read|write|delete)|settings_(?:load|save|delete)))\b',row)
-                if hit:require('fault_boot.c.obj' in row and hit[1] in ('flash_read','flash_write'),'Unapproved NV owner/call: '+row)
+                if hit:
+                    known='fault_boot.c.obj' in row or checkpoint and 'timing_checkpoint.c.obj' in row
+                    require(known and hit[1] in ('flash_read','flash_write'),'Unapproved NV owner/call: '+row)
             require('flash_erase(' not in (Path(__file__).resolve().parents[1]/'src/fault_boot.c').read_text() and
                     'flash_write(' not in (Path(__file__).resolve().parents[1]/'src/fault_store.c').read_text(),'Boot-only no-erase boundary')
             metadata=object_mutable_bytes(out,'fault_boot.c')
@@ -834,9 +884,24 @@ def inspect(out,allow_development=False):
         private_sha=hashlib.sha256((private_sha+':usb-awake-control:1').encode()).hexdigest()
     if r.get('rc1_preferred', False):
         private_sha=hashlib.sha256((private_sha+':rc1-preferred:1').encode()).hexdigest()
+    if r.get('timing_checkpoint',False):
+        require(timing_checkpoint is not None,'Timing checkpoint audit missing')
+        private_sha=hashlib.sha256((private_sha+':timing-checkpoint:1').encode()).hexdigest()
+    diversity = r.get('rc_diversity', False)
+    require(('R2_RC_DIVERSITY=1' in commands) is diversity, 'RC relay cadence mismatch')
+    if diversity:
+        require(gm7 and r['profile'] == 'RC', 'RC relay cadence profile')
+        private_sha=hashlib.sha256((private_sha+':rc-diversity:1').encode()).hexdigest()
+    overrides=set(re.findall(r'-DR2_BLE_CHANNEL_MAP=([^\s"]+)',commands))
+    if 'ble_channel_map' in r:
+        mask=channel_map(r['ble_channel_map'])
+        require(gm7 and overrides=={'0x'+mask+'ULL'},'BLE host classification mismatch')
+        private_sha=hashlib.sha256((private_sha+':ble-channel-map:'+mask).encode()).hexdigest()
+    else:
+        require(not overrides,'Unexpected BLE host classification')
     binding=hashlib.sha256((r['source_sha256']+':'+private_sha+':'+sha(out/'target/zephyr/.config')).encode()).hexdigest()
     require(binding==r['watchdog_binding_sha256'],'Watchdog binding')
-    return {'rx_recovery_added_bytes':rx_recovery_added,
+    return {'timing_checkpoint':timing_checkpoint,'rx_recovery_added_bytes':rx_recovery_added,
             'ht1_proximity_mutable_bytes':proximity_bytes,
             'lora_manual_role_added_bytes':manual_role_added,'lora_manual_role_allocations':manual_role_objects,'ui_partial':ui_partial,'ui_partial_build_definition':('R2_UI_PARTIAL_JOBS=1' if ui_partial_enabled else None),'ui_label_cache_mutable_bytes':ui_label_cache_added,'ui_label_cache_allocation':ui_label_cache_allocation,'ui_label_cache_budget_bytes':24 if ui_label_cache_added else 0,'fault_durable_NV_boundary':boot_fault_store,'boot_fault_store':boot_fault_store,'fault_only_retention':fault_retention,'rf_presentation_mutable_bytes':rf_added,'rf_presentation_mutable_budget_bytes':192 if rf_enabled else 0,'rf_presentation_owner_allocations':rf_objects,'rf_presentation_UI_copy_bytes':rf_ui_added,'rf_presentation_UI_model_bytes':rf_ui_model_bytes,'lora_stage2_total_including_rf_bytes':lora_stage2_total,'ble_causal_mutable_bytes':causal_mutable_bytes,'ble_causal_added_mutable_bytes':causal_added,'ble_causal_budget_bytes':1024 if causal_expected else 0,'lab_audit_mutable_bytes':lab_audit_bytes,'lab_audit_added_mutable_bytes':lab_audit_added,'lab_audit_increment_budget_bytes':lab_audit_allowance,'lora_enhanced_added_mutable_bytes':lora_enhanced_added,'lora_enhanced_mutable_budget_bytes':lora_enhanced_allowance,'audit_mutable_bytes':audit_mutable_bytes,'audit_mutable_budget_bytes':1108,'holdover_mutable_bytes':holdover_mutable_bytes,'holdover_mutable_budget_bytes':1280,'status':'PASS','flash_load_end':flash_end,'ram_allocated_end':ram_end,'static_unallocated_bytes':0x20040000-ram_end,'crash_diagnostic_static_allowance_bytes':crash_allowance,'rc8_incremental_static_budget_bytes':4096,'hot_diagnostic_static_budget_bytes':hot_allowance,'tz_static_budget_bytes':tz_allowance,'auto_tz_static_budget_bytes':auto_tz_allowance,'menu_static_budget_bytes':menu_allowance,'ui_mutable_symbol_bytes':ui_mutable_bytes,'lora_stage2_static_budget_bytes':lora_stage2_allowance,'lora_stage2_added_mutable_bytes':lora_stage2_added,'lora_display_static_budget_bytes':lora_display_allowance,'lora_display_added_mutable_bytes':lora_display_added,'lora_display_mutable_by_unit':lora_display_mutable,'lora_passive_fast':r.get('lora_passive_fast',False),'lora_passive_slow':slow,'executable_end_exclusive':executable_end,'hardware':'NOT_TESTED','deployment_authorized':False}
 

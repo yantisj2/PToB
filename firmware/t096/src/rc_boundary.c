@@ -175,19 +175,58 @@ uint32_t rc5_upstream_lease(uint64_t remaining){
  remaining-=2001000;return (uint32_t)remaining;
 }
 bool rc5_demand_live(const struct rc5_demand *d,uint64_t now){return d&&d->deadline&&now<d->deadline;}
+/* Shared arithmetic domain: 32-bit elapsed ticks cover over four minutes.
+ * At 300 ppm the product of elapsed ns and ppb fits in signed 64 bits. */
+#define RC5_FIT_MAX_NS UINT64_C(300000000000)
+#define RC5_FIT_MAX_PPB 300000
 bool rc5_rate_add(struct rc5_rate_fit *f,const struct rc5_reference *r){
  if(!f||!r||!r->valid)return false;
- unsigned last=(f->head+15)%16;if(f->count&&r->rx<=f->rx[last])return false;
- f->rx[f->head]=r->rx;f->ns[f->head]=r->parent_tx_ns;f->head=(f->head+1)%16;if(f->count<16)++f->count;
+ unsigned last=(f->head+15)%16;
+ if(f->count && (r->rx<=f->rx[last] || r->parent_tx_ns<=f->ns[last]))return false;
+ f->valid=false;
+#ifdef R2_RC_DIVERSITY
+ /* At 32 Hz, sixteen adjacent pairs span only 468.75 ms. Preserve the
+  * original fit horizon by replacing the middle of a dense triplet.
+  * Every new pair still goes through endpoint, duration and rate checks.
+  * Keep the latest capture for discipline and inherited age. */
+ if(f->count>=2 && f->ns[last]-f->ns[(last+15)%16]<UINT64_C(45000000) &&
+    r->parent_tx_ns-f->ns[(last+15)%16]<UINT64_C(100000000)){
+  f->head=last;
+  --f->count;
+ }
+#endif
+ f->rx[f->head]=r->rx;
+ f->ns[f->head]=r->parent_tx_ns;
+ f->head=(f->head+1)%16;
+ if(f->count<16)++f->count;
  unsigned first=(f->head+16-f->count)%16;
- if(f->count<4||r->rx<=f->rx[first]||r->parent_tx_ns<=f->ns[first])return false;
- uint64_t d=r->parent_tx_ns-f->ns[first];if(d<500000000)return false;
- uint64_t l=(r->rx-f->rx[first])*125/2;
- int64_t error=(int64_t)l-(int64_t)d;
- if(error>100000000||error<-100000000)return false;
- int64_t ppb=error*1000000000/(int64_t)d;
- if(ppb<-300000||ppb>300000)return false;
- f->ppb=(int32_t)ppb;f->valid=true;return true;
+ if(f->count<4)return false;
+ uint64_t duration=r->parent_tx_ns-f->ns[first],delta=r->rx-f->rx[first];
+ if(duration<500000000 || duration>RC5_FIT_MAX_NS || delta>UINT32_MAX)return false;
+ /* Keep the endpoint sanity test independent of the fitted rate. */
+ int64_t offset=(int64_t)(delta*125/2)-(int64_t)duration;
+ if(offset*10000 > (int64_t)duration*3 || offset*10000 < -(int64_t)duration*3)return false;
+
+ /* Fit both clocks against centered sample index. Symmetric pairs cancel
+  * the intercept. The ratio uses actual intervals, even after dropped PA
+  * events. With uniform spacing this is the least-squares rate. */
+ uint64_t ticks=0,span=0;
+ for(unsigned i=0;i<f->count/2;i++){
+  unsigned lo=(first+i)%16,hi=(f->head+15-i)%16;
+  unsigned weight=f->count-1-2*i;
+  uint64_t dt=f->rx[hi]-f->rx[lo],dn=f->ns[hi]-f->ns[lo];
+  /* At most 64 total weight. Bound both products before converting to
+   * half nanoseconds, including pathological or stale clock histories. */
+  ticks+=dt*weight;
+  span+=dn*weight;
+ }
+ int64_t error=(int64_t)(ticks*125)-(int64_t)(span*2);
+ if(error>INT64_C(18000000000)||error< -INT64_C(18000000000))return false;
+ int64_t ppb=error*500000000/(int64_t)span;
+ if(ppb< -RC5_FIT_MAX_PPB||ppb>RC5_FIT_MAX_PPB)return false;
+ f->ppb=(int32_t)ppb;
+ f->valid=true;
+ return true;
 }
 
 bool rc5_rate_rms(const struct rc5_rate_fit *f,uint32_t *ns){
@@ -198,23 +237,17 @@ bool rc5_rate_rms(const struct rc5_rate_fit *f,uint32_t *ns){
   unsigned i=(first+j)%16;
   if(f->rx[i]<f->rx[first]||f->ns[i]<f->ns[first])return false;
   uint64_t ticks=f->rx[i]-f->rx[first],d=f->ns[i]-f->ns[first];
-  if(ticks>(uint64_t)INT64_MAX/125||d>INT64_MAX)return false;
-  int64_t local=(int64_t)(ticks*125/2),remote=(int64_t)d;
-  uint64_t rate=f->ppb<0?(uint64_t)(-(int64_t)f->ppb):(uint64_t)f->ppb;
-  if(rate&&d/1000000000>(uint64_t)INT64_MAX/rate)return false;
-  uint64_t magnitude=d/1000000000*rate+(d%1000000000)*rate/1000000000;
-  if(magnitude>INT64_MAX)return false;
-  int64_t correction=f->ppb<0?-(int64_t)magnitude:(int64_t)magnitude,error=local-remote;
-  if((correction>0&&error<INT64_MIN+correction)||(correction<0&&error>INT64_MAX+correction))return false;
-  residual[j]=error-correction;
-  if((residual[j]>0&&sum>INT64_MAX-residual[j])||(residual[j]<0&&sum<INT64_MIN-residual[j]))return false;
+  if(ticks>UINT32_MAX || d>RC5_FIT_MAX_NS ||
+     f->ppb< -RC5_FIT_MAX_PPB || f->ppb>RC5_FIT_MAX_PPB)return false;
+  int64_t correction=(int64_t)d*f->ppb/1000000000;
+  residual[j]=(int64_t)(ticks*125/2)-(int64_t)d-correction;
   sum+=residual[j];
  }
  int64_t mean=sum/(int64_t)f->count;uint64_t squares=0;
  for(unsigned j=0;j<f->count;j++){
-  if((mean>0&&residual[j]<INT64_MIN+mean)||(mean<0&&residual[j]>INT64_MAX+mean))return false;
-  int64_t e=residual[j]-mean;uint64_t a=e<0?(uint64_t)(-(e+1))+1:(uint64_t)e;
-  if(a&&a>UINT64_MAX/a)return false;
+  int64_t e=residual[j]-mean;
+  uint64_t a=e<0?(uint64_t)-e:(uint64_t)e;
+  if(a>UINT32_MAX)return false;
   uint64_t square=a*a;if(squares>UINT64_MAX-square)return false;squares+=square;
  }
  uint64_t value=squares/f->count,root=0,bit=UINT64_C(1)<<62;
@@ -338,7 +371,7 @@ bool rc5_clock_capture(const struct rc5_clock *c,const struct rc5_state *s,uint6
  uint64_t age=(uint64_t)m->age_us+elapsed/1000+(elapsed%1000!=0);if(age>UINT32_MAX)age=UINT32_MAX;
  uint32_t bound=rc5_bound_add(m->bound,m->capture_bound);
  bound=rc5_bound_add(bound,rate_growth(elapsed,m->rate_bound));
- *out=(struct rc5_stamp){.ns=ns,.generation=m->generation,.age_us=(uint32_t)age,.bound=bound,.state=age<250000?RC5_LOCKED:RC5_HELD,.quality=bound==RC5_UNKNOWN||bound>RC5_CLOCK_BOUND_NS?RC5_UNQUALIFIED:RC5_BOUNDED,.pll_tracking=m->continuous};return true;
+ *out=(struct rc5_stamp){.ns=ns,.generation=m->generation,.age_us=(uint32_t)age,.bound=bound,.state=age<rc5_lock_limit(s)?RC5_LOCKED:RC5_HELD,.quality=bound==RC5_UNKNOWN||bound>RC5_CLOCK_BOUND_NS?RC5_UNQUALIFIED:RC5_BOUNDED,.pll_tracking=m->continuous};return true;
 }
 bool rc5_clock_read(struct rc5_clock *c,const struct rc5_state *s,uint64_t tick,struct rc5_stamp *out){
  if(!rc5_clock_capture(c,s,tick,out))return false;

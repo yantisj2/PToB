@@ -37,7 +37,7 @@ bool hot_nomination_current(const Roles&,uint64_t now);
 // Timing owner's authenticated current path, projected for display only.
 struct Node {uint64_t id=0,boot=0;uint32_t train=0,epoch=0;char name[25]="UNKNOWN";};
 struct Path {
- Node nodes[3]{};uint64_t sampled_us=0,until_us=0;uint32_t source_epoch=0;
+ Node nodes[5]{};uint64_t sampled_us=0,until_us=0;uint32_t source_epoch=0;
  uint8_t count=0;bool known=false,authenticated=false;
 };
 struct Link {

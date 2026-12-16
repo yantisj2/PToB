@@ -13,21 +13,22 @@ served by the Raspberry Pi 5. No frontend build runtime is required on the Pi.
 
 ## Users
 
-The gateway developer checks receiver acquisition, clock discipline and timing
-service health remotely, including from a phone, before an Ethernet bench test.
+The gateway developer compares the BLE and Ethernet timing paths remotely,
+including from a phone. The developer also needs the M-HAT and clock-chain
+diagnostics when either path loses timing.
 
 ## Product Purpose
 
-Show whether time is moving from the HAT nRF52840 through PPS into chrony and
-onward through NTP and PTP. Make missing evidence visible and make it possible
-to distinguish a functioning gateway from services merely running.
+Lead with the difference between the PToB-disciplined system clock and a
+GPS-sourced Ethernet PHC on the same Pi. Show both paths' readiness, paired run
+progress and the measured populations. Keep receiver diagnostics easy to find.
 
 ## Operating Context
 
 Regular Raspberry Pi 5 with Particle M-HAT and B504e. GPIO16 receives PPS via
-module D2/RTS. NTP supplies coarse UTC. Wi-Fi is used for current service tests;
-Ethernet hardware timestamp testing comes later. Desired host: pi.ptob.dev.
-The user explicitly chose Tailscale-only remote access.
+module D2/RTS. NTP supplies coarse UTC. The direct hardware-timestamped Ethernet
+link is a bench path. Wi-Fi carries management traffic. The user chose private
+Tailscale access for the PToB gateway.
 
 ## Capabilities and Constraints
 
@@ -36,9 +37,9 @@ Receiver admission, PPS edges, selected chrony source, NTP replies and PTP
 transport are separate observations. Unknown accuracy must remain unknown.
 The nRF runs an experimental authenticated periodic-advertising leaf;
 it exports admitted timing and hardware-scheduled PPS when its clock offer is valid. Wi-Fi PTP uses
-software timing and an application-specific timescale. Ethernet PTP is prepared
-but its cable test has not run. The dashboard must not start firmware updates,
-reset radios or change clocks merely by being opened.
+software timing and an application-specific timescale. The Ethernet comparison
+uses a hardware PHC and retains its own clock ownership. Opening the dashboard
+is read-only.
 
 ## Brand Commitments
 
@@ -60,8 +61,8 @@ No independent UTC or sub-microsecond output qualification exists for this port.
 
 ## Timing Investigation
 
-One-second recorded snapshots compare chrony offsets/RMS/source scatter,
-receiver fit RMS/drift and integer-nanosecond GPIO PPS observations. The operator
-can inspect samples, switch windows and export all snapshots. Missing data,
-context changes and population counts remain explicit. History queries are read
-only; live collection does not depend on opening the page.
+One-second paired snapshots characterize clock agreement, PTP servo behavior,
+receiver fit and integer-nanosecond GPIO PPS observations. The operator can
+inspect samples, switch windows and export the complete run. Missing data,
+context changes and counts remain visible. Collection runs independently of
+the browser.

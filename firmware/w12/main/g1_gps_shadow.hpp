@@ -26,6 +26,9 @@ class G1GpsShadow {
  private:
   Map maps_[History]{};Record rows_[Tail]{};unsigned head_=0,count_=0,tail_=0,rows_count_=0;
   uint64_t observed_=0,replay_us_=0,permission_us_=0,last_edge_=0;
+#ifdef PTOB_HV4
+  uint32_t scope_=0;
+#endif
   View stats_{};int64_t sum_=0;double squares_=0;int32_t minimum_=0,maximum_=0;
   static void inc(uint32_t& v){if(v!=UINT32_MAX)++v;}
   static bool same_model(const Map& a,const Map& b){return a.clock.tick==b.clock.tick&&a.clock.epoch==b.clock.epoch&&
@@ -72,7 +75,14 @@ class G1GpsShadow {
     const bool ready=reference.ready&&reference.epoch&&reference.rmc20&&reference.rmc20<edge&&edge-reference.rmc20<30000000;
     s.row.reference=ready;
     if(s.map_valid&&ready){
-      if(stats_.root!=s.map.root||stats_.boot!=s.map.boot||stats_.source!=s.map.source||stats_.train!=s.map.train||stats_.gps_epoch!=reference.epoch){
+      if(
+#ifdef PTOB_HV4
+         scope_!=s.map.scope||
+#endif
+         stats_.root!=s.map.root||stats_.boot!=s.map.boot||stats_.source!=s.map.source||stats_.train!=s.map.train||stats_.gps_epoch!=reference.epoch){
+#ifdef PTOB_HV4
+        scope_=s.map.scope;
+#endif
         inc(stats_.session);stats_.samples=0;sum_=0;squares_=0;minimum_=maximum_=0;
         stats_.root=s.map.root;stats_.boot=s.map.boot;stats_.source=s.map.source;stats_.train=s.map.train;stats_.gps_epoch=reference.epoch;
       }

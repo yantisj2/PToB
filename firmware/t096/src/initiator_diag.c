@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Jonathan Yantis.
  */
+#include "console_formats.h"
 #include "initiator_diag.h"
 #include "timing_events.h"
 #include <errno.h>
@@ -92,8 +93,7 @@ int r2_init_diag_append(char *out,size_t capacity,int n)
  if(!out||n<=0||(size_t)n>=capacity||out[n-1]!='}')return -EINVAL;
  unsigned key=irq_lock();struct r2_init_last saved=last;irq_unlock(key);
  const struct r2_init_diag *s=&saved.delta;const uint32_t *d=s->count;
- int extra=snprintf(out+n-1,capacity-(size_t)n+1,
-  ",\"initiation\":{\"schema\":2,\"valid\":%s,\"serial\":%u,\"saturated\":%s,\"peer\":\"%016llx\",\"result\":%d,\"address_le\":\"%02x%02x%02x%02x%02x%02x\",\"type\":%u,\"channel\":%u,\"counts\":[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u],\"rx_reserve\":[%u,%u,%u]}}",
+ int extra=r2_console_snprintf(out+n-1,capacity-(size_t)n+1,initiator_diagnostic_1,",\"initiation\":{\"schema\":2,\"valid\":%s,\"serial\":%u,\"saturated\":%s,\"peer\":\"%016llx\",\"result\":%d,\"address_le\":\"%02x%02x%02x%02x%02x%02x\",\"type\":%u,\"channel\":%u,\"counts\":[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u],\"rx_reserve\":[%u,%u,%u]}}",
   saved.serial?"true":"false",saved.serial,saved.saturated?"true":"false",(unsigned long long)saved.peer,saved.result,
   s->address[0],s->address[1],s->address[2],s->address[3],s->address[4],s->address[5],s->type,s->channel,
   d[0],d[1],d[2],d[3],d[4],d[5],d[6],d[7],d[8],d[9],d[10],d[11],s->rx_free,s->rx_low,s->rx_needed);

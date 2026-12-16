@@ -521,6 +521,7 @@ int main(int argc,char **argv){
    struct r2_precision_packet original;assert(!generic_decode(&original,ad,sizeof ad));
    if(!generic_frame)generic_frame=ns;
    assert(r2_radio_precision_tx(&precision,&original,(struct r2_capture){tick,1,R2_CAPTURE_RADIO},i,3,ns,i/16+1,ns+1000000000,ns/1000));
+   overlap_capture(&original,ns+1000000000,precision.sent[0].ticks);
    uint8_t proof[32]={0};memcpy(proof,ad+74,16);
    if(mode==20){
     r2_radio_precision_scope(&direct,(struct r2_radio_scope){.root=0,.root_identity=111,.boot=100,.source_epoch=4,.publication_epoch=1,.until_us=ns/1000+250000,.follower=true},1);

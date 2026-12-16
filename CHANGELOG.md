@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15 — ESP32 grandmaster and Pi timing paths
+
+- [Heltec V4](firmware/hv4/README.md) adds experimental GNSS GM7 on ESP32-S3, a GM/RC menu, landscape OLED previews and persistent fault diagnostics. Timing qualification remains open.
+- [HT1](firmware/ht1/README.md) and [T096](firmware/t096/README.md) share GM and receiver updates. [W12](firmware/w12/README.md) and [N30](firmware/n30/README.md) remain relay clocks.
+- [Pi 5 with M-HAT](docs/pi5/reverse.md) supports switching between receiving and preparing a GPS-fed grandmaster. Transmission requires local authorization. The [standalone GPS HAT](gateways/pi5/gnss/README.md) has a separate setup guide.
+
 ## 2026-12-11 — HT1 Time Card and timing firmware source
 
 - Add the [PToB Time Card](firmware/ht1/README.md), its landscape GM/RC interface,

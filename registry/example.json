@@ -36,6 +36,10 @@
     "0000000000000009": {
       "alias": "Mac client",
       "target": "macos"
+    },
+    "000000000000000a": {
+      "alias": "MH-1",
+      "target": "mhat"
     }
   }
 }

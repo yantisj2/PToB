@@ -52,7 +52,9 @@ size_t r2_dc_gnss_next(uint8_t *p,size_t capacity,int64_t now,uint32_t *generati
 }
 static void interrupt(const struct device *dev,void *ctx){
  (void)ctx;
- for(unsigned turn=0;turn<4&&uart_irq_update(dev)&&uart_irq_is_pending(dev);turn++){
+ for(unsigned turn=0;turn<4;turn++){
+  uart_irq_update(dev);
+  if(!uart_irq_is_pending(dev))break;
   bool progress=false;
   if(uart_irq_rx_ready(dev)){
    uint8_t p[64];int n=uart_fifo_read(dev,p,sizeof p);

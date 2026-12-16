@@ -27,7 +27,10 @@ nominal ADDRESS endpoint. No 40-microsecond correction belongs in that receive
 path or in T096's raw ADDRESS capture.
 
 The shared W12 publisher now projects both the raw programmed start and the
-nominal ADDRESS tick through the same frozen publication model. It emits the
+nominal ADDRESS tick through one clock model. The queued publication retains
+its signed source grant. W12 can use a fresher model from that grant and RX
+incarnation when installation preceded all four programmed TX projections.
+Both endpoints retain the original grant expiry and correction age limit. It emits the
 ADDRESS projection when no provisional profile applies. The conversion is
 limited to the explicitly configured 1M publisher; unsupported PHYs, future or
 overflowing endpoint ticks and invalid projections are refused. The existing

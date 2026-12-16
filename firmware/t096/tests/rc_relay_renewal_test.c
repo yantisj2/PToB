@@ -111,8 +111,18 @@ int main(void){
  parent_relay=true;startup_admitted=false;lt_retry_after(until,0,0);
  assert(lt_renew_at==until+rc_admission_retry_us(lt_attempts,nonce)*16);
  startup_admitted=true;timing.bound=false;lt_retry_after(until,0,0);
-#ifdef R2_HT1
+#ifdef R2_RC_PROFILE
  assert(lt_renew_at==until+rc_admission_retry_us(lt_attempts,nonce)*16);
+ assert(rc_admission_seek(true,false,false,false));
+ assert(!rc_admission_seek(true,true,true,false));
+ assert(!rc_admission_seek(false,false,false,false));
+ assert(!rc_admission_seek(false,true,true,false));
+ assert(!rc_admission_seek(false,false,true,true));
+#ifdef R2_MHAT
+ assert(!rc_admission_seek(false,false,true,false));
+#else
+ assert(rc_admission_seek(false,false,true,false));
+#endif
  for(uint64_t n=0;n<225;n++){
   struct rc_admission_scan scan=rc_admission_relay_seek_scan(n);
   assert(scan.interval>=40&&scan.interval<=64&&scan.window>=24&&scan.window<=32);

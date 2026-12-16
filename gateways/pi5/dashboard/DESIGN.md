@@ -116,3 +116,9 @@ columns become one on phones. Native window selection and CSV export sit in
 the section header. Charts have labeled axes and keyboard sample inspection;
 no decorative motion or smoothed interpolation. Statistics remain tabular and
 scroll within their container.
+
+The comparison front page keeps the two paired plots stacked on one time base.
+Both use microseconds and label their measurement boundary. Keep the zero line
+visible, show gaps without interpolation, and report raw-population statistics
+with denominators. One context strip gives the live BLE, Ethernet and run states.
+The linked diagnostics page keeps detailed source and service controls grouped.

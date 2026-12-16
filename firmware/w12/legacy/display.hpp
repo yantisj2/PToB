@@ -10,7 +10,13 @@
 #include "display_timing.hpp"
 #include "ptob_ui_role.h"
 
+#ifdef PTOB_HV4
+#include "observations.hpp"
+#endif
 struct DisplayState {
+#ifdef PTOB_HV4
+    hv4::Panel panel{};
+#endif
 #ifdef R2_TZ_WIRE
 #ifdef PTOB_W12_PORTRAIT
     r2_tz portrait_zone{};
@@ -158,4 +164,8 @@ void display_blank();
 #ifdef PTOB_W12_PORTRAIT
 void display_packet_lamps(uint8_t mask);
 int display_packet_lamp_mask();
+#endif
+
+#ifdef PTOB_HV4
+void display_physical_pps(bool active);
 #endif

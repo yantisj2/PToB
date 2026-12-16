@@ -2,6 +2,16 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
+## 0.1.36 — 11 December 2026
+
+- Advance the client to the shared receiver with RC1–RC4 admission and the
+  corresponding source and path readouts.
+- Reuse the T-Watch standby survey, direct-GM preference, periodic-sync
+  retirement and bounded retry logic. GM preference requires sustained
+  authenticated timing and a fresh admission. The CoreSE fine-clock pin
+  route, 500 ms display grace and separate shadow metrics remain in use.
+- Accept authenticated passive RC9 TIME v2 in addition to TIME v1.
+
 ## 0.1.35 — 30 October 2026
 
 - Color only the live Reference Watch SV-used count orange below10;10 and above

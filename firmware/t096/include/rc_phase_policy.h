@@ -5,6 +5,19 @@
 #include <stdbool.h>
 #include <stdint.h>
 #define RC7_DEEP_HOLD_TICKS UINT64_C(12000000) /* RC2–RC4 local oscillator ticks at 16 MHz */
+/* SID 12 remains the 16 Hz root. Each 32 Hz relay frame has four
+ * half-width phases, including an empty root phase between GM events.
+ * Retry backoff and the RF drift step limit retain their wall-clock units. */
+#ifdef R2_RC_DIVERSITY
+#define RC_RELAY_SID 15
+#define RC_RELAY_PA_UNITS 25
+#else
+#define RC_RELAY_SID 12
+#define RC_RELAY_PA_UNITS 50
+#endif
+#define RC_RELAY_PERIOD_TICKS (RC_RELAY_PA_UNITS * UINT64_C(20000))
+#define RC_RELAY_PERIOD_NS (RC_RELAY_PA_UNITS * INT64_C(1250000))
+#define RC_RELAY_SLOT_NS (RC_RELAY_PERIOD_NS / 4)
 #define RC_PHASE_START_SPIN_US 2000u
 #define RC_PHASE_START_LATE_TICKS UINT64_C(4000)
 #define RC_PHASE_FRAME_TICKS UINT64_C(1000000)

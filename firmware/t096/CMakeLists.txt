@@ -20,7 +20,7 @@ endif()
 set(R2_USB_SOURCE_STREAM ON)
 set(R2_USB_SOF_PROBE ON)
 set(R2_USB_REFERENCE_PROBE ON)
-project(ptob_t096 VERSION 0.15.426)
+project(ptob_t096 VERSION 0.15.469)
 if(R2_HT1_MINIMAP)
  if(NOT CONFIG_BOARD_HT1 OR NOT EXISTS "${CMAKE_CURRENT_BINARY_DIR}/ht1_map_data.h")
   message(FATAL_ERROR "The HT1 minimap requires a generated local map asset")
@@ -34,15 +34,27 @@ if(CONFIG_BOARD_HT1)
   message(FATAL_ERROR "HT1 requires normal GM/RC with LoRa RX boot; Fixed500 requires RC")
  endif()
  target_compile_definitions(app PRIVATE R2_HT1=1)
- if(R2_LORA_FIXED500_EXPERIMENT)
-  set(console_formats_source "${CMAKE_CURRENT_SOURCE_DIR}/src/main.c")
-  set(console_formats_tool "${CMAKE_CURRENT_SOURCE_DIR}/tools/ht1_console_formats.py")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${console_formats_source}" "${console_formats_tool}")
-  execute_process(COMMAND "${Python3_EXECUTABLE}" "${console_formats_tool}" "${console_formats_source}"
-    "${CMAKE_CURRENT_BINARY_DIR}/ht1_console_formats_data.h" COMMAND_ERROR_IS_FATAL ANY)
-  target_compile_definitions(app PRIVATE R2_COMPACT_CONSOLE_FORMATS=1)
+ if(R2_HT1_SAVER_TRIAL)
+  target_compile_definitions(app PRIVATE R2_HT1_SAVER_TRIAL=1)
  endif()
+ target_sources(app PRIVATE src/ht1_battery.c)
  target_sources(app PRIVATE src/uc6580_setup.c)
+endif()
+if(NOT R2_DC_PROFILE AND NOT R2_PC_PROFILE AND NOT R2_LEGACY_GM_REGRESSION AND
+   (CONFIG_BOARD_HT1 OR CONFIG_BOARD_T096_R2))
+ target_compile_definitions(app PRIVATE R2_TIMING_DIAGNOSTICS=1)
+ # Share the lossless format dictionary within the existing application bounds.
+ set(console_formats_source
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/main.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/timing_events.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/ui_critical.inc" "${CMAKE_CURRENT_SOURCE_DIR}/src/initiator_diag.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/lora_passive_service.c")
+ list(APPEND console_formats_source "${CMAKE_CURRENT_SOURCE_DIR}/src/holdover_service.inc"
+   "${CMAKE_CURRENT_SOURCE_DIR}/src/watchdog.c")
+ set(console_formats_tool "${CMAKE_CURRENT_SOURCE_DIR}/tools/ht1_console_formats.py")
+ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${console_formats_source} "${console_formats_tool}")
+ execute_process(COMMAND "${Python3_EXECUTABLE}" "${console_formats_tool}" ${console_formats_source}
+   "${CMAKE_CURRENT_BINARY_DIR}/ht1_console_formats_data.h" COMMAND_ERROR_IS_FATAL ANY)
+ target_compile_definitions(app PRIVATE R2_COMPACT_CONSOLE_FORMATS=1)
 endif()
 option(R2_RC1_PREFERRED "Prefer a locally discovered RC1 among relay parents" OFF)
 if(R2_RC1_PREFERRED AND (NOT R2_IMAGE_PROFILE STREQUAL "RC" OR R2_DC_PROFILE OR R2_PC_PROFILE OR R2_LEGACY_GM_REGRESSION))
@@ -64,7 +76,11 @@ option(R2_LORA_PASSIVE_FAST "Explicit default-off RAM_LAB_4_12 image" OFF)
 option(R2_LORA_TX_DIAGNOSTIC "Finite non-timing passive PHY TX diagnostic" OFF)
 option(R2_LORA_BW_EXPERIMENT "Finite default-off SF7 bandwidth characterization" OFF)
 option(R2_LORA_FIXED500_EXPERIMENT "Matched fixed922.4MHz SF11/CR4/8 experiment" OFF)
-set(R2_LORA_FIXED500_EVENT_DELAY_NS "0" CACHE STRING "Frozen prior fixed500 event correction in nanoseconds")
+set(fixed500_delay_default 0)
+if(CONFIG_BOARD_HT1 AND R2_LORA_FIXED500_EXPERIMENT)
+ file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/boards/heltec/ht1/fixed500_delay_ns.txt" fixed500_delay_default LIMIT_COUNT 1)
+endif()
+set(R2_LORA_FIXED500_EVENT_DELAY_NS "${fixed500_delay_default}" CACHE STRING "Frozen prior fixed500 event correction in nanoseconds")
 if(NOT R2_LORA_FIXED500_EVENT_DELAY_NS MATCHES "^-?[0-9]+$" OR R2_LORA_FIXED500_EVENT_DELAY_NS LESS -1000000000 OR R2_LORA_FIXED500_EVENT_DELAY_NS GREATER 1000000000)
  message(FATAL_ERROR "Fixed500 event correction must be an integer within one second")
 endif()
@@ -174,6 +190,9 @@ if(R2_LORA_FIXED500_EXPERIMENT)
  string(SHA256 R2_PRIVATE_CONFIG_SHA "${R2_PRIVATE_CONFIG_SHA}:fixed500:922400000_SF11_CR8_P30_M300")
  string(SHA256 R2_PRIVATE_CONFIG_SHA "${R2_PRIVATE_CONFIG_SHA}:event-delay-ns:${R2_LORA_FIXED500_EVENT_DELAY_NS}")
  target_compile_definitions(app PRIVATE R2_LORA_FIXED500_EXPERIMENT=1 R2_LORA_FIXED500_EVENT_DELAY_NS=${R2_LORA_FIXED500_EVENT_DELAY_NS})
+ if(R2_IMAGE_PROFILE STREQUAL "RC")
+  target_compile_definitions(app PRIVATE R2_LORA_FIXED500_RX_REFINEMENT=1)
+ endif()
 endif()
 if(R2_LORA_BW_EXPERIMENT)
  if(R2_LORA_PASSIVE_SLOW)
@@ -203,6 +222,25 @@ if(R2_RC1_PREFERRED)
  target_compile_definitions(app PRIVATE R2_RC1_PREFERRED=1)
  string(SHA256 R2_PRIVATE_CONFIG_SHA "${R2_PRIVATE_CONFIG_SHA}:rc1-preferred:1")
 endif()
+if(R2_TIMING_CHECKPOINT)
+ string(SHA256 R2_PRIVATE_CONFIG_SHA "${R2_PRIVATE_CONFIG_SHA}:timing-checkpoint:1")
+endif()
+option(R2_RC_DIVERSITY "Isolated 32 Hz RC relay cohort" OFF)
+if(R2_RC_DIVERSITY)
+ if(NOT R2_GM7_NATIVE OR NOT R2_IMAGE_PROFILE STREQUAL "RC")
+  message(FATAL_ERROR "RC diversity requires a normal RC image")
+ endif()
+ target_compile_definitions(app PRIVATE R2_RC_DIVERSITY=1)
+ string(SHA256 R2_PRIVATE_CONFIG_SHA "${R2_PRIVATE_CONFIG_SHA}:rc-diversity:1")
+endif()
+if(DEFINED R2_BLE_CHANNEL_MAP)
+ string(LENGTH "${R2_BLE_CHANNEL_MAP}" map_length)
+ if(NOT R2_GM7_NATIVE OR NOT map_length EQUAL 10 OR NOT R2_BLE_CHANNEL_MAP MATCHES "^[0-9a-f]+$")
+  message(FATAL_ERROR "BLE channel classification requires five canonical bytes and a normal GM/RC image")
+ endif()
+ target_compile_definitions(app PRIVATE R2_BLE_CHANNEL_MAP=0x${R2_BLE_CHANNEL_MAP}ULL)
+ string(SHA256 R2_PRIVATE_CONFIG_SHA "${R2_PRIVATE_CONFIG_SHA}:ble-channel-map:${R2_BLE_CHANNEL_MAP}")
+endif()
 string(SHA256 R2_WATCHDOG_BINDING "${R2_SOURCE_SHA}:${R2_PRIVATE_CONFIG_SHA}:${R2_KERNEL_CONFIG_SHA}")
 set(R2_CONTROLLER_DIAGNOSTICS_ENABLED ${R2_CONTROLLER_DIAGNOSTICS})
 configure_file(include/build_identity.h.in ${CMAKE_CURRENT_BINARY_DIR}/build_identity.h @ONLY)
@@ -223,6 +261,13 @@ if(R2_GM7_NATIVE)
  target_sources(app PRIVATE src/ble_causal_events.c)
  target_compile_definitions(app PRIVATE R2_BLE_CAUSAL_EVENTS=1 R2_UI_PARTIAL_JOBS=1)
 endif()
+if(R2_TIMING_CHECKPOINT)
+ if(NOT CONFIG_BOARD_T096_R2 OR NOT R2_GM7_NATIVE OR NOT R2_LORA_PASSIVE_SLOW)
+  message(FATAL_ERROR "Timing checkpoints require the commissioned T096 passive-slow layout")
+ endif()
+ target_sources(app PRIVATE src/timing_checkpoint.c src/ht1_timing_store.c)
+ target_compile_definitions(app PRIVATE R2_TIMING_CHECKPOINT=1)
+endif()
 if(R2_GM7_NATIVE AND CONFIG_ARM)
  target_sources(app PRIVATE src/gm7_snapshot_witness.S)
 endif()
@@ -237,6 +282,9 @@ if(R2_RC_PROFILE)
   message(FATAL_ERROR "RC7 profile cannot mix legacy RC diagnostic owners")
  endif()
  target_compile_definitions(app PRIVATE R2_RC_PROFILE=1 R2_SWITCHABLE_FIELD=1)
+ if(NOT R2_PC_PROFILE)
+  target_compile_definitions(app PRIVATE R2_RC_AGE_SHADOW=1)
+ endif()
  if(CONFIG_ARM AND NOT CONFIG_BOARD_NRF52_BSIM)
   target_compile_definitions(app PRIVATE R2_WATCHDOG=1 R2_DISCONNECT_DIAGNOSTICS=1)
   target_sources(app PRIVATE src/watchdog.c src/watchdog_policy.c src/disconnect_diag.c)
@@ -274,14 +322,26 @@ else()
  target_sources(app PRIVATE src/radio_precision.c src/radio_service.c src/relay_precision.c src/relay_service.c protocol/relay_codec.c)
 endif()
 target_include_directories(app PRIVATE ${ZEPHYR_BASE}/subsys/bluetooth/controller/ll_sw/nordic/hal/nrf5/radio)
-# Exact pinned clock provenance correction and merged upstream ticker teardown fix.
+# Verify upstream HFCLK handoff and apply the local ticker policy.
 include(cmake/usb_ep0_recovery.cmake)
 include(cmake/clock_handoff.cmake)
+# TinyCrypt is no longer part of the Zephyr manifest. Keep the reviewed
+# SHA-256/HMAC implementation pinned independently for our wire protocols.
+if(NOT R2_DC_PROFILE)
+ set(tiny "${ZEPHYR_TINYCRYPT_MODULE_DIR}/lib")
+ target_include_directories(app PRIVATE "${tiny}/include")
+ # The precision worker verifies multiple HMACs before each follow-up.
+ # Optimize only the pinned SHA transform, retaining all verification.
+ if(R2_RC_PROFILE AND NOT R2_PC_PROFILE AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+  set_property(SOURCE "${tiny}/source/sha256.c" APPEND PROPERTY COMPILE_OPTIONS -O3)
+ endif()
+ target_sources(app PRIVATE "${tiny}/source/utils.c" "${tiny}/source/sha256.c" "${tiny}/source/hmac.c")
+endif()
 include(cmake/ticker_backport.cmake)
 include(cmake/radio_capture.cmake)
 include(cmake/precision_schedule.cmake)
 include(cmake/controller_diag.cmake)
-include(cmake/controller-radio-fixes.cmake)
+
 include(cmake/scan-aux-context.cmake)
 include(cmake/usb-cdc-recovery.cmake)
 include(cmake/gm7.cmake)
@@ -337,7 +397,7 @@ set_property(SOURCE src/radio_service.c APPEND PROPERTY COMPILE_OPTIONS
 set_property(SOURCE src/rc_dynamic_service.c APPEND PROPERTY COMPILE_OPTIONS
  -fno-tree-dominator-opts -fno-schedule-insns2 -fno-thread-jumps)
 
-# Keep the manual LoRa role controls within the unchanged app partition.
+# Keep the radio menus within the existing app partition.
 # Preserve renderer helper calls; radio/interrupt compilation is unchanged.
 set_source_files_properties(src/ui_render.c PROPERTIES
  COMPILE_OPTIONS "-Oz;-fno-inline;-fno-tree-dominator-opts;-fno-schedule-insns2;-fno-if-conversion;-fno-if-conversion2")
@@ -350,42 +410,73 @@ set_property(SOURCE src/ui_render.c APPEND PROPERTY COMPILE_OPTIONS
 set_property(SOURCE src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS
  -fno-reorder-blocks -fno-tree-tail-merge)
 if(CONFIG_BOARD_HT1 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
- set_property(SOURCE src/ui_service.c src/main.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
+ set_property(SOURCE src/ui_service.c src/main.c src/timing_events.c src/timing_checkpoint.c
+  src/ht1_timing_store.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
+ # HT1's landscape renderer shares more small helpers between its pages.
+ # Let the compiler inline those calls for size, without changing radio owners.
  set_property(SOURCE src/ui_render.c src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS -finline)
+ set_property(SOURCE src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS -ftree-vrp -fno-ipa-sra)
+ # Preserve each owner's native symbols and limit branch duplication so the
+ # HT1 saver and PPS output fit within the existing application partition.
+ set_property(SOURCE src/lora_passive_service.c src/gm7_service.c src/radio_service.c
+  APPEND PROPERTY COMPILE_OPTIONS -fno-reorder-blocks -fno-tracer -fno-schedule-insns2)
+ if(R2_LORA_FIXED500_EXPERIMENT)
+  set_property(SOURCE src/rc_dynamic_service.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
+  # Keep diagnostic helpers shared to fit the AUX controller fixes.
+  set_property(SOURCE src/diagnostic.c APPEND PROPERTY COMPILE_OPTIONS -fno-inline)
+  set_property(SOURCE src/main.c APPEND PROPERTY COMPILE_OPTIONS -fno-jump-tables -fno-tree-tail-merge)
+  # Keep large aggregate copies out of duplicated register-transfer paths.
+  set_property(SOURCE src/lora_passive_service.c src/radio_service.c src/ble_causal_events.c
+   src/rc_dynamic_service.c src/ui_render.c APPEND PROPERTY COMPILE_OPTIONS -fno-tree-sra)
+  set_property(SOURCE src/main.c src/ui_render.c src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS -fno-optimize-sibling-calls)
+  set_property(SOURCE src/lora_hw.c src/lora_passive_service.c src/radio_service.c
+   APPEND PROPERTY COMPILE_OPTIONS -fno-optimize-sibling-calls)
+  set_property(SOURCE src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS -fno-tree-ccp -fno-schedule-insns2)
+  set_property(SOURCE src/ble_causal_events.c APPEND PROPERTY COMPILE_OPTIONS -fno-inline-functions-called-once)
+  set_property(SOURCE src/ble_causal_events.c APPEND PROPERTY COMPILE_OPTIONS -fno-tree-loop-optimize)
+  set_property(SOURCE src/ui_render.c APPEND PROPERTY COMPILE_OPTIONS -fno-inline-small-functions)
+  set_property(SOURCE src/lora_hw.c APPEND PROPERTY COMPILE_OPTIONS -fno-reorder-blocks -fno-schedule-insns2)
+  set_property(SOURCE src/gm7_service.c APPEND PROPERTY COMPILE_OPTIONS -fno-ipa-modref)
+  set_property(SOURCE src/rc_dynamic_service.c APPEND PROPERTY COMPILE_OPTIONS -fira-loop-pressure -fira-region=one)
+ endif()
 endif()
 # Bound branch duplication in the console owner while retaining all controls.
 set_property(SOURCE src/main.c APPEND PROPERTY COMPILE_OPTIONS
  -fno-tree-dominator-opts -fno-thread-jumps)
 
-# Limit HT1 link-time sizing to units without exact native object/owner audits.
-# Fixed500 needs this sizing with or without the optional minimap.
-if(CONFIG_BOARD_HT1 AND (R2_HT1_MINIMAP OR R2_LORA_FIXED500_EXPERIMENT))
- set(ht1_fixed_objects main ui_service ui_render display lora_passive_service
-  lora_hw rc_dynamic_service radio_capture ble_causal_events radio_service
-  radio_audit gm7_service watchdog fault_boot fault_store time_zone_database
-  time_service lora_receiver_watch lora_passive_core)
- # Keep linker alignment sorting and unused-section collection for LTO output.
- zephyr_ld_options(-flto-partition=one -fdata-sections -ffunction-sections)
- get_target_property(ht1_sources app SOURCES)
- foreach(unit IN LISTS ht1_sources)
-  get_filename_component(name "${unit}" NAME_WE)
-  if(unit MATCHES "^(protocol|src)/.*[.]c$" AND NOT name IN_LIST ht1_fixed_objects)
-   set_property(SOURCE "${unit}" APPEND PROPERTY COMPILE_OPTIONS -flto=auto -ffat-lto-objects)
-  endif()
- endforeach()
+# Size the field diagnostic build without expanding its flash allocation.
+if(R2_TIMING_CHECKPOINT AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+ set_property(SOURCE src/rc_dynamic_service.c src/bounded_json.c src/diagnostic.c
+  src/initiator_diag.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
 endif()
 
 # Keep the T096 Fixed500 RC additions within the application partition.
 # The protocol and diagnostics helpers can be sized at link time.
 if(R2_LORA_FIXED500_EXPERIMENT AND R2_IMAGE_PROFILE STREQUAL "RC" AND NOT CONFIG_BOARD_HT1
    AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
- zephyr_ld_options(-flto-partition=one -fdata-sections -ffunction-sections)
- set(r2_sized_diagnostics src/bounded_json.c src/diagnostic.c src/controller_diag.c
-  src/disconnect_diag.c src/gm_diagnostics.c src/gnss_diagnostics.c src/initiator_diag.c)
+ set_property(SOURCE src/ui_service.c src/main.c src/timing_events.c src/timing_checkpoint.c
+  src/ht1_timing_store.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
+endif()
+
+# Share link-time sizing across Fixed500 GM and RC images. Keep audited owners
+# and the physical receiver watch visible to the native image inspection.
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND
+   ((CONFIG_BOARD_HT1 AND R2_HT1_MINIMAP) OR
+    (R2_LORA_FIXED500_EXPERIMENT AND (CONFIG_BOARD_HT1 OR R2_IMAGE_PROFILE MATCHES "^(GM|RC)$"))))
+ # Optimize application code for the existing flash partition. The SDK,
+ # interrupt reservations and physical memory boundaries remain unchanged.
+ target_compile_options(app PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz>)
+ set(r2_fixed_objects main ui_service ui_render display lora_passive_service
+  lora_hw rc_dynamic_service radio_capture ble_causal_events radio_service
+  radio_audit gm7_service watchdog fault_boot fault_store
+  lora_receiver_watch)
+ # Keep linker alignment sorting and unused-section collection for LTO output.
+ zephyr_ld_options(-Oz -flto-partition=one -fdata-sections -ffunction-sections)
  get_target_property(r2_sources app SOURCES)
  foreach(unit IN LISTS r2_sources)
-  if(unit MATCHES "^protocol/.*[.]c$" OR unit IN_LIST r2_sized_diagnostics)
-   set_property(SOURCE "${unit}" APPEND PROPERTY COMPILE_OPTIONS -flto=auto -ffat-lto-objects)
+  get_filename_component(name "${unit}" NAME_WE)
+  if(unit MATCHES "^(protocol|src)/.*[.]c$" AND NOT name IN_LIST r2_fixed_objects)
+   set_property(SOURCE "${unit}" APPEND PROPERTY COMPILE_OPTIONS -fno-schedule-insns2 -fno-reorder-blocks -flto=auto -ffat-lto-objects)
   endif()
  endforeach()
 endif()

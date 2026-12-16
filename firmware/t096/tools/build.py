@@ -18,6 +18,7 @@ sys.path.insert(0, str(REPO/'registry'))
 sys.path.insert(0, str(APP/'tools'))
 from registry import load as load_registry, header as registry_header
 import ht1_inputs
+from ble_channels import channel_map
 import ht1_map_asset
 
 def sha(path):
@@ -79,6 +80,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', choices=['t096', 'ht1'], default='t096')
     parser.add_argument('--ht1-minimap', type=Path, help='Offline HT1 map asset')
+    parser.add_argument('--ble-tx-dbm', type=int, choices=(0, 4, 8),
+                        help='Optional controller TX setting in dBm for BLE link tests')
+    parser.add_argument('--rc-diversity', action='store_true',
+                        help='Isolated RC cohort with 32 Hz relay trains on SID 15')
+    parser.add_argument('--ble-channel-map', type=channel_map, help='Optional five-byte BLE host classification in HCI order')
+    parser.add_argument('--ht1-saver-trial', action='store_true', help='Use shortened HT1 screensaver timers')
+    parser.add_argument('--timing-checkpoint', action='store_true', help='Enable the commissioned T096 diagnostic flash page')
     parser.add_argument('--deps', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--enrollment', type=Path)
@@ -94,7 +102,7 @@ def main():
     parser.add_argument('--lora-tx-diagnostic', action='store_true', help='Finite default-off non-timing PHY TX test; requires GM passive-fast and own exact factory')
     parser.add_argument('--lora-bw-experiment', action='store_true', help='Finite default-off SF7 bandwidth ABBA characterization; select one passive schedule')
     parser.add_argument('--lora-fixed500-experiment', action='store_true', help='Matched fixed922.4MHz SF11/CR4/8 P30/M300 experiment')
-    parser.add_argument('--lora-fixed500-event-delay-ns', type=int, default=0, help='Frozen prior correction applied to fixed500 RX model input; no live PPS feedback')
+    parser.add_argument('--lora-fixed500-event-delay-ns', type=int, help='Frozen prior correction applied to fixed500 RX model input; no live PPS feedback')
     parser.add_argument('--lora-passive-slow', action='store_true', help='Production30/120/300 schedule; normal GM/RC boot with RX on')
     parser.add_argument('--lora-backup-transmitter-factory', help='Explicit first own-GNSS backup emitter')
     parser.add_argument('--controller-diagnostics', action='store_true', help='Opt-in normal GM/RC prepare FIFO diagnostic canary')
@@ -107,6 +115,10 @@ def main():
     parser.add_argument('--tz-offset-min', type=int, help='Manual effective minutes east of UTC')
     args = parser.parse_args()
     ht1 = args.target == 'ht1'
+    if args.ht1_saver_trial and not ht1:
+        parser.error('The screensaver trial requires the HT1 target')
+    if args.timing_checkpoint and (ht1 or args.profile not in ('GM', 'RC') or not args.lora_passive_slow):
+        parser.error('Timing checkpoints require the commissioned T096 passive-slow layout')
     map_asset = None
     if args.ht1_minimap:
         if not ht1:
@@ -140,6 +152,8 @@ def main():
         parser.error('Bandwidth experiment requires one passive schedule without diagnostic TX')
     if args.lora_fixed500_experiment and (not args.lora_passive_slow or args.lora_passive_fast or args.lora_bw_experiment or args.lora_tx_diagnostic):
         parser.error('Fixed500 requires slow normal GM/RC without another experiment')
+    if args.lora_fixed500_event_delay_ns is None:
+        args.lora_fixed500_event_delay_ns = ht1_inputs.fixed500_delay_ns() if ht1 and args.lora_fixed500_experiment else 0
     if abs(args.lora_fixed500_event_delay_ns)>1000000000 or (args.lora_fixed500_event_delay_ns and not args.lora_fixed500_experiment):
         parser.error('Event correction requires fixed500 and magnitude at most one second')
     if args.controller_diagnostics and args.profile not in ('GM','RC'):
@@ -149,6 +163,12 @@ def main():
     if (args.gm7 and args.legacy_gm_regression) or ((dc or pc) and (args.gm7 or args.legacy_gm_regression)):
         parser.error('GM backend selectors apply only to normal GM/RC and are mutually exclusive')
     args.gm7 = not (dc or pc or args.legacy_gm_regression)
+    if args.ble_tx_dbm is not None and not args.gm7:
+        parser.error('BLE transmit power requires a normal GM/RC image')
+    if args.rc_diversity and (args.profile != 'RC' or not args.gm7):
+        parser.error('RC diversity requires a normal RC image')
+    if args.ble_channel_map and not args.gm7:
+        parser.error('BLE channel classification requires a normal GM/RC image')
     if args.usb_awake_control and not args.gm7:
         parser.error('USB awake control requires a normal GM/RC image')
     if args.prefer_rc1 and (args.profile != 'RC' or not args.gm7):
@@ -237,13 +257,21 @@ def main():
                'lora_passive_fast':args.lora_passive_fast}
     if ht1:
         receipt.update(application='target/zephyr/zephyr.bin', board='ht1',
-                       enrollment_mode=ht1_mode, flash_layout='PENDING_DELIVERED_BOARD')
+                       enrollment_mode=ht1_mode, flash_layout='PENDING_DELIVERED_BOARD',
+                       ht1_saver_trial=args.ht1_saver_trial)
     if map_asset is not None:
         receipt['ht1_minimap_sha256'] = hashlib.sha256(map_asset).hexdigest()
         (out/'ht1_minimap.json').write_bytes(map_asset)
         (out/'target/ht1_map_data.h').write_text(map_header)
     if args.gm7:receipt['rc_check_site_encoding']='RC_CHECK_LINE12_EIO_V1'
     receipt['usb_awake_control'] = args.usb_awake_control
+    if args.ble_channel_map:
+        receipt['ble_channel_map'] = args.ble_channel_map
+    if args.ble_tx_dbm is not None:
+        receipt['ble_tx_dbm'] = args.ble_tx_dbm
+    receipt['timing_checkpoint'] = args.timing_checkpoint
+    if args.rc_diversity:
+        receipt['rc_diversity'] = True
     receipt['rc1_preferred'] = args.prefer_rc1
     receipt['usb_power_policy'] = 'PHY_AWAKE_DIAGNOSTIC_BUS_SUSPEND_PRESERVED' if args.usb_awake_control else 'NORMAL_SUSPEND'
     receipt['time_zone'] = tz
@@ -281,9 +309,7 @@ def main():
     receipt['controller_fault_diagnostics'] = None if dc or pc else {
         'manifest_sha256':sha(APP/'cmake/controller-fault-diag.json'),
         'patch_sha256':sha(APP/'cmake/controller-fault-diag.patch')}
-    receipt['controller_radio_fixes'] = None if dc or pc else {
-        'manifest_sha256':sha(APP/'cmake/controller-radio-fixes.json'),
-        'generator_sha256':sha(APP/'tools/controller_radio_fixes.py')}
+    receipt['controller_radio_fixes'] = None  # Supplied upstream.
     receipt['scan_aux_context'] = None if dc or pc else {
         'manifest_sha256':sha(APP/'cmake/scan-aux-context.json'),
         'generator_sha256':sha(APP/'tools/scan_aux_context.py'),
@@ -352,9 +378,16 @@ def main():
              '-DR2_LEGACY_GM_REGRESSION='+('ON' if args.legacy_gm_regression else 'OFF'),
              '-DR2_CONTROLLER_DIAGNOSTICS='+('ON' if args.controller_diagnostics else 'OFF'),
              '-DR2_USB_AWAKE_CONTROL='+('ON' if args.usb_awake_control else 'OFF'),
+             '-DR2_RC_DIVERSITY='+('ON' if args.rc_diversity else 'OFF'),
              '-DR2_RC1_PREFERRED='+('ON' if args.prefer_rc1 else 'OFF'),
              '-DR2_SOURCE_DIRTY='+str(int(dirty)),
              *(['-DR2_HT1_MINIMAP=ON'] if map_asset is not None else []),
+             *(['-DCONFIG_BT_CTLR_TX_PWR_'+('PLUS_'+str(args.ble_tx_dbm) if args.ble_tx_dbm else '0')+'=y']
+               if args.ble_tx_dbm is not None else []),
+             *(['-DR2_BLE_CHANNEL_MAP='+args.ble_channel_map] if args.ble_channel_map else []),
+             *(['-DR2_HT1_SAVER_TRIAL=ON'] if args.ht1_saver_trial else []),
+             *(['-DR2_TIMING_CHECKPOINT=ON','-DEXTRA_DTC_OVERLAY_FILE='+str(APP/'timing_checkpoint.overlay')]
+               if args.timing_checkpoint else []),
              '-DR2_IMAGE_PROFILE='+args.profile,
              '-DR2_LORA_PASSIVE_FAST='+('ON' if args.lora_passive_fast else 'OFF'),
              '-DR2_LORA_TX_DIAGNOSTIC='+('ON' if args.lora_tx_diagnostic else 'OFF'),
@@ -390,6 +423,11 @@ def main():
         if args.lora_boot_tx:private_hash=hashlib.sha256((private_hash+':lora-boot-tx:1').encode()).hexdigest()
         if args.usb_awake_control:private_hash=hashlib.sha256((private_hash+':usb-awake-control:1').encode()).hexdigest()
         if args.prefer_rc1:private_hash=hashlib.sha256((private_hash+':rc1-preferred:1').encode()).hexdigest()
+        if args.timing_checkpoint:private_hash=hashlib.sha256((private_hash+':timing-checkpoint:1').encode()).hexdigest()
+        if args.rc_diversity:
+            private_hash=hashlib.sha256((private_hash+':rc-diversity:1').encode()).hexdigest()
+        if args.ble_channel_map:
+            private_hash=hashlib.sha256((private_hash+':ble-channel-map:'+args.ble_channel_map).encode()).hexdigest()
         binding=hashlib.sha256((source_hash+':'+private_hash+':'+sha(target/'.config')).encode()).hexdigest()
         if '#define R2_WATCHDOG_BINDING "'+binding+'"' not in (out/'target/build_identity.h').read_text():
             raise ValueError('Watchdog binding mismatch')

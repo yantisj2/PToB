@@ -26,10 +26,13 @@ authenticated direct-GM discovery. It has no runtime profile switch.
 The first validated build host is Apple Silicon macOS. Install Git, CMake,
 Python 3.12+ and LLVM/Clang for host sanitizer tests. Linux/Windows SDK locks and
 clean-host validation remain pending. The dependency acquisition command uses
-public URLs and verifies SDK archive hashes. Fresh dependency acquisition and
-GM/RC builds passed from a clean checkout on Apple Silicon macOS during the
-[public-source review](../PUBLIC_RELEASE_REVIEW.md). This was an existing
-development host, not a newly installed OS.
+public URLs and verifies SDK archive hashes. The T096 and HT1 lock selects Zephyr
+4.5.99-dev at `8dbbc53ec6b8`, SDK 1.0.1 and matching Nordic and CMSIS
+dependencies. This development revision includes the periodic receive window
+and scan timer fixes. TinyCrypt remains separately pinned for the existing
+wire authentication code. Use a fresh destination for the new lock and
+keep earlier caches available for recovery builds. The earlier
+[public-source review](../PUBLIC_RELEASE_REVIEW.md) covers its original lock.
 
 ```sh
 python3 firmware/t096/tools/dependencies.py --dest artifacts/deps
@@ -109,6 +112,30 @@ existing retry windows. The handoff waits for existing control work to finish an
 fresh direct admission. The option lives in the build receipt and uses the same
 enrollment and admission checks.
 
+### Recovery after a GM change
+
+The T096 and HT1 receivers share a faster recovery path in automatic
+selection. After a previously usable path has been unusable for at least
+1.5 seconds, a fresh signed ROLE from a different root or publication boot
+can trigger a direct admission attempt. This requires a matching recent
+locator at −70 dBm or stronger, an available failover reserve, no active
+cooldown in the stream history, and a hop policy that allows direct service.
+A forced parent still takes precedence.
+
+When a previously admitted receiver has lost both periodic advertising
+sync and its binding, it uses the relay acquisition scan windows to connect
+to a direct GM. It listens for 24–32 units every 40–64 units, where each
+unit is 625 µs. This preserves noncontinuous scanning and the existing
+connection deadline. Initial discovery and bound GM renewals are unchanged.
+
+An authenticated first ACCEPT can arrive with too little source lifetime to
+cover the measured round trip, source bound and drift allowance. The receiver
+rejects it. A subsequent signed ROLE from the same publication can schedule
+a fresh exchange after 400 ms and before six seconds. The rolling start
+budget and the single extra start per minute still apply. Neither a ROLE
+nor a failed ACCEPT grants time. Client timing requires new admission and
+valid physical corrections.
+
 The normal image now selects the breaking [coarse TZ wire](../../protocol/time-zone-v1/README.md):
 GM revision 4, JOIN revision 5, and RC control/capability revision 8. GM and RC
 must use matching coarse revisions; [W12/N30 ports](../esp32-time-zones.md)
@@ -150,6 +177,13 @@ Use `--registry artifacts/local/registry.json` to compile your deployment’s sh
 [name map](../../registry/README.md). The default is the synthetic public example.
 Keep the real map ignored, alongside local enrollment; the receipt records its
 hash and preserves a private build snapshot.
+
+Normal T096 GM/RC builds include the portrait System page and boot-local timing
+diagnostics. To commission its optional timing checkpoints on a passive-slow
+build, verify the exact unit and a blank `0xe3000–0xe4000` page with the guarded
+bootloader readback, then use `--timing-checkpoint`. The build receipt binds
+this choice. This page has its own write owner and is outside the application,
+crash journal, and historical LoRa ledger. [USB diagnostic readout](diagnostics.md#system-timing-history)
 
 ## Optional LoRa configuration
 
@@ -340,6 +374,28 @@ Do not mix these protocols or infer compatibility from shared target hardware.
 Native inspection retains existing owner/controller/USB/stack and linked-resource
 gates; software checks do not qualify range or absolute UTC accuracy.
 
+## Optional BLE transmit power
+
+For controlled link tests, the normal GM/RC builders for T096 and HT1
+accept `--ble-tx-dbm` with 0, 4 or 8. This selects the controller default
+for all Bluetooth transmissions in the image, including after a role switch.
+Omit the flag to keep the board default. Inspection checks the resolved
+Zephyr configuration against the receipt. The configured value does not
+measure radiated power. Check the board and local operating limits before use.
+
+## Optional BLE channel classification
+
+For controlled coexistence tests the T096 and HT1 builders accept
+`--ble-channel-map` followed by five lowercase hex bytes in HCI order.
+Bit zero of byte zero marks data channel 0 usable. Leave the upper three
+bits of byte four clear and enable at least 21 channels. For example,
+`ffffffff1f` explicitly enables all 37 channels. This setting applies
+controller-wide before Bluetooth readiness, including locally created
+periodic trains, and overrides automatic relay classification. A peer's
+periodic sync still follows the peer's map. Check the observed TX channels
+before interpreting the results. Omit the option for normal operation.
+The receipt, watchdog binding and retention group include any override.
+
 ## Optional controller diagnostics
 
 Add `--controller-diagnostics` to a normal GM/RC build for unsolicited timing
@@ -490,3 +546,22 @@ frames begin with invalid `DX` bytes and contain no production context or timing
 authentication tag; normal decoders reject them. LoRa reports `time_valid:false`,
 `choice: 0` and `tx_diagnostic:true`. BLE GM operation retains its normal source
 requirements. This mode measures TX mechanics, not client timing or UTC accuracy.
+
+## Isolated RC relay cadence test
+
+The optional `--rc-diversity` switch on the T096 and HT1 RC builders
+requires a matching test cohort. The GM remains on SID 12 at 16 Hz.
+Relays and their receivers use SID 15 at 32 Hz, with four 7.8125 ms phases
+per 31.25 ms frame. This adds independent physical transmissions between
+ordinary correction opportunities, with higher radio and processing load.
+Each relay transmission needs its own captured TX and authenticated follow-up.
+No event is synthesized. Slot clearance still subtracts the full reservation.
+The drift correction limit remains 8 µs per 62.5 ms or slower.
+
+Ordinary RC receivers expect SID 12 from relays. Keep this test out of mixed
+deployments because a discovery hint does not negotiate the train interval.
+Remove the option on both sides to return to normal relay scheduling. GM
+election, the 500 ms minimum fit span, inherited age limit, rolling quality
+requirement and grant deadlines are unchanged. At 32 Hz the four-entry RX
+diagnostic ring covers 125 ms. Record missing observations and keep the
+per-channel counter deltas for totals.

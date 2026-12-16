@@ -16,6 +16,39 @@ spec.loader.exec_module(c)
 
 
 class StateTests(unittest.TestCase):
+    def test_guard_feed_captures_between_dashboard_queries(self):
+        binding = dict(device_id='dev', particle_id='board', allowed_sources=['image'])
+        reader = c.Receiver(binding)
+        reader.fd = 7
+        def line(n):
+            return (json.dumps(dict(target='mhat-b504e', device_id='dev', particle_id='board',
+                    source='image', boot='abcd'*4, following=True, clock_valid=True,
+                    rx=n, authenticated=n, rejected=0, pps_emitted=n, pps_rejected=0,
+                    pps_armed=1, offer_valid=1, uptime_ms=n*1000))+'\n').encode()
+        def poll(data):
+            with patch.object(c.select, 'select', side_effect=[([7], [], []), ([], [], [])]), \
+                 patch.object(c.os, 'read', return_value=data), \
+                 patch.object(c.time, 'CLOCK_BOOTTIME', c.time.CLOCK_MONOTONIC, create=True):
+                return reader.poll()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'guard.json'
+            feed = c.GuardFeed(path)
+            pps = dict(sequence=13, fresh=True, present=True)
+            for n in (1, 2, 3):
+                feed.publish(reader, poll(line(n)), pps, 100+n, 100, [], {}, True)
+                snap = json.loads(path.read_text())
+                self.assertEqual(snap['uart_sequence'], n)
+                self.assertEqual(snap['chrony_boottime_s'], 100)
+                self.assertEqual(snap['receiver']['data']['uptime_ms'], n*1000)
+            # Rejected and backlogged records must leave a visible sequence gap.
+            data = b'{"untrusted":"private"}\n'+b''.join(line(n) for n in range(4, 11))
+            feed.publish(reader, poll(data), pps, 111, 110, [], {}, True)
+            snap = json.loads(path.read_text())
+            self.assertEqual(snap['uart_sequence'], 11)
+            self.assertEqual(len(snap['receipts']), 8)
+            self.assertIsNone(snap['receipts'][0]['data'])
+            self.assertNotIn('private', path.read_text())
+
     def test_source_reporting_never_treats_route_placeholder_as_gm(self):
         tracker=c.SourceTracker()
         tracker.update(dict(fresh=False),'2026-01-01T00:00:00Z')
@@ -59,6 +92,15 @@ class StateTests(unittest.TestCase):
         self.assertFalse(state['pps_disciplined'])
         self.assertTrue(state['chrony_holdover'])
 
+    def test_local_hold_and_recovery_never_grant_live_admission(self):
+        rows = c.sources('#,*,PTOB,0,0,377,1,0.000001,0.000001,0.000001\n')
+        for mode in ('active','tracking_dip'):
+            rx=dict(fresh=True,data=dict(following=True,clock_valid=False,offer_valid=0,
+                                         pps_loss=dict(hold={mode:True})))
+            view=c.chain_state(rx,dict(fresh=True),rows)
+            self.assertFalse(view['admitted'])
+            self.assertFalse(view['complete'])
+
     def test_cached_pps_assert_waits_for_a_real_new_edge_after_restart(self):
         values={'/sys/class/pps/pps1/name':'ptob-pps',
                 '/sys/class/pps/pps1/assert':'1000.000000001#10'}
@@ -81,13 +123,22 @@ class StateTests(unittest.TestCase):
             self.assertTrue(resumed['gap_interval'])
             self.assertEqual(resumed['observed_interval_s'],2)
             self.assertIsNone(resumed['period_error_ns'])
+            self.assertEqual(resumed['gap_count'],1)
+            self.assertEqual(resumed['last_gap']['approx_missing'],1)
+            values['/sys/class/pps/pps1/assert']='1004.000000001#13'
+            self.assertEqual(pps.poll(105)['last_gap'],resumed['last_gap'])
+            values['/sys/class/pps/pps1/assert']='1006.000000001#15'
+            jumped=pps.poll(107)
+            self.assertEqual((jumped['gap_count'],jumped['sequence_breaks']),(1,1))
+            values['/sys/class/pps/pps1/assert']='1009.000000001#16'
+            self.assertEqual(pps.poll(108)['gap_count'],1)
 
     def test_normal_service_stop_commits_the_pending_history_batch(self):
         with tempfile.TemporaryDirectory() as directory:
             base=Path(directory);config=base/'config.json';config.write_text('{}')
-            receiver=Mock(fd=None)
-            receiver.poll.return_value=dict(fresh=True,age_s=0,data=dict(following=True,clock_valid=True,offer_valid=1))
-            pps=Mock();pps.poll.return_value=dict(fresh=True,phase_ns=1)
+            receiver=Mock(fd=None, generation=1, sequence=1, receipts=[])
+            receiver.poll.return_value=dict(fresh=True,age_s=0,error=None,data=dict(following=True,clock_valid=True,offer_valid=1))
+            pps=Mock();pps.poll.return_value=dict(fresh=True,phase_ns=1,sequence=1,present=True)
             worker=Mock();future=worker.submit.return_value;future.done.return_value=True
             observed={k:dict(ok=True,text=v,error=None) for k,v in dict(
                 sources='#,*,PTOB,0,0,377,0,0,0,0',tracking='',sourcestats='').items()}
@@ -119,6 +170,11 @@ class StateTests(unittest.TestCase):
         r.update(boot='0000000000000001', following=False, clock_valid=False,
                  rx=0, authenticated=0, rejected=0, pps_emitted=0, pps_rejected=0, pps_armed=0, offer_valid=0)
         self.assertNotIn('device_id',c.receiver_view(r,b))
+        r.update(pps_trace=[4,1,0,0,0,0,81000],pps_loss=dict(missed=1,last_flags=17),
+                 age_policy=dict(limit_us=300000,control_us=250000))
+        self.assertEqual(c.receiver_view(r,b)['pps_loss'],r['pps_loss'])
+        self.assertEqual(c.receiver_view(r,b)['pps_trace'],r['pps_trace'])
+        self.assertEqual(c.receiver_view(r,b)['age_policy'],r['age_policy'])
         r['clock_valid']='false'
         with self.assertRaises(ValueError): c.receiver_view(r,b)
 

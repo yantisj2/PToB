@@ -169,6 +169,16 @@ class RetentionTests(unittest.TestCase):
         experiment = {**normal, 'lora_bw_experiment': True}
         self.assertNotEqual(storage.grouping(root, normal), storage.grouping(root, experiment))
 
+    def test_ble_link_test_configurations_keep_distinct_bundles(self):
+        root = self.build()
+        normal = storage.read(root / 'receipt.json')
+        normal['artifact_class'] = 'PTOB_T096_RC7'
+        groups = [storage.grouping(root, {**normal, **options})
+                  for options in ({}, {'ble_channel_map': 'c00fc0ff1f'},
+                                  {'rc_diversity': True}, {'ble_tx_dbm': 0},
+                                  {'ble_tx_dbm': 4}, {'ble_tx_dbm': 8})]
+        self.assertEqual(len({str(group) for group in groups}), 6)
+
     def test_tx_boot_default_separates_configuration_without_ordinary_group_change(self):
         root = self.build()
         legacy = storage.read(root / 'receipt.json')

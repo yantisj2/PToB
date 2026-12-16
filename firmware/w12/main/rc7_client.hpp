@@ -13,6 +13,7 @@ struct Rc7Client {
   static constexpr uint64_t RenewReserveUs=RenewConnectUs+ExchangeUs+1000000;
   struct Capture {periodic_rx::Stamp stamp{};uint32_t publication=0;};
   struct Challenge {uint64_t id=0,boot=0,high=0;};
+  rc7_path terminal_path{};
   rc7_receiver receiver{};rc7_control request{};
   Capture captures[RC5_HISTORY]{},completed{};Challenge challenges[8]{};
   uint64_t lease_until=0,renew_at=0,progress_at=0,retry_at=0,request_at=0;
@@ -88,6 +89,7 @@ struct Rc7Client {
       c.lease_us<=request.lease_us&&now>=request_at&&now-request_at<ExchangeUs&&path_usable(c.path,request.sender);
   }
   bool bind(const rc7_control& c,uint64_t now,uint64_t actual20){
+    if(rc7_path_same(&terminal_path,&c.path))return false;
     if(!c.ready||!response_matches(c,now)||!actual20||rc7_path_empty(&c.path))return false;
     const auto age=(now-request_at)*1001; // full causal exchange, conservatively >300ppm
     if(c.root_hi_ns>UINT64_MAX-age||now>UINT64_MAX-c.lease_us)return false;

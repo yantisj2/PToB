@@ -1,5 +1,9 @@
 # W12 changelog
 
+## 0.2.73 — Release candidate
+
+Update relay recovery, BLE timing and shared ESP32 support for HV4.
+
 ## Host console
 
 Accept RC3 and RC4 in the LoRa mesh diagnostics when the build receipt declares

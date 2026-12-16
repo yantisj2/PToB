@@ -16,6 +16,10 @@ inline const Profile* find(const uint8_t factory[6]) {
 }
 inline bool display_permitted(const uint8_t factory[6],int board) {
  const auto* device=find(factory);
+#ifdef PTOB_HV4
+ return device&&board==4;
+#else
  return device&&(board==2||(board==12&&device->gps_inputs));
+#endif
 }
 }

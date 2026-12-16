@@ -133,6 +133,20 @@ legacy GS/GD meanings remain supported. See the
 [Current passive LoRa diagnostics](lora-protocol.md#diagnostic-fields) have separate scope.
 Versioned records below retain historical meanings.
 
+On GM7, `clock.pps_hold` reports continuous fitted pulses carrying a previously
+bound UTC mapping through loss of the navigation fix. This cannot establish
+time at startup. The fix stays false until navigation requalifies. A missing
+pulse, capture discontinuity, contradictory UTC or invalid map blocks this
+path. HT1 also requires verified positioned PPS configuration. Pulse continuity
+does not independently establish satellite lock or UTC accuracy.
+
+In `gm 00`, `status_tx` lists queued STATUS jobs, validated completions,
+unsuccessful retirements, last completed sequence (low 32 bits) and flags.
+`nominee_rx` lists the selected standby's last accepted STATUS sequence (low
+32 bits), flags, age in ms (UINT32_MAX if unavailable) and cumulative rejected
+authenticated nominee STATUS messages since service start. Compare sequences
+within a boot. An expired observation confers no authority.
+
 ## On-demand display and shadow PPS diagnostics
 
 The `clock` reply includes `ui_critical` and `shadow_pps` in ordinary GM/RC
@@ -160,6 +174,32 @@ Collect the raw `shadow` cursor alongside the summary. Late reference
 association can leave the exact accepted set ambiguous even with matching
 window metadata. No local PPS or an unavailable independent reference means no
 precision result. A serving GM cannot compare its own clock against itself.
+
+`diag 030f` compares one- and two-original recovery on an established
+relay train. It is a shadow observation. Current timing permission, the live
+child demand, the signed path and the original transport deadline still govern
+the scope. Each hypothetical recovery requires a new accepted physical parent
+original, followed by a qualified physical TX. A second distinct accepted
+original is required for the two-original result. Failed scope, contradictory
+or expired time and train drain clear the episode. The eight-window production
+qualification, discovery, READY and transmitted corrections use their existing
+checks.
+
+The page is 16 little-endian uint32 fields. It reports schema, observations,
+established episodes, refused observations, one- and two-original episodes,
+one- and two-original physical TX witnesses, the latest corresponding delays
+in microseconds, initial instantaneous and history vetoes, hard fences, flags
+and two reserved words. Flags bits 0–3 record established train, instantaneous
+qualification, one original and two originals. Counter differences require the
+same RC owner boot and reset generation.
+
+The RC clock estimates frequency from up to 16 completed pairs. It fits local
+and remote time against the same centered sample index, then takes the ratio
+of the slopes. A gap between packets contributes its measured elapsed time.
+The fit needs four pairs spanning at least 500 ms. Both endpoint and fitted
+rates must be within 300 ppm. The RMS remains the unsmoothed, demeaned
+relative residual across the window. It does not measure absolute accuracy
+or grant permission to relay time.
 
 The read-only `precision` reply includes cumulative `rx_capture` counts in this
 order: armed, completed, aborted, no-DONE, no-ADDRESS, bad-CRC, malformed and
@@ -226,6 +266,35 @@ uncertainty or acquisition gate is relaxed.
 
 ## Events and interpretation
 
+### System timing history
+
+System is USB UI page `03` in the normal GM/RC image. The top window shows
+UTC, the selected source, and its BLE relay level when known. The loss block
+shows the age, duration and last evidenced cause. A switch away from a usable
+parent can cause `PARENT ROAM`. A later switch adds `ROAM` beside the earlier
+loss. The counters group measured losses under Input, Device, and Unknown.
+A map expiry or pairing gap counts under Input. These observations describe
+where delivery stopped. They can occur with periodic BLE sync still active.
+
+The framed `events` reply appends the `timing` array. Schema 1 reports the same
+ordered values as the [HT1 timing summary](../ht1/build.md#system-timing-events).
+Kind 42 gives the new parent in `peer`, the previous factory ID as low and high
+words in `a` and `b`, and prior usable timing in `detail`.
+
+For a T096 with a reviewed, commissioned checkpoint page, the optional
+`--timing-checkpoint` passive-slow build enables append-only snapshots at
+`0xe3000–0xe4000`. The first eligible snapshot can be written after one minute.
+Further changes are coalesced to at most one attempt per 15 minutes after
+a write attempt. The work runs at base UI priority through the existing
+radio-synchronized flash driver. The separate crash journal keeps its original
+startup-only owner and address. USB `events` adds `timing_store` with the latest
+storage result and free record count. Read raw records with `diag 0280` through
+`diag 02bf`. Each 64-byte record binds a build/config generation and boot ID,
+with CRC and a final commit word. Live counters start fresh on boot. A full
+page retains its records for USB export and reviewed maintenance. Run
+`python3 firmware/t096/tools/timing_checkpoint_decode.py READOUT.bin` to decode
+saved raw chunks and identify incomplete or invalid slots.
+
 From0.15.101 the journal holds the newest29 events (1,160 bytes of records),
 previously32 events (1,280 bytes). Three40-byte records fund40 bytes of extra
 counter/baseline storage and an80-byte sticky last-attempt summary. This trades
@@ -275,7 +344,7 @@ transport integrity, not authenticity or timing accuracy.
 | 25 | Per-attempt initiating scan preemptions | native abort count / reserved / reserved |
 | 26 | RC close completion; result0 confirms callback-observed drain, timeout is a failure | reserved / remaining original drain budget ms / reserved |
 | 27 | RC control retry scheduled | reason:0 failed attempt,1 PENDING,2 exhausted batch,3 create API error,7 cold relay reserve used / delay ms / attempt count |
-| 28 | RC advertising/gate transition | flags / requested discovery interval in625us units / reserved |
+| 28 | RC advertising/gate transition | flags / requested discovery interval in 625 µs units / qualification snapshot |
 | 29 | Native RX reserve at a legacy or AUX initiating refusal | required nodes / last free nodes / lowest free nodes seen at a refusal in this MCU boot |
 | 32 | Native GM control progress; signed result retains API/protocol error | stage / stage value / stage value |
 | 33 | Per-attempt AUX initiation reasons | pair index / first reason count / second reason count |
@@ -554,6 +623,45 @@ armed, completed, no DONE and bad CRC. The final page covers channel 36 and
 three zero rows. Compare deltas within one stable parent and capture scope.
 Pages are read independently, so events can land between replies.
 
+On HT1 and T096, `diag 030a` shows the latest periodic RX completions in four
+4-byte slots indexed by the low two event bits. The remaining bytes are zero.
+Byte 0 is the low event byte. Byte 1 holds the channel in bits 0–5, DONE in
+bit 6 and CRC success in bit 7. Byte 2 is the low FREQUENCY register byte.
+Byte 3 holds ADDRESS in bit 7 and the RSSI magnitude in bits 0–6 (zero means
+unavailable). This samples the existing radio measurement before status reset.
+The frequency register reports configuration, not measured carrier frequency.
+Ignore unchanged slots and discard the initial snapshot after a parent change.
+Events can wrap or be overwritten. Use the cumulative pages for totals.
+
+On HT1 and T096, `diag 030b` returns eight local periodic TX observations,
+indexed by event modulo eight. Each row starts with a little-endian 16-bit
+event number, followed by channel (bits 0–5), ADDRESS (bit 6) and confirmed
+END (bit 7) in byte 2. Bytes 3 and 4 are the low FREQUENCY and TXPOWER
+register bytes. Byte 5 is zero for an unused row. Bit 7 marks an abort with
+the site in the low seven bits. On other rows bit 4 marks completion handling,
+bit 5 marks admission to the local timing queue and bit 6 marks a recognized
+RC7 or GR3 layout. Only with bit 6 set, the low two bits give the correction
+count and bytes 6–7 give that many low event bytes. These observations do
+not attest on-air power, packet reception or time validity. Discard the
+initial snapshot and restart comparisons on any train or boot change.
+
+Before creating its local periodic advertising set, an RC relay can ask the
+controller to avoid groups of four adjacent data channels. A group needs at
+least 12 completed outcomes. The relay excludes a group when more than 25%
+of those outcomes are missing DONE or failing CRC. It checks channels 0–35
+in order and excludes at most four groups, keeping at least 21 channels.
+Channel 36 remains available. The host classification is advisory and also
+affects local secondary advertising and central connections. It uses boot-local
+observations that may span parents. It cannot change the upstream transmitter's
+map or predict a child's reception. A failed read leaves the controller map alone.
+
+For a direct-link comparison, check the selected upstream, root boot and sync
+state throughout the interval. Compare the increase in armed windows per second
+with the 16 Hz train, then compare completions, bad CRCs and missing DONE.
+A completed packet may still need a later follow-up to form a correction.
+Fit RMS describes the retained pairs. Check correction age and map validity
+separately, including samples where the fit still contains all 16 pairs.
+
 Counter/flag changes alone do not increase the existing one-minute console cadence;
 retry/enable/reset transitions keep their existing prompt reports.
 
@@ -590,6 +698,29 @@ train/SyncInfo advertiser running and bit5 UCS1 advertising. These are owner/API
 states, not independent RF observations. Snapshots may briefly capture a gate
 transition before the same owner iteration finishes stopping its advertisers;
 use the subsequent transition and preserve any failed stop.
+
+The RC screen shows an exponential average of valid fit RMS readings.
+Each new accepted fit contributes 1/16 of the displayed value after the
+first sample. Invalid maps and readings above 200 ns reset the average.
+USB precision reports retain the raw 16-pair fit RMS. The display average
+does not steer the clock or qualify the receiver.
+
+Starting with 0.15.438, bit 31 of event 28 word `b` marks a qualification
+snapshot. Without this bit the field is unavailable. Bits 0–23 hold cumulative
+correction age in microseconds, saturated at 0xfffffe. The value 0xffffff
+means the clock read was invalid. Bits 24–30 respectively indicate continuous
+PLL tracking, a settled eight-second usability window, a count-zero or changed
+scope veto, active parent sync, a valid rate fit, a valid clock before origin
+expiry, and a relay parent. The snapshot describes the gate transition only.
+Other conditions including context expiry can also veto service.
+
+A direct GM may emit an original without a correction when a new signed
+origin excludes all prior transmit timestamps. This can close the service
+gate while phase tracking continues. A relay can also transmit count-zero
+packets after upstream loss. Neither grants timing permission. Compare
+consecutive bit 3 transitions within a single boot, retain missed event
+counts, and use the route and correction counters to distinguish path changes
+from reception gaps. Bit 4 describes a running train, not a client count.
 
 Version0.15.60 requests100ms for the RC's connectable capability advertiser
 (SID13, previously30ms) and nonconnectable SyncInfo discovery advertiser
@@ -809,13 +940,12 @@ survey is added. Journal kind32 stage19 records the new serving-GM hint; stage20
 records the direct attempt (result1 means the additional start reserve was used).
 These scheduling changes do not establish timing accuracy or failover durability.
 
-The current **0.15.97 field candidate** changes selection and management
-discovery as follows. These defaults need field validation.
+The shared T096 and HT1 RC profile uses the following search and recovery limits.
 
 | Policy | Field candidate |
 | --- | --- |
-| Automatic collection | 10 seconds host-owned scan exposure; 60 seconds elapsed ceiling |
-| Locator horizon | 65 seconds; fresh admission always required |
+| Automatic collection | 3 seconds host-owned scan exposure with a 12 second elapsed ceiling |
+| Locator horizon | 8 seconds with fresh admission required |
 | Relay admission | 180 seconds from selection, including PENDING |
 | Relay acquisition | 300 seconds from first admission, restarted once at first PA establishment |
 | Relay absolute ceiling | 600 seconds from selection |
@@ -832,13 +962,27 @@ differences. Locator reception and failed attempts do not refresh quality age.
 An authenticated path change discards proven usable-time status and discounts
 old delivery confidence; a group/enrollment change clears advisory history.
 
-RC7 management capability advertising can remain available during precision
-loss and replies PENDING until the normal source/map/clock gates allow READY.
-Periodic timing and UCS1 discovery retain their original validity gates, and an
-RC2 receiver still cannot advertise mesh admission. Discovery grants no timing
-authority. A bad packet is rejected independently of retaining the selected peer.
-Healthy selected relays remain selected. Renewals and repeated PA establishments
-cannot restart an acquisition or degraded episode. Direct-GM policy is unchanged.
+RC7 capability and UCS1 discovery require synchronized reception, an
+authenticated live context and source, and a continuous PLL fit with less
+than 250 ms of cumulative correction age. Eight one-second samples must
+average at least 90% usable time. A valid held map can still drive the display.
+Check `precision.locked` and `rc-parent.transport[9]` bit 3 for service
+eligibility. A running train (bit 4) can carry zero corrections during
+recovery. A transport counter alone cannot establish current service.
+
+Idle rooted relays remain discoverable without child demand. A pathless or
+cyclic locator invalidates a cached candidate. Admission checks the path
+again on the connection. PENDING grants no time. A changed path needs
+fresh admission and a new quality window. Local map retention, retry
+budgets and leases never extend the PLL deadline.
+
+After periodic sync establishes, the RC owner retires its acquisition scan
+and uses the 5 ms per 20 ms watch for management and slot surveys. A survey
+counts only owned listening intervals. When a direct GM supplied usable time
+within the last eight seconds, AUTO requires a relay observation less than
+one second old before handing off to that relay. Cold discovery keeps its
+full collection window. Every new parent still requires fresh admission.
+
 Journal parent-change kind4 now includes collected host-owned scan milliseconds
 in its final argument. Retry reason4 records an exhausted parent episode, its
 admission stage and elapsed selection age; it is separate from individual errors.
@@ -904,11 +1048,16 @@ choosing a weaker relay merely because its advertisement arrived first or its
 publishing/history bonus outweighed signal strength. The candidate table remains
 bounded to eight entries; discovery is not proof that every physical neighbor
 was heard. GM ranking retains its existing history/signal policy.
+After a usable direct correction, short gaps retain the GM for up to eight
+seconds. A sustained unstable window allows a better relay to replace it.
+During that interval service still closes at each lock or freshness failure.
 Each chosen relay gets its own admission, clock acquisition and outage-recovery
 intervals. While a relay supplies usable time, an automatic handoff to a GM
 requires eight seconds of successive signed serving announcements from the same
 address. The GM's smoothed locator RSSI must be at least −70 dBm and at least as
-strong as the relay's recent locator. A GM's failure cooldown still applies. If no
+strong as the relay's recent locator. After 30 seconds of persistent instability,
+a fresh signed GM with the same dwell can be tried even if the relay never
+locked or has stronger RSSI. A GM's failure cooldown still applies. If no
 eligible relay is available, a fresh eligible GM can still be tried within its
 retry policy.
 
@@ -1373,6 +1522,15 @@ patch. It adds one failure-only callback hook before the original peripheral
 latency-cancel SUCCESS assertion, plus a bounded ticker scalar getter used only
 by the existing first-disconnect-fault capture. Assertions, timers, scheduler
 policy, pairing and radio behavior remain unchanged.
+
+As of 0.15.465 the native GM/RC controller skips a peripheral latency
+cancellation when negotiated latency is zero or the handle has retired.
+The Nordic lower layer includes missed events in `latency_event`, even on
+a zero-latency link. Submitting a ticker update for those past misses can
+race a stop. A live link with negotiated skips retains the original update,
+failure capture and assertion. The dispatcher test forces a stop during
+submission. It does not establish the ordering or negotiated latency on a
+particular failed device.
 
 The hook reuses the existing PA health-operation lane (three words21–23 in the
 64-word fatal capsule). Validate capsule CRC, exact source/build, factory and

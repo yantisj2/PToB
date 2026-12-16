@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Jonathan Yantis. MIT.
+[Unit]
+Description=Install the Pi 5 GPS timing stack from signed OS packages
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/var/lib/ptob/pi5-gnss/packages-ready
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/ptob/pi5-gnss/install.sh
+TimeoutStartSec=15min
+Restart=on-failure
+RestartSec=90
+
+[Install]
+WantedBy=multi-user.target

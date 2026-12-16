@@ -8,6 +8,7 @@
 #define RC_GM_SELECTED 2u
 #define RC_GM_TRIED 4u
 #define RC_GM_RESERVE_USED 8u
+#define RC_GM_SHORT_REPLY 16u
 #define RC_GM_ROAM_DWELL_MS 8000u
 #define RC_GM_ROAM_MIN_RSSI_DBM (-70)
 #define RC_GM_ROAM_GAP_MS 4000u
@@ -20,6 +21,17 @@ struct rc_gm_failover {
  uint8_t flags;
 };
 _Static_assert(sizeof(struct rc_gm_failover)==48,"Bounded GM failover state");
+#if defined(R2_RC_PROFILE) && !defined(R2_MHAT)
+/* One scheduling hint after an authenticated ACCEPT ran out of lifetime
+ * in transit. Never retain a grant, map, or permission from that reply. */
+static inline void rc_gm_short_reply(struct rc_gm_failover *s,uint64_t id,
+    uint64_t boot,uint32_t epoch,uint32_t now){
+ if(s->id==id&&s->boot==boot&&s->epoch==epoch&&(s->flags&RC_GM_TRIED)){
+  s->flags|=RC_GM_SHORT_REPLY;
+  s->attempt_ms=now;
+ }
+}
+#endif
 static inline bool rc_gm_hint_fresh(const struct rc_gm_failover *s,uint32_t now){
  return s->id&&(s->flags&RC_GM_PENDING)&&s->valid_us&&s->valid_us<=2000000&&
    (uint32_t)(now-s->seen_ms)<(s->valid_us/1000);
@@ -40,7 +52,18 @@ static inline bool rc_gm_hint_observe(struct rc_gm_failover *s,uint64_t id,uint6
  s->observed_ms=(uint16_t)(span<RC_GM_ROAM_DWELL_MS?span:RC_GM_ROAM_DWELL_MS);
  s->sequence=sequence;s->seen_ms=at;s->valid_us=valid_us;
  if(already_direct)
-  s->flags=(s->flags&~(RC_GM_PENDING|RC_GM_SELECTED))|RC_GM_TRIED;
+  s->flags=(s->flags&~(RC_GM_PENDING|RC_GM_SELECTED|RC_GM_SHORT_REPLY))|RC_GM_TRIED;
+#if defined(R2_RC_PROFILE) && !defined(R2_MHAT)
+ else if(s->flags&RC_GM_SHORT_REPLY){
+  /* Wait for a later signed ROLE from the same publication, allowing
+   * fresh source labels and ACL retirement. The ordinary reserve still
+   * limits expedited starts across every peer and boot. */
+  uint32_t elapsed=now-s->attempt_ms;
+  if(elapsed>=6000)s->flags&=~RC_GM_SHORT_REPLY;
+  else if(elapsed>=400&&(uint32_t)(at-s->attempt_ms)<=elapsed)
+   s->flags=(s->flags&~(RC_GM_TRIED|RC_GM_SHORT_REPLY))|RC_GM_PENDING|RC_GM_SELECTED;
+ }
+#endif
  else if(!(s->flags&RC_GM_TRIED)||
          (retry&&(uint32_t)(now-s->attempt_ms)>=RC_GM_ROAM_RETRY_MS))
   s->flags=(s->flags&~RC_GM_TRIED)|RC_GM_PENDING;

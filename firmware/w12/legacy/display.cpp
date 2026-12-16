@@ -892,7 +892,11 @@ void page_w12_lora(const DisplayState& s){
 }
 #endif
 #ifdef PTOB_W12_PORTRAIT
+#ifdef PTOB_HV4
+#include "landscape.inc"
+#else
 #include "portrait.inc"
+#endif
 #endif
 void display_show(const DisplayState& s){
 #ifndef W12_DISPLAY_PREVIEW
@@ -977,6 +981,9 @@ void display_update_indicators(bool pps,bool d1,bool d2){
 
 #if defined(PTOB_W12_PORTRAIT) && !defined(W12_DISPLAY_PREVIEW)
 int display_packet_lamp_mask(){return oled&&framebuffer_valid?int(portrait::last_mask):-1;}
+#ifdef PTOB_HV4
+void display_physical_pps(bool active){portrait::pulse=active;}
+#endif
 void display_packet_lamps(uint8_t mask){
  if(!oled)return;
  if(!portrait::flush_lamps(mask,displayed_fb,framebuffer_valid,[](unsigned page,unsigned first,const uint8_t* bytes,unsigned count){

@@ -54,7 +54,7 @@ with (out/'scan.log').open('x')as log:
  subprocess.run([str(out/'scan')],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
 print((out/'scan.log').read_text(),end='')
 (out/'pc_ingress_policy_under_test.h').write_text('\n'.join(body(n) for n in [
-    'static bool __attribute__((noinline)) relay_recently_usable(',
+    'static bool __attribute__((noinline)) parent_recently_usable(',
     'static void delivery_tick(', 'static bool parent_loss_due(', 'static void parent_recovery_poll(']))
 policy_cmd=[cc,'-std=c11','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-sanitize-recover=all',
  '-DR2_PC_PROFILE=1','-I'+str(out),'-I'+str(app/'include'),'-I'+str(app/'protocol'),

@@ -11,6 +11,9 @@
 #include "driver/uart.h"
 #include "driver/gpio.h"
 #include "w12_board_profile.hpp"
+#ifdef PTOB_HV4
+#include "observations.hpp"
+#endif
 #include "w12_device_profile.hpp"
 #include "freertos/FreeRTOS.h"
 #include "esp_mac.h"
@@ -107,7 +110,16 @@ bool on_pps(mcpwm_cap_channel_handle_t,const mcpwm_capture_event_data_t* event,v
 bool on_map(mcpwm_cap_channel_handle_t,const mcpwm_capture_event_data_t* event,void*) {
  portENTER_CRITICAL_ISR(&lock);map_capture=event->cap_value;++map_serial;portEXIT_CRITICAL_ISR(&lock);return false;
 }
+#ifdef PTOB_HV4_PRIMARY
+Arrival timing{};
+uint64_t last_read;
+#endif
 void nmea(uint64_t tick) {
+#ifdef PTOB_HV4_PRIMARY
+ const auto read_at=now();
+ const uint32_t gap=last_read?uint32_t((read_at-last_read)/20):0;
+ last_read=read_at;
+#endif
  // Driver errors retain a missing-input denominator; event-queue delivery
  // itself is not guaranteed, so total UART coverage remains UNKNOWN.
  uart_event_t event{};
@@ -149,8 +161,25 @@ void nmea(uint64_t tick) {
    if(length){line[length]=0;ptob_gnss::increment(nmea_lines);
     const bool checked=ptob_gnss::checksum(line,length);if(!checked)ptob_gnss::increment(nmea_bad);
     else {last_packet=now();ptob_gnss::increment(checked_packets);}
+#ifdef PTOB_HV4
+    if(checked)hv4::sky.checked(line,last_packet);
+#endif
     const auto parsed=ptob_gnss::rmc(line,length);if(parsed.valid){
      rmc=parsed;const uint64_t consumed=now();last_rmc=consumed;const bool accepted=shadow.rmc(parsed,consumed);
+#ifdef PTOB_HV4_PRIMARY
+     if(parsed.fix && shadow.last_tick() && consumed>=shadow.last_tick()){
+      const uint64_t lag=consumed-shadow.last_tick();
+      timing.lag_us=lag/20>UINT32_MAX ? UINT32_MAX : uint32_t(lag/20);
+      timing.gap_us=gap;
+      if(timing.lag_us>timing.max_us)timing.max_us=timing.lag_us;
+      if(lag>18000000){
+       ptob_gnss::increment(timing.late);
+       timing.last_late_us=timing.lag_us;
+       timing.late_gap_us=gap;
+       timing.buffered=buffered;
+      }
+     }
+#endif
      if(shadow_logs){
       if(epoch_count<16){auto& e=epochs[epoch_count++];e.consumed=consumed;e.second=parsed.second;
        e.pps_number=shadow.last_number();e.pps_tick=shadow.last_tick();e.accepted=accepted;
@@ -206,6 +235,15 @@ bool init(gptimer_handle_t reference,Consumer callback) {
  if(!profile || !profile->gps_inputs)return capture_failed("NO_VERIFIED_GPS_INPUT_CAPABILITY");
  uint32_t local_hz=0;
  if(!clock || !consumer || gptimer_get_resolution(clock,&local_hz)!=ESP_OK || local_hz!=20000000)return capture_failed("LOCAL_CLOCK_NOT_20MHz");
+#ifdef PTOB_HV4
+ static_assert(w12_board::profile==4 && !W12_GNSS_R8_POWER && !W12_GNSS_W12_POWER);
+ gpio_config_t passive{};
+ passive.pin_bit_mask=(1ULL<<38)|(1ULL<<39)|(1ULL<<40)|(1ULL<<42);
+ passive.mode=GPIO_MODE_INPUT;
+ gpio_config_t rail{};rail.pin_bit_mask=1ULL<<34;rail.mode=GPIO_MODE_OUTPUT;
+ if(gpio_config(&passive)!=ESP_OK || gpio_set_level(GPIO_NUM_34,0)!=ESP_OK ||
+    gpio_config(&rail)!=ESP_OK)return capture_failed("HV4_POWER_FAILURE");
+#endif
  if(W12_GNSS_R8_POWER){
   static_assert(!W12_GNSS_R8_POWER || w12_board::profile==8,"GPS power is R8 only");
   // Official HTIT-WBR8H V4.3.2: GPIO42 drives Q7's PMOS gate, LOW
@@ -244,7 +282,13 @@ bool init(gptimer_handle_t reference,Consumer callback) {
  ready=true;
  uart_config_t uart{};uart.baud_rate=W12_GNSS_BAUD;uart.data_bits=UART_DATA_8_BITS;uart.parity=UART_PARITY_DISABLE;uart.stop_bits=UART_STOP_BITS_1;uart.flow_ctrl=UART_HW_FLOWCTRL_DISABLE;uart.source_clk=UART_SCLK_DEFAULT;
  uart_ready=uart_param_config(UART_NUM_1,&uart)==ESP_OK && uart_set_pin(UART_NUM_1,UART_PIN_NO_CHANGE,W12_GNSS_RX_PIN,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE)==ESP_OK && uart_driver_install(UART_NUM_1,1024,0,16,&uart_events,0)==ESP_OK;
- WC12_OBSERVER_PRINTF("PTOB_GNSS_INIT enabled=1 capture=%u uart=%u rx_gpio=%d pps_gpio=%d baud=%d capture_hz=%lu local_hz=20000000 GPS_authority=SEPARATE_GM_E1 BLE_training=NONE power_gpio=%d power_level=%d qualification=UNKNOWN\n",unsigned(ready),unsigned(uart_ready),W12_GNSS_RX_PIN,W12_GNSS_PPS_PIN,W12_GNSS_BAUD,(unsigned long)resolution,W12_GNSS_W12_POWER?48:W12_GNSS_R8_POWER?42:-1,(W12_GNSS_W12_POWER || W12_GNSS_R8_POWER)?0:-1);return ready;
+#ifdef PTOB_HV4_PRIMARY
+ // A 120-byte FIFO batch can take 125 ms at 9600 baud. Release smaller
+ // batches without changing the receiver or the PPS association deadline.
+ if(uart_ready)uart_ready=uart_set_rx_full_threshold(UART_NUM_1,8)==ESP_OK &&
+                          uart_set_rx_timeout(UART_NUM_1,2)==ESP_OK;
+#endif
+ WC12_OBSERVER_PRINTF("PTOB_GNSS_INIT enabled=1 capture=%u uart=%u rx_gpio=%d pps_gpio=%d baud=%d capture_hz=%lu local_hz=20000000 GPS_authority=SEPARATE_GM_E1 BLE_training=NONE power_gpio=%d power_level=%d qualification=UNKNOWN\n",unsigned(ready),unsigned(uart_ready),W12_GNSS_RX_PIN,W12_GNSS_PPS_PIN,W12_GNSS_BAUD,(unsigned long)resolution,w12_board::profile==4?34:W12_GNSS_W12_POWER?48:W12_GNSS_R8_POWER?42:-1,(w12_board::profile==4 || W12_GNSS_W12_POWER || W12_GNSS_R8_POWER)?0:-1);return ready;
 }
 void poll(uint64_t tick) {
  if(!ready)return;
@@ -415,6 +459,12 @@ Activity activity(uint64_t tick){
 Reference reference(){return {last_rmc,rmc.second,shadow.epoch,shadow.coherent,ready&&rmc.valid&&rmc.fix};}
 ptob_gps::Shadow::View shadow_view(uint64_t tick){return shadow.view(tick);}
 bool shadow_enabled(){return ready;}
+#ifdef PTOB_HV4_PRIMARY
+ptob_gps::Affine<20000000>::Model mapped_model(){return shadow.mapped.model;}
+Arrival arrival(){return timing;}
+const char* source_break(){return shadow.last_break;}
+uint32_t source_rejected(){return shadow.rmc_rejected;}
+#endif
 bool source_models_ready(){return ready && shadow.raw.samples==32 && shadow.mapped.samples==32 && shadow.raw.model.valid && shadow.mapped.model.valid;}
 bool pps_recent(uint64_t tick){return ready && physical_pps_consumed && tick>=physical_pps_consumed && tick-physical_pps_consumed<2000000;}
 bool select_map(bool guarded){

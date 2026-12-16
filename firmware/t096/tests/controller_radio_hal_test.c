@@ -24,9 +24,7 @@ static void nrf_ppi_channels_disable(void *p,uint32_t mask){(void)p;enabled&=~ma
 static void nrf_ppi_group_disable(void *p,unsigned group){(void)p;assert(group<2);}
 static void nrf_rtc_event_disable(void *p,uint32_t mask){(void)p;assert(mask==4);rtc_event=false;++reset_calls;}
 static void nrf_radio_task_trigger(void *p,unsigned task){(void)p;assert(task==1&&!radio.SHORTS);
-#ifdef FIXED
 assert(!(enabled&(BIT(20)|BIT(21)))&&!rtc_event&&reset_calls);
-#endif
 ++task_calls;}
 #include "actual_hal.inc"
 static void complete_disable(void){assert(task_calls);active=false;disabled_irq=true;}
@@ -36,19 +34,11 @@ int main(void){
   hal_radio_enable_on_tick_ppi_config_and_enable(trx);
   assert((enabled&(BIT(20)|BIT(21)))==(trx?BIT(20):BIT(21)));
   if(early)compare_event();radio_disable();assert(task_calls==1);
-#ifdef FIXED
   assert(!(enabled&(BIT(20)|BIT(21)))&&!rtc_event&&reset_calls==1);
-#else
-  assert((enabled&(BIT(20)|BIT(21)))&&rtc_event&&!reset_calls);
-#endif
   /* Hardware completes DISABLE later. A later compare event is a distinct
    * PPI task, regardless of a previously latched EVENTS register value. */
   complete_disable();compare_event();assert(disabled_irq);
-#ifdef FIXED
   assert(!active);
-#else
-  assert(active); /* Original cleanup leaves the TXEN/RXEN route live. */
-#endif
   assert(enabled&BIT(0)); /* No all-channel blanket reset. */
   radio_disable();complete_disable();assert(disabled_irq);
   hal_radio_enable_on_tick_ppi_config_and_enable(trx);compare_event();assert(active);

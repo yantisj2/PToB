@@ -42,10 +42,18 @@ static uint32_t ticker_job_node_update(struct ticker_instance *i,struct ticker_n
 static void ticker_free_expire_info(struct ticker_instance *i,uint8_t id){(void)i;(void)id;}
 static void ticker_mark_expire_info_outdated(struct ticker_instance *i,uint8_t id){(void)i;(void)id;}
 static uint32_t ticker_ticks_diff_get(uint32_t a,uint32_t b){return a-b;}
-struct ll_conn {struct {unsigned latency_cancel;} periph;uint16_t handle;};
+#define TICKER_INSTANCE_ID_CTLR 0
+#define TICKER_USER_ID_THREAD 3
+#define TICKER_ID_CONN_BASE 0
+struct ll_conn {
+ struct {unsigned latency_cancel;} periph;
+ struct {uint16_t handle,latency,latency_event;} lll;
+};
 static unsigned assertions,hooks,scheduled,preempt,reused;
 static uint32_t raw_status;
 static void ptob_latency_cancel_fault(uint32_t s,void *p){assert(p);++hooks;raw_status=s;}
+#define LL_ASSERT_DBG LL_ASSERT
+#define LL_ASSERT_ERR LL_ASSERT
 #define LL_ASSERT(x) do{if(!(x)){++assertions;return;}}while(0)
 uint8_t ticker_update_ext(uint8_t,uint8_t,uint8_t,uint32_t,uint32_t,uint32_t,uint32_t,uint16_t,uint8_t,ticker_op_func,void *,uint8_t,uint8_t);
 #include "fault_dispatch.inc"
@@ -70,11 +78,24 @@ static void test_dmb(void){
   assert(u[3].last==0&&q[3][0].op==TICKER_USER_OP_TYPE_UPDATE);
   assert(ticker_stop(0,1,0,NULL,NULL)==TICKER_STATUS_BUSY);run();assert(n.req==n.ack);
   /* Reduced release/reuse boundary: no real ll_conn allocator or LLL drain. */
-  c.handle=UINT16_MAX;
-  if(mode==2){c.handle=0;c.periph.latency_cancel=1;n.req=n.ack+1;++reused;}
+  c.lll.handle=UINT16_MAX;
+  if(mode==2){c.lll.handle=0;c.periph.latency_cancel=1;n.req=n.ack+1;++reused;}
  }
 }
 int main(void){
+ /* A missed event can set latency_event even when no skips were negotiated.
+  * Force a stop at the producer barrier if an update is attempted. */
+ setup();c.periph.latency_cancel=0;c.lll.latency_event=1;preempt=1;
+ ull_periph_latency_cancel(&c,0);run();
+ assert(!assertions&&!hooks&&!scheduled&&!c.periph.latency_cancel&&preempt==1);
+ /* A real skip still has to be cancelled, once, on the live connection. */
+ setup();c.periph.latency_cancel=0;c.lll.latency_event=1;c.lll.latency=2;
+ c.lll.handle=UINT16_MAX;ull_periph_latency_cancel(&c,0);
+ assert(!scheduled&&!c.periph.latency_cancel);
+ c.lll.handle=0;ull_periph_latency_cancel(&c,0);ull_periph_latency_cancel(&c,0);
+ assert(scheduled==1&&c.periph.latency_cancel);run();
+ assert(!assertions&&!hooks&&!c.periph.latency_cancel);
+
  setup();assert(update()==TICKER_STATUS_BUSY);run();assert(!assertions&&!hooks&&!c.periph.latency_cancel);
  setup();assert(ticker_stop(0,1,0,NULL,NULL)==TICKER_STATUS_BUSY);run();assert(n.req==n.ack);
  assert(update()==TICKER_STATUS_BUSY);run();assert(assertions==1&&hooks==1&&raw_status==1&&c.periph.latency_cancel);

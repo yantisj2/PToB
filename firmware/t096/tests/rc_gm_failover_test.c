@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Jonathan Yantis. Actual selector and signed-role ingress. */
+#define R2_RC_PROFILE 1
 #define main previous_selector_main
 #include "rc_startup_selection_test.c"
 #undef main
@@ -114,6 +115,28 @@ int main(void){
  d=announcement(33,300,1,24000000);seen(33,false,false,-30,24000000);gm_role_observed(&d,24000000);
  gm_failover.flags|=RC_GM_SELECTED;assert(!rc_gm_expedited(&gm_failover,24000));
  assert(!rc_gm_reserve_available(&gm_failover,81999)&&rc_gm_reserve_available(&gm_failover,82000));
+ /* A timed relay loses its root. Only a fresh, authenticated replacement
+  * can trigger early selection or retry a short first ACCEPT. */
+ bind(true);sample(10,false);assert(parent_locked&&upstream_usable);
+ upstream_usable=false;
+ current_origin.root=11;current_origin.boot=100;
+ uint64_t loss=parent_usable_at;
+ seen(22,false,false,-55,loss+1400000);
+ d=announcement(22,200,1,loss+1400000);
+ gm_role_observed(&d,fake_now);
+ assert(!parent_failover_candidate(loss+1499999));
+ assert(parent_failover_candidate(loss+1500000)==candidate_find(22,false));
+ parent_relay=false;routes.node[parent_index].id=22;
+ gm_failover.flags|=RC_GM_SELECTED;
+ fake_now=loss+1500000;parent_failover_attempt(false);
+ rc_gm_short_reply(&gm_failover,22,200,3,(uint32_t)(loss/1000)+1600);
+ d=announcement(22,200,2,loss+2100000);
+ d.data[20]^=1;gm_role_observed(&d,fake_now);
+ assert(!parent_failover_start());
+ d.data[20]^=1;gm_role_observed(&d,fake_now);
+ assert(parent_failover_start()&&!gm_context.authenticated&&!upstream_usable);
+ parent_failover_attempt(true);
+ assert(!parent_failover_start());
  /* Stale queues, wrong endpoint/group/MAC, duplicate sequences, and overrides. */
  for(unsigned negative=0;negative<7;negative++){
   clear();seen(22,false,false,-30,1000000);d=announcement(22,200,1,1000000);

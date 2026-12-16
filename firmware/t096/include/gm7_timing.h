@@ -50,6 +50,9 @@ struct r2_gm7_follow_diagnostic {
 };
 void r2_radio_service_gm7_follow_diagnostic(struct r2_gm7_follow_diagnostic *,uint64_t now);
 /* Last progressing authenticated DIRECT header, before fitting. No time grant. */
+#ifdef R2_GM7_SURVEY
+bool r2_radio_service_leader_map(uint64_t root,uint64_t boot,uint32_t train,uint8_t map[5]);
+#endif
 void r2_radio_service_gm7_contact(uint64_t *root,uint64_t *boot,uint64_t *tick,uint64_t *counter_epoch);
 void r2_radio_service_gm7_timing(struct r2_gm7_timing *,uint64_t now);
 struct r2_group_client;

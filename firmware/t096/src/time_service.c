@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "time_service.h"
 #include "rc_shadow.h"
+#ifdef R2_HT1
+#include "capture.h"
+#include "ui.h"
+#endif
 #ifdef R2_TZ_AUTO
 #include "time_zone_config.h"
 static struct r2_tz_selector tz_selector;
@@ -13,7 +17,17 @@ static struct r2_capture shadow_edge;
 #include <zephyr/kernel.h>
 #define R2_LOCK_UNIT 11u
 #include "health_lock.h"
-struct input { int64_t at; struct r2_capture capture; uint8_t size; bool pps; uint8_t bytes[R2_TIME_CHUNK]; };
+struct input {
+  int64_t at;
+  uint8_t size;
+  /* A zero-length input is a PPS edge. Empty UART chunks are discarded. */
+  union {
+    struct r2_capture capture;
+    uint8_t bytes[R2_TIME_CHUNK];
+  };
+};
+_Static_assert(R2_TIME_CHUNK<=UINT8_MAX,"UART input size fits its tag");
+_Static_assert(sizeof(struct input)<=80,"Bounded UART/PPS input slot");
 static struct input queue[R2_TIME_QUEUE];
 static unsigned head,tail,count;
 static uint32_t drops;
@@ -25,10 +39,6 @@ static struct r2_pps_precision precision;
 static struct r2_source_clock source;
 static int64_t last_capture;
 static struct r2_source_pps_view source_pps;
-#ifdef R2_HT1
-#define HT1_PPS_LED_PULSE_US INT64_C(250000)
-static int64_t pps_led_at=-1;
-#endif
 int64_t r2_time_now_us(void) { return k_ticks_to_us_floor64(k_uptime_ticks()); }
 static void put(const struct input *event)
 {
@@ -51,9 +61,10 @@ void r2_time_input_bytes(const uint8_t *data,size_t size,int64_t received)
   if(!size)return;
   struct input event={.at=received,.size=(uint8_t)size};memcpy(event.bytes,data,size);put(&event);
 }
-void r2_time_input_pps(int64_t edge) {struct input event={.at=edge,.pps=true};put(&event);}
+void r2_time_input_pps(int64_t edge)
+{struct input event={.at=edge,.capture={0}};put(&event);}
 void r2_time_input_precise_pps(struct r2_capture capture,int64_t arrival)
-{struct input event={.at=arrival,.capture=capture,.pps=true};put(&event);}
+{struct input event={.at=arrival,.capture=capture};put(&event);}
 void r2_time_init(void)
 {
 #ifdef R2_TZ_AUTO
@@ -63,9 +74,6 @@ void r2_time_init(void)
   r2_clock_init(&clock_state,r2_time_now_us(),r2_gnss_association());
   r2_pps_precision_init(&precision);last_capture=0;
   r2_source_clock_init(&source);source_pps=(struct r2_source_pps_view){0};
-#ifdef R2_HT1
-  pps_led_at=-1;
-#endif
 }
 void r2_time_start(void)
 {
@@ -88,9 +96,8 @@ void r2_time_service(void)
     now=r2_time_now_us();
     if(fault){r2_clock_fault(&clock_state,fault,now);r2_pps_precision_init(&precision);r2_source_clock_invalidate(&source);last_capture=0;break;}
     if(!have)break;
-    if(event.pps){
-#ifdef R2_HT1
-      int64_t previous_pps=clock_state.last_pps;
+    if(!event.size){
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
       if(clock_state.pps_established&&(!r2_pps_precision_contiguous(&precision,event.capture)||
          event.at<0||event.at>now||now-event.at>=R2_INPUT_MAX_AGE_US)){
         r2_clock_fault(&clock_state,R2_INPUT_JUMP,now);r2_pps_precision_init(&precision);
@@ -98,13 +105,6 @@ void r2_time_service(void)
       }
 #endif
       r2_clock_pps(&clock_state,event.at,now);
-#ifdef R2_HT1
-      /* Use the accepted physical edge. A delayed dequeue or a duplicate
-       * never extends the flash, and BLE/LoRa cannot trigger it. */
-      if(clock_state.last_pps==event.at&&previous_pps!=event.at)
-        pps_led_at=(clock_state.view.fix_active||clock_state.view.state==R2_TIME_PPS_HOLD)&&event.capture.epoch&&
-          event.capture.kind==R2_CAPTURE_PPS?event.at:-1;
-#endif
       shadow_edge=event.capture;
       if(event.capture.epoch&&now>=event.at&&now-event.at<R2_INPUT_MAX_AGE_US){
         /* Evaluate the immutable prior source map before ingesting this PPS.
@@ -125,9 +125,14 @@ void r2_time_service(void)
     else {r2_gnss_observe(event.bytes,event.size,event.at);r2_clock_bytes(&clock_state,event.bytes,event.size,event.at,now);}
   }
   r2_clock_advance(&clock_state,r2_time_now_us());
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
   if(!clock_state.stopped&&!clock_state.fatal&&clock_state.view.fix_active&&clock_state.view.valid&&
-     clock_state.view.pps_present&&r2_gnss_positioned_pps()&&precision.error_count>=3&&
+     clock_state.view.pps_present&&source.utc_bound&&
+     source.utc_source_epoch==clock_state.view.source_epoch&&
+#ifdef R2_HT1
+     r2_gnss_positioned_pps()&&
+#endif
+     precision.error_count>=3&&
      precision.prediction_max_ns<=2000&&source.epoch==precision.epoch&&source.count)
     clock_state.pps_established=true;
 #endif
@@ -169,7 +174,7 @@ void r2_time_service(void)
           clock_state.translated_epoch=clock_state.view.source_epoch;
         }
       }
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
       else if(clock_state.view.state==R2_TIME_PPS_HOLD){
         int64_t utc;
         if(r2_source_utc_read(&source,at,clock_state.view.source_epoch,&utc)){
@@ -199,11 +204,9 @@ void r2_time_service(void)
 #endif
   }
 #ifdef R2_HT1
-  if((!clock_state.view.fix_active&&clock_state.view.state!=R2_TIME_PPS_HOLD)||
-     !clock_state.view.pps_present||clock_state.fatal)
-    pps_led_at=-1;
-  now=r2_time_now_us();
-  r2_gnss_pps_led_set(pps_led_at>=0&&now>=pps_led_at&&now-pps_led_at<HT1_PPS_LED_PULSE_US);
+  bool pulse=last_capture>0&&clock_state.view.pps_present&&!clock_state.fatal&&
+    (clock_state.view.fix_active||clock_state.view.state==R2_TIME_PPS_HOLD);
+  r2_capture_pps_led(pulse,!pulse&&r2_ui_screen_dark());
 #endif
 }
 void r2_time_stop(void)

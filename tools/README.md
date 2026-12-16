@@ -119,3 +119,39 @@ summary hashes and aggregate accounting. The
 [collection](../evidence/stability/2026-10-16/README.md) separates controller
 recovery, upstream loss, MCU faults and USB nonresponse. Private raw logs are
 excluded; this check does not repeat their physical extraction.
+
+## BLE reception and correction delivery
+
+Run the offline check on one continuous train with a stable boot,
+parent and capture epoch. Keep the input logs in ignored local storage.
+See the [diagnostic ring layouts](../docs/t096/diagnostics.md).
+
+```sh
+python3 tools/ble_delivery.py rx.jsonl --tx tx.jsonl --channels 22 36
+python3 tools/test_ble_delivery.py
+```
+
+Use the default 16 Hz for a GM or ordinary relay. Add `--hz 32` for a
+diversity relay. Use JSON lines with a common monotonic host time `t` in seconds. For RX,
+`rows` contains only changed four-byte slots from consecutive `diag 030a`
+snapshots, each an array of four byte values. Discard the first snapshot.
+For TX, `tx.hex` is the complete 64-byte `diag 030b` response as hex.
+Include the first TX snapshot as a baseline. Split logs at every train
+change, including changes between status polls. Capture frequently enough
+to avoid ring overwrite. The tool checks available scope fields, unwraps
+RX events using nominal cadence, and pairs unique low event bytes and
+channels within 700 ms. Host timestamps do not measure radio latency.
+
+Delivery counts cover all channels. Missing snapshots and unrecognized
+carrier layouts cannot establish an absent correction. A reference is
+counted when either of the next two observed consecutive transmissions
+names the original event. These are physical trace observations only.
+They cannot establish authentication, receiver acceptance or clock accuracy.
+
+The optional channel range selects the periodicity analysis only. The tool
+uses the first half of observed events to select the 16 ms interval with the
+most losses on a 0.8 ms grid, then reports misses and denominators inside
+and outside that interval on the second half. Compare the 102.4 ms candidate
+with the nearby control periods. A phase pattern can have aliases and does
+not identify a transmitter. A null result means a missing population or no
+training losses.

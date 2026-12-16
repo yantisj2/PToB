@@ -33,14 +33,17 @@ struct ClockSegment {
 class DualClock {
  ClockSegment current_,previous_;
  uint64_t ble_since_=0,ble_last_=0,ble_id_=0,ble_scope_=0;
- uint64_t id_=0,scope_=0,last_tick_=0,lora_at_=0;
+ uint64_t id_=0,scope_=0,last_tick_=0,lora_at_=0,rc1_hold_until_=0;
  ClockMode selected_=ClockMode::Unsynced;
 
  public:
  const ClockSegment& segment(uint64_t tick)const{return tick>=current_.tick?current_:previous_;}
- void update(uint64_t tick,const ClockInput& ble,const ClockInput& lora){
+ bool rc1_hold(uint64_t tick)const{return rc1_hold_until_>tick&&segment(tick).mode_at(tick)==ClockMode::Hold;}
+ void update(uint64_t tick,const ClockInput& ble,const ClockInput& lora,
+             uint64_t rc1_scope=0,uint64_t rc1_until=0){
   if(!tick||tick<last_tick_)return;
   last_tick_=tick;
+  rc1_hold_until_=0;
   if(ble_last_&&tick-ble_last_>10000000)ble_since_=ble_last_=0;
   if(ble.live(tick)){
    if(ble.scope!=ble_scope_){ble_id_=0;ble_since_=ble_last_=0;ble_scope_=ble.scope;}
@@ -53,6 +56,14 @@ class DualClock {
   // A brief projection refusal does not restart a still-progressing fit.
   const bool ble_ready=ble.live(tick)&&ble.id==ble_id_&&
     (!utc||prior==ClockMode::Ble||(ble_since_&&tick-ble_since_>=2000000&&ble_last_&&ble_since_<ble_last_));
+  if(!ble_ready&&utc&&rc1_scope&&scope_==rc1_scope&&current_.mode==ClockMode::Ble&&
+     current_.until&&tick<rc1_until){
+   // Freeze the existing actuator as HOLD. The original permission
+   // expires here even if the host and physical reads straddled the edge.
+   current_.until=std::min(current_.until,tick);
+   rc1_hold_until_=rc1_until;
+   return;
+  }
   for(const auto mode:{ClockMode::Ble,ClockMode::LoRa}){
    const auto& input=mode==ClockMode::Ble?ble:lora;
    if((mode==ClockMode::Ble&&!ble_ready)||!input.live(tick))continue;

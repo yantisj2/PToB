@@ -8,6 +8,8 @@
 #include <setjmp.h>
 #include <stdlib.h>
 static jmp_buf trapped;static const char *failed_expr;
+#define LL_ASSERT_DBG LL_ASSERT
+#define LL_ASSERT_ERR LL_ASSERT
 #define LL_ASSERT(x) do {if(!(x)){failed_expr=#x;longjmp(trapped,1);}}while(0)
 #define IS_ENABLED(x) 0
 #define BIT(n) (1U<<(n))
@@ -27,17 +29,17 @@ static jmp_buf trapped;static const char *failed_expr;
 #define __noinline __attribute__((noinline))
 static void cpu_dmb(void){}
 #include "mfifo.h"
-struct lll_prepare_param {void *param;uint32_t ticks_at_expire;uint32_t remainder;uint16_t lazy;uint8_t force;};
+struct lll_prepare_param {void *param;uint32_t ticks_at_expire;uint32_t remainder;uint16_t lazy;uint8_t force,defer;};
 typedef int (*lll_prepare_cb_t)(struct lll_prepare_param*);
 typedef int (*lll_is_abort_cb_t)(void*,void*,lll_prepare_cb_t*);
 typedef void (*lll_abort_cb_t)(struct lll_prepare_param*,void*);
 struct lll_event {struct lll_prepare_param prepare_param;lll_prepare_cb_t prepare_cb;lll_abort_cb_t abort_cb;lll_is_abort_cb_t is_abort_cb;uint8_t is_resume,is_aborted;};
 struct ull_hdr {int placeholder;};
 struct lll_scan{};struct lll_scan_aux{};
-struct lll_conn {struct ull_hdr hdr;uint8_t forced,role;uint16_t lazy_prepare,latency_prepare;struct {uint32_t window_widening_prepare_us,window_widening_periodic_us,window_widening_max_us,window_widening_event_us,window_size_event_us;}periph;};
+struct lll_conn {struct ull_hdr hdr;uint8_t forced,role,enc_rx;uint16_t lazy_prepare,latency_prepare;struct {uint32_t window_widening_prepare_us,window_widening_periodic_us,window_widening_max_us,window_widening_event_us,window_size_event_us;}periph;};
 static struct lll_conn objects[4];
 #define HDR_LLL2ULL(p) (&((struct lll_conn*)(p))->hdr)
-static struct {struct {void *param;lll_is_abort_cb_t is_abort_cb;lll_abort_cb_t abort_cb;}curr;}event;
+static struct {struct {void *param;lll_is_abort_cb_t is_abort_cb;lll_abort_cb_t abort_cb;bool has_margin;}curr;}event;
 struct mayfly {unsigned a,b;void *link,*param;void(*fp)(void*);};typedef int memq_link_t;
 static unsigned preempt_starts,done_notifications,aborts,prepared;
 static void *pending_preempt;
@@ -56,17 +58,19 @@ static void *ull_prepare_dequeue_iter(uint8_t*);
 static void ull_prepare_dequeue(uint8_t);
 static void lll_resume(void*);
 
-static struct lll_event *resume_enqueue(lll_prepare_cb_t);
+static struct lll_event *resume_enqueue(lll_is_abort_cb_t,lll_abort_cb_t,lll_prepare_cb_t,void *);
 static struct lll_event *prepare_dequeue_iter_ready_get(uint8_t*);
 static int lll_prepare_resolve(lll_is_abort_cb_t,lll_abort_cb_t,lll_prepare_cb_t,struct lll_prepare_param*,uint8_t,uint8_t);
 MFIFO_DEFINE(prep,sizeof(struct lll_event),7);
+#define MIN(a,b) ((a)<(b)?(a):(b))
+#define EVENT_DEFER_MAX 0U
 #define CONFIG_BT_CENTRAL 1
 #define CONFIG_BT_PERIPHERAL 1
 #define CONFIG_BT_CTLR_LE_ENC 1
 #define BT_HCI_ROLE_PERIPHERAL 1
 #define LLL_CONN_MIC_NONE 0
 #define EVENT_DONE_EXTRA_TYPE_CONN 1
-static unsigned trx_cnt,tx_cnt,crc_valid,mic_state,is_aborted;
+static unsigned trx_cnt,tx_cnt,crc_valid,mic_state,is_aborted,trx_busy_iteration;
 struct event_done_extra {unsigned type,trx_cnt,crc_valid,is_aborted,mic_state;struct {uint32_t start_to_address_actual_us,window_widening_event_us,preamble_to_addr_us;}drift;};
 static struct event_done_extra extra;
 static struct event_done_extra *ull_event_done_extra_get(void){return &extra;}
@@ -82,6 +86,7 @@ static void radio_isr_set(void (*cb)(void *),void *p){
  if(cb==isr_done){pending_isr=cb;pending_owner=p;}else{pending_isr=NULL;pending_owner=NULL;}
 }
 static void radio_disable(void){++disable_calls;LL_ASSERT(pending_isr);}
+static void radio_ccm_disable(void){}
 static bool radio_is_idle(void){return radio_idle;}
 static void radio_tmr_stop(void){++timer_stops;}
 static void radio_stop(void){++radio_stops;}
@@ -114,14 +119,12 @@ static void controls(unsigned role){
  for(unsigned exchanged=0;exchanged<2;exchanged++)for(unsigned foreign=0;foreign<2;foreign++){
   reset(role);trx_cnt=tx_cnt=exchanged;arrival(role,foreign,1);preempt(pending_preempt);
   bool request=exchanged||foreign;
-#ifdef FIXED
   request=true;
-#endif
   LL_ASSERT(occupancy()==1&&event.curr.param==&objects[0]&&!prepared&&!irq_completions&&!queued_clock_releases);
   LL_ASSERT(disable_calls==(unsigned)request&&!!pending_isr==request);
   if(request){deliver_fake_disabled();LL_ASSERT(extra.type==EVENT_DONE_EXTRA_TYPE_CONN&&extra.trx_cnt==trx_cnt&&extra.is_aborted==is_aborted);if(role&&trx_cnt){LL_ASSERT(extra.drift.start_to_address_actual_us==100&&extra.drift.window_widening_event_us==11&&extra.drift.preamble_to_addr_us==40&&!objects[0].periph.window_widening_event_us&&!objects[0].periph.window_size_event_us);}LL_ASSERT(!occupancy()&&prepared==1&&irq_completions==1&&done_notifications==1&&queued_clock_releases==1&&timer_stops==1&&radio_stops==1&&status_resets==1);}
  }
- reset(role);objects[0].forced=1;arrival(role,0,1);preempt(pending_preempt);
+ reset(role);objects[0].forced=1;arrival(role,1,1);preempt(pending_preempt);
  LL_ASSERT(!disable_calls&&!pending_isr&&event.curr.param==&objects[0]&&!occupancy()&&queued_clock_releases==1);
  LL_ASSERT(extra.is_aborted==1); /* Existing queued-cancel path, not active abort. */
 }
@@ -129,7 +132,6 @@ int main(void){
  if(setjmp(trapped)){fprintf(stderr,"unexpected control assertion %s\n",failed_expr);return 1;}
  for(unsigned role=0;role<2;role++){
   controls(role);
-#ifdef FIXED
   reset(role);for(unsigned i=0;i<100;i++){
    arrival(role,0,i+1);preempt(pending_preempt);
    LL_ASSERT(occupancy()==1&&event.curr.param==&objects[0]&&irq_completions==i&&queued_clock_releases==i);
@@ -137,17 +139,12 @@ int main(void){
    deliver_fake_disabled();LL_ASSERT(!occupancy()&&prepared==i+1&&done_notifications==i+1);
   }
   printf("role=%u repeated_zero_exchange requests=100 explicit_fake_DISABLED=100 real_MFIFO_retire=100 PASS\n",role);
-#endif
   /* No completion is invented: even patched cancellation cannot retire if
    * the separately modelled peripheral IRQ never arrives. Bound at8. */
   reset(role);volatile unsigned attempted=0;
   if(!setjmp(trapped)){for(unsigned i=0;i<8;i++){attempted=i+1;arrival(role,0,i+1);preempt(pending_preempt);}}
   LL_ASSERT(attempted==8&&occupancy()==7&&failed_expr&&!strcmp(failed_expr,"next"));
-#ifdef FIXED
   LL_ASSERT(disable_calls==7&&pending_isr&&irq_completions==0);
-#else
-  LL_ASSERT(!disable_calls&&!pending_isr&&irq_completions==0);
-#endif
   printf("role=%u missing_completion bounded8th_assert=next queue=7 requests=%u PASS_CONDITIONAL\n",role,disable_calls);
  }
  puts("LIMIT actual predicates/active+queued abort/preempt/lll_done/MFIFO; actual connection isr_done/lll_isr_cleanup; fake mayfly, prepare,ticker,HAL/explicit DISABLED IRQ delivery and LLCP/HCI. No field initiating-race or physical RF correctness proof.");

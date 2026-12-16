@@ -1,0 +1,11 @@
+# Copyright 2026 Jonathan Yantis. MIT.
+# Dedicated L2 PTP cable only. Management must use a different interface.
+network:
+  version: 2
+  ethernets:
+    eth0:
+      dhcp4: false
+      dhcp6: false
+      accept-ra: false
+      link-local: [ipv6]
+      optional: true

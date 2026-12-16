@@ -9,7 +9,9 @@
 #include "lora_owner_gate.hpp"
 #include "w12_fine_clock.hpp"
 #include "w12_lora_board.hpp"
+#ifndef PTOB_HV4
 #include <modules/LR2021/LR2021.h>
+#endif
 #include "w12_lora_config.h"
 #include "driver/spi_master.h"
 #include "driver/gpio.h"
@@ -46,7 +48,18 @@ uint64_t now(){return uint64_t(esp_timer_get_time());}
 void inc(uint32_t& v){if(v<UINT32_MAX)++v;}
 bool local(uint64_t& tick){return w12_fine_lora_current(&tick)&&tick;}
 bool cancelled(){portENTER_CRITICAL(&mux);const bool result=cancel_serial!=active_serial||!allowed;portEXIT_CRITICAL(&mux);return result;}
+#ifdef PTOB_HV4
+static_assert(HV4_FEM==42||HV4_FEM==43);
+constexpr auto FemMode=gpio_num_t(HV4_FEM==42?46:5);
+constexpr auto FemEnable=gpio_num_t(2),FemPower=gpio_num_t(7);
+void reset_radio(){
+ if(resources){
+  gpio_set_level(FemEnable,0);gpio_set_level(FemPower,0);gpio_set_level(Reset,0);
+ }
+}
+#else
 void reset_radio(){if(resources){gpio_set_level(Reset,0);gpio_set_level(GPIO_NUM_3,0);gpio_set_level(GPIO_NUM_4,0);}}
+#endif
 // Called with mux held. Repeated OFF observations never renew its generation
 // or original200ms drain; a new ON still requires worker retirement of this serial.
 bool revoke_locked(uint64_t at,bool permission=true,bool barrier=false){
@@ -61,6 +74,7 @@ bool revoke_locked(uint64_t at,bool permission=true,bool barrier=false){
  reset_radio();return !emergency;
 }
 void fault(int error){reset_radio();if(!failed)hardware.error=error;failed=true;hardware.fault=true;}
+#ifndef PTOB_HV4
 // Dedicated DMA buffers outlive every queued transaction, including timeout.
 class Hal final:public RadioLibHal {
  public:
@@ -123,6 +137,7 @@ class Hal final:public RadioLibHal {
  void yield()override{vTaskDelay(pdMS_TO_TICKS(1));}
 };
 Hal hal;Module module(&hal,Nss,Irq,Reset,Busy);LR2021 radio(&module);
+#endif
 bool on_edge(uint64_t tick,uint64_t cookie){
  BaseType_t wake=pdFALSE;portENTER_CRITICAL_ISR(&mux);
  if(!capture_active||!tick||cookie!=capture_epoch)inc(capture_invalid);
@@ -143,6 +158,9 @@ void capture_stop(){
  header_pending=false;
  portENTER_CRITICAL(&mux);latched=false;portEXIT_CRITICAL(&mux);
 }
+#ifdef PTOB_HV4
+#include "sx1262.inc"
+#else
 int checked(int16_t rc){if(cancelled())return -ECANCELED;return rc==RADIOLIB_ERR_NONE&&hal.ready?0:(hal.ready?int(rc):-EIO);}
 int rearm(){
  hardware.stage=7;int rc=checked(radio.standby());if(rc)return rc;
@@ -210,6 +228,7 @@ W12_STACK_FRAME int receive(){
  if(!hal.ready)return -EIO;
  return rearm();
 }
+#endif
 void publish(){
  w12_lora_view view;w12_rc8_snapshot(&view,now());
  view.origin80=origin80;
@@ -234,7 +253,13 @@ void finish_worker(uint32_t generation,uint64_t begin){
  if(!owner.requested&&!stop_at&&!owner.drained())stop_at=begin;
  const auto at=now();const bool timely=!stop_at||(at>=stop_at&&at-stop_at<200000);
  if(!timely&&!failed){failed=true;hardware.error=-ETIMEDOUT;}
- owner.finish(generation,timely&&!owned.enabled&&!capture_active&&!edge_enabled&&(!resources||gpio_get_level(Reset)==0),!inflight);
+#ifdef PTOB_HV4
+ const bool rails_off=!resources||(!gpio_get_level(FemEnable)&&!gpio_get_level(FemPower));
+ if(!owned.enabled&&!rails_off){failed=true;hardware.error=-EIO;}
+#else
+ constexpr bool rails_off=true;
+#endif
+ owner.finish(generation,rails_off&&timely&&!owned.enabled&&!capture_active&&!edge_enabled&&(!resources||gpio_get_level(Reset)==0),!inflight);
  if(owner.drained())stop_at=0;
  portEXIT_CRITICAL(&mux);
 }

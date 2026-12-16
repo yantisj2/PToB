@@ -7,9 +7,12 @@ from pathlib import Path
 def replace(s,a,b,count=1):
  assert s.count(a)==count,(a,s.count(a),count)
  return s.replace(a,b)
-def generate(ull,scan,aux,sync,out,hci=None):
+def generate(ull,scan,aux,sync,out,hci=None,*,mhat41=False):
  out.mkdir(parents=True,exist_ok=True);manifest={}
- pins=json.loads((Path(__file__).resolve().parents[1]/"cmake/gm7-controller.json").read_text())["inputs"]
+ target=Path(__file__).resolve().parents[1]
+ if mhat41:
+  target=target.parent/'mhat/zephyr-4.1'
+ pins=json.loads((target/"cmake/gm7-controller.json").read_text())["inputs"]
  for path in [ull,scan,aux,sync]+([hci] if hci is not None else []):
   s=path.read_text();before=hashlib.sha256(s.encode()).hexdigest()
   assert before in pins[path.name],("Unpinned GM7 controller input",path.name,before)
@@ -33,10 +36,19 @@ K_MUTEX_DEFINE(gm7_thread_api);
 void r2_gm7_thread_lock(void) { k_mutex_lock(&gm7_thread_api, K_FOREVER); }
 void r2_gm7_thread_unlock(void) { k_mutex_unlock(&gm7_thread_api); }
 '''
-   s=replace(s,'#define USER_TICKER_NODES         0','#define USER_TICKER_NODES         3 /* dedicated GM7 complete events */')
+   s=replace(s,'#define USER_TICKER_NODES         0','#define USER_TICKER_NODES         4 /* GM7 complete events and cold survey */')
    s=replace(s,'#define TICKER_USER_THREAD_VENDOR_OPS 0','#define TICKER_USER_THREAD_VENDOR_OPS 3 /* bounded GM7 submissions/drain */')
-   s=replace(s,'#define EVENT_DONE_MAX 5','#define EVENT_DONE_MAX 7 /* preserve stock5 plus GM7 prepare overlap */')
+   if mhat41:
+    # Zephyr 4.1 separates the no-coded-PHY observer branch.
+    s=replace(s,'#define EVENT_DONE_MAX 5\n','#define EVENT_DONE_MAX 7 /* GM7 overlap */\n')
+   else:
+    s=replace(s,'#define EVENT_DONE_MAX (5U + EVENT_DEFER_MAX)',
+     '#define EVENT_DONE_MAX (7U + EVENT_DEFER_MAX) /* stock plus GM7 overlap */')
   elif path.name=='ull_adv_sync.c':
+   alloc='\t\t\tull_chan_map_get(lll_sync->chm[chm_last].data_chan_map);'
+   s=replace(s,alloc,alloc+'\n#ifdef R2_GM7_SURVEY\n'
+     '\t\tlll_sync->chm[chm_last].data_chan_count = r2_gm7_train_channels(\n'
+     '\t\t\tlll_sync->chm[chm_last].data_chan_map, lll_sync->chm[chm_last].data_chan_count);\n#endif')
    s=replace(s,'int r2_precision_phase_step(uint8_t handle, int step)',
      'static int gm7_precision_phase_step(uint8_t handle, int step)')
    s += '''
@@ -58,7 +70,8 @@ int r2_precision_phase_step(uint8_t handle, int step)
    # A live initiator never changes its channel policy. Passive GM discovery
    # pins37 throughout the enabled S1 GM owner, independent of phase.
    # Ordinary RC and live initiators keep their original channel policy.
-   s=replace(s,needle,'lll_chan_set((!lll->conn && r2_gm7_controller_scan37()) ? 37 : 37 + lll->chan);',2)
+   s=replace(s,needle,'lll_chan_set((!lll->conn && r2_gm7_controller_scan37()) ? 37 : 37 + lll->chan);\n'
+     '#ifdef R2_GM7_SURVEY\n\tr2_gm7_primary_owner(!lll->conn && r2_gm7_controller_scan37() ? lll : NULL);\n#endif',2)
    # An LLL-scheduled AUX still belongs to the primary scanner. Its active
    # preemption/duration-expiry path never enters lll_scan_aux.isr_done.
    # Release the exact current PACKETPTR capture before scanner cleanup;
@@ -72,7 +85,7 @@ int r2_precision_phase_step(uint8_t handle, int step)
    # Both immediate LLL AUX follow and ULL-prepared AUX follow keep capture
    # armed through END. Physical RX owns PACKETPTR; queued aborts cannot
    # disarm another current event by a reused controller-context pointer.
-   assert s.count('\tradio_pkt_rx_set(node_rx->pdu);')==2
+   assert s.count('\tradio_pkt_rx_set(node_rx->pdu);')==(2 if mhat41 else 3)
    s=s.replace('\tradio_pkt_rx_set(node_rx->pdu);','\tradio_pkt_rx_set(node_rx->pdu);\n'
     '\tif (phy_aux == 2) r2_gm7_capture_receive_arm(node_rx->pdu);',1)
    # prepare_cb has lll_aux->phy rather than the fast path's phy_aux variable.
@@ -90,4 +103,6 @@ int r2_precision_phase_step(uint8_t handle, int step)
   manifest[path.name]={'input_sha256':before,'output_sha256':hashlib.sha256(s.encode()).hexdigest()}
  (out/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
  return manifest
-if __name__=='__main__':generate(*map(Path,sys.argv[1:]))
+if __name__=='__main__':
+ mhat41=sys.argv[1:2]==['--mhat41']
+ generate(*map(Path,sys.argv[2 if mhat41 else 1:]),mhat41=mhat41)

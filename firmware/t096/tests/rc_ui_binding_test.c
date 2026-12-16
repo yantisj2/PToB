@@ -32,10 +32,16 @@ int main(void){
  fixture.precision.authorized=fixture.precision.map_valid=true;r2_service_ui(&m);
  fixture.precision.rms_valid=true;fixture.precision.rms_ns=137;r2_service_ui(&m);
  assert(m.precision.rms_valid&&m.precision.rms_ns==137);
+ fixture.rc_ui_rms_q4=60*16+8;r2_service_ui(&m);
+ assert(m.precision.rms_ns==61&&fixture.precision.rms_ns==137);
+ assert(!m.precision.locked&&m.precision.authorized);
+ fixture.rc_ui_rms_q4=0;
  assert(m.scope_active&&m.lamps[1]==1&&m.lamps[5]==2);
  memset(fixture.lamps,0,sizeof fixture.lamps);r2_service_ui(&m);assert(!m.lamps[1]&&!m.lamps[5]);
  assert(!m.rc_serving_clients);
- fixture.relay.active=true;fixture.relay.phase_admitted=true;fixture.relay.tx_corrections=1;r2_service_ui(&m);assert(m.rc_serving_clients);
+ fixture.relay.active=true;fixture.relay.phase_admitted=true;fixture.relay.tx_corrections=1;
+ r2_service_ui(&m);assert(!m.rc_serving_clients);
+ fixture.precision.locked=true;r2_service_ui(&m);assert(m.rc_serving_clients);
  fixture.relay.phase_admitted=false;r2_service_ui(&m);assert(!m.rc_serving_clients);
  fixture.relay.active=false;uc_serving=true;r2_service_ui(&m);assert(m.rc_serving_clients);
  fixture.follower_clock_valid=false;r2_service_ui(&m);assert(!m.rc_serving_clients);

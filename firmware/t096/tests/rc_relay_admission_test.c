@@ -69,7 +69,7 @@ static void check_hop_floor(struct rc7_control offer){
   lt_phase=LT_CAP;parent_known=true;
   unsigned initial_bindings=lt_bindings;
   read_signed_control(&cold);
-  assert(lt_phase==LT_WRITE&&lt_bindings==initial_bindings&&parent_known);
+  assert(lt_phase!=LT_WRITE&&lt_bindings==initial_bindings&&!parent_known);
   lt_phase=LT_CAP;parent_known=true;
   read_signed_control(&offer);
   assert(lt_phase==LT_WRITE);
@@ -210,7 +210,7 @@ int main(void){
          rc7_path_same(&lt_request.path,&c.path));
   struct rc7_control offer=c;
   // PENDING grants no time and is handled within the parent's bounded trial.
-  c=(struct rc7_control){.type=RC7_RESPONSE,.sender=lt_request.target,
+  c=(struct rc7_control){.type=RC7_RESPONSE,.path=offer.path,.sender=lt_request.target,
     .target=self_identity,.sender_boot=lt_request.target_boot,.target_boot=local_boot,
     .challenge=lt_request.challenge,.nonce=lt_request.nonce,.sequence=lt_request.sequence};
   lt_phase=LT_REPLY;

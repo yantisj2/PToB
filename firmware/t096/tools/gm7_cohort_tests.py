@@ -42,7 +42,6 @@ def build(deps, directory, physical=False):
     if physical:
         fixture=(app/'tests/radio_service_test.c').read_text().replace(
             'int main(int argc,char **argv)','int historical_radio_main(int argc,char **argv)')
-        fixture=fixture.replace('capture_tick,1,R2_CAPTURE_NOW','capture_tick,4,R2_CAPTURE_NOW')
         # The modeled capture is near capture_tick; preserve its full epoch
         # across32-bit wraps during conservative30s fallback scenarios.
         fixture=fixture.replace('{raw,epoch,R2_CAPTURE_RADIO}',
@@ -66,6 +65,9 @@ def run(binary, count, phases, duration, loss=0, preempt=0, connect_after=0, phy
              stdout=subprocess.PIPE, text=True, bufsize=1) for _ in range(count)]
     states = [None] * count
     precision_states=[None]*count
+    hot_samples = collections.Counter()
+    hot_changes = []
+    last_hot = None
     jobs = {}
     completed = set()
     reasons = collections.Counter()
@@ -317,6 +319,26 @@ def run(binary, count, phases, duration, loss=0, preempt=0, connect_after=0, phy
             active = sum(s[0] for s in states)
             serving = next((i for i,s in enumerate(states) if s[0]), None)
             live=[i for i in range(count)if i not in retired]
+            # One sample per model millisecond. Keep the entire population,
+            # including acquisition and outages. Only compare armed/fresh
+            # against the exact logical incarnation named by one live GM.
+            if physical:
+                leaders = [i for i in live if states[i][0]]
+                leader = leaders[0] if len(leaders) == 1 else None
+                report = confirmed[leader] if leader is not None else None
+                nominee = next((i for i in live if report and
+                                report[:2] == [identities[i], 900+i]), None)
+                armed = tuple(i for i in live if states[i][1])
+                ready = nominee in armed and bool(report[2])
+                hot_samples['total'] += 1
+                hot_samples['single_active'] += leader is not None
+                hot_samples['nominated'] += nominee is not None
+                hot_samples['armed_nominee'] += nominee in armed
+                hot_samples['confirmed_armed'] += ready
+                status = (leader, nominee, armed, ready)
+                if status != last_hot:
+                    hot_changes.append((now, *status))
+                    last_hot = status
             converged = active == 1 and all(states[i][2] == identities[serving] and
                 states[i][3:5] == states[serving][3:5] and
                 states[i][11:13] == states[serving][11:13] and
@@ -327,7 +349,7 @@ def run(binary, count, phases, duration, loss=0, preempt=0, connect_after=0, phy
                 held_one |= now - converged_since >= 5000000
             else:
                 converged_since = None
-        return dict(owner_delays_us=owner_delays,announce_after_s=announce_after,states_before_reconnect=before_reconnect,states_before_ANN_restore=before_restore,event=event_mode,event_triggered=event_triggered,target=target,successor=successor,prior_hot=prior_hot,retired=sorted(retired),
+        return dict(hot_samples_ms=dict(hot_samples),hot_changes=hot_changes,owner_delays_us=owner_delays,announce_after_s=announce_after,states_before_reconnect=before_reconnect,states_before_ANN_restore=before_restore,event=event_mode,event_triggered=event_triggered,target=target,successor=successor,prior_hot=prior_hot,retired=sorted(retired),
                     trigger_result=trigger_result,cold_early_output=cold_early_output,cold_contact_at_activation=cold_contact_at_activation,terminal_meta=terminal_meta,terminal_completed=terminal_completed,
                     last_positive_before=last_positive_before,last_positive_final=last_positive[target] if target is not None else None,
                     last_selected_before=last_selected_before,first_new_g1_end=first_new_g1_end,

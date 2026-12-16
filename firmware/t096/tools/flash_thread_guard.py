@@ -5,7 +5,7 @@ Generated Zephyr code retains its original Apache-2.0 terms and authorship.
 """
 import hashlib,json,sys
 from pathlib import Path
-PIN='a0e08b87349ef1922f716319c9f6dd604a14c87cb91d48743bc40d12bb40acaa'
+PIN='085128b1e278abb0da9fed518cf906b7260247be435193a8e43b3a55cbfa3171'
 def generate(source,out):
  source=Path(source);out=Path(out);s=source.read_text();before=hashlib.sha256(s.encode()).hexdigest();assert before==PIN,('Unpinned flash ticker backend',before)
  assert s.count('#include "soc_flash_nrf.h"')==1

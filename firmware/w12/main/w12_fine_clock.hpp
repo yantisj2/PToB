@@ -6,6 +6,10 @@ namespace v12::periodic_rx {struct Stamp;}
 // One boot-selected counter domain; failure never substitutes GPTimer ticks.
 bool w12_fine_start(uint64_t boot, uint64_t factory, uint64_t now_us);
 bool w12_fine_current(uint64_t* tick20);
+#ifdef PTOB_HV4_PRIMARY
+#include "clock_pair.hpp"
+hv4::gm::Pair hv4_fine_pair(hv4::gm::PairStats&);
+#endif
 // Driver-owned raw CURRENT latches around one pinned ROM clock read. Counter
 // extension and coordinate conversion occur outside the sampled aperture.
 using W12FineBleRead=bool(*)(uint32_t* half_slots,uint32_t* half_us);

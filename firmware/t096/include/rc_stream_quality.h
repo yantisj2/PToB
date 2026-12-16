@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #pragma once
 #include "link_quality.h"
+#include "rc_phase_policy.h"
 /* W12 parent-history method, bounded for T096 SRAM. Advisory only: no cached
  * locator, binding, map, source permission or authority is ever restored. */
 #define RC_STREAM_CAPACITY 8u
@@ -44,7 +45,18 @@ struct rc_stream_sample {
   uint16_t total;
   bool previous, known;
   bool unstable;
+#ifdef R2_MHAT
+  bool qualified;
+#endif
 };
+/* A rolling sample can veto service. It never grants clock authority. */
+static inline bool rc_stream_settled(const struct rc_stream_sample *s) {
+#ifdef R2_MHAT
+  return s->count == RC_STREAM_WINDOW && s->qualified;
+#else
+  return s->count == RC_STREAM_WINDOW && s->total >= RC_STREAM_WINDOW * 90u;
+#endif
+}
 _Static_assert(sizeof(struct rc_stream_row) == 32, "Fixed stream history row");
 _Static_assert(sizeof(struct rc_stream_history) +
                        sizeof(struct rc_stream_sample) <=
@@ -204,6 +216,16 @@ static inline void rc_stream_window(struct rc_stream_sample *s, unsigned good) {
       s->unstable = true;
     else if (s->total >= RC_STREAM_WINDOW * 90u)
       s->unstable = false;
+#ifdef R2_MHAT
+    /* Qualify on sustained usability with a steady finish. Once running,
+     * use the relay's degraded threshold to avoid chattering. This latch
+     * belongs only to this listening window. All clock fences still apply. */
+    if (s->unstable)
+      s->qualified = false;
+    else if (s->total >= RC_STREAM_WINDOW * 90u && value >= 90u &&
+             s->window[(s->cursor + RC_STREAM_WINDOW - 2) % RC_STREAM_WINDOW] >= 90u)
+      s->qualified = true;
+#endif
   }
 }
 static inline void rc_stream_observe(struct rc_stream_history *h,
@@ -211,7 +233,7 @@ static inline void rc_stream_observe(struct rc_stream_history *h,
                                      struct r2_link_quality *q, uint64_t id,
                                      bool relay, bool usable, bool receiving,
                                      uint64_t now) {
-  rc_stream_advance(h, now);
+  if (h) rc_stream_advance(h, now);
   uint64_t elapsed = q->clock_seen && now >= q->at ? now - q->at : 0;
   bool eligible = q->clock_seen && q->listening && receiving && now >= q->at &&
                   elapsed <= 250000;
@@ -226,24 +248,24 @@ static inline void rc_stream_observe(struct rc_stream_history *h,
       s->usable += elapsed;
   }
   uint64_t listened = q->listened + (eligible ? elapsed : 0);
-  unsigned received = q->in_sample;
-  bool completed = eligible && listened >= R2_LINK_SAMPLE_US;
-  r2_link_quality_tick(q, receiving, now);
-  if (completed) {
+  /* Even in a diversity build the GM continues to transmit at 16 Hz. */
+  uint32_t interval_us = relay ? RC_RELAY_PERIOD_NS / 1000 : R2_LINK_INTERVAL_US;
+  int delivery = r2_link_quality_sample(q, receiving, now, interval_us);
+  if (eligible && delivery >= 0) {
     if (id && listened) {
-      struct rc_stream_row *r = rc_stream_obtain(h, id, relay, now);
-      r->observed = (uint32_t)(now / 1000000);
-      rc_stream_ewma(&r->delivery, &r->delivery_samples,
-                     (unsigned)((uint64_t)received * 1000 /
-                                (listened / R2_LINK_INTERVAL_US)));
+      /* A shadow window uses a copy of q and has no advisory history. */
+      struct rc_stream_row *r = h ? rc_stream_obtain(h, id, relay, now) : NULL;
+      if (r) {
+        r->observed = (uint32_t)(now / 1000000);
+        rc_stream_ewma(&r->delivery, &r->delivery_samples, (unsigned)delivery);
+      }
       if (s->owned == listened) {
         unsigned good = (unsigned)(s->usable * 1000 / listened);
         rc_stream_window(s, good);
-        rc_stream_ewma(&r->usable, &r->usable_samples, good);
+        if (r) rc_stream_ewma(&r->usable, &r->usable_samples, good);
         /* Audible but unusable packets cannot erase a failed-stream penalty. */
-        if (good >= 900 && r->usable >= 900 &&
-            s->count == RC_STREAM_WINDOW &&
-            s->total >= RC_STREAM_WINDOW * 90u) {
+        if (r && good >= 900 && r->usable >= 900 &&
+            rc_stream_settled(s)) {
           r->failures = 0;
           r->retry_at = 0;
         }
@@ -253,4 +275,16 @@ static inline void rc_stream_observe(struct rc_stream_history *h,
   }
   s->previous = usable;
   s->known = true;
+}
+
+/* Display trend in sixteenths of a nanosecond. Update only on a new
+ * accepted fit. Invalid or large readings bypass smoothing immediately.
+ * Zero state seeds the next fit, including after parent reacquisition. */
+static inline uint16_t rc_ui_rms_update(uint16_t prior, uint32_t raw,
+                                        bool valid, bool changed) {
+  if (!valid || raw > 200)
+    return 0;
+  if (!prior)
+    return (uint16_t)(raw * 16);
+  return changed ? (uint16_t)(prior + raw - ((prior + 8) >> 4)) : prior;
 }

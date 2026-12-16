@@ -8,7 +8,7 @@ static bool upstream_usable,relay_fallback,parent_known=true,parent_synced=true;
 static bool parent_relay,parent_locked=true,parent_failed,parent_ineligible;
 static unsigned parent_admission=2,parent_index,rebinds;
 static uint64_t upstream_bad_since,last_context_progress,lt_attempts,lt_budget_until,lt_attempt_ready;
-static uint64_t discipline_at,relay_usable_at;
+static uint64_t discipline_at,parent_usable_at;
 static struct rc5_routes routes={.count=2,.node={{.id=42}}};
 static struct rc5_state timing;
 static struct rc5_rate_fit fit={.valid=true};
@@ -21,6 +21,7 @@ static bool admitted=true;
 static bool rc5_clock_capture_fake(const struct rc5_clock *c,const struct rc5_state *s,uint64_t tick,struct rc5_stamp *stamp){(void)c;(void)s;(void)tick;(void)stamp;return false;}
 #define rc5_clock_capture rc5_clock_capture_fake
 static bool parent_acquiring(uint64_t now){(void)now;return false;}
+static uint64_t parent_count0_at;
 static bool parent_source_wait(uint64_t tick){(void)tick;return false;}
 static bool upstream_admitted(uint64_t tick){(void)tick;return admitted;}
 static void parent_rebind_request(uint64_t tick){(void)tick;++rebinds;}

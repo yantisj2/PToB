@@ -10,6 +10,8 @@ Keys, connection profiles, enrollment, retained builds and reports remain privat
 
 | Script / action | Purpose | Effect |
 | --- | --- | --- |
+| `bridge_boot.py` / `bridge_mode.py` / `ptp_shadow.py` | [Isolated bridge](../../../docs/pi5/reverse.md) role manager and GPS timing feed | Coordinates UART, PPS, chrony and one PTP client |
+| `bridge_witness.py` | Offline T096 PPS relative-phase analysis | Separates missing, rejected and per-path observations |
 | `remote.py inventory` / `probe.py` | OS, controllers, clocks, PHC and interfaces | Read-only target inventory |
 | `remote.py provision` / `setup_target.py` | Missing signed OS development packages | Installs packages; use before timing services |
 | `remote.py smoke` / `clock_smoke.c` | Native BlueZ/systemd build and clock capabilities | Compiles local target output; no timing packets |
@@ -26,6 +28,7 @@ Keys, connection profiles, enrollment, retained builds and reports remain privat
 | `ptp_observe.py` | Bounded Wi-Fi domain-24 receiver check | Binds UDP319/320 and sends client requests; never adjusts clocks |
 | `pps_capture.py --capture` | Cached sysfs PPS at 20 Hz plus source snapshots | Bounded target observation; no clock/configuration changes |
 | `pps_capture.py --analyse` | Recompute full populations and tails | Offline; no hardware or private credentials needed beyond the input capture |
+| `paired_capture.py` | Recompute paired clock difference, GPIO continuity and receive-servo tails | Offline; reads saved Pi reports, GPIO observations and the linuxptp receive log |
 
 Use `--connection /absolute/private/pi5.json` for another explicitly enrolled Pi.
 Report paths must be new files under ignored `artifacts/`; choose unique names.
