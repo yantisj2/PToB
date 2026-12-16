@@ -20,7 +20,14 @@ Use the primary button to wake from System OFF.
 | Precision | Source, servo, RMS, GNSS fix dimension, satellites used, physical PPS or qualified hold, and ACTIVE or HOT time. Active GM shows `HOT PEER` with `SELECTED` or `NONE`. Local GNSS and PPS stay visible during LoRa fallback. |
 | Shadow PPS | Local GNSS PPS compared with the received BLE clock. The screen reports session state, elapsed time, signed mean, RMS, P95, P99, maximum, and sample counts. |
 | LoRa | RX timing and inferred quality, or TX permission, status, and airtime. |
+| System | Current timing, the last primary timing loss with its age and duration, and loss counters for this boot. |
 | BLE Proximity / Minimap | View your current GM, relay depth, or receive-only role. In RC, see the BLE timing path and nearby devices. In LoRa, see position relative to the configured TX site, signal or last RX age, and RMS. [Set up a minimap](minimap.md) |
+
+The top-right battery meter shows one to four voltage bands. One amber
+segment means low battery. A dash means the reading is unavailable. On USB,
+the meter shows a plug while the hardware charger LED reports active charging.
+The meter appears on the regular headers, including menus and help screens.
+[Battery sensing and preview](build.md#battery-sensing)
 
 LoRa starts in RX. GM can request TX manually under the configured transmitter
 binding and source gates. The RC LoRa submenu offers RX and Back.
@@ -49,6 +56,8 @@ selects the minimap immediately on that page. Fresh BLE timing restores
 proximity. Clock selection and expiry operate independently of the page timer.
 
 The clock’s PPS lamp and white LED follow fresh physical edges after positioning.
+The white LED starts from the same hardware event used to timestamp local GNSS
+PPS and switches off after 125 ms.
 After qualification, `PPS HOLD` can retain the established mapping while the PPS
 stream remains continuous. The GNSS field reports the fix independently. A
 missing edge, capture restart, or phase step withdraws hold. BLE and LoRa can
@@ -65,9 +74,12 @@ During BLE acquisition, the clock can show the authenticated time zone and amber
 and PLL continue to show acquisition state.
 
 The analog saver starts after ten minutes idle with usable timing. It moves the
-dial and dims the backlight. After thirty minutes in the saver, live local PPS
-wakes the clock and starts a new idle interval. Loss of usable timing wakes the
-clock at any point.
+dial and dims the backlight. Its reception bars move with the dial and follow
+the clock's BLE delivery and LoRa RSSI rules. After thirty minutes in the saver,
+the display powers off. The white LED continues flashing with local GNSS PPS
+or stays solid while the display is off and timing continues without local PPS.
+An outage must last at least 250 ms to wake the clock. Either front button can
+also wake it.
 
 The BLE / System lights redraw at a target of 4 Hz. Blue shows RX, green TX,
 white a current state, and red a fault. During a brief gap the readout can hold
@@ -87,7 +99,38 @@ current time-zone metadata, and owner or queue faults in either role. A HOT
 selection can persist while the peer's readiness report is missing. See the
 [GM7 operations guide](../t096/gm-operations.md#2-establish-active-and-confirm-hot).
 
+## System timing history
+
+Tap from LoRa to reach System, then tap again for BLE Proximity or the map.
+The first line shows UTC, the selected source alias and the BLE relay level
+when reported. Local GNSS, LoRa fallback and held time are labeled in the
+same row.
+The loss row shows the observed cause, elapsed time since the loss started,
+and its duration once primary timing returns. Relative time stays useful while
+UTC is unavailable.
+
+`LOSSES` counts transitions out of usable primary timing. `INPUT` includes
+correction-map expiry, a switch away from a usable parent, and loss of BLE
+sync, timing permission, or local GNSS timing. It measures the observed
+timing path, which can fail while BLE sync remains active. `DEVICE` counts
+losses with a reported internal fault. `UNKNOWN` counts losses without a
+matched event or source transition. The loss row can show where correction
+delivery stalled, such as a missing follow-up or an unaccepted pair.
+
+`PARENT ROAM` identifies a loss associated with leaving a usable parent.
+The amber `ROAM` marker also records a parent change when the last loss has a
+different cause. A card can start looking for a new parent after a loss has
+already begun. USB events retain the old and new parent identities.
+
+The live counters reset at boot. Export the USB event stream to retain field
+evidence across reboots. [USB event and counter format](build.md#system-timing-events)
+
 ## Mobile RC selection
+
+HT1 and T096 share [GM change recovery](../t096/build.md#recovery-after-a-gm-change).
+In automatic selection a previously timed path that loses service can
+move to a newly announced GM before the ordinary relay timeout. The hop
+floor and forced parent still apply.
 
 HT1 collects three seconds of automatic discovery when the scanner is available.
 After 750 ms without usable timing from a previously locked parent, it looks for

@@ -25,6 +25,7 @@
 #define NRFX_POWER_USB_STATE_DISCONNECTED 0
 #define NRFX_POWER_USB_EVT_DETECTED 1
 struct nrf_usbd_ep_ctx {struct {uint8_t addr;bool en;} cfg;struct {struct {uint8_t *data;} block;uint8_t *data,*curr;uint32_t len;} buf;bool write_in_progress,read_complete,read_pending,trans_zlp;};
+#define CONFIG_CLOCK_CONTROL_NRF 1
 struct nrf_usbd_ctx {bool attached,ready;int drv_lock;void *hfxo_mgr;uint32_t ep0_generation;};
 static struct nrf_usbd_ctx ctx;
 static struct nrf_usbd_ep_ctx ins[9],outs[9],before_ep;

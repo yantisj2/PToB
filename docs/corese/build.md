@@ -5,7 +5,7 @@ Copyright (c) 2026 Jonathan Yantis. MIT.
 Native builds [clean compiler output and retain the latest two image bundles](../firmware-storage.md)
 per device/profile, with installed/recovery pins preserved.
 
-Read [the target README](../../firmware/corese/README.md). Version0.1.35 provides
+Read [the target README](../../firmware/corese/README.md). Version 0.1.36 provides
 the live client; the earlier UI preparation build remains an offline design tool.
 
 ## Dependencies and offline checks
@@ -34,7 +34,8 @@ It disables component-manager downloads. No sibling private checkout is needed.
 
 ## Live client build
 
-Create ignored, owner-only deployment inputs. The shared enrollment has exactly
+Use ignored, owner-only deployment inputs. For an update, use the enrolled
+trust key recorded for the installed device. The enrollment has exactly
 `group_id` (16 lowercase hex digits), `key_epoch` (nonzero uint32), and `psk`
 (32 bytes as hex). A CoreSE device input has exactly `board=m5stack_cores3_se`,
 `factory_mac`, `device_id` (0000 plus the factory MAC without colons), `label`
@@ -42,85 +43,49 @@ and an unused `legacy_wire_id` (1–254). The shared registry must have that exa
 ID with the same alias and `target=corese`. Preserve existing rows and UUIDs.
 Never select a USB destination by display alias.
 
-On CoreSE0.1.29 the enrollment supplies the trusted PSK, not a mesh-ID pin.
-The input retains the shared enrollment schema, but its group ID is ignored
-for selection: the receiver starts with no selected group and learns ID/epoch
-from a local G1 locator with a keyed canonical address, or a fully authenticated
-GM4 ANN. A locator supplies no time permission; a fresh nonce-bound JOIN remains
-mandatory. Live source/ACL/periodic owners prevent group changes; actual source
-loss and completed radio cleanup allow another local context. The selection is
-volatile and never becomes a compiled allowlist. RC8 capability alone does not
-carry a group ID, so cold discovery needs a G1 locator or GM ANN in radio range.
-Different PSKs still require trusted enrollment rather than learning secret
-keys from an advertisement.
+Enrollment supplies the trusted PSK. The receiver starts with no selected
+group and learns the group ID and epoch from a local G1 locator with a keyed
+canonical address or a fully authenticated GM7 announcement. Timing requires a
+fresh nonce-bound JOIN. An owned ACL or periodic sync, including the standby
+sync, defers a context change until bounded cleanup completes. A cold receiver
+needs a G1 locator or GM announcement in radio range.
 
 ```sh
 python firmware/corese/tools/live_build.py \
   --idf artifacts/corese-sdk/esp-idf \
   --dependencies artifacts/corese-deps \
   --out artifacts/corese-client \
-  --enrollment artifacts/local/enrollment.json \
+  --enrollment artifacts/local/corese-enrollment.json \
   --device artifacts/local/corese-device.json \
   --registry artifacts/local/registry.json
 ```
 
-The live build does not open USB. The shared receiver source is pinned to public
-Git revision `699f100c4e01db563f8e4b0a9f8d01d15e8600a4`; concurrent work on other
-targets cannot silently change this receiver baseline. The GD1/GD2 diagnostic codec
-is a separately frozen current public dependency; it does not advance that
-receiver baseline. Version0.1.11 applies the narrowly scoped
-[`auto_rc9_recovery.patch`](../../firmware/corese/tools/auto_rc9_recovery.patch)
-from `6ac2721becf37b3c5d22919eea9e25e24a4054cf` to that frozen baseline before
-generating the CoreSE overlay. The receipt records the patch hash and
-`AUTO_RC9_PASSIVE_NORMAL_RETRY_V1` policy. No other target's timing offsets or
-coordinate changes are imported. It freezes public sources, generated target
-local overlays, private compiler inputs and hashes below ignored output. Runtime
-build identity binds the source closure, effective config, controller and local
-headers. The app is `target/ptob_corese.bin`; the receipt's inspector checks its
-identity, PSRAM/client settings, relay exclusion and absent Wi-Fi runtime owner.
-Source snapshots may include uncommitted development; an exact operator-reviewed
-candidate and hardware authorization are still required before installation.
+The live build runs offline. Its receipt records the CoreSE board-support
+revision and the shared W12 receiver revision
+`27d8d92051a0562852fa62822bb8e50cd4c9c799`. It hashes the selected source
+closure, generated target overlays, SDK controller, effective config and local
+compiler inputs. The app is `target/ptob_corese.bin`. The inspector checks the
+runtime build identity, PSRAM/client settings and linked radio scope.
 
-Version0.1.17 applies the five-file
-[`leader_recovery.patch`](../../firmware/corese/tools/leader_recovery.patch)
-from `7d9a3ef7cb05a4a139d0fe42e35ff2fbd86318d6`, recorded separately as
-`shared_source_leader_recovery` with policy
-`FENCED_SCOPE_CACHE_CLEAR_1500MS_V3`. It clears old sessions, estimators,
-locators, selection history, cooldowns and pending timing after sustained
-source-permission loss, with bounded recovery admission. It also fences old
-normal-source history at authenticated RC9 takeover and direct-root admission
-after an empty scope, plus changed GM lineage through the same relay. Current
-authenticated requests retain their explicit role; pending controller callbacks
-use the actual frozen create address and original drain deadline. Learned parents and models remain RAM-only; a fresh boot
-requires live discovery and authentication. Original controller
-owners and drain deadlines remain real and must complete. Target-local
-source-bound capability/residual/scan observations are withdrawn on scope loss.
-Explicit historical GM reports retain their original expiry and cannot grant
-authority. The receipt also records `pa_termination_policy=SDK_HCI_ACK_EXACT_OWNER_V1`.
-The pinned SDK's successful terminate return acknowledges the exact controller
-handle; delayed EDONE frees its retired pool object. New owners retain their
-own epochs; pending-create cancellation and original deadlines are unchanged.
-No other target's phase adjustment or counter coordinate transfers.
+The current receiver uses the T-Watch's advisory periodic-sync owner and
+authenticated qualification to survey the active GM and up to three alternate
+RC1/RC2 relays. Normal admission supports RC1–RC4. The active timing owner
+keeps its original permission and cleanup deadlines. A standby sample can
+trigger a fresh admission and controlled handoff. Fine timing still requires
+authenticated reports matched to physical reception by the primary owner.
+A healthy direct GM remains selected. A receiver following a relay starts its
+first periodic survey after 30 seconds and subsequent surveys at 60-second
+intervals. The shared loss and renewal paths handle shorter outages. The
+`standby` field in `mesh diag` reports owner, surveys, qualified GM, qualified
+relay, preference requests and completed handoffs, in that order.
 
-Version0.1.18 adds a target-local, receive-only GM7 implementation3 codec.
-The exact selected codec files and their source revision/digests are recorded in
-[`protocol/provenance.json`](../../firmware/corese/protocol/provenance.json).
-No GM7 election, transmitter or GM-to-GM GATT owner is imported. SID14 diagnostic
-observations cannot grant timing admission, prolong source permission or change
-parent selection. The receipt records `GM7_IMPLEMENTATION3_SID14_RECEIVE_ONLY`.
-Version0.1.26 records diagnostic scan policy
-`UTC_GM7_ROLE_FIRST_14_28MS_PA25_V5` and HOT display policy
-`ACTIVE_NOMINATION_CURRENT_INDEPENDENT_SELF_REPORT_TTL_V2`. Current admitted UTC
-places passive14ms/28ms windows at41–55ms and85–113ms in each250ms frame,
-covering complete ANN/ROLE and STATUS events. Scheduling requires a physical PA
-receipt younger than25ms; each window begins at least8ms after that capture and
-closes by56ms, before the next62.5ms timing event. Protected scan intervals are
-50ms; ordinary discovery/admission retains its existing parameters. Pending
-windows cancel on current-source/model loss. Diagnostic visibility uses existing
-current-parent physical reception, independently of raw precision qualification. No diagnostic receipt renews source
-or fine-clock permission. HOT selection age is independent of report freshness;
-STATUS and ROLE keep their original deadlines and descriptive provenance.
-The receiver baseline, recovery backports and GPIO6/7 route remain pinned.
+Authenticated GM7 successor messages use the same receiver owner. Passive
+management windows at 41–55 ms and 85–113 ms in each 250 ms UTC frame require
+a recent physical timing capture. They carry diagnostic reports with their
+original freshness and independently reported HOT readiness.
+
+The [changelog](../../firmware/corese/CHANGELOG.md) keeps earlier receiver
+revisions and backports with their original versions.
 
 The fixed fine route drives otherwise unused GPIO6/7 with internal controller
 signals. Confirm a bare CoreS3-SE with both pads free before enabling it. Never
@@ -169,13 +134,10 @@ Absolute UTC/RF endpoint accuracy requires separate independent measurement.
 
 ## Shadow/TZ overlay and review previews
 
-The receiver baseline and recovery patches remain pinned. The explicit public
-helper/TZ selection in `firmware/corese/tools/precision_sources.json` is applied
-after those patches, before the target-local runtime generation. Git object
-bytes and recorded hashes reproduce that selection without a sibling checkout.
-Only the two selected rate/horizon helpers are adapted to CoreSE's original
-prediction ABI. No W12 calibration, temperature steering or production HOLD
-promotion transfers. The snapshot receipt records the resulting source hashes.
+The shared receiver handles coarse TZ wire ordering. The explicitly pinned
+helpers in `firmware/corese/tools/precision_sources.json` serve rate-only
+shadow evaluation. The build receipt records their source hashes and optional
+thermal-field adaptations.
 
 `preview.py` produces `shadow-review.png`, `diagnostics-sheet.png`, individual
 clock/TZ/error-state PNGs and `preview.json` with source hashes and synthetic
@@ -197,12 +159,9 @@ receiver admission. Its internal static allocation is one pointer; the NimBLE
 host stack carries neither the history nor quantile scratch arrays. Allocation
 failure refuses receiver initialization rather than falling back to internal RAM.
 
-CoreSE0.1.31 records `SCOPE_FENCED_LAST_READOUT_500MS_V1` and
-`RECOVERY10S_PRECISION_TRIAL180S_V1` in its build receipt. These are presentation
-and parent-selection policies only. Cached numeric values never renew timing,
-source, lock, time-zone or authenticated admission deadlines. Console `readout`
-contains current/visible/duration-ms; `cached_frames` and `readout_drops` retain
-finite display observations separately from receiver FOLLOW.
+The 500 ms presentation grace uses the last physical-delivery deadline.
+Console `readout` reports current/visible/duration-ms. The `cached_frames` and
+`readout_drops` counters describe the display separately from receiver FOLLOW.
 
 CoreSE0.1.33 records
 `LTR553_RAW_1X100MS_BRIGHT_FLOOR150_PMIC_READBACK_V2`. The CPU1 display

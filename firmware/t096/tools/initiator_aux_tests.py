@@ -25,8 +25,6 @@ scan=source.with_name('lll_scan.c')
 scan_body=scan.read_text()
 functions=['is_abort_cb','abort_cb','isr_done','isr_rx_connect_rsp_check',
            'isr_rx_connect_rsp','isr_tx_connect_req']
-if not a.legacy_hooks:
- functions[:0]=['aux_conn_rx_release','lll_scan_aux_cancel_conn_rx']
 (out/'aux_under_test.h').write_text(prefix+'\n'+'\n'.join(map(function,functions))+
     '\n'+function('isr_done_cleanup',scan_body)+
     '\n'+function('abort_cb',scan_body).replace('static void abort_cb(', 'static void primary_abort_cb(', 1))

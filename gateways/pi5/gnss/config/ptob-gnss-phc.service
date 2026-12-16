@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Jonathan Yantis. MIT.
+[Unit]
+Description=Transfer system time to the Pi 5 Ethernet PHC
+After=chrony.service
+Wants=chrony.service
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 /opt/ptob/pi5-gnss/clock_chain.py --gnss transfer
+Restart=on-failure
+RestartSec=3
+WatchdogSec=5
+TimeoutStopSec=3
+KillMode=control-group
+RuntimeDirectory=ptob-gnss-clocks
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

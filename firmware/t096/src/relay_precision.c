@@ -164,7 +164,13 @@ bool r2_relay_precision_rx(struct r2_relay_precision *s,const struct r2_relay_pa
  if(received&&r2_radio_precision_step(&s->upstream,available,now)){
   struct r2_relay_map_record *m=&s->map[s->map_head++%R2_RELAY_MAPS];
   *m=(struct r2_relay_map_record){.map=s->upstream.servo.output,.origin=p->origin,.accepted=available.tick,.bound=p->route.bound_ns,.used=true};
-  if(!r2_radio_precision_map(&s->upstream,&m->map)){m->used=false;return reject(s);}
+  if(!r2_radio_precision_map(&s->upstream,&m->map)){
+   m->used=false;
+   /* A training sample was accepted, but there is no output to publish yet.
+    * Keep the slot invalid and count actual map conversion faults separately. */
+   if(!s->upstream.servo.output.valid&&!s->upstream.servo.fault)return false;
+   return reject(s);
+  }
   m->bound=R2_RELAY_BOUND_UNKNOWN; /* Empirical correction has no calibrated bound. */
   memcpy(m->proof,proof,32);
  }

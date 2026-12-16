@@ -6,7 +6,7 @@ Wants=chrony.service ptob-phc2sys.service
 
 [Service]
 Type=notify
-ExecStart=/usr/bin/python3 /opt/ptob/pi5/clock_chain.py serve
+ExecStart=/usr/bin/python3 /opt/ptob/pi5/clock_chain.py serve --pps-continuity
 Restart=on-failure
 RestartSec=3
 WatchdogSec=5

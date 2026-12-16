@@ -12,7 +12,7 @@ enum {spi0,tft_cs,tft_dc,tft_reset,tft_backlight,tft_button,temp,clock};
 #define GPIO_OUTPUT_INACTIVE 0
 #define GPIO_INPUT 1
 #define GPIO_PULL_UP 2
-#define SPI_OP_MODE_MASTER 0
+#define SPI_OP_MODE_CONTROLLER 0
 #define SPI_WORD_SET(n) n
 #define SPI_TRANSFER_MSB 0
 #define K_POLL_TYPE_SIGNAL 0

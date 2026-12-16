@@ -1,0 +1,2 @@
+# Keep the GM7 and BLE/LoRa receiver paths inside the 1 MiB app slot.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y

@@ -34,8 +34,9 @@ try:
     # The actual ordinary producer includes its pinned EXT wrapper and body.
     start=ticker.index('uint8_t ticker_update(')
     end=ticker.index('\n#endif /* CONFIG_BT_TICKER_UPDATE */',start)
-    dispatch='\n'.join(fn(ticker,n) for n in ['ticker_job_op_cb','ticker_job_node_manage','ticker_job_list_manage'])
+    dispatch='\n'.join(line for line in ticker.splitlines() if line.startswith('#define TICKER_NODE_STATE_'))+'\n'+'\n'.join(fn(ticker,n) for n in ['ticker_state_get','ticker_job_op_cb','ticker_job_node_manage','ticker_job_list_manage'])
     dispatch+='\n'+fn(per,'ticker_update_latency_cancel_op_cb')+'\n'+ticker[start:end]+'\n'+fn(ticker,'ticker_stop')
+    dispatch+='\n'+fn(per,'ull_periph_latency_cancel')+'\n'
     (out/'fault_dispatch.inc').write_text(dispatch+'\n')
     run('dispatch',app/'tests/controller_fault_dispatch_test.c')
     words=list(struct.unpack('<64I',(out/'capsule.bin').read_bytes()))
@@ -59,7 +60,7 @@ try:
     for gate in ['patch','before','after','members']:
         with tempfile.TemporaryDirectory(prefix='ptob-diag-negative-') as tmp:
             fake=Path(tmp);(fake/'cmake').mkdir()
-            for name in ['zephyr-91430.patch','ticker-backport.json','controller-fault-diag.patch','controller-fault-diag.json']:
+            for name in ['ticker-backport.json','controller-fault-diag.patch','controller-fault-diag.json']:
                 shutil.copyfile(app/'cmake'/name,fake/'cmake'/name)
             if gate=='patch':
                 f=fake/'cmake/controller-fault-diag.patch';f.write_bytes(f.read_bytes()+b'!')
@@ -84,7 +85,7 @@ finally:
     sources=[app/p for p in ['src/controller_snapshot.c','src/controller_snapshot_body.inc','src/disconnect_diag.c',
         'include/controller_snapshot.h','tests/controller_fault_diag_test.c','tests/controller_fault_dispatch_test.c',
         'tools/controller_fault_diag_tests.py','tools/controller_fault_decode.py','tools/ticker_backport.py',
-        'cmake/controller-fault-diag.patch','cmake/controller-fault-diag.json','cmake/zephyr-91430.patch','cmake/ticker-backport.json']]
+        'cmake/controller-fault-diag.patch','cmake/controller-fault-diag.json','cmake/ticker-backport.json']]
     (out/'receipt.json').write_text(json.dumps({'passed':passed,'hardware':False,'physical_cause':'UNKNOWN',
         'limits':'Fake IRQ/LL layouts; reduced dequeue/node-update/release/reuse boundaries; prescribed schedules are conditional controls, not field proof.',
         'sources':{str(f.relative_to(app)):sha(f) for f in sources},

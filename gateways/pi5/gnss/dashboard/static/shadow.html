@@ -1,0 +1,186 @@
+<!doctype html>
+<!-- Copyright 2026 Jonathan Yantis. MIT. Rendered by pio.monitor on the workstation. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RP1 shadow · Timing bench</title>
+<style>
+/*STYLE*/
+body{font-variant-numeric:tabular-nums}
+.heading{padding-top:1.8rem}
+button{color:var(--green);background:var(--sheet);font:600 .83rem system-ui;border:1px solid var(--line);padding:.55rem .72rem;border-radius:.25rem;cursor:pointer}
+button:hover{background:#dce7d7}
+.mast-inner{flex-wrap:wrap}
+#label{font-size:.88rem;letter-spacing:.02em}
+.section{margin-top:1.5rem}
+select{min-height:2.1rem}
+#plots{border-block:1px solid var(--line)}
+.track{display:grid;grid-template-columns:13rem minmax(0,1fr);align-items:center;gap:.75rem;padding:.28rem 0}
+.track+.track{border-top:1px solid #dce4da}
+.track b{font-size:.9rem}
+.track small{display:block;color:var(--green)}
+canvas{margin:0;height:4.5rem;cursor:crosshair;touch-action:pan-y}
+.actions{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+#range{min-width:6rem;flex:1;accent-color:var(--green)}
+.controls{padding:.8rem 0}
+#issues{display:flex;gap:.45rem;flex-wrap:wrap;max-height:8.5rem;overflow:auto}
+#issues button{color:#773b20;background:#fbefe3}
+table{border-collapse:collapse;white-space:nowrap;width:100%;text-align:right;font-size:.82rem}
+td,th{border-bottom:1px solid var(--line);padding:.48rem .55rem}
+td:first-child,th:first-child{text-align:left}
+.scroll{overflow:auto}
+details{margin-top:1rem}
+summary{cursor:pointer;font-weight:600}
+pre{overflow:auto;font-size:.8rem;max-height:21rem;padding:1rem;border:1px solid var(--line)}
+#mode{color:#d1edcb}
+#mode.warn{color:#ffd5aa}
+#hint{font-size:.84rem}
+@media(max-width:46rem){.track{grid-template-columns:7.5rem minmax(0,1fr);gap:.35rem}.track b,.track small{font-size:.76rem}.mast-inner{padding-block:.6rem}.section-head{flex-wrap:wrap}.heading{padding-top:1rem}h1{font-size:2.1rem}}
+</style></head>
+<body>
+<header class="masthead"><div class="wrap mast-inner"><span id="label">Pi 5 &nbsp; / &nbsp; Timing bench</span><span id="mode" role="status">Loading observations</span></div></header>
+<main class="wrap">
+<div class="heading"><div><h1>RP1 shadow</h1><p id="headline"></p></div><div class="sample-time" id="clock"></div></div>
+<ol class="path" aria-label="Current run health" id="stages"></ol>
+<section class="section"><div class="section-head"><div><h2>Timing paths</h2><p id="hint">Select a second to inspect it. The shaded interval marks dashboard activity.</p></div>
+<div class="actions"><label>Window<select id="window"><option value="60">1 minute</option><option value="300">5 minutes</option><option selected value="all">Full run</option></select></label><button id="follow">Latest</button></div></div>
+<div id="plots"></div>
+<div class="actions controls"><button id="back" aria-label="Previous second">−1 s</button><input aria-label="Select second" type="range" id="range" min="0" max="1"><button id="next" aria-label="Next second">+1 s</button><b id="selected"></b></div>
+<div id="issues"></div><p id="incident" role="status" class="last-test"></p></section>
+<section class="section evidence"><div class="section-head"><div><h2 id="focus">Selected second</h2><p id="work"></p></div></div><dl id="values"></dl><p class="last-test" id="comparison"></p></section>
+<section class="section"><div class="section-head"><div><h2>Peer packet evidence</h2><p>Domain 24 · Sync and Follow_Up matched on one receiver. The chart uses approximate sender time for alignment.</p></div></div>
+<div class="scroll"><table><thead><tr><th>Port identity</th><th>Sequence</th><th>Origin · ns</th><th>Correction · ns</th><th>Peer HW RX · ns</th><th>RX − corrected TX · ns</th></tr></thead><tbody id="packets"></tbody></table></div>
+<details><summary>Events in the selected second</summary><pre id="events"></pre></details>
+<footer>All measurements are exploratory. GPIO phase is relative to local system time. RP1 periods use the nominal tick. Prediction residuals compare held-out marker midpoints. Packet differences include clock offset and link delay. UTC pulse labels and one-way accuracy are unverified. No shadow value was transmitted.</footer>
+</section></main>
+<script>
+'use strict';
+const replay=/*CAPTURE*/null;
+const el=id=>document.getElementById(id),text=(id,s)=>el(id).textContent=s;
+const fmt=x=>x==null?'—':typeof x==='number'?x.toLocaleString('en-US',{maximumFractionDigits:2}):String(x);
+const sec=x=>Math.floor(x/60)+':'+String(x%60).padStart(2,'0');
+function node(type,value){const n=document.createElement(type);n.textContent=value;return n}
+const tracks=[
+ ['GPIO phase','ns',b=>b.phase,'#20573e'],
+ ['RP1 period − 1 s','ns',b=>b.period,'#246b60'],
+ ['Direct prediction','ns',b=>b.direct,'#275e91'],
+ ['Via host raw','ns',b=>b.via,'#725395'],
+ ['PHC short bracket','µs',b=>b.width==null?null:b.width/1000,'#935626'],
+ ['Sync pairs at peer','pairs',b=>b.packets.length,'#226652'],
+ ['Sync at local port','frames',b=>b.local_elapsed?.[data.target]?.rx_sync??0,'#275e91']
+];
+let data,follow=true,selected=0,lower=0,upper=0,rows=[],stale=false,incident=null;
+const plots=tracks.map(([name,unit,get,color])=>{
+ const row=node('div',''),label=node('div',''),canvas=node('canvas',''),value=node('small','');
+ row.className='track';label.append(node('b',name),value);row.append(label,canvas);el('plots').append(row);
+ canvas.setAttribute('role','img');canvas.setAttribute('aria-label',name+' in '+unit);
+ canvas.onclick=e=>jump(Math.round(lower+(upper-lower)*e.offsetX/canvas.clientWidth));
+ return {canvas,value,unit,get,color};
+});
+function draw(plot){
+ const {canvas:c,value,unit,get,color}=plot;
+ const w=c.clientWidth,h=c.clientHeight,dpr=window.devicePixelRatio||1;if(!w)return;
+ c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);
+ const series=rows.slice(lower,upper+1),ys=series.map(get).filter(Number.isFinite);
+ const min=Math.min(...ys),max=Math.max(...ys),span=Math.max(max-min,1);
+ const x=i=>(i-lower)*w/Math.max(1,upper-lower),y=v=>h-7-(v-min)*(h-14)/span;
+ const current=get(rows[selected]);value.textContent=fmt(current)+' '+unit;
+ if(ys.length)value.append(node('small',fmt(min)+' to '+fmt(max)));
+ for(const b of series){
+  if(b.viewer?.length){g.fillStyle='#e6eacd';g.fillRect(x(b.i),0,Math.ceil(w/(upper-lower+1)),h)}
+ }
+ if(min<0&&max>0){g.strokeStyle='#ccd6cf';g.beginPath();g.moveTo(0,y(0));g.lineTo(w,y(0));g.stroke()}
+ g.strokeStyle=color;g.lineWidth=1.25;g.beginPath();let move=true;
+ for(const b of series){let v=get(b);if(!Number.isFinite(v)){move=true;continue}
+   if(move)g.moveTo(x(b.i),y(v));else g.lineTo(x(b.i),y(v));move=false}
+ g.stroke();g.fillStyle='#384d43';g.fillRect(Math.min(x(selected),w-1),0,1,h);
+ for(const a of data.incidents)if(a.at>=lower&&a.at<=upper){g.fillStyle='#aa5522';g.fillRect(x(a.at),0,2,8)}
+ if(Number.isFinite(current)){g.fillStyle=color;g.beginPath();g.arc(x(selected),y(current),3,0,Math.PI*2);g.fill()}
+}
+function stage(label,state,note,ok){
+ const li=node('li','');if(ok&&!stale)li.className='good';
+ li.append(node('span',label),node('strong',stale?'Unknown':state),node('small',note));el('stages').append(li)
+}
+function render(){
+ if(!data||!rows.length)return;
+ const end=rows.length-1;
+ if(follow)selected=replay||data.complete?Math.max(0,end-1):Math.max(0,end-2);
+ selected=Math.max(0,Math.min(end,selected));
+ const length=el('window').value==='all'?rows.length:Number(el('window').value);
+ upper=Math.min(end,Math.max(length-1,selected+Math.floor(length/4)));
+ lower=Math.max(0,upper-length+1);
+ let b=rows[selected],r=data.reader,w=data.wire;
+ let last=rows.slice(-4).reverse().find(v=>v.guard)||{};
+ let model=rows.slice(-4).reverse().find(v=>v.model);
+ const liveAge=Math.max(...Object.values(data.latest).map(v=>Date.now()/1000-Number(v)/1e9));
+ stale=!replay&&!data.complete&&(liveAge>2||Object.keys(data.latest).length<2);
+ text('mode',replay?'Saved replay':data.complete?'Observation ended':stale?'Stale feed · status unknown':'Live · '+Math.max(0,liveAge).toFixed(1)+' s old');
+ el('mode').className=stale?'warn':'';
+ text('label','Pi 5   /   '+(data.target==='gps'?'GNSS · GPIO6':'M-HAT · GPIO16')+'   /   '+data.name);
+ text('headline',fmt(r.edge||0)+' RP1 edges · '+fmt(r.kpps||0)+' kernel assertions · '+fmt(r.missing||0)+' inferred missing slots');
+ text('clock',new Date(Number(data.started)/1e6).toISOString().slice(0,19).replace('T',' ')+' UTC · '+sec(end));
+ el('stages').replaceChildren();
+ const ended=data.reader_complete,active=data.incidents.filter(a=>a.closed==null);
+ stage('Recorder',ended?'Reader closed':data.start==null?'Baseline':'Observing',fmt(data.cursor)+' bytes · '+fmt(data.counts.peer_drops||0)+' peer drops',(!data.complete||ended)&&!data.counts.peer_drops);
+ stage('Source',last.guard||'Unknown',last.source?last.source+' · sample age '+fmt(last.age)+' s':'No status',last.guard==='ready');
+ stage('Clock mapping',ended?'Run ended':model?.model||'Unavailable',fmt(r.bracketed||0)+' bracketed queries',ended||model?.model==='predicting');
+ stage('Ethernet PTP',last.guard==='ready'?'Serving':last.guard||'Unknown',fmt(w.timed||0)+' timed pairs · '+fmt((w.unmatched_sync||0)+(w.unmatched_follow||0))+' unmatched',last.guard==='ready'&&w.timed>0&&!w.unmatched_sync&&!w.unmatched_follow);
+ el('range').max=end;el('range').value=selected;text('selected',sec(selected)+' / '+sec(end));
+ plots.forEach(draw);
+ el('issues').replaceChildren();
+ if(!data.incidents.length)el('issues').append(node('small','No diagnostic incidents recorded.'));
+ for(const a of data.incidents){const btn=node('button',sec(Math.floor(a.at))+' · '+a.kind+(a.closed==null?' · open':''));btn.onclick=()=>{incident=a;el('window').value='300';jump(Math.floor(a.at));el('focus').scrollIntoView({block:'center'})};el('issues').append(btn)}
+ if(incident){
+   const a=incident,from=Math.max(0,Math.floor(a.at-60)),to=a.closed==null?end:Math.min(end,Math.ceil(a.at+(a.closed-a.opened)/1e9+30));
+   text('incident',a.kind+' at '+a.at.toFixed(3)+' s · context '+sec(from)+' to '+sec(to)+(a.clipped_before||a.clipped_after?' (clipped)':'')+' · '+(a.axis||'reader elapsed')+'. Each Pi uses its own elapsed time.')
+ }else text('incident','');
+ text('focus','At '+sec(selected)+' elapsed');
+ let pio=data.start==null?null:selected-data.start;
+ let work=pio==null||pio<0?'Stock observer':b.viewer?.length?'Viewer activity · '+b.viewer.length+' requests':b.marks?'Mailbox capture':'Outside marker window';
+ text('work',work+' · '+fmt(b.guard)+' · '+(b.source||'No source')+' · '+(b.leap||'Leap state unknown'));
+ let items=[['GPIO sequence',b.seq],['RP1 tick',b.tick],['PHC − system TAI · ns',b.offset],['PHC read width · ns',b.bracket],
+ ['Full marker width · ns',b.wide],['Outside short interval · ns',b.outside],['Reader to tail · ms',b.lag],['CPU busy · %',b.cpu],
+ ['Temperature · °C',b.temp],['IRQ CPU / PCIe L1',fmt(b.irq_cpu)+' / '+fmt(b.l1)],['Free disk · GB',b.free],['Clock model',data.model]];
+ if(data.target==='gps')items.push(['GNSS fix',b.fix?.mode?b.fix.mode+'D':null],['Last UTC message',b.fix?.time],['NMEA age · s',b.nmea],['TAI − UTC · s',b.tai]);
+ else items.push(['Admitted',b.admitted],['Timer compares',b.emitted],['Rejected plans',b.rejected],['Source age · s',b.expires],['Parent',b.parent],['Root',b.root],['Cohort',b.cohort],['USB records',data.usb.length]);
+ const mh=b.local_elapsed?.ble;
+ const local=b.local_elapsed?.[data.target];
+ items.push(['Local Sync / HW RX',local?fmt(local.rx_sync||0)+' / '+fmt(local.rx_stamped||0):null],
+            ['PTP multicast users',local?.ptp_multicast?.[0]?.[2]??(local?.ptp_multicast?'0':null)]);
+ if(b.loss){
+  const h=b.loss.hold;
+  if(h)items.push(['Local holdover',h.active?'Active':'Inactive'],['Hold entries',h.entries],
+    ['Hold-assisted pulses',h.pulses],['Last held rise age · ms',h.pulses?h.last_age_us/1000:null],
+    ['Oldest held rise · ms',h.pulses?h.peak_age_us/1000:null],['Hold budget stops',h.hard_stops]);
+  if(h?.dip_pulses!=null)items.push(['Tracking during RF recovery',h.tracking_dip?'Active':'Inactive'],
+    ['Rises armed in RF recovery',h.dip_pulses]);
+  if(h?.local_only_pulses!=null)items.push(['Frozen UTC pulses',h.local_only_pulses],
+    ['Oldest frozen UTC rise · ms',h.local_only_pulses?h.local_only_peak_us/1000:null]);
+  const reasons=['no offer','settling','RF sync','context','expiry or projection','fit','plan','late','recheck','canceled','poll stall','capture','unknown'];
+  const explain=flags=>reasons.filter((_,i)=>flags&(1<<i)).join(', ');
+  items.push(['Timer slots missed since boot',b.loss.missed],['Current missed run',b.loss.run],
+    ['Last miss evidence',explain(b.loss.last_flags)||'None'],['Owner gate',explain(b.loss.gate)||'Clear'],
+    ['RF windows',b.loss.windows+' / 8'],['Usable time · %',b.loss.windows?b.loss.total/b.loss.windows:null],
+    ['Correction age · µs',b.age_policy?.sample_us===4294967295?null:b.age_policy?.sample_us],
+    ['Max poll interval · ms',b.planner?b.planner[6]/16000:null]);
+ }
+ if(mh)items.push(['M-HAT GPIO reports',mh.gpio?.length||0],['M-HAT timer count',mh.pps_emitted],['M-HAT eligible',mh.eligible],['M-HAT PTP guard',mh.reason]);
+ el('values').replaceChildren();for(let [k,v] of items){const cell=node('div','');cell.append(node('dt',k),node('dd',fmt(v)));el('values').append(cell)}
+ const prev=data.comparison?.bins[selected];
+ text('comparison',prev?'Same elapsed second in '+data.comparison.name+' · GPIO '+fmt(prev.phase)+' ns · direct '+fmt(prev.direct)+' ns · '+prev.packets.length+' peer pairs':'Each plot shows the selected value and visible range. The last query in each second is plotted. All queries appear below.');
+ el('packets').replaceChildren();for(let q of b.packets){const tr=node('tr','');for(const v of [q.source,q.seq,q.origin_ns,q.correction_scaled_ns/65536,q.rx_ns,q.rx_minus_origin_ns])tr.append(node('td',fmt(v)));el('packets').append(tr)}
+ const usb=data.usb.filter(v=>v.boot===b.boot&&v.emitted===b.emitted);
+ text('events',JSON.stringify({eachBoardAtItsOwnElapsedSecond:b.local_elapsed,events:b.events,packets:b.packets,viewer:b.viewer,receiverPlan:b.plan,ppsLoss:b.loss,ppsTrace:b.planner,agePolicy:b.age_policy,fit:b.fit,usbCounterMatches:usb},null,2))
+}
+function jump(i){selected=i;follow=false;render()}
+el('follow').onclick=()=>{follow=true;incident=null;render()};el('window').onchange=render;
+el('range').oninput=e=>jump(+e.target.value);el('back').onclick=()=>jump(selected-1);el('next').onclick=()=>jump(selected+1);
+window.addEventListener('resize',render);
+async function update(){
+ try{
+  const response=await fetch('/api/shadow?from='+rows.length+'&since='+(data?.revision||0),{cache:'no-store'});
+  if(!response.ok)throw Error('unavailable');
+  data=await response.json();rows=rows.slice(0,data.from).concat(data.bins);render()
+ }catch(e){text('mode','Offline · status unknown');el('mode').className='warn';for(const v of el('stages').querySelectorAll('strong'))v.textContent='Unknown'}
+ if(!data?.complete)setTimeout(update,1000)
+}
+if(replay){data=replay;rows=data.bins;render()}else update();
+</script></body></html>

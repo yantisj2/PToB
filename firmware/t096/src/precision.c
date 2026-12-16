@@ -6,6 +6,11 @@
 #include <stdio.h>
 #define Q UINT64_C(65536)
 #define NOMINAL (R2_CAPTURE_HZ * Q)
+#define FIT_INTERVAL_MIN UINT64_C(15990000)
+#define FIT_INTERVAL_MAX UINT64_C(16010000)
+_Static_assert(R2_CAPTURE_HZ - FIT_INTERVAL_MIN <= INT16_MAX &&
+               FIT_INTERVAL_MAX - R2_CAPTURE_HZ <= INT16_MAX,
+               "Every admitted PPS interval error fits losslessly");
 static int32_t ppb(int64_t delta) {
   return (int32_t)(delta * INT64_C(1000000000) / (int64_t)NOMINAL);
 }
@@ -17,22 +22,23 @@ static void fit(struct r2_pps_precision *s) {
   if (s->count < R2_PPS_FIT_POINTS)
     return;
   const int64_t n = R2_PPS_FIT_POINTS;
-  uint64_t origin = s->ticks[s->head];
-  int64_t sy = 0, sxy = 0, sx = 0, sxx = 0;
-  for (int64_t x = 0; x < n; x++) {
-    int64_t y = (int64_t)(s->ticks[(s->head + x) % n] - origin) -
-                x * (int64_t)R2_CAPTURE_HZ;
-    sx += x;
-    sxx += x * x;
+  const int64_t sx = n * (n - 1) / 2;
+  const int64_t sxx = n * (n - 1) * (2 * n - 1) / 6;
+  int64_t sy = 0, sxy = 0, y = 0;
+  /* The oldest sample is the fit origin. Each subsequent signed interval
+   * reconstructs exactly its elapsed tick error from that origin. */
+  for (int64_t x = 1; x < n; x++) {
+    y += s->interval_error[(s->head + x) % n];
     sy += y;
     sxy += x * y;
   }
   int64_t slope = (n * sxy - sx * sy) * (int64_t)Q / (n * sxx - sx * sx);
   int64_t intercept = (sy * (int64_t)Q - slope * sx) / n;
   uint64_t squares = 0;
+  y = 0;
   for (int64_t x = 0; x < n; x++) {
-    int64_t y = (int64_t)(s->ticks[(s->head + x) % n] - origin) -
-                x * (int64_t)R2_CAPTURE_HZ;
+    if (x)
+      y += s->interval_error[(s->head + x) % n];
     int64_t residual = y - (intercept + slope * x) / (int64_t)Q;
     uint64_t square = (uint64_t)(residual * residual);
     if (square > UINT64_MAX - squares) {
@@ -62,9 +68,10 @@ bool r2_pps_precision_add(struct r2_pps_precision *s, struct r2_capture edge) {
     s->rejected = rejected;
     s->epoch = edge.epoch;
   }
+  int16_t interval_error = 0;
   if (s->seen) {
     uint64_t interval = edge.tick - s->last;
-    if (edge.tick <= s->last || interval <= 15990000 || interval >= 16010000) {
+    if (edge.tick <= s->last || interval <= FIT_INTERVAL_MIN || interval >= FIT_INTERVAL_MAX) {
       uint32_t rejected = s->rejected;
       r2_pps_precision_init(s);
       s->rejected = rejected;
@@ -74,6 +81,7 @@ bool r2_pps_precision_add(struct r2_pps_precision *s, struct r2_capture edge) {
       s->seen = true;
       return false;
     }
+    interval_error = (int16_t)((int64_t)interval - (int64_t)R2_CAPTURE_HZ);
     int64_t error = (int64_t)(interval * Q) - (int64_t)s->rate_q16;
     if (s->rate_valid) {
       s->last_error_ns = (int32_t)(error * 125 / (2 * (int64_t)Q));
@@ -100,14 +108,14 @@ bool r2_pps_precision_add(struct r2_pps_precision *s, struct r2_capture edge) {
   s->last = edge.tick;
   s->seen = true;
   s->raw_rate_ppb = ppb((int64_t)s->rate_q16 - (int64_t)NOMINAL);
-  s->ticks[s->head] = edge.tick;
+  s->interval_error[s->head] = interval_error;
   s->head = (s->head + 1) % R2_PPS_FIT_POINTS;
   if (s->count < R2_PPS_FIT_POINTS)
     ++s->count;
   fit(s);
   return true;
 }
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
 bool r2_pps_precision_contiguous(const struct r2_pps_precision *s,struct r2_capture edge)
 {
   /* 32 ticks at 16 MHz bound an abrupt phase change to 2 us. This is a

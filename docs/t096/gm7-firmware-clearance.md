@@ -79,11 +79,15 @@ flashing, release, push or private-lab mutation is included in A.
 
 ### 1. Quality, UTC birth and physical source policy
 
-Independent source admission remains60,000,000 continuous us with original
-GPS freshness<2,500,000us, PPS freshness<1,500,000us, GM capability, valid date/time
-and source availability. Real source/capture/physical UTC association changes or
-expired evidence reset admission. Routine PPS, fit, publication or radio-train
-updates do not reset physical dwell. Keep source eligibility, functional UTC,
+Initial source admission requires 60 continuous seconds. After physical
+admission, the same GM owner can requalify after 15 continuous healthy seconds.
+Each further interruption restarts observation. Owner restart, capture epoch
+change or UTC association change requires the full 60 seconds again.
+GPS freshness is under 2.5 seconds and PPS freshness under 1.5 seconds.
+An established pulse chain may carry an existing physical UTC mapping through
+loss of navigation. This still requires a valid map, continuous fitted pulses,
+GM capability and valid time. Loss of timing evidence immediately withdraws
+service. Routine PPS, fit, publication or radio-train updates do not reset dwell. Keep source eligibility, functional UTC,
 phase association and calibrated UTC error as separate typed states.
 
 Use the existing functional UTC map, including its normalized fractional RMC

@@ -1,19 +1,34 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 #include "power_off.hpp"
 #include "w12_board_profile.hpp"
+#ifdef PTOB_HV4
+#include "ptob_device.h"
+#endif
 #include "driver/gpio.h"
 #include "driver/rtc_io.h"
 #include "esp_sleep.h"
 namespace {
+#ifndef PTOB_HV4
 static_assert(w12_board::profile==2||w12_board::profile==12,"Power control requires the Meshnology W12 route");
+#endif
 struct Pin {gpio_num_t gpio;uint8_t off;};
 constexpr Pin pins[]={
- {GPIO_NUM_45,1},{GPIO_NUM_47,0},{GPIO_NUM_17,0},{GPIO_NUM_18,0},
+ {gpio_num_t(w12_board::vext),uint8_t(!w12_board::vext_on)},{gpio_num_t(w12_board::reset),0},{GPIO_NUM_17,0},{GPIO_NUM_18,0},
+#if defined(PTOB_HV4) && W12_GNSS_VERIFIED_INPUTS
+ {GPIO_NUM_34,1},
+#endif
+#if defined(PTOB_HV4) && HV4_BATTERY
+ {GPIO_NUM_37,0},
+#endif
 #if W12_GNSS_W12_POWER
  {GPIO_NUM_48,1},
 #endif
 #ifdef PTOB_W12_LORA_RX
+#ifdef PTOB_HV4
+ {GPIO_NUM_2,0},{GPIO_NUM_7,0},{GPIO_NUM_12,0},{gpio_num_t(HV4_FEM==42?46:5),0},
+#else
  {GPIO_NUM_12,0},{GPIO_NUM_3,0},{GPIO_NUM_4,0},
+#endif
 #endif
 };
 int off_level(const Pin& pin){

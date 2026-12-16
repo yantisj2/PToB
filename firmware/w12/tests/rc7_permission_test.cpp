@@ -123,6 +123,52 @@ Clock direct_clock_seed(){Clock clock;const auto& f=Samples[0];r2_relay_packet p
  assert(clock.finalize(f.available20)&&Rc7PermissionInspect::issued_age(clock)==3);
  return clock;
 }
+#if defined(PTOB_W12_RC1_CORRECTION_AGE) || (defined(PTOB_N30) && !defined(PTOB_TWATCH))
+Sample rc1_sample(unsigned index){
+ auto sample=Samples[index];
+ sample.issued=7900000000;sample.expires=sample.issued+1500000000;sample.age_us=85000;
+ return sample;
+}
+void rc1_qualification_deadlines(){
+ const auto g=group();auto a=anchor();auto client=bound(g);Clock clock;
+ const auto first=rc1_sample(0);pair(client,first,11,g);
+ assert(clock.receive_admitted_rc7(client,first.available20,first.now_us,a,g).kind==Clock::Rc7Kind::Mapped);
+ assert(clock.finalize(first.available20));client.utc_known=true;
+ const auto deadline=first.original20/20+300000-first.age_us;
+ const auto functional_deadline=clock.until();
+ assert(clock.qualified_until(client)==deadline&&functional_deadline>deadline+1);
+ assert(clock.covers(deadline-1,deadline-1)&&clock.covers(deadline,deadline)&&clock.covers(deadline+1,deadline+1));
+ auto shorter=client;shorter.lease_until=deadline-100;
+ assert(clock.qualified_until(shorter)==shorter.lease_until);
+ shorter.lease_until=client.lease_until+10000000;
+ assert(clock.qualified_until(shorter)==deadline);
+ auto shorter_context=a;shorter_context.context_until=deadline-200;clock.scope(shorter_context);
+ assert(clock.qualified_until(client)==shorter_context.context_until);clock.scope(a);
+ const auto permission=rc1_sample(1);pair(client,permission,13,g);
+ assert(clock.receive_admitted_rc7(client,permission.available20,permission.now_us,a,g).kind==Clock::Rc7Kind::PermissionOnly);
+ assert(clock.qualified_until(client)==deadline&&clock.original20()==first.original20);
+ const auto fresh=rc1_sample(2);pair(client,fresh,15,g);
+ assert(fresh.now_us>deadline);
+ assert(clock.receive_admitted_rc7(client,fresh.available20,fresh.now_us,a,g).kind==Clock::Rc7Kind::Mapped);
+ assert(clock.qualified_until(client)==fresh.original20/20+300000-fresh.age_us);
+
+ Clock expired;auto original=first;original.age_us=300000-(first.available20-first.original20)/20;
+ auto expired_client=bound(g);pair(expired_client,original,11,g);
+ assert(expired.receive_admitted_rc7(expired_client,original.available20,original.now_us,a,g).kind==Clock::Rc7Kind::Mapped);
+ assert(expired.qualified_until(expired_client)==original.now_us&&expired.covers(original.now_us,original.now_us));
+
+ Clock signed_clip;auto signed_client=bound(g);auto short_grant=Samples[0];short_grant.age_us=0;
+ pair(signed_client,short_grant,11,g);
+ assert(signed_clip.receive_admitted_rc7(signed_client,short_grant.available20,short_grant.now_us,a,g).kind==Clock::Rc7Kind::Mapped);
+ assert(signed_clip.qualified_until(signed_client)==signed_clip.until()&&signed_clip.until()<short_grant.original20/20+300000);
+
+ Clock deep;auto multihop=bound(g,2);pair(multihop,first,11,g);
+ assert(deep.receive_admitted_rc7(multihop,first.available20,first.now_us,a,g).kind==Clock::Rc7Kind::Mapped);
+ assert(deep.qualified_until(multihop)==deep.until()&&deep.until()>deadline);
+ const auto direct=direct_clock_seed();auto unbound=Rc7Client{};
+ assert(direct.qualified_until(unbound)==direct.until());
+}
+#endif
 int run_model(){
 #ifdef PTOB_N30_DEFERRED_FOLLOWUPS
  // The RC3 observer saw a 327.2 s old replay anchor and a good ~126.6 ms
@@ -212,6 +258,10 @@ int run_model(){
  assert(duplicate.receive_admitted_rc7(base.c,Samples[1].available20,Samples[1].now_us,base.a,base.g).kind==Clock::Rc7Kind::Refused);
  assert(duplicate.until()==good_clock.until());
  std::vector<std::string> cases={"mapped","permission-only-exact-model-unchanged","duplicate-reference","nonzero-map-generation-independent-of-train","unstamped-carrier-only-completes-live-saved-original"};
+#if defined(PTOB_W12_RC1_CORRECTION_AGE) || (defined(PTOB_N30) && !defined(PTOB_TWATCH))
+ rc1_qualification_deadlines();
+ cases.emplace_back("rc1-300ms-inherited-age-source-admission-and-mapped-original");
+#endif
  auto negative=[&](const char* name,auto change){auto test=Seed{};pair(test.c,Samples[1],13,test.g);uint64_t available=Samples[1].available20,now=Samples[1].now_us;
   change(test,available,now);const auto old=test.clock.prediction();const auto deadline=test.clock.until();
   assert(test.clock.receive_admitted_rc7(test.c,available,now,test.a,test.g).kind==Clock::Rc7Kind::Refused);
@@ -429,6 +479,35 @@ int run(const std::string& which){
      v12::parent_selection.locked(false,failed_at);
      assert(v12::parent_selection.deferred(Parent,true,failed_at));
      assert(!v12::parent_selection.deferred(Parent,false,failed_at));
+#ifdef PTOB_W12_RC1_CORRECTION_AGE
+   }else if(which=="rc1-correction-freshness"){
+     const auto g=v12::provision.group;const auto first=rc1_sample(0);const auto fresh=rc1_sample(2);
+     v12::corrected_clock.clear();v12::rc_client=bound(g);pair(v12::rc_client,first,11,g);
+     assert(v12::corrected_clock.receive_admitted_rc7(v12::rc_client,first.available20,first.now_us,v12::anchor,g).kind==Clock::Rc7Kind::Mapped);
+     assert(v12::corrected_clock.finalize(first.available20));
+     const auto full_deadline=v12::corrected_clock.until();
+     v12::anchor.until=full_deadline;v12::rc_client.utc_known=true;v12::member=true;
+     const auto deadline=first.original20/20+300000-first.age_us;
+     fake_now=deadline-1;v12::publish(fake_now);
+     for(const auto read_at:{deadline-1,deadline,deadline+1}){
+       fake_now=read_at;const auto current=v12::r2_status();
+       assert(current.following&&current.clock_valid&&current.rc7_bound&&current.rc7_depth==1);
+       assert(current.g1_corrected_until_us==deadline&&current.service_until_us==full_deadline);
+       assert((current.g1_corrected_until_us>fake_now)==(fake_now==deadline-1));
+     }
+     auto packet=original_packet(fresh,13,g);
+     const auto captured=stamp(fresh.original20,fresh.original20+20,13,fresh.event,fresh.channel);
+     assert(!v12::rc_client.receive(packet,captured,captured.available20));
+     packet.publication=14;packet.count=1;
+     packet.correction[0]={13,fresh.event,fresh.channel,7,fresh.age_us,fresh.parent_ns,UINT32_MAX};
+     fake_now=fresh.now_us;v12::Periodic row{};row.identity=v12::sync_identity=Parent;row.at=fake_now;row.length=190;
+     row.capture=stamp(fake_now*20-20,fake_now*20,14,uint16_t(fresh.event+1),3);v12::sync_capture_epoch=5;
+     assert(!rc7_encode(row.bytes,&packet,&v12::rc_client.receiver.path,&g));
+     assert(v12::periodic.push(row));v12::periodic_poll(fake_now);v12::publish(fake_now);
+     const auto current=v12::r2_status();
+     assert(current.following&&current.rc7_bound&&current.g1_corrected_original20==fresh.original20);
+     assert(current.g1_corrected_until_us==fresh.original20/20+300000-fresh.age_us);
+#endif
    }else if(which=="retained-new-coarse-root"){
      v12::anchor.until=v12::corrected_clock.until();v12::publish(fake_now);
      const auto retained=v12::retained_estimate;assert(retained.root==Root);

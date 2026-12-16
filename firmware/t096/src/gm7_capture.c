@@ -4,7 +4,7 @@
 #include <errno.h>
 #include <hal/nrf_radio.h>
 #include <hal/nrf_timer.h>
-#include <nrfx_ppi.h>
+#include "r2_ppi.h"
 #include <string.h>
 #include <zephyr/irq.h>
 static nrf_ppi_channel_t address_route, end_route;

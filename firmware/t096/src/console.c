@@ -65,7 +65,9 @@ static void rx_bytes(const uint8_t *data,size_t size)
 static void interrupt(const struct device *device,void *context)
 {
   /* Bound each callback to four USB packets. Formatting/parsing/auth stay in main. */
-  for(unsigned turn=0;turn<4 && uart_irq_update(device) && uart_irq_is_pending(device);turn++) {
+  for(unsigned turn=0;turn<4;turn++) {
+    uart_irq_update(device);
+    if(!uart_irq_is_pending(device))break;
     bool progress=false;
     if(uart_irq_rx_ready(device)) {
       uint8_t buffer[64]; int got=uart_fifo_read(device,buffer,sizeof(buffer));

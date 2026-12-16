@@ -128,13 +128,13 @@ static bool ht1_proximity_footer(uint8_t *fb,const struct r2_ui_model *m,uint64_
  return label(fb,157-(int)strlen(text)*6,71,text,1,C_WHITE);
 }
 
-static bool ht1_proximity(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,bool live,bool lora_selected)
+static bool ht1_proximity(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,bool live,bool lora_selected,unsigned battery)
 {
  bool relaying=live&&m->proximity.relay_depth>0&&m->proximity.relay_depth<=4;
  const char *status=!m->profile_rc?"SERVING":m->profile_switching?"SWITCHING":live?(relaying?"RELAYING":"RX ONLY"):
                     m->ble_local_holdover?"HOLDOVER":m->proximity.root?"REACQUIRE":"SEARCHING";
  R2_UI_BOOL_CALL(fill(fb,0,0,R2_UI_WIDTH,R2_UI_HEIGHT,C_BG));
- R2_UI_BOOL_CALL(ht1_mast(fb,"BLE PROXIMITY",status,!m->profile_rc||relaying?C_GREEN:live?C_WHITE:C_AMBER));
+ R2_UI_BOOL_CALL(ht1_mast(fb,"BLE PROXIMITY",status,!m->profile_rc||relaying?C_GREEN:live?C_WHITE:C_AMBER,battery));
  R2_UI_BOOL_CALL(fill(fb,93,17,1,49,C_BEZEL));
  R2_UI_BOOL_CALL(ht1_proximity_plot(fb,m,now,live));
  R2_UI_BOOL_CALL(ht1_proximity_path(fb,m,live,lora_selected,relaying));

@@ -23,18 +23,20 @@ def read(f):return pathlib.Path(f).read_text().strip('\x00\n ')
 if not read('/proc/device-tree/model').startswith('Raspberry Pi 5 Model B'):raise SystemExit('wrong Pi model')
 if platform.machine()!='aarch64':raise SystemExit('wrong architecture')
 if read('/proc/device-tree/serial-number')!=p['serial']:raise SystemExit('exact factory serial mismatch')
-if read('/opt/ptob/pi5/IMAGE_ID')!=p['image_id']:raise SystemExit('exact boot-image mismatch')
+image_file='/var/lib/cloud/data/instance-id' if p.get('target')=='gps' else '/opt/ptob/pi5/IMAGE_ID'
+if read(image_file)!=p['image_id']:raise SystemExit('exact boot-image mismatch')
 os.umask(0o077)
 exec(compile(p['source'],'<ptob-remote>','exec'),{'__name__':'__main__','__file__':'<ptob-remote>','PARAMS':p.get('params',{}),'PTOB_SOURCE_SHA256':hashlib.sha256(p['source'].encode()).hexdigest()})
 """
 
 
-def validate_profile(profile):
+def validate_profile(profile, target='ble'):
     if not re.fullmatch(r'[a-z][a-z0-9_-]*@[A-Za-z0-9][A-Za-z0-9.:-]*', profile['host']):
         raise ValueError('connection requires explicit user@host')
     if not re.fullmatch(r'[0-9a-f]{16}', profile['serial']) or int(profile['serial'], 16) == 0:
         raise ValueError('connection requires a nonzero factory serial')
-    if not re.fullmatch(r'ptob-pi5-[a-f0-9-]+', profile['image_id']):
+    prefixes={'ble':'ptob-pi5-', 'gps':'ptob-pi5-gnss-'}
+    if target not in prefixes or not re.fullmatch(prefixes[target]+r'[a-f0-9-]+', profile['image_id']):
         raise ValueError('connection requires an enrolled image instance ID')
     if not re.fullmatch(r'[a-zA-Z0-9.-]+', profile['host_key_alias']):
         raise ValueError('connection requires a pinned host-key alias')
@@ -46,9 +48,14 @@ def validate_profile(profile):
             raise ValueError('SSH access files must exist and have owner-only permissions')
 
 
-def execute(profile, source, params=None, root=False, timeout=90):
-    validate_profile(profile)
-    ssh = ['ssh', '-i', str(Path(profile['identity_file']).expanduser()),
+def guarded_command(profile, source, params=None, root=False, *, target='ble'):
+    """Build the same guarded invocation for a stream or a single receipt."""
+    validate_profile(profile, target)
+    ssh = ['ssh']
+    if target=='gps':
+        ssh += ['-F', '/dev/null', '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UpdateHostKeys=no',
+                '-o', 'HostKeyAlgorithms=ssh-ed25519']
+    ssh += ['-i', str(Path(profile['identity_file']).expanduser()),
            '-o', 'IdentitiesOnly=yes', '-o', 'IdentityAgent=none', '-o', 'BatchMode=yes',
            '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=yes',
            '-o', 'UserKnownHostsFile=' + profile['known_hosts'],
@@ -56,8 +63,13 @@ def execute(profile, source, params=None, root=False, timeout=90):
            '-o', 'ForwardAgent=no', '-o', 'ServerAliveInterval=15',
            '-o', 'ServerAliveCountMax=2', profile['host']]
     command = (['sudo', '-n'] if root else []) + ['python3', '-c', GUARD]
-    payload = dict(serial=profile['serial'], image_id=profile['image_id'], source=source, params=params or {})
-    result = subprocess.run(ssh + [shlex.join(command)], input=json.dumps(payload).encode(),
+    payload = dict(serial=profile['serial'], image_id=profile['image_id'], source=source, params=params or {}, target=target)
+    return ssh + [shlex.join(command)], json.dumps(payload).encode()
+
+
+def execute(profile, source, params=None, root=False, timeout=90, *, target='ble'):
+    command, payload = guarded_command(profile, source, params, root, target=target)
+    result = subprocess.run(command, input=payload,
                             capture_output=True, timeout=timeout)
     if result.returncode:
         raise RuntimeError(result.stderr.decode(errors='replace')[-12000:] or 'remote operation failed')
@@ -110,7 +122,8 @@ def main():
         binding = dict(device_id=device['device_id'], particle_id=device['particle_id'],
                        allowed_sources=[receipt['source_sha256']], uart='/dev/ttyAMA0')
         params = dict(binding=binding, files={k:(TARGET/'dashboard'/k).read_text() for k in
-                      ('collector.py','history.py','server.py','static/index.html','static/app.js','static/charts.js','static/style.css')},
+                      ('collector.py','history.py','server.py','static/index.html','static/diagnostics.html',
+                       'static/bridge.js','static/bridge.html','static/bridge.css','static/comparison.js','static/app.js','static/charts.js','static/style.css')},
                       units={k:(TARGET/'config'/k).read_text() for k in
                       ('ptob-dashboard.service','ptob-telemetry.service')})
         report = execute(profile, source, params, root=True, timeout=120)

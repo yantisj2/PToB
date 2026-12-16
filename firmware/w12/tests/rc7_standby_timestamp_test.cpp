@@ -65,6 +65,25 @@ int main(){
     input(cutoff+10000,1);
     assert(selected(cutoff+49000,cutoff+50000)&&relay.selected_after_age_gap());
   }
+  // A qualification dip can occur before the forwarding age expires. Keep
+  // only bank identity through the existing same-scope transport hold.
+  relay.fence();map={20000100,1000005000,0,0,origin.utc_offset};
+  input(20000200,1);assert(relay.packet(wire,20100000,group));
+  assert(relay.selected(wire,1,7,20200000,20201000,group));
+  assert(relay.packet(wire,20300000,group));
+  assert(relay.withdraw_on_poll(20400000,false,true));
+  assert(!relay.ready(20400000)&&!relay.sent[0].publication);
+  assert(!selected(20410000,20420000));
+  input(20500000,1);
+  assert(!selected(20500099,20520000));
+  assert(selected(20500101,20520000)&&relay.selected_after_age_gap());
+  assert(relay.sent[0].age_us==1045&&!relay.sent[1].publication);
+  assert(relay.withdraw_on_poll(20600000,false,true));
+  assert(!relay.withdraw_on_poll(20600001,false,false));
+  input(20700000,1);
+  assert(!selected(20700101,20720000));
+  assert(relay.selected_reason()==Rc7RelayEstimate::SelectionReason::WithdrawnPublication);
+
   relay.fence();map={20000100,1000005000,0,0,origin.utc_offset};
   input(20000200,1);assert(relay.withdraw_on_poll(30100000,true));
   assert(relay.packet(wire,30101000,group));  // Queued during soft suspension.

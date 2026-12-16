@@ -121,7 +121,7 @@ const char* status(const Model& m,uint64_t now){
 const char* source_name(const Model& m,uint64_t now){
  uint64_t utc;if(!time(m,now,utc))return "NONE";
  switch(m.source){case Source::Grandmaster:return "BLE";case Source::Relay1:return "RC1";
- case Source::Relay2:return "RC2";case Source::Rc9:return "RC9";case Source::Retained:return "HOLD";case Source::None:return "NONE";}return "NONE";
+ case Source::Relay2:return "RC2";case Source::Relay3:return "RC3";case Source::Relay4:return "RC4";case Source::Rc9:return "RC9";case Source::Retained:return "HOLD";case Source::None:return "NONE";}return "NONE";
 }
 namespace {
 constexpr uint16_t rgb(unsigned r,unsigned g,unsigned b){return uint16_t((r>>3)<<11|(g>>2)<<5|(b>>3));}
@@ -342,7 +342,7 @@ void diagnostics(Canvas& c,const Model& m,const View& v,uint64_t now){
   if(path_known)std::snprintf(s,sizeof s,n==1?"%u RELAY HOP":"%u RELAY HOPS",n);else std::snprintf(s,sizeof s,"PATH UNKNOWN");
   c.text(188,112,s,path?Green:Amber);
   c.well(12,140,296,23);
-  if(path_known&&p.count==3)std::snprintf(s,sizeof s,"VIA %.12s / TRAIN %lu",p.nodes[1].name,static_cast<unsigned long>(p.nodes[n].train));
+  if(path_known&&p.count>2)std::snprintf(s,sizeof s,"%u RELAYS / TRAIN %lu",unsigned(p.count-1),static_cast<unsigned long>(p.nodes[n].train));
   else if(path_known)std::snprintf(s,sizeof s,"TRAIN %lu / RX EPOCH %lu",static_cast<unsigned long>(p.nodes[n].train),static_cast<unsigned long>(p.nodes[n].epoch));
   else std::snprintf(s,sizeof s,m.source==Source::Rc9?"RC9 DOES NOT EXPORT AN RC7 TIMING PATH":"AWAITING AUTHENTICATED CURRENT PATH");
   c.center(12,148,296,s,path?Green:Amber);

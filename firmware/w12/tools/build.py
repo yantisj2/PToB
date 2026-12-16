@@ -7,7 +7,7 @@ from pathlib import Path
 APP=Path(__file__).resolve().parents[1];REPO=APP.parents[1]
 sys.path.insert(0,str(REPO/'registry'))
 from registry import load as load_registry,header as registry_header
-VERSION='0.2.72'
+VERSION='0.2.73'
 def check_receiver_state_gate(path):
  # Loading the gate must not put N30 tools ahead of this builder's modules:
  # the later inspect_build import belongs to W12 and has a different API.
@@ -39,16 +39,19 @@ def validate_ble_recovery_compilation(receipt,compiled):
   if len(rows)!=1 or '-DPTOB_W12_BLE_RECOVERY=1' not in rows[0]['command'].split():raise ValueError('W12 recovery owner/status layout not compiled: '+suffix)
   if 'legacy/portrait.inc' in receipt.get('sources',{}) and '-DPTOB_W12_PORTRAIT=1' not in rows[0]['command'].split():raise ValueError('Portrait renderer/status layout not compiled: '+suffix)
 def validate_inputs(enrollment,device):
- if set(enrollment)!={'group_id','key_epoch','psk'}:raise ValueError('Expected shared group enrollment schema')
- group=enrollment['group_id'];epoch=enrollment['key_epoch'];key=bytes.fromhex(enrollment['psk'])
- if not(re.fullmatch('[0-9a-f]{16}',group) and int(group,16) and type(epoch)is int and 0<epoch<2**32 and len(key)==32 and any(key)):raise ValueError('Invalid group enrollment')
  required={'board','factory_mac','device_id','label','legacy_wire_id'}
  if not required<=set(device) or set(device)-required-{'gnss_profile','provisional_path','lora_phase'}:raise ValueError('Unexpected device fields')
  provisional_profile(device)
  lora_phase(device)
  if 'gnss_profile' in device and device['gnss_profile']!=GNSS_PROFILE:raise ValueError('Unsupported GNSS route; explicit reviewed W12 L76K RX39/PPS41 profile required')
+ return validate_binding(enrollment,device,'meshnology_w12_esp32s3')
+
+def validate_binding(enrollment,device,board):
+ if set(enrollment)!={'group_id','key_epoch','psk'}:raise ValueError('Expected shared group enrollment schema')
+ group=enrollment['group_id'];epoch=enrollment['key_epoch'];key=bytes.fromhex(enrollment['psk'])
+ if not(re.fullmatch('[0-9a-f]{16}',group) and int(group,16) and type(epoch)is int and 0<epoch<2**32 and len(key)==32 and any(key)):raise ValueError('Invalid group enrollment')
  mac=device['factory_mac'];identity=device['device_id'];label=device['label'];wire=device['legacy_wire_id']
- if not(device['board']=='meshnology_w12_esp32s3' and re.fullmatch('[0-9a-f]{2}(:[0-9a-f]{2}){5}',mac) and int(mac.replace(':',''),16) and not int(mac[:2],16)&1 and identity=='0000'+mac.replace(':','') and re.fullmatch('[A-Za-z0-9_-]{1,24}',label) and type(wire)is int and 1<=wire<=254):raise ValueError('Explicit W12 factory binding/label required')
+ if not(device['board']==board and re.fullmatch('[0-9a-f]{2}(:[0-9a-f]{2}){5}',mac) and int(mac.replace(':',''),16) and not int(mac[:2],16)&1 and identity=='0000'+mac.replace(':','') and re.fullmatch('[A-Za-z0-9_-]{1,24}',label) and type(wire)is int and 1<=wire<=254):raise ValueError('Explicit factory binding/label required')
  return key
 
 def gnss_map_diagnostic(device,enabled):
@@ -96,7 +99,7 @@ def validate_size_compilation(receipt,compiled,config):
    flags=[v for v in tokens if v in ('-finline-functions-called-once','-fno-inline-functions-called-once')]
    if flags!=(['-fno-inline-functions-called-once'] if selected else []):raise ValueError('W12 GNSS main inlining selection differs from receipt')
  placement=receipt.get('host_instruction_placement')
- if receipt.get('version') in ('0.2.58','0.2.59','0.2.60','0.2.61','0.2.62','0.2.63','0.2.64','0.2.65','0.2.66','0.2.68','0.2.69','0.2.70','0.2.71','0.2.72'):
+ if receipt.get('version') in ('0.2.58','0.2.59','0.2.60','0.2.61','0.2.62','0.2.63','0.2.64','0.2.65','0.2.66','0.2.68','0.2.69','0.2.70','0.2.71','0.2.72','0.2.73'):
   expected='GNSS_LORA_MAIN_COMPACT_V2' if size_profile=='W12_DUAL_GNSS_CLOCK_OZ_V1' and receipt.get('lora_rx') else 'DEFAULT'
   if placement!=expected:raise ValueError('Current W12 instruction placement policy missing')
  if placement not in (None,'DEFAULT','GNSS_LORA_COMPACT_V1','GNSS_LORA_MAIN_COMPACT_V2'):raise ValueError('Unknown W12 host instruction placement')
@@ -217,7 +220,7 @@ def validate_dual_compilation(r,compiled):
  if bool(r.get('rc1_sync_skip_one'))!=('-DPTOB_W12_RC1_SKIP_ONE=1' in tokens):raise ValueError('RC1 skip compilation differs from receipt')
  if r.get('rc9'):
   if '-DPTOB_RC9=1' not in tokens or not r['lora_rx'] or not r['estimated_relay']:raise ValueError('RC9 compile/profile mismatch')
- extended=r['version'] in ('0.2.39','0.2.40','0.2.41','0.2.42','0.2.43','0.2.44','0.2.45','0.2.46','0.2.49','0.2.50','0.2.51','0.2.52','0.2.53','0.2.54','0.2.55','0.2.56','0.2.57','0.2.58','0.2.59','0.2.60','0.2.61','0.2.62','0.2.63','0.2.64','0.2.65','0.2.66','0.2.68','0.2.69','0.2.70','0.2.71','0.2.72')
+ extended=r['version'] in ('0.2.39','0.2.40','0.2.41','0.2.42','0.2.43','0.2.44','0.2.45','0.2.46','0.2.49','0.2.50','0.2.51','0.2.52','0.2.53','0.2.54','0.2.55','0.2.56','0.2.57','0.2.58','0.2.59','0.2.60','0.2.61','0.2.62','0.2.63','0.2.64','0.2.65','0.2.66','0.2.68','0.2.69','0.2.70','0.2.71','0.2.72','0.2.73')
  if r.get('no_time_sync_watchdog_us')!=(720000000 if extended else 300000000):raise ValueError('Watchdog metadata differs')
  if extended and '-DV12_NO_TIME_SYNC_US=720000000' not in tokens:raise ValueError('Compiled W12 no-time watchdog differs')
  if r['lora_rx'] and not r['fine_clock']:raise ValueError('LoRa requires fine counter')
@@ -238,7 +241,7 @@ def main():
  if not a.development and not a.state_machine_receipt:p.error('Candidate build requires --state-machine-receipt from firmware/n30/tools/receiver_state_tests.py')
  if a.state_machine_receipt:check_receiver_state_gate(a.state_machine_receipt)
  if out.exists() or REPO/'artifacts' not in out.parents:p.error('Fresh output directory below ignored artifacts/ required')
- if a.rc2_deferred_followups and not (a.rc1_sync_skip_one and a.fine_clock):p.error('Deferred RC2 requires skip-one and fine clock')
+ if a.rc2_deferred_followups and not (a.estimated_relay and a.fine_clock):p.error('Deferred RC2 requires an estimated relay with the fine clock')
  if a.rc1_sync_skip_one and not a.estimated_relay:p.error('RC1 skip trial requires the estimated relay profile')
  if a.estimated_relay and a.listening_percent!=100:p.error('Estimated relay requires BLE100')
  if a.fine_clock and (a.listening_percent!=100 or a.gnss_fast_map_diagnostic):p.error('Fine clock requires BLE100 and ordinary GNSS mapping')

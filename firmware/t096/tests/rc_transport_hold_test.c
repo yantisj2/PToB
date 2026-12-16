@@ -1,10 +1,17 @@
 /* Copyright (c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
 #include <assert.h>
-#include <stdbool.h>
-#include <stdio.h>
 #include <string.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include "rc_stream_quality.h"
+#include <stdio.h>
 #include "rc_dynamic.h"
 #include "rc_transport_hold.h"
+#include "rc_recovery_shadow.h"
+static uint64_t parent_count0_at;
+static struct rc_stream_sample stream_sample = {
+ .count=RC_STREAM_WINDOW,.total=RC_STREAM_WINDOW*90u
+};
 #define RC_FIELD_HOLD_TICKS UINT64_C(8000000)
 #define BT_DATA_MANUFACTURER_DATA 255
 static bool transmitter=true,parent_known=true,parent_synced=true,holdover_expired;
@@ -62,7 +69,48 @@ static void count0(struct rc7_receiver *child,uint16_t event,uint64_t until){
  // Canonical zeros and MAC are checked by the production decoder.
  wire[118]=1;assert(rc7_decode(&p,wire,sizeof wire,&publication_path,&group));
 }
+static void compare_established_recovery(void){
+ struct rc_stream_sample history={0};struct r2_link_quality quality={0};
+ struct rc_recovery_shadow shadow={0};
+ uint64_t original=0,committed=0;
+ unsigned strict_first=0,one_first=0,two_first=0;
+ for(unsigned ms=1;ms<20000;++ms){
+  const uint64_t tick=(uint64_t)ms*16000;
+  const bool available=ms<10101||ms>=11001;
+  const bool new_pair=(ms<10101&&ms%63==1)||ms==11064||ms==11127||
+    (ms>11127&&(ms-11127)%63==0);
+  if(new_pair){original=tick-16000;committed=tick;}
+  if(ms%1000==0)quality.in_sample=16;
+  rc_stream_observe(NULL,&history,&quality,1,true,available,true,(uint64_t)ms*1000);
+  const bool strict=available&&rc_stream_settled(&history);
+  rc_recovery_observe(&shadow,tick,original,committed,true,strict,available);
+  if(ms==9500)rc_recovery_tx(&shadow,tick,original,strict,available);
+  if(ms>=10101){
+   rc_recovery_tx(&shadow,tick,original,false,available);
+   if(strict&&!strict_first)strict_first=ms;
+   if(shadow.stats.one_tx&&!one_first)one_first=ms;
+   if(shadow.stats.two_tx&&!two_first)two_first=ms;
+  }
+  if(ms==11063)assert(!shadow.fresh&&!shadow.stats.one_tx); // Nonempty, no matched correction.
+ }
+ printf("Recovery first TX in ms: strict %u, one %u, two %u\n",strict_first,one_first,two_first);
+ fflush(stdout);
+ assert(strict_first==19001&&one_first==11065&&two_first==11128);
+ assert(shadow.stats.established==1&&shadow.stats.lost_raw==1);
+ struct rc_recovery_shadow cold={0};
+ rc_recovery_observe(&cold,2000,1000,1100,true,false,true);
+ rc_recovery_tx(&cold,2000,1000,false,true);
+ assert(!cold.established&&!cold.stats.one_tx);
+ rc_recovery_observe(&shadow,320000000,319996000,319998000,false,false,true);
+ assert(!shadow.established&&shadow.stats.hard_fences==1);
+ // Freshness or physical TX cannot reopen an expired lease or new scope.
+ rc_recovery_observe(&shadow,321000000,320996000,320998000,true,false,true);
+ rc_recovery_tx(&shadow,321000000,320996000,false,true);
+ assert(!shadow.established&&shadow.stats.one_tx==1&&shadow.stats.two_tx==1);
+ puts("PASS established recovery shadow: 900 ms loss, one/two new originals and physical TX before strict 8-second recovery; cold, unmatched and hard fence refused");
+}
 int main(void){
+ compare_established_recovery();
  fake_tick=16000000;map_at(fake_tick,1000000000);
  upstream_path=(struct rc7_path){.source_epoch=3,.node={{.id=1,.boot=2,.train=1,.epoch=4}}};
  routes=(struct rc5_routes){.count=2,.node={{.id=1,.transmitter=true},
@@ -93,6 +141,8 @@ int main(void){
  timing.bound=false;count0(&child,15,until);timing.bound=true;
  holdover_expired=true;count0(&child,16,until);holdover_expired=false;
  local_clock.map[0].continuous=false;count0(&child,17,until);local_clock.map[0].continuous=true;
+ // A continuous clock can already be HELD inside the local map deadline.
+ fake_tick=discipline_at+4000000;count0(&child,18,until);
  fake_tick=discipline_at+RC_FIELD_HOLD_TICKS;count0(&child,18,until);
  map_at(fake_tick,current_origin.expires);count0(&child,19,until);
  // A fresh valid map does not reuse history in the actual owner: loss clears

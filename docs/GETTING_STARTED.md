@@ -2,7 +2,7 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-This guide describes a small experimental deployment: two T096 grandmasters,
+This guide describes a small experimental deployment: two GNSS grandmasters,
 optional RC receivers/relays, and a T096 USB source feeding a macOS client.
 It is a source-build preview, not a public installation acceptance record.
 Read each target's build and hardware boundaries before installing anything.
@@ -10,9 +10,9 @@ Read each target's build and hardware boundaries before installing anything.
 ## 1. Choose the roles
 
 ```text
-Independent source A -> T096 GM A --+
+Independent source A -> GNSS GM A --+
                                   +-> RC receivers -> optional RC relay -> receivers
-Independent source B -> T096 GM B --+
+Independent source B -> GNSS GM B --+
                                   +-> T096 USB source -> macOS client -> chrony
 ```
 
@@ -24,7 +24,8 @@ failover quality, continuity or UTC accuracy by their mere presence.
 
 | Component | Configuration | Important boundary |
 | --- | --- | --- |
-| GM A and GM B | Two T096 builds, each `--profile GM`, distinct actual device IDs | Each needs a supported, valid upstream reference; selecting GM does not create one |
+| nRF52840 GM | [T096](t096/build.md) or [HT1](ht1/build.md) with `--profile GM` | Use a distinct identity and valid GNSS reference for each GM |
+| ESP32-S3 GM | [HV4](hv4/build.md) with L76K, `--profile GM --estimated-relay --fine-clock --experimental-primary` | Requires BLE100 and verified PPS. Without the primary option GM is an observer. TX uncertainty remains unknown |
 | T096 receiver/relay | `--profile RC` | USB streaming is part of the default RC7 application, not a third profile |
 | W12 receiver | `--profile RC --listening-percent 100` (or 50 for client-only use) | Optional `--estimated-relay` is experimental and has unknown TX uncertainty |
 | SS3 receiver/relay | Selected RC target | Experimental estimated-TX relay; no GM implementation |

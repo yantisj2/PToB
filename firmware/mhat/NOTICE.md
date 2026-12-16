@@ -9,7 +9,7 @@ see the [T096 notice](../t096/NOTICE.md) and
 private Git history is imported by this target.
 
 Zephyr, Nordic HAL, CMSIS, TinyCrypt and the SDK are separately acquired through
-the public T096 dependency lock and retain their terms. Particle source was
+the public [M-HAT dependency lock](dependencies.lock.json) and retain their terms. Particle source was
 consulted for layout, validation and the retained DFU request ABI; no Particle
 source or binary is included here. Recovery binaries remain ignored locally.
 

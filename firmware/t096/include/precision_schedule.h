@@ -4,6 +4,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "rc_phase_policy.h"
 /* Controller role classification; no clock authority is inferred here. */
 bool r2_precision_radio(void *owner);
 /* Serialized RC PA owner only, after a fresh, legal captured TX. Eight us

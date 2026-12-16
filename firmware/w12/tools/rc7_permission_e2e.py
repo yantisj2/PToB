@@ -12,7 +12,7 @@ APP = Path(__file__).resolve().parents[1]
 SDK_DEFAULT = Path(os.environ['IDF_PATH'])
 NATIVE_CASES = ('rc7-lineage-root', 'rc7-lineage-boot', 'rc7-lineage-epoch', 'rc7-lineage-root-train', 'rc7-lineage-parent-train', 'rc7-lineage-pin', 'rc7-lineage-renewal',
                 'direct-session-native', 'autonomous-direct', 'typed-direct', 'direct-to-rc7',
-                'changed-full-path', 'response-path-changed', 'permission-native',
+                'changed-full-path', 'response-path-changed', 'permission-native', 'rc1-correction-freshness',
                 'loss-recovery-preserved', 'retained-new-coarse-root', 'rc7-foreign-root-hint', 'retained-expiry', 'retained-clock-step', 'mapped-read-failure', 'mapped-finalize-failure', 'mapped-deliver-failure')
 SERVER_CASES = ('incoming-capacity', 'duplicate-active', 'tx-observation', 'provisional-output', 'warm-budget-publisher', 'lock-startup',
                 'hold-transient', 'hold-expiry', 'hold-flapping', 'hold-management',
@@ -136,7 +136,7 @@ def server_fixture(out):
     s = replace_once(s, '#include "native_g1_fixture.cpp"',
                      'bool fixture_parent_locked=true;\n#include "native_g1_fixture.cpp"')
     relay = (APP / 'main/rc7_relay_native.inc').read_text()
-    relay = replace_once(relay, 'bool relay_parent_locked(uint64_t now){return lock_protected(now);}',
+    relay = replace_once(relay, 'bool relay_parent_locked(uint64_t now){return now<corrected_publication_until()&&lock_protected(now);}',
                          'bool relay_parent_locked(uint64_t){return ::fixture_parent_locked;}')
     (out / 'rc7_relay_native.inc').write_text(relay)
     s = replace_once(s, 'int ble_gap_conn_find(uint16_t,ble_gap_conn_desc* d){d->peer_id_addr=v12::peer.address;return 0;}', '''extern bool server_connected;extern ble_addr_t child_address;
@@ -223,7 +223,7 @@ def main():
                      source, *objects, '-o', out / name], name + '-build')
                 run([out / name], name + '-run')
                 receipt.setdefault('n30_depth_checks', []).append(name)
-        fine_flags = ['-DPTOB_W12_FINE_CLOCK=1', '-DPTOB_W12_BLE_RECOVERY=1']
+        fine_flags = ['-DPTOB_W12_FINE_CLOCK=1', '-DPTOB_W12_BLE_RECOVERY=1', '-DPTOB_W12_RC1_CORRECTION_AGE=1']
         run([os.environ.get('CXX', args.cc + '++'), '-std=c++20', *flags, *fine_flags,
              out / 'rc7_permission_test.cpp', *objects, '-o', out / 'fine-model'], 'fine-model-build')
         receipt['fine_model'] = json.loads(run([out / 'fine-model'], 'fine-model-run'))
@@ -232,6 +232,7 @@ def main():
             receipt['native'] = []
             native_flags = ['-Wno-missing-field-initializers', '-DCONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=8192',
                             '-DV12_R2_ENABLED=1', '-DV12_R2_CONFIG=13', '-DV12_R2_FIELD_CLIENT=1', '-DV12_UNIT="C2"',
+                            '-DPTOB_W12_RC1_CORRECTION_AGE=1',
                             *['-I' + str(p) for p in (APP / 'tests/r2_fakes', APP / 'tests/console_fakes', APP / 'legacy/reference')]]
             # Half-duty radio scheduling is covered by the existing controller
             # runner. This fixture exercises native ownership/caller semantics
@@ -254,9 +255,20 @@ def main():
             dual_server = out / 'dual-server'
             run([*server_flags, '-DPTOB_W12_LORA_RX=1', out / 'server.cpp', *objects, '-o', dual_server], 'dual-server-build')
             for case in ('slot-quality-gap', 'slot-acquisition-lost', 'hold-transient',
+                         'hold-inflight-admission', 'hold-inflight-ready',
                          'hold-expiry', 'hold-flapping', 'hold-lease-expiry'):
                 run([dual_server, case], 'dual-server-' + case)
                 receipt['server_cases'].append(case)
+            if args.tz:
+                n30_server = out / 'n30-server'
+                n30_server_flags = [flag for flag in server_flags
+                                    if flag not in ('-DPTOB_W12_BLE_RECOVERY=1','-DPTOB_W12_PORTRAIT=1')]
+                run([*n30_server_flags, '-DPTOB_N30=1', '-DPTOB_N30_DEFERRED_FOLLOWUPS=1',
+                     '-I' + str(APP.parent / 'n30/main'), out / 'server.cpp', *objects, '-o', n30_server],
+                    'n30-server-build')
+                for case in ('n30-admission-short-gap','n30-admission-hard-loss','n30-admission-ready-loss'):
+                    run([n30_server, case], case)
+                    receipt['server_cases'].append(case)
         changed = [str(p) for p in inputs if sha(p) != before[str(p)]]
         if changed:
             raise RuntimeError('Inputs changed during check: ' + ', '.join(changed))

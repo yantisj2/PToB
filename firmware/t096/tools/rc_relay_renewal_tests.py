@@ -33,6 +33,7 @@ if a.legacy_renewal or a.legacy_retry:
  else:
   needle='return delay<latest?delay:latest;';assert old.count(needle)==1;old=old.replace(needle,'(void)latest;return delay;')
  folder=out/'legacy-include';folder.mkdir();policy=folder/policy.name;policy.write_text(old);extra=['-I'+str(folder)]
+extra.append('-DR2_RC_PROFILE=1')
 if a.ht1:extra.append('-DR2_HT1=1')
 tiny=a.deps.resolve()/'modules/crypto/tinycrypt/lib';units=[app/'tests/rc_relay_renewal_test.c',app/'src/rc_boundary.c',app/'protocol/rc_dynamic.c',app/'protocol/group_auth.c',*[tiny/'source'/n for n in ('hmac.c','sha256.c','utils.c')]]
 cmd=[os.environ.get('CC')or shutil.which('clang'),'-std=c11','-Wall','-Wextra','-Werror','-Wno-default-const-init-var-unsafe','-fsanitize=address,undefined','-fno-sanitize-recover=all',*extra,'-I'+str(out),'-I'+str(app/'include'),'-I'+str(app/'protocol'),'-I'+str(tiny/'include'),*map(str,units),'-o',str(out/'test')]

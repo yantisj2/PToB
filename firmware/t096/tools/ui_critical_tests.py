@@ -36,9 +36,12 @@ sources+=['include/time_zone_config.h','include/time_zone_selector.h','protocol/
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
 before={name:sha(A/name)for name in sources};steps=[]
 for label,fixture in [('state','ui_critical_state_test.c'),('pipeline','ui_critical_pipeline_test.c'),
-                      ('shadow','ui_shadow_summary_test.c'),('ht1-shadow','ui_shadow_summary_test.c')]:
+                      ('shadow','ui_shadow_summary_test.c'),('ht1-shadow','ui_shadow_summary_test.c'),
+                      ('ht1-saver-trial','ui_shadow_summary_test.c'),('t096-saver','ui_shadow_summary_test.c')]:
  binary=O/label
- target_flags=['-DR2_HT1=1'] if label=='ht1-shadow' else []
+ target_flags=['-DR2_HT1=1'] if label.startswith('ht1-') else []
+ if label=='ht1-saver-trial':target_flags+=['-DR2_HT1_SAVER_TRIAL=1']
+ if label=='t096-saver':target_flags+=['-DR2_TIMING_DIAGNOSTICS=1']
  command=flags+target_flags+[str(A/'tests'/fixture),*[str(A/'src'/s)for s in ('ui_render.c','precision.c','bounded_json.c','time_zone_database.c')],'-o',str(binary)]
  for phase,cmd in [('compile',command),('run',[str(binary)])]:
   (O/(label+'-'+phase+'-command.json')).write_text(json.dumps(cmd,indent=2)+'\n')

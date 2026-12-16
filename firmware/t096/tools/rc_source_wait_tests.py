@@ -10,7 +10,7 @@ def function(file,name):
  end=m.end();depth=1
  while depth:depth+=(s[end]=='{')-(s[end]=='}');end+=1
  return s[m.start():end]
-names=['parent_path_usable','parent_source_wait','parent_receive_packet','parent_rebind_request','parent_scope_observed','parent_recovery_poll']
+names=['parent_path_usable','parent_source_wait','parent_receive_packet','parent_rebind_request','parent_scope_observed','upstream_admitted','cold_gm_listen','parent_recovery_poll']
 parts=[function(service,n)for n in names]
 if a.legacy_source_blind:
  parts[names.index('parent_source_wait')]='static bool parent_source_wait(uint64_t tick){(void)tick;return false;}'
@@ -33,5 +33,5 @@ try:
  with(out/'run.log').open('x')as log:subprocess.run([str(out/'test')],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
  passed=True
 finally:
- (out/'receipt.json').write_text(json.dumps({'passed':passed,'hardware':False,'legacy_source_blind':a.legacy_source_blind,'scope':'ACTUAL_OWNER_RECOVERY_GATE_GROUP_CODEC_MATCHER_PENDING_READY_AND_START_BUDGET_NOT_RF','command':cmd,'sources':{str(f):hashlib.sha256(f.read_bytes()).hexdigest()for f in[service,transport,app/'include/rc_admission_policy.h',Path(__file__).resolve(),*units]}},indent=2)+'\n')
+ (out/'receipt.json').write_text(json.dumps({'passed':passed,'hardware':False,'legacy_source_blind':a.legacy_source_blind,'scope':'ACTUAL_OWNER_RECOVERY_GATE_GROUP_CODEC_MATCHER_PENDING_READY_AND_START_BUDGET_NOT_RF','command':cmd,'sources':{str(f):hashlib.sha256(f.read_bytes()).hexdigest()for f in[service,transport,app/'include/rc_admission_policy.h',app/'include/rc_gm_adapter.h',Path(__file__).resolve(),*units]}},indent=2)+'\n')
 print('PASS actual source-unavailable recovery scheduling')

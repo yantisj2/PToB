@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 
-KINDS = {'PTOB_HT1_GMRC', 'PTOB_MHAT_RC', 'PTOB_T096_RC7', 'PTOB_T096_DC1', 'PTOB_T096_PC1', 'PTOB_W12_RC',
+KINDS = {'PTOB_HV4_GM', 'PTOB_HV4_RC', 'PTOB_HT1_GMRC', 'PTOB_MHAT_RC', 'PTOB_T096_RC7', 'PTOB_T096_DC1', 'PTOB_T096_PC1', 'PTOB_W12_RC',
          'PTOB_N30_RC', 'PTOB_TWATCH_RC', 'PTOB_SS3_RC', 'CORESE_LIVE_CLIENT', 'UI_PREPARATION_ONLY', 'ESP32_REF'}
 SUCCESS = {'BUILD_COMPLETE_PHYSICAL_UNKNOWN', 'BUILD_COMPLETE',
            'COMMISSIONING_CANDIDATE_PHYSICAL_UNKNOWN', 'DEVELOPMENT_NOT_FLASHABLE',
@@ -163,7 +163,9 @@ def grouping(root, r):
             matches = re.findall(r'^#define PTOB_DEVICE_ID "([0-9a-f]{16})"$', p.read_text(), re.M)
             if len(matches) == 1:
                 identity = matches[0]
-    if kind == 'ESP32_REF' and r.get('binding') == 'GENERIC_NO_TARGET':
+    if kind in ('PTOB_HV4_RC', 'PTOB_HV4_GM') and r.get('binding') == 'OFFLINE_BOOT_BLOCKED':
+        identity = 'offline-hv4'
+    elif kind == 'ESP32_REF' and r.get('binding') == 'GENERIC_NO_TARGET':
         identity = 'generic-esp32s3'
     elif kind == 'UI_PREPARATION_ONLY':
         identity = 'ui-only'
@@ -178,10 +180,20 @@ def grouping(root, r):
                'lora_rx', 'lora_passive_fast', 'lora_passive_slow', 'lora_tx_diagnostic', 'lora_bw_experiment', 'rc9', 'controller_diagnostics', 'gnss_fast_map_diagnostic')}
     options['listening_percent'] = r.get('listening_percent', 100)
     options['gnss'] = bool(device.get('gnss_profile'))
+    if kind in ('PTOB_HV4_RC', 'PTOB_HV4_GM'):
+        options.update(gnss_route=device.get('gnss_profile'), battery=bool(device.get('battery')))
+        if device.get('sx1262'):
+            options['sx1262'] = device['sx1262']
     # Preserve existing ordinary group identities. Explicit PHY controls must
     # never rotate an ordinary image out of its latest-two retention group.
     if r.get('usb_awake_control', False):
         options['usb_awake_control'] = True
+    if 'ble_tx_dbm' in r:
+        options['ble_tx_dbm'] = r['ble_tx_dbm']
+    if r.get('ble_channel_map'):
+        options['ble_channel_map'] = r['ble_channel_map']
+    if r.get('rc_diversity'):
+        options['rc_diversity'] = True
     if r.get('rc1_preferred', False):
         options['rc1_preferred'] = True
     if r.get('lora_boot_tx', False):

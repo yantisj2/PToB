@@ -177,3 +177,35 @@ anchored to reported UTC, and separate local uptime. GNSS/PTP values are
 illustrative reports. These are neither live hardware nor optical captures.
 [Provenance, source hashes and reproduction](ss3-diagnostics-provenance.json).
 Original interface illustrations: Jonathan Yantis, MIT.
+
+## W12 portrait OLED
+
+The [four-page preview](w12-portrait.png) shows Clock, Precision, LoRa RX and
+the single-button menu. The [W12 guide](../../firmware/w12/README.md) also links
+to individual screenshots and the optional [GNSS PPS shadow page](w12-gnss-shadow-preview.png).
+Each view enlarges the 64 × 128 portrait framebuffer by 4× with nearest-neighbor
+scaling. Colors approximate the panel's fixed green and blue emission bands.
+
+The [relay depth and clock-state preview](w12-deep-chain.png) shows RC3 and RC4
+on Clock and Precision, then WAIT with packet activity and HOLD with elapsed age.
+HOLD retains the last parent, source badge and RMS while the dial changes to
+the hold indicator.
+
+The [screensaver preview](w12-screensaver.png) compares the normal clock with
+two positions of the moving analog face and packet lamps. The W12 sends SSD1315
+contrast 0x30 during the saver and restores 0x60 on exit. The darker preview
+colors illustrate that change. Physical luminance requires a panel measurement.
+
+Run from the repository root with Python 3 and a C++17 compiler, using a fresh
+output directory:
+
+```sh
+python3 firmware/w12/tools/portrait_preview.py --out artifacts/w12-portrait-preview
+```
+
+The [fixture](../../firmware/w12/tools/portrait_preview.cpp) sends synthetic states
+to the production renderer offline. The output includes native SSD1315 page
+bytes, native-size PNGs, 4× screenshots and `preview.json` with file hashes.
+The [W12 provenance record](w12-portrait-provenance.json) maps the published PNGs
+to those outputs and records the exact source hashes. These illustrations show
+software behavior with synthetic values. Original documentation, Jonathan Yantis, MIT.

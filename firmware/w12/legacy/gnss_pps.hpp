@@ -39,7 +39,18 @@ Reference reference();
 // Independent local GPS clock; never alters the selected BLE consumer.
 ptob_gps::Shadow::View shadow_view(uint64_t tick);
 bool shadow_enabled();
+#ifdef PTOB_HV4_PRIMARY
+struct Arrival {
+ uint32_t lag_us, max_us, late, last_late_us, gap_us, late_gap_us, buffered;
+};
+Arrival arrival();
+const char* source_break();
+uint32_t source_rejected();
+#endif
 bool source_models_ready();
+#ifdef PTOB_HV4_PRIMARY
+ptob_gps::Affine<20000000>::Model mapped_model();
+#endif
 bool pps_recent(uint64_t tick);
 // Finite local mapping/observer treatments; power, UART TX and BLE unchanged.
 bool select_map(bool guarded);

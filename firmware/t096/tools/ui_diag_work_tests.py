@@ -36,7 +36,9 @@ def main():
  worker=function(ui,'static void worker(','void r2_ui_start(')
  assert not re.search(r'\br2_ui_(?:publish|publish_owned|logic_due)\s*\(',worker)
  assert 'r2_ui_snapshot('not in diag and diag.count('r2_ui_diag_snapshot(')==2
- assert 'snapshot(current,s,ui_max_frame_ms,ui_missed);last_service=*s;last_clock=*clock;'in diag
+ sample=function(diag,'void r2_diag_sample(','void r2_diag_command(')
+ assert sample.index('snapshot(current,s,ui_max_frame_ms,ui_missed);')<sample.index('last_service.at=s->at;')<sample.index('have_sample=true;')
+ assert 'last_service=*s' not in sample and 'last_clock=*clock' not in sample
  for name in ['kernel.h','sys/atomic.h','random/random.h']:
   pth=o/'zephyr'/name;pth.parent.mkdir(parents=True,exist_ok=True);pth.write_text('/* Host fake boundary. */\n')
  (o/'build_identity.h').write_text('#define R2_SOURCE_SHA "'+'f'*64+'"\n')

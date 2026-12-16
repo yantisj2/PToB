@@ -2,7 +2,7 @@
  * Delivery hysteresis, not clock/UTC validity. Serialized receiver owner only.
  * RFC3626 smoothing/hysteresis and RFC6719 current-parent retention inform the
  * method. Numeric thresholds below are deployment defaults, not BLE standards.
- * Each sample contains one second of actual eligible listening at 62.5ms PA.
+ * Each sample contains one second of actual eligible listening at the parent cadence.
  */
 #pragma once
 #include <stdbool.h>
@@ -37,16 +37,19 @@ static inline void r2_link_quality_bind(struct r2_link_quality *q,uint64_t paren
   memset(q,0,sizeof *q);q->parent=parent;q->boot=boot;q->epoch=epoch;
  }
 }
-static inline void r2_link_quality_tick(struct r2_link_quality *q,bool listening,uint64_t now){
+/* Return the completed sample before smoothing so history and the live
+ * display share a denominator. Partial listening is not a zero sample. */
+static inline int r2_link_quality_sample(struct r2_link_quality *q,bool listening,
+                                         uint64_t now,uint32_t interval_us){
  uint64_t elapsed=q->clock_seen&&now>=q->at?now-q->at:0;
  q->clock_seen=true;q->at=now;
  /* A local ownership pause or delayed owner is not measured RF loss. */
  if(!listening||!q->listening||elapsed>250000){
-  q->listening=listening;return;
+  q->listening=listening;return -1;
  }
  q->listened+=elapsed;
- if(q->listened<R2_LINK_SAMPLE_US)return;
- uint64_t expected=q->listened/R2_LINK_INTERVAL_US;
+ if(q->listened<R2_LINK_SAMPLE_US || !interval_us || interval_us>R2_LINK_SAMPLE_US)return -1;
+ uint64_t expected=q->listened/interval_us;
  unsigned delivery=(unsigned)((uint64_t)q->in_sample*1000/expected);
  if(delivery>1000)delivery=1000;
  q->view.delivery_per_mille=q->view.samples?(uint16_t)((3u*q->view.delivery_per_mille+delivery)/4u):(uint16_t)delivery;
@@ -59,6 +62,10 @@ static inline void r2_link_quality_tick(struct r2_link_quality *q,bool listening
   if(q->good>=R2_LINK_GOOD_SAMPLES){q->view.poor=false;q->view.healthy=true;}
  }else {q->bad=q->good=0;}
  q->listened=0;q->in_sample=0;
+ return (int)delivery;
+}
+static inline void r2_link_quality_tick(struct r2_link_quality *q,bool listening,uint64_t now){
+ (void)r2_link_quality_sample(q,listening,now,R2_LINK_INTERVAL_US);
 }
 static inline bool r2_link_quality_rx(struct r2_link_quality *q,uint32_t train,uint16_t event,uint64_t now){
  if(!q->parent||!q->boot||!q->epoch||!train||!q->listening)return false;

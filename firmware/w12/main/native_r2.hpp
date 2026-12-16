@@ -53,6 +53,10 @@ struct Rc1Receive {
 struct Rc1Snapshot {Rc1Receive rx{};uint64_t owner_us=0,mapped_hold_until_us=0;};
 #endif
 struct R2Status {
+#ifdef PTOB_HV4_GM
+  bool gm_enabled=true,gm_changing=false;
+  uint32_t gm_queued=0,gm_errors=0;
+#endif
 #ifdef PTOB_W12_PORTRAIT
   uint64_t portrait_status_at=0,portrait_signal_at=0;
   int8_t portrait_clients=-1;
@@ -106,6 +110,9 @@ struct R2Status {
   uint32_t g1_windows=0,g1_window_misses=0,g1_quiet_faults=0,g1_refresh_attempts=0,g1_relay_authenticated=0,g1_relay_refused=0;
   uint8_t g1_listening_percent=0;bool g1_refresh_needed=false,g1_refresh_urgent=false;
   bool rc7_exclude_direct_gm=false,rc7_bound=false;uint8_t rc7_depth=0;
+#ifdef PTOB_HV4
+  uint8_t hv4_min_hop=0;
+#endif
   bool rc7_relay_only=false,rc7_relay_only_requested=false,rc7_upstream_mode_pending=false;
   char rc7_path_hex[179]{}; // Bounded admitted-path diagnostic, no timing authority.
   int16_t g1_parent_score=0,g1_parent_best=0;
@@ -245,7 +252,13 @@ WatchRadioFaultStatus r2_watch_radio_fault_status();
 // Clears diagnostic pins and requests automatic upstream selection. The old
 // clock/path is fenced and all owners drain within the original2s deadline
 // before the worker applies the mode. No controller calls occur in this API.
+#ifdef PTOB_HV4_GM
+bool r2_gm_profile(bool enabled);
+#endif
 bool r2_set_relay_only(bool enabled);
+#ifdef PTOB_HV4
+bool r2_min_hop(uint8_t depth);
+#endif
 bool r2_parent_event(uint32_t sequence,G1ParentEvent& event);
 bool r2_parent_next(uint32_t after,G1ParentEvent& event);
 struct R2Activity {

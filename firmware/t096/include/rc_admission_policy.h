@@ -107,8 +107,17 @@ static inline struct rc_admission_scan rc_admission_scan(uint64_t nonce){
   .window=(uint16_t)(16u+(nonce/81u)%17u)};
 }
 #ifdef R2_RC_PROFILE
-/* A cold relay connection has no established PA to protect. Listen more
- * often while retaining non-continuous windows and normal cancellation. */
+/* When a previously admitted receiver has neither a binding nor PA sync,
+ * seek a replacement GM with the same finite windows as relay acquisition.
+ * Preserve the ordinary cold survey and bound GM renewal behavior. */
+static inline bool rc_admission_seek(bool relay,bool synced,bool admitted,bool bound){
+#ifdef R2_MHAT
+ (void)admitted;(void)bound;
+ return relay&&!synced;
+#else
+ return !synced&&(relay||(admitted&&!bound));
+#endif
+}
 static inline struct rc_admission_scan rc_admission_relay_seek_scan(uint64_t nonce){
  return (struct rc_admission_scan){.interval=(uint16_t)(40u+nonce%25u),
   .window=(uint16_t)(24u+(nonce/25u)%9u)};

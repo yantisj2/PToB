@@ -13,11 +13,11 @@ PToB's identified public revision. Its paths, hashes and MIT
 attribution are retained in [protocol/provenance.json](protocol/provenance.json).
 No private enrollment, laboratory logs or Git history accompanies it.
 
-The explicit W12 helper and TZ selections are recorded in
-[tools/precision_sources.json](tools/precision_sources.json). The two rate-only
-helper adaptations remove fields absent from the pinned CoreSE clock; the
-production prediction/retained-clock ABI is preserved. Selected JOIN/RC source
-keeps its Apache-2.0 notice; original helpers and CoreSE code use MIT.
+The live build pins the shared W12 receiver and the T-Watch rate handoff
+helper. The [build guide](../../docs/corese/build.md) and the build receipt record
+the receiver revision. The [rate-only shadow helper selection](tools/precision_sources.json)
+records its own provenance. Selected JOIN/RC source keeps its Apache-2.0
+notice. Original helpers and CoreSE code use MIT.
 
 Separately acquired pinned dependencies retain their terms:
 

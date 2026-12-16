@@ -89,7 +89,14 @@ struct rc7_receiver {
   struct rc5_state clock;
   uint64_t self;
   bool transmitter;
+#ifdef R2_TIMING_DIAGNOSTICS
+  uint32_t ht1_gap_flags; /* Serialized owner observations since discipline. */
+#endif
 };
+#ifdef R2_TIMING_DIAGNOSTICS
+_Static_assert(offsetof(struct rc7_receiver,transmitter)+8==sizeof(struct rc7_receiver),
+               "HT1 observations use existing receiver tail padding");
+#endif
 bool rc7_bind(struct rc7_receiver *, const struct rc7_path *, uint64_t self,
               bool transmitter, uint8_t own_slot, const struct rc5_admission *);
 bool rc7_receive(struct rc7_receiver *, const struct rc7_packet *, uint64_t rx,

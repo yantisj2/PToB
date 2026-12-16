@@ -19,7 +19,7 @@ def formats(text,token):
     elif c=='\\':escape=True
     elif c=='"':quote=False
    elif c=='"':quote=True
-   elif c==',':stop=i;break
+   elif c in ',)':stop=i;break
   assert stop is not None
   f=''.join(ast.literal_eval(x) for x in re.findall(r'"(?:[^"\\]|\\.)*"',tail[:stop]));out.append(f)
  return out
@@ -42,7 +42,12 @@ def main():
  if args.rc7_estimate:defs+='#define V12_R2_RC7_TX_ESTIMATE_LAB 1\n'
  if args.gps_shadow:defs+='#define V12_GPS_SHADOW_OBSERVER 1\n'
  pp=subprocess.check_output([os.environ.get('CXX','/opt/homebrew/opt/llvm/bin/clang++' if Path('/opt/homebrew/opt/llvm/bin/clang++').is_file() else 'clang++'),'-E','-P','-x','c++','-'],input=defs+status,text=True)
- fs=formats(pp,'response.format');assert len(fs)==9,len(fs)
+ # GPS may be emitted as a literal prefix followed by a formatted payload.
+ # Count complete wire rows and include every fragment exactly once.
+ fragments=formats(pp,'response.format')
+ assert all(fragments) and fragments[-1].endswith('\n')
+ fs=''.join(fragments).splitlines(keepends=True)
+ assert len(fs)==9 and fs[2].startswith('W12_V12_GPS inputs='),fs
  log=(APP/'main/bounded_log.cpp').read_text();begin=log[log.index('void frame_begin('):log.index('bool frame_submit(')]
  bp=subprocess.check_output([os.environ.get('CXX','/opt/homebrew/opt/llvm/bin/clang++' if Path('/opt/homebrew/opt/llvm/bin/clang++').is_file() else 'clang++'),'-E','-P','-x','c++','-'],input=defs+begin,text=True);bfs=formats(bp,'f.format');assert len(bfs)==1
  trailer=log[log.index('const int n=std::snprintf(trailer,'):log.index('if(n<=0||n>=int(sizeof(trailer)))')];trailer=re.sub(r'std::snprintf\(trailer,sizeof\(trailer\),','trailer_format(',trailer)

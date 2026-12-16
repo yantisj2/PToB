@@ -26,9 +26,18 @@
 #define HDR_LLL2ULL(p) (&(p)->ull)
 #define ARG_UNUSED(x) ((void)(x))
 #define unlikely(x) (x)
+#define LL_ASSERT_DBG LL_ASSERT
+#define LL_ASSERT_ERR LL_ASSERT
 #define LL_ASSERT(x) assert(x)
+#define LL_ASSERT_MSG(x, ...) assert(x)
 #define IS_ENABLED(x) 0
 #define ADV_CHAN_MAX 3
+#define PHY_FLAGS_S8 0
+#define SCAN_FP_FILTER 1
+#define radio_rx_chain_delay_get(phy, flags) 0U
+#define radio_rx_ready_delay_get(phy, flags) 0U
+#define radio_tmr_start_latency_get() 0U
+#define util_memeq(a,b,n) (!memcmp(a,b,n))
 #define TICKER_INSTANCE_ID_CTLR 0
 #define TICKER_USER_ID_LLL 0
 #define TICKER_ID_SCAN_STOP 0
@@ -50,7 +59,7 @@
 #define radio_phy_flags_rx_get() 0
 #define lll_isr_rx_status_reset() ((void)0)
 #define lll_isr_status_reset() ((void)0)
-struct pdu_adv_connect_ind {uint8_t init_addr[6],data[28];};
+struct pdu_adv_connect_ind {uint8_t init_addr[6],adv_addr[6],data[22];};
 struct pdu_adv_ext_hdr {uint8_t adv_addr,tgt_addr,data[12];};
 struct pdu_adv_com_ext_adv {uint8_t mode,ext_hdr_adv_data;};
 struct pdu_adv {uint8_t type,len,tx_addr,rx_addr,chan_sel;struct {uint8_t adv_mode;struct pdu_adv_ext_hdr ext_hdr;} adv_ext_ind;struct pdu_adv_connect_ind connect_ind;};
@@ -78,7 +87,8 @@ struct lll_scan {
  struct lll_conn *conn;
  struct lll_scan_aux *lll_aux;
  struct ull_hdr ull;
- uint32_t ticks_window,interval;
+ uint32_t ticks_window,interval,conn_win_offset_us;
+ unsigned filter_policy;
  uint8_t init_addr_type,init_addr[6],adv_addr_type,adv_addr[6],chan;
  bool is_stop,is_aux_sched,duration_reload,duration_expire;
 };
@@ -93,7 +103,7 @@ static unsigned links[4],pending_count;
 static unsigned transferred,released,flushed;
 static bool owned[4];
 static struct pdu_adv scratch;
-static bool lll_scan_ext_tgta_check(struct lll_scan *l,bool a,bool b,struct pdu_adv *p,unsigned r,void *v){return target;}
+static bool lll_scan_ext_tgta_check(struct lll_scan *l,bool a,bool b,struct pdu_adv *p,unsigned r,void *v,void *aout){return target;}
 static void pool_reset(unsigned capacity)
 {
  for(unsigned i=0;i<4;i++){
@@ -153,7 +163,7 @@ static void drain(void)
 static uint32_t radio_tmr_end_get(void){return end_us;}
 static struct pdu_adv *radio_pkt_scratch_get(void){return &scratch;}
 static void radio_pkt_tx_set(void *p){assert(p==&scratch);++tx_set;}
-static void lll_scan_prepare_connect_req(struct lll_scan *l,struct pdu_adv *p,uint8_t phy,uint8_t flags,uint8_t type,uint8_t *address,uint8_t own_type,uint8_t *own,uint32_t *space){
+static void lll_scan_prepare_connect_req(struct lll_scan *l,struct pdu_adv *p,uint8_t phy,uint32_t rx_end,uint32_t offset,uint8_t type,uint8_t *address,uint8_t own_type,uint8_t *own,uint32_t *space){
  assert(phy==1&&address&&own);++prepared;*space=1000;
 }
 static bool parent_is_scan=true;
@@ -175,7 +185,7 @@ static void complete_radio(void)
  radio_owner=NULL;
  handler(owner);
 }
-static void isr_tx(void *aux,void *pdu,void(*handler)(void*),void *param){assert(aux&&pdu&&handler==isr_rx_connect_rsp&&param==aux);radio_isr_set(handler,param);++tx_isr;}
+static void isr_tx(void *aux,void(*handler)(void*),void *param){assert(aux&&handler==isr_rx_connect_rsp&&param==aux);radio_isr_set(handler,param);++tx_isr;}
 static bool lll_scan_adva_check(struct lll_scan *l,uint8_t type,const uint8_t *a,uint8_t rl){return type==l->adv_addr_type&&!memcmp(a,l->adv_addr,6);}
 static unsigned disabled,completed;
 static void isr_done(void *p);
@@ -187,6 +197,10 @@ static struct event_done_extra *ull_done_extra_type_set(unsigned type){static st
 static void lll_done(void *p){++completed;}
 static void lll_isr_cleanup(void *p){lll_done(p);}
 static bool lll_is_done(void *p,bool *is_resume){assert(p);*is_resume=false;return false;}
+typedef int memq_link_t;
+struct mayfly {unsigned req,ack;memq_link_t *link;void *param;void(*fp)(void*);};
+static void lll_disable(void *param){assert(param);}
+static int mayfly_enqueue(unsigned a,unsigned b,unsigned c,struct mayfly *m){assert(m->param&&m->fp);return 0;}
 #include "aux_under_test.h"
 static unsigned count(unsigned c){struct r2_init_diag s;r2_init_diag_snapshot(&s);return s.count[c];}
 static int admission(struct lll_scan *l,struct lll_scan_aux *a,struct pdu_adv *p){return isr_rx_pdu(l,a,free_nodes[0],p,1,0,0,0,0,0,255,0);}
@@ -238,13 +252,17 @@ int main(void){
   complete_radio();
   drain();
  }
- assert(prepared==4&&tx_set==4&&tx_isr==4&&transferred==2&&released==6&&flushed==2);
+
+ assert(prepared==4&&tx_set==4&&tx_isr==4&&transferred==2&&released==6&&flushed==0);
  for(unsigned i=R2_INIT_AUX_RSP_OK;i<R2_INIT_COUNTERS;i++)assert(count(i)==1);
  // The actual abort callback observes active initiating scans only, while
  // preserving both native cancellation cleanup branches and null safety.
  unsigned aborted=count(R2_INIT_ABORT);
  struct lll_prepare_param prep={0};
  lll_prepare_cb_t resume=NULL;
+ conn.central.initiated=false;
+ l.is_stop=false;
+
  l.lll_aux=NULL;
  assert(is_abort_cb(&l,&aux,&resume)==0);
  assert(is_abort_cb(NULL,&aux,&resume)==-ECANCELED);
@@ -263,13 +281,13 @@ int main(void){
   conn.central.cancelled=cancelled;
   if(primary_schedule)primary_abort_cb(NULL,&l);
   else abort_cb(NULL,&aux);
-  assert(aux.node_conn_rx==reserved);
+  assert(!aux.node_conn_rx && pending_count==2);
   complete_radio();
   assert(!aux.node_conn_rx);
-  assert(!conn.central.initiated&&l.is_stop==cancelled);
+  assert(conn.central.initiated==cancelled&&l.is_stop==cancelled);
   drain();
  }
- assert(released==134&&transferred==2&&flushed==34&&count(R2_INIT_ABORT)>aborted);
+ assert(released==134&&transferred==2&&flushed==32&&count(R2_INIT_ABORT)>aborted);
  assert(r2_init_diag_aux_edges()==(UINT64_C(64)<<32 | UINT64_C(4)<<16 | 68));
  for(unsigned i=0;i<=UINT16_MAX;i++)r2_init_diag_aux_edge(R2_INIT_AUX_BELOW_MATCH);
  assert((r2_init_diag_aux_edges()>>48)==UINT16_MAX);

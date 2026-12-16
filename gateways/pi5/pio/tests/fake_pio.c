@@ -7,7 +7,8 @@
  * Environment: PTOB_FAKE_TRUTH=path (JSON lines of true event times),
  * PTOB_FAKE_DROP_MARK=n, PTOB_FAKE_LATE_MARK=n, PTOB_FAKE_SKIP_PULSE=n,
  * PTOB_FAKE_FAIL_GET=n, PTOB_FAKE_SLOW_REPLY=n (zero-based indices; unset
- * disables each), PTOB_FAKE_NO_DIRECT=1 (host stores never reach the FIFO).
+ * disables each), PTOB_FAKE_NO_DIRECT=1 (host stores never reach the FIFO),
+ * PTOB_FAKE_JMP_GPIO=pin (expected input selected by the PPS state machine).
  */
 #define PTOB_FAKE_IMPL
 #include "fake_pio.h"
@@ -136,7 +137,14 @@ int fake_ioctl(int fd,int request,void *arg) {
     switch(request) {
     case PIO_IOC_SM_CLAIM:result=claimed++;break;
     case PIO_IOC_ADD_PROGRAM:result=0;break;
-    case PIO_IOC_SM_INIT:break;
+    case PIO_IOC_SM_INIT: {
+        struct rp1_pio_sm_init_args *init=arg;
+        long expected=option("PTOB_FAKE_JMP_GPIO");
+        if(init->initial_pc==8&&expected>=0&&((init->config.execctrl>>24)&31u)!=(unsigned long)expected) {
+            errno=EINVAL;return -1;
+        }
+        break;
+    }
     case PIO_IOC_SM_ENABLE_SYNC:enabled=1;t_enable=(double)vraw;break;
     case PIO_IOC_SM_SET_ENABLED:
         if(!((struct rp1_pio_sm_set_enabled_args *)arg)->enable&&enabled){

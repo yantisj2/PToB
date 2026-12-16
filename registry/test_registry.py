@@ -27,6 +27,7 @@ int main(void){char name[25];
 r2_ui_identity_name(name,1,0);assert(!strcmp(name,"TC-01"));
 r2_ui_identity_name(name,8,0);assert(!strcmp(name,"SS3"));
 r2_ui_identity_name(name,9,0);assert(!strcmp(name,"Mac client"));
+r2_ui_identity_name(name,10,0);assert(!strcmp(name,"MH-1"));
 r2_ui_identity_name(name,1,"Renamed");assert(!strcmp(name,"Renamed"));
 r2_ui_identity_name(name,1,"Clock-default");assert(!strcmp(name,"TC-01"));
 r2_ui_identity_name(name,0,0);assert(!strcmp(name,"--"));

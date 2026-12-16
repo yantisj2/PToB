@@ -74,7 +74,7 @@ def measure_host_control(config,usage,estimated_relay):
     'reserve_bytes':RESERVE_BYTES,'headroom_after_reserve_bytes':size-used-RESERVE_BYTES}
  return {'status':'SELECTED_STATIC_HOST_CONTROL_PATHS_WITH_RESERVE_PASS','frames_bytes':frames,'paths':result,
    'scope':'SELECTED_PATHS_NOT_COMPLETE_CALL_GRAPH','runtime_watermark':'NOT_MEASURED_BY_BUILD'}
-def measure(config,usage,gnss_usage=None,fast_map_usage=None):
+def measure(config,usage,gnss_usage=None,fast_map_usage=None,*,independent_gnss=False):
  if fast_map_usage is not None and gnss_usage is None:raise ValueError('Fast map requires retained GNSS PPS frames')
  configs=re.findall(r'^CONFIG_ESP_MAIN_TASK_STACK_SIZE=(\d+)$',config,re.M)
  if len(configs)!=1:raise ValueError('One exact main-task stack configuration required')
@@ -84,6 +84,11 @@ def measure(config,usage,gnss_usage=None,fast_map_usage=None):
  optional.update({'lora_diagnostics':'void {anonymous}::lora_status_frame(uint64_t, uint64_t)'} if '::lora_status_frame(' in usage else {})
  helper={'ui_clock':'void {anonymous}::ui_clock_frame(const v12::R2Status&)'} if '::ui_clock_frame(' in usage else {}
  declarations={**helper,**DECLARATIONS,**optional,**(PPS_DECLARATIONS if gnss_usage is not None else {}),**(FAST_MAP_DECLARATIONS if fast_map_usage is not None else {})}
+ main_paths=PATHS
+ if independent_gnss:
+  if gnss_usage is None or '::aid_gnss_from_ble(' in usage:raise ValueError('Expected independent GNSS input')
+  declarations.pop('aid')
+  main_paths={name:path for name,path in PATHS.items() if name!='aid'}
  if gnss_usage is not None:lines.extend(line.split('\t') for line in gnss_usage.splitlines() if line.strip())
  if fast_map_usage is not None:lines.extend(line.split('\t') for line in fast_map_usage.splitlines() if line.strip())
  for name,declaration in declarations.items():
@@ -92,7 +97,7 @@ def measure(config,usage,gnss_usage=None,fast_map_usage=None):
   _,size,kind=matches[0]
   if kind!='static' or not re.fullmatch(r'[1-9]\d*',size):raise ValueError('Unbounded main-task frame: '+name)
   frames[name]=int(size)
- paths={name:{'frames':list(keys),'static_bytes':sum(frames[key] for key in keys)} for name,keys in {**PATHS,**{name:('main','input','command',name) for name in optional}}.items()}
+ paths={name:{'frames':list(keys),'static_bytes':sum(frames[key] for key in keys)} for name,keys in {**main_paths,**{name:('main','input','command',name) for name in optional}}.items()}
  if helper:
   for name in optional:
    paths[name]['frames'].append('ui_clock');paths[name]['static_bytes']+=frames['ui_clock']

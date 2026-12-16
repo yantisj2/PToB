@@ -16,7 +16,7 @@ for f in sorted(target.rglob('*.su')):
   if len(parts)!=3:continue
   name=parts[0].rsplit(':',1)[-1]
   frames[name]=max(frames.get(name,0),int(parts[1]));frame_files[name]=str(f.relative_to(target))
-objdump=a.deps.resolve()/'zephyr-sdk-0.17.0/arm-zephyr-eabi/bin/arm-zephyr-eabi-objdump'
+objdump=a.deps.resolve()/'zephyr-sdk-1.0.1/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-objdump'
 elf=target/'zephyr/zephyr.elf'
 text=subprocess.check_output([str(objdump),'-d',str(elf)],text=True)
 calls={};tails={};indirect={};names={};by_name={};bodies={};current=None

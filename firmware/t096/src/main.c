@@ -45,15 +45,20 @@
 #include "radio_capture.h"
 #include "diagnostic.h"
 #include "fault_boot.h"
+#ifdef R2_TIMING_CHECKPOINT
+#include "timing_checkpoint.h"
+#endif
 #ifdef R2_RC_PROFILE
 #include "rc_unicast.h"
 #include "rc_dynamic_service.h"
+#include "rc_depth_display.h"
 #include "runtime_profile.h"
 #endif
 #include "r2_enrollment.h"
 #endif
 #include "rc_shadow.h"
 #include "bounded_json.h"
+#define R2_CONSOLE_FORMAT_OWNER
 #include "console_formats.h"
 #include "rc_direct_calibration.h"
 #include "build_identity.h"
@@ -76,6 +81,13 @@ static bool startup_decided, platform_ready, boot_timeout;
 static union {char json[R2_REPLY_BYTES-96];char frame[R2_REPLY_BYTES];} reply_buffers;
 #define json reply_buffers.json
 #define frame reply_buffers.frame
+
+/* All commands use the same framed response and original arrival deadline. */
+static void __attribute__((noinline)) send_reply(const struct r2_request *request,uint64_t arrival)
+{
+  int n=r2_frame(frame,sizeof frame,request->id,++reply_sequence,json);
+  if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+}
 static bool diagnostic_busy(void)
 {
 #ifdef R2_NATIVE_BLE
@@ -141,29 +153,41 @@ static void __attribute__((noinline)) clock_reply(const struct r2_request *r,uin
 #ifdef R2_HT1
   unsigned setup[5];r2_gnss_setup_status(setup);
   int gsv_age=t.gsv_peak_dbhz==UINT8_MAX?-1:(uint8_t)((uint8_t)(t.mono_us/1000000)-t.gsv_at_s);
-  r2_json_format(&writer,",\"gnss_setup\":[%u,%u,%u],\"gnss_receiver\":[%u,%u],\"gsv\":[%d,%u,%u]",
-    setup[0],setup[1],setup[2],setup[3],setup[4],gsv_age,t.gsv_group_sats,gsv_age<0?0u:t.gsv_peak_dbhz);
-  r2_json_format(&writer,",\"fix_dimension\":%u,\"pps_led\":%s,\"pps_hold\":%s",r2_time_gnss_dimension(),
-    r2_json_bool(r2_gnss_pps_led_active()),r2_json_bool(t.state==R2_TIME_PPS_HOLD));
+  int receiver_at=r2_json_result(&writer);
+  if(receiver_at<0||(size_t)receiver_at>=sizeof json)return;
+  int receiver=r2_console_snprintf(json+receiver_at,sizeof json-(size_t)receiver_at,clock_receiver,
+    ",\"gnss_setup\":[%u,%u,%u],\"gnss_receiver\":[%u,%u],\"gsv\":[%d,%u,%u],"
+    "\"fix_dimension\":%u,\"pps_led\":%s,\"pps_hold\":%s,\"pps_led_hw\":%s",
+    setup[0],setup[1],setup[2],setup[3],setup[4],gsv_age,t.gsv_group_sats,gsv_age<0?0u:t.gsv_peak_dbhz,
+    r2_time_gnss_dimension(),
+    r2_json_bool(r2_capture_pps_led_active()),r2_json_bool(t.state==R2_TIME_PPS_HOLD),
+    r2_json_bool(r2_capture_pps_led_available()));
+  if(receiver<0||(size_t)receiver>=sizeof json-(size_t)receiver_at)return;
+  writer.used+=(size_t)receiver;
 #endif
-  r2_json_format(&writer,
-    ",\"source_pps\":[%llu,%llu,%llu,%llu,%llu,%d,%u,%s],\"rmc\":[%u,%u],\"aid\":[%u,%u,%u,%u,%d,%s,%llu],"
+#if defined(R2_GM7_NATIVE) && !defined(R2_HT1)
+  r2_json_format(&writer,",\"pps_hold\":%s",r2_json_bool(t.state==R2_TIME_PPS_HOLD));
+#endif
+  int source_at=r2_json_result(&writer);
+  if(source_at<0||(size_t)source_at>=sizeof json||reply_sequence==UINT32_MAX)return;
+  int source_size=r2_console_snprintf(json+source_at,sizeof json-(size_t)source_at,clock_source,
+    ",\"source_pps\":[%llu,%llu,%llu,%llu,%llu,%d,%u,%s],\"rmc\":[%u,%u],\"aid\":[%u,%u,%u,%u,%d,%s,%llu],",
+    (unsigned long long)source_pps.tick,(unsigned long long)source_pps.epoch,(unsigned long long)source_pps.ns,(unsigned long long)source_pps.generation,(unsigned long long)source_pps.map_from,source_pps.phase_ns,source_pps.observations, r2_json_bool(source_pps.valid),t.rmc_status,t.rmc_mode,aid.attempts,aid.completed,aid.aborted,aid.ack,aid.result, r2_json_bool(aid.busy),(unsigned long long)aid.utc_ms);
+  if(source_size<0||(size_t)source_size>=sizeof json-(size_t)source_at)return;
+  writer.used+=(size_t)source_size;
 #ifdef R2_DC_PROFILE
-    "\"dc_gnss_bridge\":[%u,%u,%u,%u,%u],"
+  r2_json_format(&writer,"\"dc_gnss_bridge\":[%u,%u,%u,%u,%u],",
+    gnss_bridge[0],gnss_bridge[1],gnss_bridge[2],gnss_bridge[3],gnss_bridge[4]);
 #endif
-    "\"precision\":\"UNKNOWN\",\"timescale\":\"POSIX_UTC_ESTIMATE\",\"uncertainty_us\":null}",
-    (unsigned long long)source_pps.tick,(unsigned long long)source_pps.epoch,(unsigned long long)source_pps.ns,(unsigned long long)source_pps.generation,(unsigned long long)source_pps.map_from,source_pps.phase_ns,source_pps.observations, r2_json_bool(source_pps.valid),t.rmc_status,t.rmc_mode,aid.attempts,aid.completed,aid.aborted,aid.ack,aid.result, r2_json_bool(aid.busy),(unsigned long long)aid.utc_ms
-#ifdef R2_DC_PROFILE
-    ,gnss_bridge[0],gnss_bridge[1],gnss_bridge[2],gnss_bridge[3],gnss_bridge[4]
-#endif
-    );int n=r2_json_result(&writer);
+  r2_json_text(&writer,"\"precision\":\"UNKNOWN\",\"timescale\":\"POSIX_UTC_ESTIMATE\",\"uncertainty_us\":null}");
+  int n=r2_json_result(&writer);
   if(n<0||(size_t)n>=sizeof(json)||reply_sequence==UINT32_MAX)return;
 #ifdef R2_TZ_AUTO
   struct r2_position position;r2_time_position_snapshot(&position);
   uint64_t now=(uint64_t)r2_time_now_us();
   uint64_t age=position.valid&&position.received_us>=0&&now>=(uint64_t)position.received_us?
     now-(uint64_t)position.received_us:UINT64_MAX;
-  int extra=snprintf(json+n-1,sizeof(json)-(size_t)n+1,
+  int extra=r2_console_snprintf(json+n-1,sizeof(json)-(size_t)n+1,position_reply,
     ",\"position\":{\"lat_e7\":%ld,\"lon_e7\":%ld,\"age_us\":%llu,\"valid\":%s}}",
     (long)position.latitude_e7,(long)position.longitude_e7,(unsigned long long)age,
  r2_json_bool(age<=R2_TZ_POSITION_US));
@@ -172,8 +196,7 @@ static void __attribute__((noinline)) clock_reply(const struct r2_request *r,uin
 #if defined(R2_UI_PARTIAL_JOBS)
   if(!r2_ui_critical_append(json,sizeof(json)))return;
 #endif
-  n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);
-  if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+  send_reply(r,arrival);
 }
 #ifdef R2_NATIVE_BLE
 /* Explicit read-only query, never ISR or periodic logging. UINT32_MAX means
@@ -202,7 +225,7 @@ static uint32_t stack_unused(bool system_workqueue)
 {
 #ifdef CONFIG_INIT_STACKS
   size_t unused;
-  struct k_thread *thread=system_workqueue?&k_sys_work_q.thread:k_current_get();
+  struct k_thread *thread=system_workqueue?k_work_queue_thread_get(&k_sys_work_q):k_current_get();
   if(!k_thread_stack_space_get(thread,&unused)&&unused<=UINT32_MAX)return (uint32_t)unused;
 #endif
   (void)system_workqueue;return UINT32_MAX;
@@ -225,8 +248,7 @@ static void __attribute__((noinline)) lora_reply(const struct r2_request *r,uint
     if(n<=0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
     int extra=snprintf(json+n-1,sizeof json-(size_t)n+1,",\"source\":\"%s\"}",R2_SOURCE_SHA);
     if(extra<=0||(size_t)extra>=sizeof json-(size_t)n+1)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-    if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+    send_reply(r,arrival);
     return;
 }
 #endif
@@ -288,10 +310,37 @@ static void __attribute__((noinline)) shadow_reply(const struct r2_request *r,ui
     int extra=snprintf(json+n-1,sizeof json-(size_t)n+1,",\"image_profile\":\"PC\",\"pc_projection\":%s,\"experimental\":true}", r2_json_bool(q.map.experimental));
     if(extra<0||(size_t)extra>=sizeof json-(size_t)n+1)return;
 #endif
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
 }
 #endif
 
+#ifdef R2_NATIVE_BLE
+/* Page 9 snapshots the PT mailbox and formats the causal record. Keep
+ * that call chain out of the general reply frame on the main stack. */
+static void __attribute__((noinline)) gm_reply(const struct r2_request *r,uint64_t arrival)
+{
+#ifdef R2_GM7_NATIVE
+  uint32_t gm7_profile[5];r2_service_profile_status(gm7_profile);
+  int n;
+#ifdef R2_BLE_CAUSAL_EVENTS
+  if(r->nonce>=10&&r->nonce<=13)n=r2_ble_causal_json(json,sizeof json,identity.boot,(unsigned)r->nonce);
+  else
+#endif
+  n=r2_gm7_diagnostic_format(json,sizeof json,(unsigned)r->nonce,R2_SOURCE_SHA,identity.boot,!gm7_profile[0]&&!gm7_profile[1]);
+#elif defined(R2_GM5_NATIVE)
+  struct r2_gm5_diagnostic d={0};r2_gm_diagnostic_snapshot(&d);
+  uint32_t gm_profile[5];r2_service_profile_status(gm_profile);if(gm_profile[0]||gm_profile[1])d.state.enabled=false;
+  int n=r2_gm_diagnostic_format(json,sizeof json,&d,(unsigned)r->nonce,R2_SOURCE_SHA,identity.boot);
+#else
+  int n=snprintf(json,sizeof json,"{\"schema\":1,\"source\":\"%s\",\"boot\":\"%016llx\",\"available\":false}",R2_SOURCE_SHA,(unsigned long long)identity.boot);
+#endif
+  if(n<0||reply_sequence==UINT32_MAX)return;
+  send_reply(r,arrival);
+}
+#endif
+
+/* Keep the large USB command dispatcher within the existing app partition. */
 #if defined(R2_RC_PROFILE) && defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("no-guess-branch-probability")))
 #endif
@@ -304,8 +353,7 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
 #endif
     int n=r2_console_snprintf(json,sizeof json,menu,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"silicon\":\"%s\",\"unit\":\"%s\",\"result\":%d,\"open\":%s,\"item\":%u,\"lora_menu\":%s,\"ble_menu\":%s,\"idle_seconds\":%u,\"hold_percent\":%u,\"button_down\":%s,\"drawn\":%s,\"page\":%u,\"ble_rx_requested\":%s,\"ble_min_hop\":%u,\"action_result\":%d,\"action_item\":%u}",R2_SOURCE_SHA,(unsigned long long)identity.boot,identity.silicon,identity.unit,result, r2_json_bool(u.menu.open),u.menu.item, r2_json_bool(u.menu.lora),r2_json_bool(u.menu.ble),u.menu.seconds,u.menu.hold_percent, r2_json_bool(u.button_down), r2_json_bool(u.drawn_menu),u.page, r2_json_bool(rx),min_hop,u.menu_result,u.menu_result_item);
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-    if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+    send_reply(r,arrival);
     return;
   }
 #ifdef R2_PC_PROFILE
@@ -314,7 +362,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     if(n<=0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
     int extra=snprintf(json+n-1,sizeof json-(size_t)n+1,",\"source\":\"%s\",\"commit\":\"%s\",\"boot\":\"%016llx\",\"silicon\":\"%s\",\"unit\":\"%s\"}",R2_SOURCE_SHA,R2_CHILD_COMMIT,(unsigned long long)identity.boot,identity.silicon,identity.unit);
     if(extra<0||(size_t)extra>=sizeof json-(size_t)n+1)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
 #endif
 
@@ -323,16 +372,14 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     uint32_t rms=0;unsigned samples=0;bool valid=r2_dc_metric(&rms,&samples);
     int n=snprintf(json,sizeof json,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"image_profile\":\"DC\",\"metric\":\"GNSS_MAPPED_USB_SOF_SPAN_PER_FRAME_RMS\",\"rms_ns\":%u,\"rms_valid\":%s,\"samples\":%u,\"relay_hops\":0,\"absolute_utc_qualified\":false}",R2_SOURCE_SHA,(unsigned long long)identity.boot,rms, r2_json_bool(valid),samples);
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-    if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+    send_reply(r,arrival);
     return;
   }
 #endif
   if(r->op==R2_EVENTS){
     int n=r2_timing_json(json,sizeof json,identity.boot,(uint32_t)r->nonce);
     if(n<=0||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-    if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+    send_reply(r,arrival);
     return;
   }
 #ifdef R2_RC_PROFILE
@@ -340,12 +387,14 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     uint64_t parent;bool relay_only;uint32_t profile[5],transport[13],uc[8],acq[20],gm[7],connection[20];
     r2_service_test_parent_status(&parent,&relay_only);r2_service_profile_status(profile);
     r2_service_test_transport_status(transport);r2_uc_stats(uc);r2_service_test_acquisition_status(acq);r2_service_test_gm_admission_status(gm);r2_service_test_connection_status(connection);
+    nrf_clock_hfclk_t hf_src;
     uint32_t domains[3]={(unsigned)nrf_clock_lf_src_get(NRF_CLOCK),
-     (unsigned)nrf_clock_lf_is_running(NRF_CLOCK),(unsigned)nrf_clock_hf_is_running(NRF_CLOCK,NRF_CLOCK_HFCLK_HIGH_ACCURACY)};
-    struct r2_json writer;r2_json_init(&writer,json,sizeof json);
-    r2_json_format(&writer,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"rc_parent\":\"%016llx\",\"boot_relay_only\":%s,\"profile_rc\":%s,\"pending\":%s,\"transport\":",
+     (unsigned)nrf_clock_is_running(NRF_CLOCK,NRF_CLOCK_DOMAIN_LFCLK,NULL),(unsigned)(nrf_clock_is_running(NRF_CLOCK,NRF_CLOCK_DOMAIN_HFCLK,&hf_src)&&hf_src==NRF_CLOCK_HFCLK_HIGH_ACCURACY)};
+    int prefix=r2_console_snprintf(json,sizeof json,rc_parent_reply,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"rc_parent\":\"%016llx\",\"boot_relay_only\":%s,\"profile_rc\":%s,\"pending\":%s,\"transport\":",
      R2_SOURCE_SHA,(unsigned long long)identity.boot,result,(unsigned long long)parent,
  r2_json_bool(relay_only), r2_json_bool(profile[0]), r2_json_bool(profile[1]));
+    if(prefix<0||(size_t)prefix>=sizeof json)return;
+    struct r2_json writer={.out=json,.capacity=sizeof json,.used=(size_t)prefix};
     r2_json_u32_array(&writer,transport,13);
     r2_json_text(&writer,",\"clock_domains\":");r2_json_u32_array(&writer,domains,3);
     r2_json_text(&writer,",\"unicast\":");r2_json_u32_array(&writer,uc,8);
@@ -369,7 +418,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
         n+=extra;
     }
     n=r2_init_diag_append(json,sizeof json,n);if(n<=0)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
 #endif
 #ifdef R2_NATIVE_BLE
@@ -389,8 +439,7 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     int n=snprintf(json,sizeof json,"{\"available\":false}");
 #endif
     if(n<=0||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-    if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+    send_reply(r,arrival);
     return;
   }
   if(r->op==R2_RADIO_AUDIT){
@@ -403,28 +452,10 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
       (unsigned long long)q.tick,(unsigned long long)q.ns,(unsigned long long)q.wire_ticks,(unsigned long long)q.generation,(unsigned long long)q.available,
       (unsigned long long)q.original_available,(unsigned long long)q.followup,(unsigned long long)q.activation_lo,(unsigned long long)q.activation_hi, r2_json_bool(q.disciplined));
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
 
-  if(r->op==R2_GM){
-#ifdef R2_GM7_NATIVE
-    uint32_t gm7_profile[5];r2_service_profile_status(gm7_profile);
-    int n;
-#ifdef R2_BLE_CAUSAL_EVENTS
-    if(r->nonce>=10&&r->nonce<=13)n=r2_ble_causal_json(json,sizeof json,identity.boot,(unsigned)r->nonce);
-    else
-#endif
-    n=r2_gm7_diagnostic_format(json,sizeof json,(unsigned)r->nonce,R2_SOURCE_SHA,identity.boot,!gm7_profile[0]&&!gm7_profile[1]);
-#elif defined(R2_GM5_NATIVE)
-    struct r2_gm5_diagnostic d={0};r2_gm_diagnostic_snapshot(&d);
-    uint32_t gm_profile[5];r2_service_profile_status(gm_profile);if(gm_profile[0]||gm_profile[1])d.state.enabled=false;
-    int n=r2_gm_diagnostic_format(json,sizeof json,&d,(unsigned)r->nonce,R2_SOURCE_SHA,identity.boot);
-#else
-    int n=snprintf(json,sizeof json,"{\"schema\":1,\"source\":\"%s\",\"boot\":\"%016llx\",\"available\":false}",R2_SOURCE_SHA,(unsigned long long)identity.boot);
-#endif
-    if(n<0||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
-  }
   if(r->op==R2_JOIN){
     struct r2_service_status s;r2_service_snapshot(&s);
     char names[5][49];const char *hex="0123456789abcdef";
@@ -442,10 +473,11 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
       int added=snprintf(json+n,sizeof json-(size_t)n,"%s%u",i?",":"",gm[i]);
       if(added<0){n=-1;break;}n+=added;
     }
-    if(n>=0&&(size_t)n<sizeof json){int added=snprintf(json+n,sizeof json-(size_t)n,
+    if(n>=0&&(size_t)n<sizeof json){int added=r2_console_snprintf(json+n,sizeof json-(size_t)n,group_radio,
       "],\"gm_radio\":[%u,%u,%u,%u,%u,%u],\"gnss_diagnostic_sequence\":%u}",pa[0],pa[1],pa[2],pa[3],pa[4],pa[5],reference_sequence);if(added<0)n=-1;else n+=added;}
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
   if(r->op==R2_ROUTE){
     struct r2_service_status s;r2_service_snapshot(&s);struct r2_relay_status *v=&s.relay;
@@ -466,17 +498,22 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
  r2_json_bool(v->phase_admitted),v->retries,v->bound_ns,v->deep_hold?750000u:500000u, r2_json_bool((v->held_time&&v->role==1)),v->reservation_max_us,v->prepare_max_us,v->rx_window_max_us,
       v->capture_completed,v->capture_invalid,v->capture_overflow,v->flushed,v->cost_refusals,v->rejected,v->duplicates,v->error,error_name(v->error),v->fault_line,v->window_faults,v->window_recoveries,v->window_fault_site,(unsigned long long)v->window_fault_at,(unsigned long long)v->window_fault_deadline, r2_json_bool(v->window_recovering),(unsigned long long)s.direct_path[0],(unsigned long long)s.direct_path[1],(unsigned long long)s.direct_path[2],(unsigned long long)s.direct_path[3],raw.completed,raw.invalid,raw.overflow, r2_json_bool(raw.armed), r2_json_bool(normal_closed),idle_discards);
     if(n<0||(size_t)n>=sizeof(json)||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
   if(r->op==R2_PRECISION){
     struct r2_service_status s;r2_service_snapshot(&s);
     struct r2_pps_precision_view p;r2_time_precision_snapshot(&p);
     struct r2_radio_capture_stats raw;r2_radio_capture_stats(&raw);
-    int n=r2_console_snprintf(json,sizeof(json),precision,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"at_us\":%llu,\"root\":%u,\"metric\":\"%s\",\"rms_ns\":%u,\"rms_valid\":%s,\"samples\":%u,\"fit_valid\":%s,\"correction_age_valid\":%s,\"correction_age_ms\":%u,\"map_valid\":%s,\"locked\":%s,\"trim_ppb\":%d,\"drift_ppb\":%d,\"drift_valid\":%s,\"accepted\":%u,\"rejected\":%u,\"duplicates\":%u,\"overflows\":%u,\"pps_drift_ppb\":%d,\"pps_trim_ppb\":%d,\"pps_rate_valid\":%s,\"pps_prediction_rms_ns\":%u,\"captured\":%u,\"invalid_captures\":%u,\"rx_capture\":[%u,%u,%u,%u,%u,%u,%u,%u],\"rx_last\":[%llu,%llu,%llu],\"train\":%u,\"publications\":%u,\"tx_reject\":[%u,%u,%u,%u],\"authorized\":%s,\"lease_expired\":%u,\"start_delay_ticks\":%llu,\"publish_ticks\":%llu,\"stale_tx\":%u,\"slot\":%u,\"slot_scans\":%u,\"slot_scan_verified\":%u,\"slot_scan_failures\":%u,\"slot_scan_owned_us\":%llu,\"slot_changes\":%u,\"slot_rollbacks\":%u,\"slot_busy\":%u,\"slot_requests\":%u,\"client_quiet_faults\":%u,\"upstream_recoveries\":%u,\"sync_creating\":%s,\"sync_active\":%s,\"phase_acquiring\":%s,\"discipline_gap_max_us\":%llu,\"holdover_expiries\":%u,\"holdover_recoveries\":%u,\"gm_capable\":%s,\"source_eligible\":%s,\"admission_ms\":%u,\"coordinator\":%u,\"standby\":%u,\"hot_ready\":%s,\"hot_refusal\":%u,\"hello_map_refusals\":%u,\"hello_width_us\":%u,\"quality\":[%u,%u,%u,%u,%u],\"absolute_utc_qualified\":false}",
+    int n=r2_console_snprintf(json,sizeof(json),precision,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"at_us\":%llu,\"root\":%u,\"metric\":\"%s\",\"rms_ns\":%u,\"rms_valid\":%s,\"samples\":%u,\"fit_valid\":%s,\"correction_age_valid\":%s,\"correction_age_ms\":%u,\"map_valid\":%s,\"locked\":%s,\"trim_ppb\":%d,\"drift_ppb\":%d,\"drift_valid\":%s,\"accepted\":%u,\"rejected\":%u,\"duplicates\":%u,\"overflows\":%u,\"pps_drift_ppb\":%d,\"pps_trim_ppb\":%d,\"pps_rate_valid\":%s,\"pps_prediction_rms_ns\":%u,\"captured\":%u,\"invalid_captures\":%u,\"rx_capture\":[%u,%u,%u,%u,%u,%u,%u,%u],\"rx_last\":[%llu,%llu,%llu],\"train\":%u,\"publications\":%u,\"tx_reject\":[%u,%u,%u,%u],\"authorized\":%s,\"lease_expired\":%u,\"start_delay_ticks\":%llu,\"publish_ticks\":%llu,\"stale_tx\":%u,\"slot\":%u,\"slot_scans\":%u,\"slot_scan_verified\":%u,\"slot_scan_failures\":%u,\"slot_scan_owned_us\":%llu,\"slot_changes\":%u,\"slot_rollbacks\":%u,\"slot_busy\":%u,\"slot_requests\":%u,\"client_quiet_faults\":%u,\"upstream_recoveries\":%u,\"sync_creating\":%s,\"sync_active\":%s,\"phase_acquiring\":%s,\"discipline_gap_max_us\":%llu,\"holdover_expiries\":%u,\"holdover_recoveries\":%u,\"gm_capable\":%s,\"source_eligible\":%s,\"admission_ms\":%u,\"coordinator\":%u,\"standby\":%u,\"hot_ready\":%s,\"hot_refusal\":%u,\"hello_map_refusals\":%u,\"hello_width_us\":%u,\"quality\":[%u,%u,%u,%u,%u],\"local_estimate\":%s,\"local_estimate_age_limit_ms\":%u,\"local_estimate_bound_known\":false,\"absolute_utc_qualified\":false}",
       R2_SOURCE_SHA,(unsigned long long)identity.boot,(unsigned long long)s.at,s.root,s.profile_rc?"RELATIVE_CAPTURE_FIT_RMS":s.serving?"GM_RADIO_BEAT":"FOLLOWER_DELIVERED_MAP",
-      s.precision.rms_ns, r2_json_bool(s.precision.rms_valid),s.precision.samples, r2_json_bool(s.precision.fit_valid), r2_json_bool(s.precision.correction_age_valid),s.precision.correction_age_ms, r2_json_bool(s.precision.map_valid), r2_json_bool(s.precision.locked),s.serving?p.trim_ppb:s.precision.trim_ppb,s.serving?p.raw_rate_ppb:s.precision.drift_ppb, r2_json_bool((s.serving?p.rate_valid:s.precision.drift_valid)),s.precision.accepted,s.precision.rejected,s.precision.duplicates,s.precision.overflows,p.raw_rate_ppb,p.trim_ppb, r2_json_bool(p.rate_valid),p.prediction_rms_ns,s.precision.captured,s.precision.invalid,raw.rx.armed,raw.rx.completed,raw.rx.aborted,raw.rx.no_done,raw.rx.no_address,raw.rx.bad_crc,raw.rx.malformed,raw.rx.overflow,(unsigned long long)raw.rx.last_arm,(unsigned long long)raw.rx.last_complete,(unsigned long long)raw.rx.last_abort,s.precision.train,s.precision.publications,s.precision.tx_reject[0],s.precision.tx_reject[1],s.precision.tx_reject[2],s.precision.tx_reject[3], r2_json_bool(s.precision.authorized),s.lease_expired,(unsigned long long)s.relay.start_delay_ticks,(unsigned long long)s.relay.publish_ticks,s.relay.stale_tx,s.relay.slot,s.relay.slot_scans,s.relay.slot_scan_verified,s.relay.slot_scan_failures,(unsigned long long)s.relay.slot_scan_owned_us,s.relay.slot_changes,s.relay.slot_rollbacks,s.relay.slot_busy,s.relay.slot_requests,s.relay.client_quiet_faults,s.relay.upstream_recoveries, r2_json_bool(s.relay.sync_creating), r2_json_bool(s.relay.sync_active), r2_json_bool(s.relay.phase_acquiring),(unsigned long long)(s.relay.discipline_gap_max_ticks/16),s.relay.holdover_expiries,s.relay.holdover_recoveries, r2_json_bool(s.gm_capable), r2_json_bool(s.source_eligible),s.admission_ms,s.coordinator,s.standby, r2_json_bool(s.hot_ready),s.hot_refusal,s.hello_map_refusals,s.hello_width_us,s.quality.priority1,s.quality.clock_class,s.quality.accuracy,s.quality.variance,s.quality.priority2);
+      s.precision.rms_ns, r2_json_bool(s.precision.rms_valid),s.precision.samples, r2_json_bool(s.precision.fit_valid), r2_json_bool(s.precision.correction_age_valid),s.precision.correction_age_ms, r2_json_bool(s.precision.map_valid), r2_json_bool(s.precision.locked),s.serving?p.trim_ppb:s.precision.trim_ppb,s.serving?p.raw_rate_ppb:s.precision.drift_ppb, r2_json_bool((s.serving?p.rate_valid:s.precision.drift_valid)),s.precision.accepted,s.precision.rejected,s.precision.duplicates,s.precision.overflows,p.raw_rate_ppb,p.trim_ppb, r2_json_bool(p.rate_valid),p.prediction_rms_ns,s.precision.captured,s.precision.invalid,raw.rx.armed,raw.rx.completed,raw.rx.aborted,raw.rx.no_done,raw.rx.no_address,raw.rx.bad_crc,raw.rx.malformed,raw.rx.overflow,(unsigned long long)raw.rx.last_arm,(unsigned long long)raw.rx.last_complete,(unsigned long long)raw.rx.last_abort,s.precision.train,s.precision.publications,s.precision.tx_reject[0],s.precision.tx_reject[1],s.precision.tx_reject[2],s.precision.tx_reject[3], r2_json_bool(s.precision.authorized),s.lease_expired,(unsigned long long)s.relay.start_delay_ticks,(unsigned long long)s.relay.publish_ticks,s.relay.stale_tx,s.relay.slot,s.relay.slot_scans,s.relay.slot_scan_verified,s.relay.slot_scan_failures,(unsigned long long)s.relay.slot_scan_owned_us,s.relay.slot_changes,s.relay.slot_rollbacks,s.relay.slot_busy,s.relay.slot_requests,s.relay.client_quiet_faults,s.relay.upstream_recoveries, r2_json_bool(s.relay.sync_creating), r2_json_bool(s.relay.sync_active), r2_json_bool(s.relay.phase_acquiring),(unsigned long long)(s.relay.discipline_gap_max_ticks/16),s.relay.holdover_expiries,s.relay.holdover_recoveries, r2_json_bool(s.gm_capable), r2_json_bool(s.source_eligible),s.admission_ms,s.coordinator,s.standby, r2_json_bool(s.hot_ready),s.hot_refusal,s.hello_map_refusals,s.hello_width_us,s.quality.priority1,s.quality.clock_class,s.quality.accuracy,s.quality.variance,s.quality.priority2,
+      r2_json_bool(s.profile_rc&&s.active&&!s.error&&!s.closing&&s.rc_deep_display&&!s.precision.locked&&
+          k_ticks_to_us_floor64(k_uptime_ticks())<s.rc_display_hold_until),
+      RC_DEPTH_DISPLAY_AGE_US/1000);
     if(n<0||n>=(int)sizeof(json)||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
   if(r->op==R2_DIAG){
     uint8_t bytes[64];char encoded[129];int rc;
@@ -486,9 +523,26 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     int wd_result=-ENOTSUP;unsigned cpu_slot=16,wd_slot=16;
 #endif
 #ifdef R2_NATIVE_BLE
+#ifdef R2_GM7_SURVEY
+    if(r->trace_page==0x30d){r2_gm7_survey_snapshot(bytes);rc=0;}
+    else
+#endif
+#ifdef R2_RC_AGE_SHADOW
+    if(r->trace_page==0x30f){r2_dynamic_recovery_snapshot(bytes);rc=0;}
+    else if(r->trace_page==0x30c||r->trace_page==0x30e){
+      r2_dynamic_age_snapshot(bytes,r->trace_page==0x30e);rc=0;
+    }
+    else
+#endif
     if(r->trace_page>=R2_RADIO_RX_CHANNEL_PAGE_BASE&&
        r->trace_page<R2_RADIO_RX_CHANNEL_PAGE_BASE+R2_RADIO_RX_CHANNEL_PAGES)
       rc=r2_radio_capture_channel_read(r->trace_page-R2_RADIO_RX_CHANNEL_PAGE_BASE,bytes);
+    else
+#endif
+#ifdef R2_TIMING_CHECKPOINT
+    if(r->trace_page>=R2_TIMING_CHECKPOINT_CHUNK&&
+       r->trace_page<R2_TIMING_CHECKPOINT_CHUNK+R2_TIMING_CHECKPOINT_SLOTS)
+      rc=r2_timing_checkpoint_read(r->trace_page-R2_TIMING_CHECKPOINT_CHUNK,bytes);
     else
 #endif
 #ifdef R2_FAULT_DURABLE
@@ -499,7 +553,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     for(unsigned i=0;i<64;i++)snprintf(encoded+2*i,3,"%02x",rc?0:bytes[i]);
     int n=r2_console_snprintf(json,sizeof(json),journal,"{\"source\":\"%s\",\"commit\":\"%s\",\"silicon\":\"%s\",\"unit\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"runtime_state\":\"RAM_ONLY\",\"diag_state\":%d,\"crash_persist_result\":%d,\"fault_watchdog_result\":%d,\"fault_cpu_slot\":%u,\"fault_watchdog_slot\":%u,\"chunk\":%u,\"hex\":\"%s\"}",R2_SOURCE_SHA,R2_CHILD_COMMIT,identity.silicon,identity.unit,(unsigned long long)identity.boot,rc,r2_diag_state(),r2_diag_crash_result(),wd_result,cpu_slot,wd_slot,r->trace_page,encoded);
     if(n<0||n>=(int)sizeof(json)||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
   if(r->op==R2_NETWORK){
     struct r2_service_status s;r2_service_snapshot(&s);
@@ -508,7 +563,8 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
       (unsigned long long)s.at,(unsigned long long)s.deadline, r2_json_bool(s.active), r2_json_bool(s.closed),s.error,s.self,s.coordinator,s.root,s.standby,
  r2_json_bool(s.serving), r2_json_bool(s.peer_delivery_confirmed), r2_json_bool(s.follower),s.rx,s.authenticated,s.rejected,s.drops,s.errors,s.transport_fault.operation,s.transport_fault.error,s.transport_fault.peer,(unsigned long long)s.transport_fault.at,s.transport_fault.bridge_calls,s.transport_fault.bridge_queue_max_us,s.transport_fault.bridge_call_max_us,s.transport_fault.bridge_timeouts, r2_json_bool(s.transport_fault.bridge_pending),(unsigned long long)s.management_until,(unsigned long long)s.pair_until,s.hot_withdrawals,(unsigned long long)s.hot_withdrawal_at,s.hot_withdrawal_reason,s.record_age_us,s.record_age_max_us,s.rx_latency_max_us,s.rx_queue_peak,s.backlog,s.worker_max_us,s.cycles,s.members,s.service_receipts,(unsigned long long)s.service_until,(unsigned long long)s.root_boot,s.source_epoch,(unsigned long long)s.follower_utc, r2_json_bool(s.follower_clock_valid),s.serving?"GPS":s.follower&&s.follower_clock_valid?"BLE":"NONE",(unsigned long long)s.close_deadline,(unsigned long long)s.closed_at, r2_json_bool(s.configured),r2_diag_state(),stack_unused(false),stack_unused(true),isr_stack_unused(),r2_service_stack_unused(),r2_radio_service_stack_unused(),s.precision.pt_cycles,s.precision.pt_wall_max_us,s.precision.pt_capture_age_max_us,s.supervision.state,(unsigned long long)s.supervision.submitted,(unsigned long long)s.supervision.started,s.supervision.queue_max_us,s.supervision.late_queues,s.supervision.fault_site,(unsigned long long)s.supervision.fault_at,(unsigned long long)s.supervision.fault_submitted,(unsigned long long)s.supervision.fault_started,s.supervision.fault_state,s.supervision.stage,(unsigned long long)s.supervision.stage_at,s.supervision.fault_stage,(unsigned long long)s.supervision.fault_stage_at,s.supervision.owner_max_us,s.supervision.stage_max_us[0],s.supervision.stage_max_us[1],s.supervision.stage_max_us[2],s.supervision.stage_max_us[3],s.supervision.stage_max_us[4],s.supervision.stage_max_us[5],s.supervision.stage_max_us[6],s.membership_mask,s.standby_authorized,s.takeover_pending,(unsigned long long)s.root_health_at,(unsigned long long)s.takeover_started,(unsigned long long)s.takeover_not_before,(unsigned long long)s.relay.recovery_until);
     if(n<0||n>=(int)sizeof(json)||reply_sequence==UINT32_MAX)return;
-    n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);return;
+    send_reply(r,arrival);
+    return;
   }
 #endif
   struct r2_platform p; struct r2_io io;struct r2_ui_status u;r2_ui_snapshot(&u);uint32_t service_profile[5]={0};
@@ -619,8 +675,7 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
 #endif
 #endif
   if(reply_sequence==UINT32_MAX) return;
-  n=r2_frame(frame,sizeof(frame),r->id,++reply_sequence,json);
-  if(n>0) (void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+  send_reply(r,arrival);
 }
 #ifdef R2_HT1
 static void gnss_sample_reply(const struct r2_request *r,uint64_t arrival)
@@ -631,8 +686,7 @@ static void gnss_sample_reply(const struct r2_request *r,uint64_t arrival)
   int n=snprintf(json,sizeof json,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"rx_ms\":%u,\"nmea\":\"%s\"}",
      R2_SOURCE_SHA,(unsigned long long)identity.boot,available?0:-EACCES,received,line?line:"");
   if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
-  n=r2_frame(frame,sizeof frame,r->id,++reply_sequence,json);
-  if(n>0)(void)r2_console_reply(frame,(size_t)n,arrival+R2_REPLY_MS);
+  send_reply(r,arrival);
 }
 #endif
 static void __attribute__((noinline)) reply(const struct r2_request *r,uint64_t arrival,int result)
@@ -644,6 +698,7 @@ static void __attribute__((noinline)) reply(const struct r2_request *r,uint64_t 
   if(r->op==R2_LORA_CONTROL||r->op==R2_LORA_RTT||r->op==R2_LORA_DIAGNOSTICS||r->op==R2_LORA_UTC){lora_reply(r,arrival,result);return;}
 #endif
 #ifdef R2_NATIVE_BLE
+  if(r->op==R2_GM){gm_reply(r,arrival);return;}
   if(r->op==R2_SHADOW){shadow_reply(r,arrival,result);return;}
 #endif
   if(r->op==R2_CLOCK){clock_reply(r,arrival);return;}
@@ -754,6 +809,9 @@ int main(void)
   (void)r2_factory_parse(identity.silicon,&lora_factory);
 #endif
   event(11,r2_diag_init(&identity));
+#ifdef R2_TIMING_CHECKPOINT
+  if(!identity.result&&!R2_SOURCE_DIRTY)r2_timing_checkpoint_init(identity.boot);
+#endif
 #ifdef R2_LORA
   /* Diagnostic scan scratch becomes the LoRa fault observer only after the
    * startup scan completes; the two owners must never overlap. */
@@ -849,7 +907,8 @@ int main(void)
     if(service.profile_rc){
       uint64_t now_us=k_ticks_to_us_floor64(k_uptime_ticks());
       ble_preferred=service.active&&!service.closing&&!service.error&&
-        ((ble_preferred&&now_us<service.service_until)||now_us<service.rc_display_hold_until);
+        (now_us<service.rc_display_hold_until||
+         (!service.rc_deep_display&&ble_preferred&&now_us<service.service_until));
     }
     /* A BLE-only drain/restart in RC must leave the independent receiver
      * running. Actual role changes and maintenance still fence LoRa. */

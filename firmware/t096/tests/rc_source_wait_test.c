@@ -33,7 +33,9 @@ enum {LT_CAP,LT_WRITE,LT_REPLY};
 static uint64_t lt_now(void){return fake_tick;}
 static uint64_t mono_us(void){return fake_tick/16;}
 static uint64_t lt_random(void){return 7;}
-static bool upstream_admitted(uint64_t tick){return timing.bound&&tick<timing.context_until;}
+#include "rc_gm_adapter.h"
+static struct rc5_gm_context gm_context;
+static uint64_t lt_start_history[2];
 static void lt_quiesce(bool p){lt_paused=p;}
 static void lt_advertise(uint64_t tick){(void)tick;++advertises;}
 static void check(bool ok,const char *why){(void)why;assert(ok);}
@@ -91,7 +93,7 @@ static void reply(bool ready,const struct rc7_path *next,uint64_t tick){
  lt_request=(struct rc7_control){.type=RC7_REQUEST,.sender=self_identity,.sender_boot=local_boot,
   .target=22,.target_boot=23,.challenge=24,.nonce=25,.sequence=26};
  struct rc7_control c={.type=RC7_RESPONSE,.sender=22,.sender_boot=23,
-  .target=self_identity,.target_boot=local_boot,.challenge=24,.nonce=25,.sequence=26};
+  .target=self_identity,.target_boot=local_boot,.challenge=24,.nonce=25,.sequence=26,.path=upstream_path};
  if(ready){c.ready=true;c.path=*next;c.publication_floor=1;c.root_lo_ns=999900000;
   c.root_hi_ns=1000100000;c.source_expires_ns=2500000000;}
  lt_apply_read(&c);
@@ -157,6 +159,8 @@ static void matcher_cases(void){
  /* Public matcher arithmetic, pending ring wrap, future RX and badchannel
   * all execute the same production wrapper, not a mirrored count0 test. */
  timing.head=UINT32_MAX;assert(wire_receive(packet(5),&upstream_path,now+700,16,false));assert(!timing.head&&parent_count0_at==now+700);
+ (void)parent_receive_packet(&nonzero,now+800,15,2,now+900);
+ assert(parent_count0_at==now+700); /* Replayed nonzero cannot undo withdrawal. */
  struct rc7_packet p=packet(6);(void)parent_receive_packet(&p,now+1000,17,37,now+1100);assert(parent_count0_at==now+700);
  (void)parent_receive_packet(&p,now+2000,17,2,now+1000);assert(parent_count0_at==now+700);
  assert(!parent_source_wait(now+700+T(500000)));
@@ -194,7 +198,72 @@ static void boundaries_and_scope(void){
  assert(wire_receive(packet(4),&upstream_path,now+64,12,false)&&parent_count0_at==UINT64_MAX);
  assert(!lt_source_wait(now+64,true));
  lt_conn=NULL;capability(next,now+80,false);assert(parent_count0_at==UINT64_MAX&&lt_budget_until==budget);
- reply(true,&next,now+100);assert(!parent_count0_at&&lt_bindings==1&&timing.bound&&!timing.accepted);
+ /* No second capability is guaranteed after scanning stops. Even an
+  * otherwise live old map cannot suppress the deferred challenge. */
+ upstream_usable=true;last_context_progress=upstream_retry_at;
+ parent_recovery_poll(upstream_retry_at);assert(lt_budget_until==budget&&lt_attempt_ready==jitter);
+ lt_budget_until=lt_attempt_ready=lt_attempts=0;
+ uint64_t due=upstream_retry_at;
+ parent_recovery_poll(due-1);assert(lt_renew_at==renew);
+ parent_recovery_poll(due);assert(!lt_renew_at&&parent_count0_at==UINT64_MAX);
+ reply(true,&next,due+100);assert(!parent_count0_at&&lt_bindings==1&&timing.bound&&!timing.accepted);
  puts("PASS actual scope/control:500msfreshness,scheduled renewal,originalexpiry,overflow/startup/PA/unbound; forged/changedCAP+inflight/cooldown cannot refresh hint or reset budgets; actual READYbind clears it");
 }
-int main(void){field_sequence();matcher_cases();boundaries_and_scope();puts("PASS actual source-wait recovery policy; no hardware/precision permission expansion");}
+static void cold_gm_retry(void) {
+  parent_known = true;
+  routes.node[parent_index].id = 11;
+  lt_start_history[1] = T(1000000);
+  gm_context = (struct rc5_gm_context){
+      .authenticated = true, .rebind = true, .at_tick = T(1200000),
+      .source = {.sender = 11, .root = 11}, .time = {.until = 1900000}};
+  uint64_t retry = T(2700000);
+  assert(!upstream_admitted(retry) && cold_gm_listen(retry));
+  assert(!timing.bound && gm_context.time.until == 1900000);
+  assert(!cold_gm_listen(gm_context.at_tick - 1));
+  assert(!cold_gm_listen(T(21000000)));
+  assert(cold_gm_listen(T(21000000) - 1));
+  parent_relay = true;
+  assert(!cold_gm_listen(retry));
+  parent_relay = false;
+  routes.node[parent_index].id = 12;
+  assert(!cold_gm_listen(retry));
+  routes.node[parent_index].id = 11;
+  gm_context.authenticated = false;
+  assert(!cold_gm_listen(retry));
+  gm_context.authenticated = true;
+  gm_context.rebind = false;
+  assert(!cold_gm_listen(retry));
+}
+static void direct_rollover(void) {
+ const uint64_t start=16000000;
+ setup(start);
+ upstream_path.depth=0;
+ memset(&upstream_path.node[1],0,sizeof upstream_path.node[1]);
+ struct rc5_admission a=timing.admission;
+ a.parent_boot=12;
+ assert(rc7_bind(&receiver,&upstream_path,self_identity,true,1,&a));
+ parent_relay=false;
+ struct rc7_packet p=packet(2);
+ p.depth=p.slot=0;p.sender=11;p.boot=12;p.origin.frame=10;
+ assert(wire_receive(p,&upstream_path,start+100,10,false));
+ timing.reference=(struct rc5_reference){.valid=true,.origin=p.origin,.followup_rx=start+100};
+ parent_count0_at=0;
+ const uint64_t until=timing.context_until;
+ ++p.publication;
+ p.origin.issued+=900000000;p.origin.expires+=900000000;
+ assert(wire_receive(p,&upstream_path,start+200,11,false));
+ assert(!parent_count0_at && timing.reference.origin.expires==2500000000 &&
+        !timing.accepted && timing.context_until==until);
+ struct rc5_origin bad=p.origin;
+ bad.frame++;
+ assert(!rc5_gm_rollover(&timing,&bad));
+ bad=p.origin;bad.utc_offset++;
+ assert(!rc5_gm_rollover(&timing,&bad));
+ bad=p.origin;bad.issued=2500000000;
+ assert(!rc5_gm_rollover(&timing,&bad));
+ bad=p.origin;bad.expires=2500000000;
+ assert(!rc5_gm_rollover(&timing,&bad));
+ assert(wire_receive(p,&upstream_path,start+300,12,false));
+ assert(parent_count0_at==start+300);
+}
+int main(void){cold_gm_retry();direct_rollover();field_sequence();matcher_cases();boundaries_and_scope();puts("PASS actual source-wait recovery policy; no hardware/precision permission expansion");}

@@ -131,7 +131,7 @@ static bool frame_submit_rows(const ConsoleFrame& f,unsigned rows){
   portEXIT_CRITICAL(&log_mux);return accepted;
 }
 bool frame_submit(const ConsoleFrame& f){return frame_submit_rows(f,ConsoleResponseRows);}
-#ifdef PTOB_RC9
+#if defined(PTOB_RC9) || defined(PTOB_W12_LORA_RX)
 bool frame_submit_rc9(const ConsoleFrame& f){return frame_submit_rows(f,10);}
 #endif
 static bool capture_admit(uint64_t id,uint32_t duration,uint32_t maximum){

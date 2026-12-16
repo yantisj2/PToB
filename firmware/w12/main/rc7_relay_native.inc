@@ -18,6 +18,15 @@ struct RelaySession {
   uint8_t ready_child=255;
 #endif
   uint16_t handle=None;bool replied=false,terminating=false;
+#ifdef PTOB_N30
+  bool timed_reply=false;
+#endif
+#if defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX)
+  bool ready=false;
+  uint8_t request_child=255;
+  uint64_t request_until=0;
+  rc7_control request{};
+#endif
   ble_addr_t address{};rc7_path issued_path{};uint8_t reply[RC_DYNAMIC_CONTROL_BYTES]{};
 };
 struct RelayWrite {uint64_t at=0;uint32_t generation=0;uint16_t handle=None;uint8_t wire[RC_DYNAMIC_CONTROL_BYTES]{};};
@@ -33,11 +42,9 @@ uint64_t relay_trace_at=0;uint8_t relay_trace_remaining=60,relay_last_channel=25
 uint32_t relay_generation=0,relay_admissions=0,relay_refused=0,relay_selected=0,relay_estimate_refused=0;
 uint8_t relay_selection_reason=0;
 #if defined(PTOB_N30) && !defined(PTOB_TWATCH)
-uint64_t relay_publication_retry_at=0;
-#endif
-#ifdef PTOB_N30_CARRIER_TX
 uint32_t tx_refusals[R2Status::TxRefusalCount]{};
 uint32_t tx_projection_missing=0,tx_projection_spread=0,tx_projection_masks=0,tx_projection_range20=0;
+uint64_t relay_publication_retry_at=0;
 #endif
 #ifdef PTOB_W12_RC1_SKIP_ONE
 uint32_t reacquired_standby=0,selected_after_age_gap=0;
@@ -133,7 +140,29 @@ uint8_t relay_profile=7;
 #endif
 bool relay_stopping=false;uint64_t relay_stop_deadline=0;
 bool relay_admission_locked=false;
-bool relay_parent_locked(uint64_t now){return lock_protected(now);}
+bool relay_parent_locked(uint64_t now){return now<corrected_publication_until()&&lock_protected(now);}
+#if defined(PTOB_N30) || (defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX))
+bool relay_acquisition_current(uint64_t now);
+#endif
+bool relay_session_retained(uint64_t now){
+#if defined(PTOB_N30) || (defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX))
+#ifdef PTOB_RC9
+  if(relay_profile!=7)return false;
+#endif
+#ifdef PTOB_N30
+  // The original ACL can carry CAP/PENDING during a short same-scope loss.
+  if(relay_session.terminating||relay_session.timed_reply)return false;
+#endif
+  // Continue only an already accepted RC7 exchange in the same live PA
+  // acquisition. Its original ACL lifetime also bounds the timing wait.
+  return relay_session.handle!=None&&now<relay_session.until&&
+    relay_hold.can_retain(now)&&relay_acquisition_current(now)&&
+    rc7_path_same(&relay_session.issued_path,&relay_map.path);
+#else
+  (void)now;
+  return false;
+#endif
+}
 bool relay_rescan_pending=false;
 rc_slots relay_slots{};uint8_t relay_retained_slot=0;bool relay_startup_checked=false;
 bool relay_slot_scanning(){return relay_slots.scanning;}
@@ -245,6 +274,47 @@ void relay_stop_pa(){
   if(relay_discovery){const int rc=ble_gap_ext_adv_stop(0);if(!rc||rc==BLE_HS_EALREADY)relay_discovery=false;else relay_api(rc,R2Api::AdvStop);}
   if(!relay_pa&&!relay_discovery&&!periodic_tx::stop())fault=true;
 }
+constexpr uint8_t FinalNoticeDataSite=68;
+bool relay_publication_data_accepted(int result,uint8_t site);
+// Trial control packet is the only payload this worker submits during retirement.
+struct Rc7FinalNotice {
+ uint8_t wire[190]{};
+ uint64_t deadline=0;
+ bool queued=false;
+};
+Rc7FinalNotice final_notice;
+void relay_begin_notice(uint64_t now,unsigned cause){
+#ifdef PTOB_RC9
+ if(relay_profile!=7)return;
+#endif
+ if(final_notice.deadline || !relay_pa || !relay_map.valid || closing || fault ||
+    relay_stopping || client.stopping || !relay_demand_live(now) || relay_map.publication==UINT32_MAX)return;
+ if(!cause)cause=relay_map.path.depth;
+ if(!withdrawal_encode(final_notice.wire,&relay_map.path,cause,relay_map.publication+1,&provision.group))return;
+ final_notice.deadline=std::min(now+UINT64_C(187500),relay_demand_until());
+ if(parent_diagnostic.pending())final_notice.deadline=std::min(final_notice.deadline,parent_diagnostic.deadline_us);
+ final_notice.queued=false;
+}
+bool relay_notice_poll(uint64_t now){
+ if(!final_notice.deadline)return false;
+ // The existing stop and lease deadlines always take precedence.
+ if(now>=final_notice.deadline || closing || fault || client.stopping || !relay_pa){
+   final_notice={};relay_stop_pa();return false;
+ }
+ periodic_tx::EstimateRecord discarded{};
+ for(unsigned i=0;i<periodic_tx::Capacity&&periodic_tx::pop_estimated(discarded);++i){}
+ if(periodic_tx::status().fault){final_notice={};relay_stop_pa();return false;}
+ if(!final_notice.queued && periodic_tx::prepare_estimated_payload(final_notice.wire,190)){
+   auto* mb=ble_hs_mbuf_from_flat(final_notice.wire,190);
+   if(!mb){final_notice={};relay_stop_pa();return false;}
+   if(!relay_publication_data_accepted(ble_gap_periodic_adv_set_data(0,mb),FinalNoticeDataSite)){
+     final_notice={};relay_stop_pa();return false;
+   }
+   final_notice.queued=true;
+ }
+ return true;
+}
+
 void relay_idle_publication(uint64_t now){
   const auto tx=periodic_tx::status();
   if(!relay_pa&&!relay_discovery&&!tx.installed&&!tx.armed&&!relay_start20)return;
@@ -259,29 +329,21 @@ void relay_idle_publication(uint64_t now){
   if(!relay_map.retire_publication()){fault=true;return;}
   relay_start20=0;relay_data_dirty=false;relay_cap_dirty=true;relay_queue_diagnostic.busy_since=0;
 }
-bool relay_publication_capacity_refused(int result){
+bool relay_publication_data_accepted(int result,uint8_t site){
+  if(!result)return true;
 #if defined(PTOB_N30) && !defined(PTOB_TWATCH)
   constexpr uint64_t RetryUs=1000000;
-  if(result!=0x207)return false;
   const auto now=micros();
-  if(now<=UINT64_MAX-RetryUs){
-    // A failed update can leave a pending TX bank. Retire the downstream
-    // publication and retry with a fresh map under the existing child lease.
+  if(result==0x207&&now<=UINT64_MAX-RetryUs){
+    // Retire the downstream publication so a refused update cannot leave
+    // a pending TX bank. The final notice already stops PA on failure.
     relay_publication_retry_at=now+RetryUs;
     note(result,R2Api::AdvData);inc(setup_retries);
-    relay_idle_publication(now);
-    return true;
+    if(site!=FinalNoticeDataSite)relay_idle_publication(now);
+    return false;
   }
-#else
-  (void)result;
 #endif
-  return false;
-}
-bool relay_rc7_data_accepted(int result,bool mark_fault=false){
-  if(relay_publication_capacity_refused(result))return false;
-  if(relay_api(result,R2Api::AdvData))return true;
-  if(mark_fault)fault=true;
-  return false;
+  error(result,R2Api::AdvData,site);return false;
 }
 bool relay_publication_demand(){
   const auto now=micros();if(relay_demand_live(now))return true;
@@ -301,7 +363,7 @@ void relay_close(uint64_t now,bool preserve_demand){
   // A normal-parent rebind does not revoke independent original RC9 leases.
   // OFF/fault/profile switches use the ordinary clearing path.
   if(!preserve_demand)for(auto& child:relay_children)child={};
-  relay_pause_cap();relay_stop_pa();relay_terminate(now);
+  relay_pause_cap();if(!relay_notice_poll(now))relay_stop_pa();relay_terminate(now);
   // Retire frozen-bank references before a later explicit activation. No
   // stopped-scope estimate may survive as publication or block a fresh start.
   periodic_tx::EstimateRecord discarded{};
@@ -404,11 +466,19 @@ int relay_access(uint16_t h,uint16_t,ble_gatt_access_ctxt* ctx,void* profile){
 #else
   (void)profile;
 #endif
-  if(!relay_admission_locked||h!=relay_session.handle||relay_session.terminating||relay_stopping||closing||fault||!full_listening()||
-    micros()>=relay_session.until||ble_att_mtu(h)<226)return BLE_ATT_ERR_UNLIKELY;
+  const auto now=micros();
+  if(h!=relay_session.handle||relay_session.terminating||relay_stopping||closing||fault||!full_listening()||
+    now>=relay_session.until||(!relay_admission_locked&&!relay_session_retained(now))||
+    ble_att_mtu(h)<226)return BLE_ATT_ERR_UNLIKELY;
   if(ctx->offset)return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
   const auto bytes=relay_control_bytes();
   if(ctx->op==BLE_GATT_ACCESS_OP_READ_CHR){
+#if defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX)
+    // The authenticated CAP lets the client poll within its existing
+    // transaction deadline. A stored READY must wait for actual timing.
+    if(relay_session.ready&&!relay_admission_locked)
+      return os_mbuf_append(ctx->om,relay_cap,bytes)?BLE_ATT_ERR_INSUFFICIENT_RES:0;
+#endif
     if(os_mbuf_append(ctx->om,relay_session.reply,bytes))return BLE_ATT_ERR_INSUFFICIENT_RES;
 #ifdef PTOB_W12_PORTRAIT
     if(relay_session.replied&&relay_session.ready_child<8){
@@ -419,6 +489,9 @@ int relay_access(uint16_t h,uint16_t,ble_gatt_access_ctxt* ctx,void* profile){
 #endif
     return 0;
   }
+#if defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX)
+  if(relay_session.request_child<8)return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+#endif
   if(ctx->op!=BLE_GATT_ACCESS_OP_WRITE_CHR||OS_MBUF_PKTLEN(ctx->om)!=bytes||relay_session.replied)return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
   RelayWrite row{};row.at=micros();row.generation=relay_session.generation;row.handle=h;
   if(os_mbuf_copydata(ctx->om,0,bytes,row.wire))return BLE_ATT_ERR_UNLIKELY;
@@ -468,8 +541,9 @@ void relay_stage_origin(const rc7_path& parent,const rc5_origin& origin,const ui
      sync_cleanup_queued||capture.epoch!=sync_capture_epoch||
      !Rc7Client::captured(capture,available20))return;
   const auto now=micros();
-  if(!current_parent_time(now))return;
-  const uint64_t remaining=std::min(corrected_clock.until(),anchor.until)-now;
+  const auto until=std::min(corrected_publication_until(),anchor.until);
+  if(now>=until||!current_parent_time(now))return;
+  const uint64_t remaining=until-now;
   // available20 was read before now, so adding the remaining host interval
   // at the conservative -300 ppm rate gives an earlier local ceiling.
   if(remaining>1500000)return;
@@ -600,6 +674,83 @@ bool relay_configure(){
 #endif
   return cap;
 }
+bool relay_response(rc7_control& response,const rc7_control& request,uint64_t now20,
+                    bool permit_ready=true){
+  if(!relay_map.response(response,request,relay_challenge,now20))return false;
+  const bool deep=response.path.depth>RC7_LEGACY_DEPTH||
+    relay_session.issued_path.depth>RC7_LEGACY_DEPTH;
+  if(!permit_ready||!relay_admission_locked||!relay_pa||
+     (deep&&!rc7_path_same(&response.path,&relay_session.issued_path))){
+    response.ready=false;response.path={};response.publication_floor=0;
+    response.root_lo_ns=response.root_hi_ns=response.source_expires_ns=0;
+  }
+  return true;
+}
+bool relay_send_response(rc7_control& response,unsigned at,uint64_t now){
+#ifdef R2_TZ_WIRE
+  response.tz=r2_tz_current(&coarse_tz,now);
+#else
+  (void)now;
+#endif
+  uint8_t reply[RC_DYNAMIC_CONTROL_BYTES];
+  if(rc7_control_encode(reply,&response,&provision.group))return false;
+  std::memcpy(relay_session.reply,reply,sizeof reply);
+  relay_session.replied=true;
+#ifdef PTOB_N30
+  relay_session.timed_reply=response.ready;
+#endif
+#if defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX)
+  relay_session.ready=response.ready;
+#endif
+#ifdef PTOB_W12_PORTRAIT
+  relay_session.ready_child=response.ready?at:255;
+#else
+  (void)at;
+#endif
+  return true;
+}
+#if defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX)
+enum class RelayReplyTrace:uint8_t {Request=1, Ready, Pending, Refused};
+void relay_reply_trace(RelayReplyTrace stage,const rc7_control& request,uint64_t now,
+                       uint64_t now20,uint8_t refusal=0){
+  if(!log_status().capture_active)return;
+  Report row{};row.kind=26;row.callback_us=now;row.handle=relay_session.handle;
+  row.cycle=relay_session.generation;row.actual_length=row.length=48;
+  row.bytes[0]=1;row.bytes[1]=uint8_t(stage);row.bytes[2]=refusal;
+  row.bytes[3]=relay_map.path.depth;
+  r2_group_put(row.bytes+4,relay_flags(now20),4);
+  r2_group_put(row.bytes+8,request.sender,8);
+  r2_group_put(row.bytes+16,request.sequence,4);
+  r2_group_put(row.bytes+20,relay_map.publication,4);
+  r2_group_put(row.bytes+24,relay_session.until,8);
+  r2_group_put(row.bytes+32,now20,8);
+  r2_group_put(row.bytes+40,relay_map.original20,8);
+  transport_record(row);
+}
+bool relay_finish_deferred(uint64_t now,uint64_t now20){
+  const auto at=relay_session.request_child;
+  if(at>=8)return false;
+  const auto& request=relay_session.request;
+  const auto& demand=relay_children[at].demand;
+  rc7_control response{};
+  if(!rc5_demand_live(&demand,now)||demand.peer_boot!=request.sender_boot||
+     (!rc7_path_empty(&request.path)&&!rc7_path_same(&request.path,&relay_map.path))||
+     !relay_response(response,request,now20,now<relay_session.request_until)){
+    relay_reply_trace(RelayReplyTrace::Refused,request,now,now20,3);
+    inc(relay_refused);relay_terminate(now);return true;
+  }
+  if(!response.ready&&now<relay_session.request_until)return true;
+  if(relay_send_response(response,at,now)){
+    relay_reply_trace(response.ready?RelayReplyTrace::Ready:RelayReplyTrace::Pending,
+                      request,now,now20);
+    relay_session.request_child=255;
+  }else{
+    relay_reply_trace(RelayReplyTrace::Refused,request,now,now20,4);
+    inc(relay_refused);relay_terminate(now);
+  }
+  return true;
+}
+#endif
 void relay_requests(uint64_t now,uint64_t now20){
 #ifdef PTOB_N30
   // On an established relay train beyond RC1, the incoming ACL can land between eligible
@@ -608,7 +759,10 @@ void relay_requests(uint64_t now,uint64_t now20){
   // A cold request still establishes demand immediately to start the train.
   constexpr uint64_t reply_reserve_us=150000;
   if(relay_pa&&relay_map.path.depth>=2&&rc7_path_same(&relay_session.issued_path,&relay_map.path)&&
-     relay_session.until>now&&relay_session.until-now>reply_reserve_us&&!relay_map.ready(now20))return;
+     relay_session.until>now&&relay_session.until-now>reply_reserve_us&&
+     (!relay_admission_locked||!relay_map.ready(now20)))return;
+#elif defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX)
+  if(relay_finish_deferred(now,now20))return;
 #elif defined(PTOB_W12_BLE_RECOVERY)
   // Cold writes establish demand immediately. For a running train, give a
   // queued write up to four frames to encounter an eligible correction,
@@ -616,7 +770,8 @@ void relay_requests(uint64_t now,uint64_t now20){
   // original ACL if fresh time never arrives.
   if(relay_pa&&relay_writes.count&&relay_session.until>now&&relay_session.until-now>150000&&
      !rc7_path_empty(&relay_session.issued_path)&&
-     rc7_path_same(&relay_session.issued_path,&relay_map.path)&&relay_parent_locked(now)&&
+     rc7_path_same(&relay_session.issued_path,&relay_map.path)&&
+     (relay_parent_locked(now)||relay_session_retained(now))&&
      !relay_map.ready(now20)){
     const auto& queued=relay_writes.records[relay_writes.tail];
     if(queued.handle==relay_session.handle&&queued.generation==relay_session.generation&&
@@ -636,7 +791,12 @@ void relay_requests(uint64_t now,uint64_t now20){
 #endif
     if(decoded||request.type!=RC7_REQUEST||
       request.target!=provision.identity||request.target_boot!=boot_id||request.challenge!=relay_session.challenge||
-      !rc7_path_same(&request.path,&relay_session.issued_path)){inc(relay_refused);relay_terminate(now);continue;}
+      !rc7_path_same(&request.path,&relay_session.issued_path)){
+#if defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX)
+      relay_reply_trace(RelayReplyTrace::Refused,{},now,now20,1);
+#endif
+      inc(relay_refused);relay_terminate(now);continue;
+    }
     unsigned at=8;for(unsigned i=0;i<8;i++)if(relay_children[i].id==request.sender){at=i;break;}
     if(at==8)for(unsigned i=0;i<8;i++)if(!relay_children[i].id||!rc5_demand_live(&relay_children[i].demand,now)){at=i;break;}
     if(at==8){inc(relay_refused);relay_terminate(now);continue;}
@@ -647,29 +807,37 @@ void relay_requests(uint64_t now,uint64_t now20){
     if(!rc5_demand_begin(&child.demand,boot_id,request.sender_boot,request.challenge,now)||
       !rc5_demand_accept(&child.demand,boot_id,request.sender_boot,request.challenge,request.sequence,request.lease_us,now)){
       inc(relay_refused);relay_terminate(now);continue;}
+#ifdef PTOB_W12_PORTRAIT
+    mark_lamp(PacketLamp::JoinRx,now);
+#endif
+#if defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX)
+    // First authenticate and start child demand. CAP stays readable during
+    // the wait, so even an idle train can deliver READY on this same ACL.
+    relay_children[at]=child;
+    relay_session.request=request;
+    relay_session.request_child=uint8_t(at);
+    // The receiver widens the replay interval by the full request RTT.
+    // Leave room inside its 1.2 s bound for ATT scheduling in both directions.
+    constexpr uint64_t request_wait_us=900000, reply_reserve_us=200000;
+    relay_session.request_until=relay_session.until-now<=reply_reserve_us ? now :
+      std::min(relay_session.until-reply_reserve_us,row.at+request_wait_us);
+    inc(relay_admissions);
+    relay_reply_trace(RelayReplyTrace::Request,request,now,now20);
+#else
     rc7_control response{};
-#ifdef PTOB_W12_PORTRAIT
- mark_lamp(PacketLamp::JoinRx,now);
-#endif
-
-    if(!relay_map.response(response,request,relay_challenge,now20)){inc(relay_refused);relay_terminate(now);continue;}
-    const bool deep=response.path.depth>RC7_LEGACY_DEPTH||
-      relay_session.issued_path.depth>RC7_LEGACY_DEPTH;
-    if(!relay_pa||(deep&&!rc7_path_same(&response.path,&relay_session.issued_path))){
-      response.ready=false;response.path={};response.publication_floor=0;
-      response.root_lo_ns=response.root_hi_ns=response.source_expires_ns=0;
+    if(!relay_response(response,request,now20)||!relay_send_response(response,at,now)){
+      inc(relay_refused);relay_terminate(now);continue;
     }
-#ifdef R2_TZ_WIRE
-    response.tz=r2_tz_current(&coarse_tz,now);
-#endif
-    uint8_t reply[RC_DYNAMIC_CONTROL_BYTES];if(rc7_control_encode(reply,&response,&provision.group)){inc(relay_refused);relay_terminate(now);continue;}
-    relay_children[at]=child;std::memcpy(relay_session.reply,reply,RC_DYNAMIC_CONTROL_BYTES);relay_session.replied=true;inc(relay_admissions);
-#ifdef PTOB_W12_PORTRAIT
- relay_session.ready_child=response.ready?at:255;
+    relay_children[at]=child;
+    inc(relay_admissions);
 #endif
 
     if(request.operation&&!relay_slots.scanning&&now>=relay_slots.retry_at&&
        (!relay_slots.changed_at||now-relay_slots.changed_at>=RC_SLOT_COOLDOWN_US))relay_rescan_pending=true;
+#if defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX)
+    (void)relay_finish_deferred(now,now20);
+    return;
+#endif
   }
 }
 #if defined(PTOB_W12_LORA_RX) || defined(PTOB_N30)
@@ -727,7 +895,8 @@ void relay_slot_poll(uint64_t now,bool upstream_due){
 }
 void relay_timing_withdrawn(){
   relay_data_dirty=true;
-#ifndef PTOB_N30_DEFERRED_FOLLOWUPS
+#if !defined(PTOB_N30_DEFERRED_FOLLOWUPS) && \
+    !(defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX))
   relay_cap_dirty=true;
 #endif
   // N30 CAP carries path, PA status, challenge and TZ. Their owners mark CAP
@@ -735,7 +904,9 @@ void relay_timing_withdrawn(){
 }
 bool relay_poll_withdraw(uint64_t tick){
 #ifdef PTOB_RC7_CAUSAL_BANKS
-  return relay_map.withdraw_on_poll(tick,relay_parent_locked(micros()));
+  const auto now=micros();
+  const bool retained=relay_pa&&relay_hold.can_retain(now)&&relay_acquisition_current(now);
+  return relay_map.withdraw_on_poll(tick,relay_parent_locked(now),retained);
 #else
   (void)tick;return relay_map.withdraw_time();
 #endif
@@ -759,7 +930,12 @@ bool relay_check_lock(){
   // Withdraw corrections immediately. The ownership hold is scoped to the
   // same authenticated train and retains the child demands only while armed.
   // A fresh accepted parent original is required before timing can resume.
-  if(!timing&&relay_map.withdraw_on_poll(now20,parent_locked))relay_timing_withdrawn();
+#ifdef PTOB_RC7_CAUSAL_BANKS
+  const bool retain_identity=retain&&relay_pa&&relay_acquisition_current(now);
+#else
+  constexpr bool retain_identity=false;
+#endif
+  if(!timing&&relay_map.withdraw_on_poll(now20,parent_locked,retain_identity))relay_timing_withdrawn();
   if(!relay_admission_locked)relay_pause_cap();
   if(!retain){
     // Loss beyond the original hold deadline retires downstream owners;
@@ -772,7 +948,7 @@ bool relay_check_lock(){
     if(!parent_locked&&relay_slots.scanning)rc_slots_rollback(&relay_slots,micros());
 #endif
   }
-  if(!relay_admission_locked){
+  if(!relay_admission_locked&&!relay_session_retained(now)){
     relay_terminate(micros());
     RelayWrite discard{};while(relay_writes.pop(discard)){}
   }
@@ -780,6 +956,7 @@ bool relay_check_lock(){
 }
 #include "rc9_server_native.inc"
 void relay_poll(uint64_t now,bool upstream_due,bool admitting){
+  if(final_notice.deadline && relay_notice_poll(now))return;
   const bool actual_upstream=admitting||peer.connecting||peer.handle!=None;
   if(!full_listening()||closing||fault){if(relay_owned())relay_close(now);return;}
 #ifdef PTOB_RC9
@@ -829,7 +1006,8 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
   if(relay_session.handle!=None){
     if(now>=relay_session.until||yield_session)relay_terminate(now);
     if(relay_session.terminating&&now>=relay_session.drain)fault=true;
-    if(relay_admission_locked)relay_requests(now,now20);
+    if(!relay_session.terminating&&(relay_admission_locked||relay_session_retained(now)))
+      relay_requests(now,now20);
   }
   // A locked parent permits RQ7 discovery without child demand, avoiding a
   // demand/PA readiness cycle. Only an authenticated child lease starts SID12.
@@ -864,8 +1042,10 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
     // Public controller calls above and the pop's clock brackets may yield.
     // Validate causality against a fresh time, never the pre-call snapshot.
     if(!clock_reference_read(&now20)){fault=true;relay_fence();relay_stop_pa();return;}
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
 #ifdef PTOB_N30_CARRIER_TX
     trace_selected_carrier(capture);
+#endif
     if(capture.stage==3){
       uint8_t mapped=0;
       uint64_t low=UINT64_MAX,high=0;
@@ -899,7 +1079,7 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
       relay_tx_observation(capture,now20);
 #endif
     }else{inc(relay_estimate_refused);relay_selection_reason=capture.estimated?uint8_t(relay_map.selected_reason()):254;
-#ifdef PTOB_N30_CARRIER_TX
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
       using Reason=Rc7RelayEstimate::SelectionReason;
       constexpr unsigned first_selection=5,first_source=17;
       static_assert(first_selection+unsigned(Reason::WithdrawnPublication)-1==first_source);
@@ -1023,7 +1203,7 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
     if(!relay_map.packet(packet,now20,provision.group))return;
 #endif
     auto* mb=ble_hs_mbuf_from_flat(packet,190);if(!mb){fault=true;return;}
-    if(!relay_rc7_data_accepted(ble_gap_periodic_adv_set_data(0,mb),true))return;
+    if(!relay_publication_data_accepted(ble_gap_periodic_adv_set_data(0,mb),65))return;
     if(!relay_check_lock()||!relay_publication_demand()||!relay_map.live(now20))return;
     if(!periodic_tx::start_estimated(packet,190)){fault=true;return;}
     if(!relay_check_lock()||!relay_publication_demand())return;
@@ -1034,7 +1214,7 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
     // Advertiser0 provides SyncInfo; advertiser1 owns transient RC admission.
     static const uint8_t marker[3]={2,1,6};auto* discovery=ble_hs_mbuf_from_flat(marker,sizeof marker);
     if(!discovery){fault=true;return;}
-    if(!relay_rc7_data_accepted(ble_gap_ext_adv_set_data(0,discovery))||!relay_check_lock()||
+    if(!relay_publication_data_accepted(ble_gap_ext_adv_set_data(0,discovery),66)||!relay_check_lock()||
        !relay_api(ble_gap_ext_adv_start(0,0,0),R2Api::AdvStart))return;
     relay_discovery=true;relay_data_dirty=!relay_map.live(now20);relay_cap_dirty=true;
     relay_publication_demand();
@@ -1068,7 +1248,7 @@ void relay_poll(uint64_t now,bool upstream_due,bool admitting){
     q.busy_since=0;
     auto* mb=ble_hs_mbuf_from_flat(packet,190);if(!mb){fault=true;return;}
     const auto queue_begin=micros();
-    if(!relay_rc7_data_accepted(ble_gap_periodic_adv_set_data(0,mb)))return;
+    if(!relay_publication_data_accepted(ble_gap_periodic_adv_set_data(0,mb),67))return;
     const auto queue_end=micros();inc(q.queued);
     q.last_us=queue_end>=queue_begin?uint32_t(std::min<uint64_t>(queue_end-queue_begin,UINT32_MAX)):UINT32_MAX;
     q.max_us=std::max(q.max_us,q.last_us);

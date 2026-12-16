@@ -114,6 +114,9 @@ public:
  struct View {int64_t ns=0;uint64_t available=0,pps_age_ticks=UINT64_MAX,rmc_age_ticks=UINT64_MAX;
   uint32_t generation=0,map_bracket_ns=0,raw_rms_ns=UINT32_MAX,mapped_rms_ns=UINT32_MAX;bool valid=false;};
  Affine<80000000> raw;Affine<20000000> mapped;
+#ifdef PTOB_HV4_PRIMARY
+ const char* last_break="START";
+#endif
  uint32_t epoch=1,coherent=0,rmc_accepted=0,rmc_rejected=0;const char* epoch_reason="WAIT_RMC";
  Score edge(uint32_t capture,uint32_t number,uint64_t tick,uint32_t bracket,uint64_t consumed,bool mapping_valid) {
   Score s;const uint32_t delta=capture-last_capture_;
@@ -162,6 +165,10 @@ private:
  uint32_t last_capture_=0,last_number_=0,rmc_number_=0,rmc_second_=0,bracket_=0;
  uint64_t extended_=0,last_consumed_=0,last_tick_=0,rmc_tick_=0;
  int64_t utc_offset_seconds_=0;
- void invalidate_epoch(const char* reason){coherent=0;rmc_number_=0;rmc_tick_=0;epoch_reason=reason;ptob_gnss::increment(epoch);}
+ void invalidate_epoch(const char* reason){
+#ifdef PTOB_HV4_PRIMARY
+  last_break=reason;
+#endif
+  coherent=0;rmc_number_=0;rmc_tick_=0;epoch_reason=reason;ptob_gnss::increment(epoch);}
 };
 } // namespace ptob_gps

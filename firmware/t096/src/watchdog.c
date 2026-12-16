@@ -1,3 +1,4 @@
+#include "console_formats.h"
 /* SPDX-License-Identifier: Apache-2.0
  * Out-of-band observer: no service locks, controller calls, flash or USB requests in
  * the watchdog thread. Main alone requests recovery through existing owners.
@@ -455,7 +456,7 @@ void r2_watchdog_console(char *line,size_t capacity)
  uint32_t current=(unsigned)atomic_get(&intent)|((unsigned)atomic_get(&report_rc)<<1)|
   ((unsigned)(atomic_get(&report_useful)&2)<<1)|((unsigned)atomic_get(&retries)<<8)|((unsigned)atomic_get(&reset_reason)<<16);
  if(reported&&current==signature&&now<report_due)return;
- int n=snprintf(line,capacity,"R2_WATCHDOG {\"parent_ms\":%u,\"gm_ms\":%u,\"rc_ms\":%u,\"enabled\":%u,\"profile_rc\":%u,\"retries\":%u,\"silent_ms\":%u,\"reset_reason\":%u,\"reset_flags\":%u,\"last_reset\":%u,\"refusal_flags\":%u,\"coordination_activity\":%s,\"observations\":[%u,%u,%u,%u],\"boot\":\"%016llx\",\"previous_boot\":\"%016llx\",\"previous_cause\":\"%s\",\"previous\":[",
+ int n=r2_console_snprintf(line,capacity,watchdog_status,"R2_WATCHDOG {\"parent_ms\":%u,\"gm_ms\":%u,\"rc_ms\":%u,\"enabled\":%u,\"profile_rc\":%u,\"retries\":%u,\"silent_ms\":%u,\"reset_reason\":%u,\"reset_flags\":%u,\"last_reset\":%u,\"refusal_flags\":%u,\"coordination_activity\":%s,\"observations\":[%u,%u,%u,%u],\"boot\":\"%016llx\",\"previous_boot\":\"%016llx\",\"previous_cause\":\"%s\",\"previous\":[",
   WD_PARENT_MS,R2_WD_GM_MS,R2_WD_RC_MS,(unsigned)atomic_get(&intent),(unsigned)atomic_get(&report_rc),
   (unsigned)atomic_get(&retries),(uint32_t)(k_uptime_get_32()-(uint32_t)atomic_get(&silent_since)),(unsigned)atomic_get(&reset_reason),reset_flags,reset_kind,(unsigned)atomic_get(&refusal_flags),(atomic_get(&report_useful)&2)?"true":"false",
   (unsigned)atomic_get(&observations),(unsigned)atomic_get(&useful_observations),

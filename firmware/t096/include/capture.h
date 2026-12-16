@@ -22,6 +22,11 @@ int r2_capture_lora_detach(void);
 #endif
 int r2_capture_stop(void);
 int r2_capture_error(void);
+#ifdef R2_HT1
+void r2_capture_pps_led(bool pulse,bool solid);
+bool r2_capture_pps_led_active(void);
+bool r2_capture_pps_led_available(void);
+#endif
 #ifdef R2_USB_SOF_PROBE
 #include "usb_sof_observer.h"
 /* Stable register bracket and CC2 extension; no USB IRQ/event ownership. */

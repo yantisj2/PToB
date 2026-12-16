@@ -1,5 +1,9 @@
 # N30 changelog
 
+## 0.2.98 — Release candidate
+
+Use the shared W12 300 ms age ceiling for corrected BLE time behind one admitted RC7 relay. Functional FOLLOW keeps its existing age budget.
+
 ## 0.2.97 — Bound periodic receive cleanup
 
 Use the existing periodic-advertising drain deadline when a cancelled create

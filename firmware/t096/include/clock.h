@@ -52,8 +52,8 @@ struct r2_clock {
   bool mapped, paired_once, fatal, stopped, line_drop;
 #ifdef R2_HT1
   uint8_t gsa_dimension,gsa_at_s; /* Receiver-reported, presentation only. */
-  bool pps_established; /* Qualified native PPS continuity, owned by time_service. */
 #endif
+  bool pps_established; /* Qualified native PPS continuity, owned by time_service. */
   char line[128]; unsigned used;
 };
 void r2_clock_init(struct r2_clock *c,int64_t now,enum r2_association association);
@@ -65,8 +65,10 @@ void r2_clock_bytes(struct r2_clock *c,const uint8_t *bytes,size_t size,int64_t 
 /* Parser returns 1 active RMC, 2 void/invalid mode RMC, 3 GGA, 0 unrelated,
  * negative for malformed/checksum-invalid input. UTC is POSIX, not TAI. */
 int r2_nmea(const char *line,int64_t *utc_us,unsigned *satellites);
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_GM7_NATIVE)
 void r2_clock_pps_break(struct r2_clock *c);
+#endif
+#ifdef R2_HT1
 bool r2_nmea_gsv(const char *line,uint8_t *visible,uint8_t *peak_dbhz);
 uint8_t r2_nmea_gsa_dimension(const char *line);
 #endif

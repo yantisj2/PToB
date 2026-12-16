@@ -1,5 +1,4 @@
-# Exact merged upstream PR91430: deinitialize the already-stopped ticker.
-# This preserves public bt_disable-before-flash and stock flash synchronization.
+# Preserve upstream ticker teardown and apply the local precision policy.
 set(r2_controller "${CMAKE_CURRENT_BINARY_DIR}/r2_controller")
 set(r2_controller_names ll_sw/ull.c ticker/ticker.c)
 set(r2_fault_diag_arg)
@@ -10,7 +9,7 @@ endif()
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../tools/ticker_backport.py"
  "${ZEPHYR_BASE}" "${r2_controller}" ${r2_fault_diag_arg} RESULT_VARIABLE r2_fix_result)
 if(NOT r2_fix_result EQUAL 0)
- message(FATAL_ERROR "Pinned upstream ticker backport failed")
+ message(FATAL_ERROR "Pinned precision ticker generation failed")
 endif()
 get_target_property(r2_controller_sources subsys__bluetooth__controller SOURCES)
 foreach(r2_name IN LISTS r2_controller_names)

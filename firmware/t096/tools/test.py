@@ -14,6 +14,8 @@ if args.out: args.out.resolve().mkdir(parents=True,exist_ok=False)
 with (nullcontext(str(args.out.resolve())) if args.out else tempfile.TemporaryDirectory(prefix='t096-r2-test-')) as directory:
     out=Path(directory)
     compiler=os.environ.get('CC') or ('/opt/homebrew/opt/llvm/bin/clang' if Path('/opt/homebrew/opt/llvm/bin/clang').is_file() else shutil.which('clang'))
+    subprocess.run([sys.executable,str(APP/'tests/test_ble_channels.py')],env={**os.environ,'CC':compiler},check=True,timeout=30)
+    subprocess.run([sys.executable,str(APP/'tools/rc_diversity_tests.py'),'--deps',str(args.deps),'--out',str(out/'rc-diversity')],env={**os.environ,'CC':compiler},check=True,timeout=60)
     subprocess.run([sys.executable,str(APP/'tools/servo_equivalence_tests.py'),'--out',str(out/'servo-equivalence')],env={**os.environ,'CC':compiler},check=True,timeout=60)
     subprocess.run([sys.executable,str(APP/'tools/cpu_idle_work_tests.py'),'--deps',str(args.deps),'--out',str(out/'cpu-idle-work')],env={**os.environ,'CC':compiler},check=True,timeout=60)
     subprocess.run([sys.executable,str(APP/'tools/ui_diag_work_tests.py'),'--out',str(out/'ui-diagnostic-work')],env={**os.environ,'CC':compiler},check=True,timeout=60)
@@ -93,13 +95,14 @@ with (nullcontext(str(args.out.resolve())) if args.out else tempfile.TemporaryDi
     subprocess.run([str(out/'precision')],check=True,timeout=30)
     tiny = args.deps.resolve() / 'modules/crypto/tinycrypt/lib'
     rc7_sources = [APP/part for part in (
-        'tests/rc7_depth_test.c', 'protocol/rc_dynamic.c', 'protocol/group_auth.c',
+        'protocol/rc_dynamic.c', 'protocol/group_auth.c',
         'src/rc_boundary.c', 'src/rc_slots.c')]
     rc7_sources += [tiny/'source'/(name+'.c') for name in ('hmac', 'sha256', 'utils')]
-    subprocess.run([*flags, '-Wno-default-const-init-var-unsafe', '-I'+str(tiny/'include'),
-                    *map(str, rc7_sources),
-                    '-o', str(out/'rc7-depth')], check=True, timeout=30)
-    subprocess.run([str(out/'rc7-depth')], check=True, timeout=30)
+    for name, test in [('rc7-depth', 'rc7_depth_test.c'), ('rc5-rate', 'rc5_rate_test.c')]:
+        subprocess.run([*flags, '-Wno-default-const-init-var-unsafe', '-I'+str(tiny/'include'),
+                        str(APP/'tests'/test), *map(str, rc7_sources),
+                        '-o', str(out/name)], check=True, timeout=30)
+        subprocess.run([str(out/name)], check=True, timeout=30)
     for name, sources in [('precision_codec',['protocol/precision_codec.c']),('radio_precision',['src/radio_precision.c'])]:
         subprocess.run([*flags,'-I'+str(APP/'protocol'),*[str(APP/p) for p in sources],str(APP/'tests'/f'{name}_test.c'),'-o',str(out/name)],check=True,timeout=30)
         subprocess.run([str(out/name)],check=True,timeout=30)
@@ -109,8 +112,9 @@ with (nullcontext(str(args.out.resolve())) if args.out else tempfile.TemporaryDi
     (out/'hal/nrf_radio.h').write_text('/* Test radio boundary */\n')
     (out/'hal/nrf_timer.h').write_text('/* Test timer boundary */\n')
     (out/'zephyr/irq.h').write_text('/* Test IRQ boundary */\n')
-    subprocess.run([*flags,'-I'+str(out),str(APP/'tests/radio_capture_test.c'),'-o',str(out/'radio_capture')],check=True,timeout=30)
-    subprocess.run([str(out/'radio_capture')],check=True,timeout=30)
+    for name, extra in [('radio_capture', []), ('t096_radio_capture', ['-DCONFIG_BOARD_T096_R2']), ('ht1_radio_capture', ['-DR2_HT1'])]:
+        subprocess.run([*flags,*extra,'-I'+str(out),str(APP/'tests/radio_capture_test.c'),'-o',str(out/name)],check=True,timeout=30)
+        subprocess.run([str(out/name)],check=True,timeout=30)
     subprocess.run([*flags,'-I'+str(out),'-include',str(APP/'tests/capture_fake.h'),str(APP/'tests/capture_test.c'),'-o',str(out/'capture')],check=True,timeout=30)
     for mode in range(15):
         subprocess.run([str(out/'capture'),str(mode)],check=True,timeout=30)
@@ -135,6 +139,10 @@ with (nullcontext(str(args.out.resolve())) if args.out else tempfile.TemporaryDi
     (out/'build_identity.h').write_text('#define R2_VERSION "0.1.0"\n#define R2_SOURCE_SHA "'+'f'*64+'"\n#define R2_CHILD_COMMIT "'+'f'*40+'"\n#define R2_SOURCE_DIRTY 0\n')
     subprocess.run([*flags,'-I'+str(out),str(APP/'tests/timing_events_test.c'),str(APP/'src/core.c'),'-o',str(out/'timing_events')],check=True,timeout=30)
     subprocess.run([str(out/'timing_events')],check=True,timeout=30)
+    subprocess.run([*flags,'-DR2_TIMING_DIAGNOSTICS=1','-I'+str(out),str(APP/'tests/timing_events_test.c'),str(APP/'src/core.c'),'-o',str(out/'ht1_timing_events')],check=True,timeout=30)
+    subprocess.run([str(out/'ht1_timing_events')],check=True,timeout=30)
+    subprocess.run([*flags,str(APP/'tests/ht1_timing_store_test.c'),str(APP/'src/ht1_timing_store.c'),str(APP/'src/core.c'),'-o',str(out/'ht1_timing_store')],check=True,timeout=30)
+    subprocess.run([str(out/'ht1_timing_store')],check=True,timeout=30)
     subprocess.run([*flags,'-std=gnu11',str(APP/'tests/initiator_diag_test.c'),'-o',str(out/'initiator_diag')],check=True,timeout=30)
     subprocess.run([str(out/'initiator_diag')],check=True,timeout=30)
     # Only the native RC7 application is a supported public configuration.
@@ -175,7 +183,7 @@ with (nullcontext(str(args.out.resolve())) if args.out else tempfile.TemporaryDi
     subprocess.run([*flags,'-DR2_LORA=1',str(APP/'tests/ui_menu_test.c'),str(APP/'src/ui_render.c'),str(APP/'src/precision.c'),str(APP/'src/core.c'),'-o',str(out/'ui_menu')],check=True,timeout=30)
     subprocess.run([str(out/'ui_menu'),str(out)],check=True,timeout=30)
 
-    subprocess.run([*flags,'-I'+str(out),'-include',str(APP/'tests/zephyr_fake.h'),str(APP/'tests/time_service_test.c'),str(APP/'src/clock.c'),str(APP/'src/nmea.c'),str(APP/'src/precision.c'),'-o',str(out/'time_service')],check=True,timeout=30)
+    subprocess.run([*flags,'-I'+str(out),'-include',str(APP/'tests/zephyr_fake.h'),'-DR2_GM7_NATIVE=1',str(APP/'tests/time_service_test.c'),str(APP/'src/clock.c'),str(APP/'src/nmea.c'),str(APP/'src/precision.c'),'-o',str(out/'time_service')],check=True,timeout=30)
     subprocess.run([str(out/'time_service')],check=True,timeout=30)
     subprocess.run([*flags,'-DR2_TZ_AUTO=1','-DR2_TZ_WIRE=1','-I'+str(out),'-include',str(APP/'tests/zephyr_fake.h'),str(APP/'tests/auto_time_zone_owner_test.c'),*[str(APP/'src'/n)for n in ['clock.c','nmea.c','precision.c','time_zone_selector.c','time_zone_database.c']],'-o',str(out/'auto_time_zone_owner')],check=True,timeout=30)
     subprocess.run([str(out/'auto_time_zone_owner')],check=True,timeout=30)

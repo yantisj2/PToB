@@ -75,11 +75,36 @@ def history(seconds=300):
                 timing_health=dict(pps_unavailable_snapshots=7,source_changes=0,collection_breaks=0))
 
 
+def comparison(seconds):
+    end = 1767268800000
+    start = end - 1800 * 1000
+    rows = []
+    for i in range(max(0, 1800-seconds), 1800):
+        available = not 780 <= i < 811
+        variation = 280 * math.sin(i * .19) + 165 * math.sin(i * .039)
+        rows.append(dict(t_ms=start+i*1000, eligible=available, local_pps_disciplined=available,
+            peer_verified=available, pps_sequence=i+1, pps_phase_ns=round(variation * 2),
+            offsetFromMaster=round(variation*.55 + (1750 if i==1150 else 0)),
+            residual_ns=round(4200+variation*2+i*.75), bracket_ns=1650,
+            receiver_rms_ns=round(90+variation*.12), chrony_rms_s=(240+variation*.12)*1e-9, peerMeanPathDelay=380))
+    run = dict(run='gps-ble-00000000', state='complete', started_ms=start, t_ms=end, elapsed_s=1800, target_s=1800)
+    return dict(run=run, rows=rows, window_s=seconds, end_ms=end)
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url=urlsplit(self.path)
         if url.path in ('/api/status','/api/export'):
             body=json.dumps(status(self.server.holdover)).encode();mime='application/json'
+        elif url.path in ('/api/comparison', '/api/comparison/export'):
+            try:
+                seconds = int(parse_qs(url.query).get('seconds', ['1800'])[0])
+                if seconds not in (300, 900, 1800, 7200, 21600):
+                    raise ValueError('unsupported window')
+            except ValueError:
+                self.send_error(400)
+                return
+            body=json.dumps(comparison(seconds)).encode();mime='application/json'
         elif url.path in ('/api/history','/api/history/export'):
             try:seconds=int(parse_qs(url.query).get('seconds',['300'])[0])
             except ValueError:self.send_error(400);return
@@ -90,12 +115,13 @@ class Handler(BaseHTTPRequestHandler):
                 writer.writeheader();writer.writerows(data['points']);body=out.getvalue().encode();mime='text/csv'
             else:body=json.dumps(data).encode();mime='application/json'
         else:
-            name={'/':'index.html','/app.js':'app.js','/charts.js':'charts.js','/style.css':'style.css'}.get(url.path)
+            name={'/':'index.html','/comparison':'index.html','/bridge':'bridge.html',
+                  '/bridge.js':'bridge.js','/bridge.css':'bridge.css','/diagnostics':'diagnostics.html','/comparison.js':'comparison.js',
+                  '/app.js':'app.js','/charts.js':'charts.js','/style.css':'style.css'}.get(url.path)
             if not name:self.send_error(404);return
             body=(STATIC/name).read_bytes()
             if name=='index.html':
-                body=body.replace(b'Private \xc2\xb7 Tailscale',b'Illustrative demo')
-                body=body.replace(b'PToB gateway \xc2\xb7 pi.ptob.dev DNS pending',b'Generic preview - no device connected')
+                body=body.replace(b'Two timing paths observed on the M-HAT Pi.',b'Illustrative preview with synthetic timing observations.')
             mime='text/css' if name.endswith('.css') else 'text/javascript' if name.endswith('.js') else 'text/html'
         self.send_response(200)
         self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Content-Length',str(len(body)))

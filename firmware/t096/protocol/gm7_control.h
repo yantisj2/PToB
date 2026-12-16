@@ -1,6 +1,10 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
 #pragma once
+#if defined(PTOB_HV4_PRIMARY) && defined(__cplusplus)
+#include <gm7_codec.h>
+#else
 #include "gm7_codec.h"
+#endif
 struct gm7_peer_control {
   struct gm7_control control;
   uint64_t control_until;

@@ -173,9 +173,9 @@ EstimateQueue estimate_queue(){
   const auto prepared=expected_banks.prepared,current=expected_banks.current;
   barrier();EstimateQueue out{};
   if(prepared<tx_estimate::Banks&&expected_banks.valid[prepared])
-    out.prepared=tx_estimate::le32(expected_banks.bytes[prepared]+110);
+    out.prepared=tx_estimate::publication(expected_banks.bytes[prepared]);
   if(current<tx_estimate::Banks&&expected_banks.valid[current])
-    out.current=tx_estimate::le32(expected_banks.bytes[current]+110);
+    out.current=tx_estimate::publication(expected_banks.bytes[current]);
   barrier();
   if(current!=expected_banks.current)return {};
   return out;

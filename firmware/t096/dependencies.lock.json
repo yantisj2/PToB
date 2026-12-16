@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "selection": "T096 RC7 GM/RC with standard USB source stream; pinned Zephyr 4.1.0 plus hash-checked local controller/clock/USB patches",
+  "selection": "T096 and HT1 RC7 GM/RC with USB source streaming, pinned Zephyr development revision and hash-checked local controller/USB patches",
   "zephyr": {
     "url": "https://github.com/zephyrproject-rtos/zephyr.git",
-    "release": "v4.1.0",
-    "commit": "7823374e872145b5bd018bfe447839eb36042611",
+    "release": "4.5.99-dev",
+    "commit": "8dbbc53ec6b89f7ebb151d07e6e8d49e2466f029",
     "path": "zephyr",
     "license": "Apache-2.0"
   },
@@ -12,13 +12,19 @@
     {
       "name": "cmsis",
       "url": "https://github.com/zephyrproject-rtos/cmsis.git",
-      "commit": "d1b8b20b6278615b00e136374540eb1c00dcabe7",
+      "commit": "512cc7e895e8491696b61f7ba8066b4a182569b8",
       "path": "modules/hal/cmsis"
+    },
+    {
+      "name": "cmsis_6",
+      "path": "modules/hal/cmsis_6",
+      "url": "https://github.com/zephyrproject-rtos/CMSIS_6.git",
+      "commit": "1c1840af7a7e757d6e2fec3ddb0e5ce0dfcc93c8"
     },
     {
       "name": "hal_nordic",
       "url": "https://github.com/zephyrproject-rtos/hal_nordic.git",
-      "commit": "37ca068d7b013fb65a2acc9306bffa48a3e72839",
+      "commit": "c1bfb432aceee01ca29f6f4993ed37e16e6be066",
       "path": "modules/hal/nordic"
     },
     {
@@ -29,14 +35,15 @@
     }
   ],
   "sdk": {
-    "release": "0.17.0",
-    "path": "zephyr-sdk-0.17.0",
-    "compiler": "arm-zephyr-eabi-gcc 12.2.0",
-    "minimal_url": "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v0.17.0/zephyr-sdk-0.17.0_macos-aarch64_minimal.tar.xz",
-    "minimal_sha256": "d6dd38ac08d1e3e8d4653a7f03f6f52a704fc9317d8eed6e950e107829f929c4",
-    "arm_url": "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v0.17.0/toolchain_macos-aarch64_arm-zephyr-eabi.tar.xz",
-    "arm_sha256": "1168c50a193a7d5b8ee583dad70bd33bbe43903551096f2e4854cd527c415d5c",
-    "checksum_url": "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v0.17.0/sha256.sum",
+    "release": "1.0.1",
+    "path": "zephyr-sdk-1.0.1",
+    "compiler": "arm-zephyr-eabi-gcc 14.3.0",
+    "minimal_url": "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v1.0.1/zephyr-sdk-1.0.1_macos-aarch64_minimal.tar.xz",
+    "minimal_sha256": "867063901f39528a6175a80ebc20367bd6cb440593e7e2650eda30392f1f6b65",
+    "arm_url": "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v1.0.1/toolchain_gnu_macos-aarch64_arm-zephyr-eabi.tar.xz",
+    "arm_archive_subdir": "gnu",
+    "arm_sha256": "4008edb5d4840cd994aedd7f1309bfb63e7243729d57839ebf1cc83c1f17c886",
+    "checksum_url": "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v1.0.1/sha256.sum",
     "system_install": false
   },
   "python": {
@@ -46,7 +53,9 @@
     "PyYAML": "6.0.3",
     "pykwalify": "1.8.0",
     "packaging": "26.3",
-    "intelhex": "2.3.0"
+    "intelhex": "2.3.0",
+    "jsonschema": "4.26.0",
+    "semver": "3.2.1"
   },
   "constraints": {
     "app_start": 155648,

@@ -1,9 +1,9 @@
 {
   "revision": "RC_USB_EP0_UNREADY_OVERFLOW_DISPATCH_V14",
-  "upstream_commit": "7823374e872145b5bd018bfe447839eb36042611",
+  "upstream_commit": "8dbbc53ec6b89f7ebb151d07e6e8d49e2466f029",
   "path": "drivers/usb/device/usb_dc_nrfx.c",
-  "original": "7134b8da13a380f19b0426e1f693ec55b134308f681b4994f31b6bfa3c02d535",
-  "fixed": "bcbd95e4cca7c4a08d90d9829c04bb4e093efd55942a03d1a4e95e81327e2e19",
-  "patch_sha256": "6893a950a5373f993ca2eed1a5d9a802ea2353c58661aadd23341c0ff37ece2b",
+  "original": "068d7f820107e527e1deb351d92eaf6a97bc8a53f0b34040285f83b553ffb567",
+  "fixed": "5715d4d722a4e6fb2a91555e82457eb7357adc62439bf85793e61abf0651b771",
+  "patch_sha256": "f9610a8c5918145cb2c771e83a68b7389969a973072c869d7c62aaf66cf7185e",
   "observation_layout": "V13"
 }

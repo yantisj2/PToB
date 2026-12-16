@@ -28,9 +28,8 @@ and their boot/stream context. It expires at the LoRa receiver deadline or
 after two seconds without a fresh snapshot, whichever comes first. Withdrawal
 stops new admission and revokes time for existing clients. Legacy TIME v1
 remains readable and retains its original signed envelope and 12-second hold.
-Passive TIME v2 requires a v2-aware client. CoreSE's pinned TIME v1 client
-cannot consume these new passive snapshots and rejects them without supplying
-time; its normal BLE reception is independent of RC9.
+Passive TIME v2 requires a v2-aware client. CoreSE supports it starting with
+firmware 0.1.36.
 RC9 is functional UTC with unknown queue, radio delay and total precision.
 Its upstream link RMS is not the BLE hop precision or an absolute UTC bound.
 

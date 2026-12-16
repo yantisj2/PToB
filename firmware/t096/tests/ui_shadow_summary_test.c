@@ -12,6 +12,79 @@ static uint32_t gap_first,gap_last;
 static bool pps_lost;
 static uint32_t shadow_hint;
 #endif
+
+#ifdef R2_UI_SAVER_POWER
+static void saver_sample(struct r2_ui_model *m,uint64_t now,bool timing){
+ fake_now=m->sampled_ms=now;
+ m->ble_valid_until_us=(now+100)*1000;
+ m->clock.valid=m->ble_time_selected=m->precision.map_valid=timing;
+ r2_ui_publish(m);
+}
+
+static void saver_outage(void){
+#ifndef R2_HT1
+ _Static_assert(R2_UI_IDLE_MS==600000,"T096 saver entry");
+#elif defined(R2_HT1_SAVER_TRIAL)
+ _Static_assert(R2_UI_IDLE_MS==120000&&R2_UI_SAVER_DURATION_MS==300000,"Field trial timers");
+#else
+ _Static_assert(R2_UI_IDLE_MS==600000&&R2_UI_SAVER_DURATION_MS==1800000,"Normal HT1 timers");
+#endif
+ reset();
+ struct r2_ui_model sample=model;
+ sample.profile_rc=sample.boundary_clock=true;
+ sample.clock.pps_present=false;
+ input_idle_since=1000;
+ status.screensaver=true;
+ status.page=1;
+ saver_sample(&sample,1000,true);
+ assert(status.screensaver&&!status.saver_loss_pending);
+ saver_sample(&sample,1010,false);
+ saver_sample(&sample,1258,false);
+ assert(status.screensaver&&status.saver_loss_pending);
+ saver_sample(&sample,1259,true);
+ assert(status.screensaver&&!status.saver_loss_pending&&status.page==1);
+#ifdef R2_HT1
+ uint64_t deadline=1000+R2_UI_SAVER_DURATION_MS;
+ saver_sample(&sample,deadline-1,true);
+ assert(!status.screen_off);
+ saver_sample(&sample,deadline,true);
+ assert(status.screen_off&&status.screensaver);
+#else
+ /* No external PPS LED. Keep the watch visible past the old blanking
+  * deadline, a full day and the 32-bit millisecond boundary. */
+ uint64_t deadline=UINT64_C(4294967296)-100;
+ const uint64_t times[]={1800999,1801000,1801001,86401000,deadline};
+ for(unsigned i=0;i<sizeof times/sizeof times[0];i++){
+  saver_sample(&sample,times[i],true);
+  assert(status.screensaver&&!status.screen_off);
+ }
+#endif
+ saver_sample(&sample,deadline+1,false);
+ saver_sample(&sample,deadline+250,false);
+ assert(status.screensaver);
+#ifdef R2_HT1
+ assert(status.screen_off);
+#else
+ assert(!status.screen_off);
+#endif
+ saver_sample(&sample,deadline+251,false);
+ assert(!status.screen_off&&!status.screensaver&&status.page==0&&input_idle_since==deadline+251);
+ status.screensaver=true;
+#ifdef R2_HT1
+ status.screen_off=true;
+#endif
+ assert(!r2_ui_page(1)&&!status.screen_off&&!status.screensaver);
+#ifdef R2_HT1
+ puts("PASS HT1 saver sleep, continuous 250 ms outage and manual wake");
+#else
+ puts("PASS T096 always visible past 24 hours, 250 ms outage across wrap and manual wake");
+#endif
+}
+#endif
+#if defined(R2_TIMING_DIAGNOSTICS) && !defined(R2_HT1)
+#include "ht1_timing_diag.h"
+void ht1_timing_diag_snapshot(struct ht1_timing_diag *out){*out=(struct ht1_timing_diag){0};}
+#endif
 static void record_filter(struct rc_shadow_record *r){
  r->map.normal=true;
 #ifdef R2_HT1
@@ -58,6 +131,9 @@ static void tick(uint64_t now){
  assert(ui_shadow_observer.published.samples==status.shadow.samples);
 }
 int main(void){
+#ifdef R2_UI_SAVER_POWER
+ saver_outage();
+#endif
 #ifdef R2_HT1
  begin();gap_first=16;gap_last=17;shadow_hint=R2_UI_HINT_KNOWN|R2_UI_HINT_BLE_VALID;
  for(uint64_t now=1000;now<=16000;now+=250)tick(now);

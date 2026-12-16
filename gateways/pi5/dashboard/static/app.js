@@ -8,6 +8,11 @@ const duration = s => Math.abs(s) < 1e-6 ? `${(s * 1e9).toFixed(0)} ns` : Math.a
 const sourceState = s => ({'*':'Selected','+':'Combined','-':'Excluded','?':'Unavailable','x':'Falseticker','~':'Variable'}[s] || s);
 let busy = false, lastData = null;
 const eventNames = ['','State','Heartbeat','Scope','Parent selected','Sync requested','Sync ready','Sync ended','Sync canceled','Control connect','Control connected','Control error','Control close','Control disconnected','GM admission','Owner fault','GM connected','GM disconnected','GM MTU error','Holdover expired','Holdover recovered','Hot state','Initiator target','Initiator RX','Initiator request','Initiator aborted','Control drain','Control retry','Advertising','RX reservation','Delivery','Phase','GM control','AUX'];
+function ppsEvidence(bits) {
+  const names=['No offer','RF settling','Parent sync','Context','Expiry or projection','Fit or map',
+    'Pulse plan','Late arm','Final recheck','Canceled','Poll stall','Capture','Unclassified'];
+  return names.filter((_,i)=>bits&(1<<i)).join(' · ');
+}
 function facts(id, rows) {
   $(id).replaceChildren();
   for (const [label,value] of rows) { const row=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd'); dt.textContent=label; dd.textContent=value; row.append(dt,dd); $(id).append(row); }
@@ -71,6 +76,13 @@ function networkState(d, states, live) {
   const wifi = states['ptob-ptp-wifi.service'] === 'active';
   const transfer = d.clock_chain?.transfer, server = d.clock_chain?.server;
   if (!live) return {state:'wait', title:'Stale', note:'Waiting for current timing observations'};
+  if (chrony && d.ethernet_link === true && transfer?.fresh && transfer.running &&
+      server?.fresh && server.ready && server.running &&
+      ['local RF tracking','local PPS holdover'].includes(server.source_mode)) {
+    const age = Number.isFinite(server.local_continuity_s) ? server.local_continuity_s.toFixed(1) + ' s' : 'Unknown time';
+    return {state:'wait', title:'Ethernet PTP on local PPS',
+      note:`${server.source_mode} · ${age} since live timing · Accuracy unknown`};
+  }
   if (!d.chain.complete) return {state:'wait', title:d.chain.chrony_holdover ? 'PToB holdover' : 'PToB unavailable',
     note:chrony ? 'NTP may continue from holdover or network UTC' : 'NTP service unavailable'};
   if (!chrony) return {state:'wait', title:'NTP unavailable', note:'Check the chrony service'};
@@ -84,6 +96,25 @@ function networkState(d, states, live) {
 function holdoverDetail(pps){
   return (pps.fresh ? 'Receiver timing was withdrawn while the last PPS edge is still recent.' : `PPS edges stopped (${ago(pps.age_s)}).`)+
     ' Chrony retains PTOB in holdover; current PToB timing is unavailable.';
+}
+function renderEthernetBench(data, stale) {
+  const live = stale ? null : data.ethernet_bench?.live;
+  const last = data.ethernet_bench?.last;
+  const transfer = stale ? null : data.clock_chain?.transfer;
+  const sample = live?.role === 'client' ? (live.peer_verified ? live : null) : transfer?.fresh ? transfer.capture : null;
+  const residual = sample?.residual_ns ?? sample?.offset_ns;
+  const delay = live?.peerMeanPathDelay ?? live?.meanPathDelay;
+  const following = data.chain?.pps_disciplined;
+  text('bench-mode', live ? `Live ${live.mode} · ${live.role}` : stale ? 'Observations stale' : data.ethernet_link ? 'Link up · normal service' : 'Ethernet link down');
+  facts('bench-facts', [
+    [live?.role === 'client' ? 'Received PHC vs local system TAI' : 'Ethernet PHC vs local system TAI', Number.isFinite(residual) ? `${number(residual)} ns` : 'Unavailable'],
+    ['PHC read bracket', Number.isFinite(sample?.bracket_ns) ? `${number(sample.bracket_ns)} ns` : 'Unavailable'],
+    ['Peer port', live ? live.portState || 'Acquiring' : 'No active peer test'],
+    ['Peer servo offset', live?.peer_verified && live.offsetFromMaster != null ? `${number(Number(live.offsetFromMaster))} ns` : live?.role === 'server' ? 'Measured at receiver' : 'No synchronized peer'],
+    ['Mean peer delay', live?.delayMechanism === '2' && Number(delay) > 0 ? `${number(Number(delay))} ns` : 'Unavailable'],
+    ['Local clock source', stale ? 'Unavailable' : following ? 'PToB PPS' : data.chain?.chrony_holdover ? 'PToB holdover' : data.chain?.selected?.name || 'Unavailable']
+  ]);
+  text('bench-result', last?.label || 'Peer measurements appear here after a completed link test.');
 }
 function render(d) {
   lastData=d;
@@ -100,6 +131,7 @@ function render(d) {
   stage('clock', live && c.pps_disciplined ? 'good' : 'wait', stale ? 'Stale' : c.pps_disciplined ? 'PPS selected' : c.pps_selected ? 'PTOB holdover' : c.selected ? 'NTP selected' : 'No selected source', c.selected ? c.selected.name + ' · coarse UTC from NTP' : 'Awaiting chrony');
   const output = networkState(d, states, live);
   stage('output', output.state, output.title, output.note);
+  renderEthernetBench(d, stale);
   text('selection', stale ? 'Stale observation' : c.pps_selected ? 'PTOB selected' : 'PTOB not selected');
   $('sources').replaceChildren();
   for (const s of d.sources) {
@@ -113,7 +145,35 @@ function render(d) {
   text('tracking', (d.tracking ? JSON.stringify(d.tracking,null,2) : d.observations.tracking.text) || d.observations.tracking.error || 'Unavailable');
   text('transport', r.transport);
   const fit=rx.fit || {};
-  facts('receiver-facts', [['Telemetry age', ago(r.age_s)], ['Firmware', rx.version || 'Unknown'], ['Selected BLE parent', parent(d,rx)], ['Received / authenticated', `${number(rx.rx)} / ${number(rx.authenticated)}`], ['PPS emitted by nRF', number(rx.pps_emitted)], ['PPS captured by Pi', number(p.sequence)], ['PPS route', 'P1.02 → GPIO16'], ['Clock offer', rx.offer_valid ? 'Valid' : 'Unavailable'], ['Receiver fit', fit.locked ? 'Tracking' : fit.samples ? 'Acquiring' : 'Unknown']]);
+  const loss=rx.pps_loss, evidence=[];
+  const hold=loss?.hold;
+  if(hold) {
+    const state=stale||!r.fresh ? 'Unknown · stale report' : hold.active ? 'Local holdover' :
+        hold.tracking_dip ? 'Local tracking during RF recovery' : rx.clock_valid ? 'Live' : 'Waiting';
+    evidence.push(['PPS timing mode',state],
+      ['Local age limit',number(hold.limit_us/1000)+' ms'],
+      ['Hold entries / pulses since boot',number(hold.entries)+' / '+number(hold.pulses)],
+      ['Last / oldest held rise',hold.pulses ? number(hold.last_age_us/1000)+' / '+number(hold.peak_age_us/1000)+' ms' : 'None'],
+      ['Hold budget exhausted',number(hold.hard_stops)]);
+    if(hold.dip_pulses!=null)evidence.push(['Rises armed during RF recovery',number(hold.dip_pulses)]);
+    if(hold.local_only_pulses!=null)evidence.push(['Pulses using frozen local UTC',number(hold.local_only_pulses)],
+      ['Oldest frozen UTC rise',hold.local_only_pulses ? number(hold.local_only_peak_us/1000)+' ms' : 'None']);
+  }
+  if(loss) {
+    evidence.push(['Missed timer slots since boot',number(loss.missed)],
+      ['Last miss evidence',loss.missed ? ppsEvidence(loss.last_flags)||'Unknown' : 'None'],
+      ['Current / longest missed run',number(loss.run)+' / '+number(loss.longest)],
+      ['RF settling',number(loss.windows)+' / 8 windows · '+(loss.windows ? number(loss.total/loss.windows)+'% usable' : 'Waiting')],
+      ['Owner gate',ppsEvidence(loss.gate)||(rx.offer_valid ? 'Clear' : 'Waiting')],
+      ['Canceled rises / possible short pulses',number(loss.revoked)+' / '+number(loss.cut_short)],
+      ['Longest poll gap this report',Number.isFinite(rx.pps_trace?.[6]) ? (rx.pps_trace[6]/16000).toFixed(2)+' ms' : 'Unknown']);
+  }
+  if(p.gap_count!=null) {
+    evidence.push(['GPIO16 gaps since collector start',number(p.gap_count)],
+      ['Last GPIO16 gap',p.last_gap ? (p.last_gap.interval_ns/1e9).toFixed(3)+' s ending at #'+number(p.last_gap.sequence) : 'None'],
+      ['Kernel sequence breaks',number(p.sequence_breaks)]);
+  }
+  facts('receiver-facts', [['Telemetry age', ago(r.age_s)], ['Firmware', rx.version || 'Unknown'], ['Selected BLE parent', parent(d,rx)], ['Received / authenticated', `${number(rx.rx)} / ${number(rx.authenticated)}`], ['M-HAT PPS timer matches', number(rx.pps_emitted)], ['PPS captured by Pi', number(p.sequence)], ['PPS route', 'P1.02 → GPIO16'], ['Clock offer', rx.offer_valid ? 'Valid' : 'Unavailable'], ['Receiver fit', fit.locked ? 'Tracking' : fit.samples ? 'Acquiring' : 'Unknown'], ...evidence]);
   const t=rx.transport || [], a=rx.acquisition || [], radio=rx.radio || [], conn=rx.connection || [];
   facts('radio-facts', [['Capabilities seen / authenticated', `${number(t[10])} / ${number(t[11])}`], ['Admitted timing context', a[8]===1 ? 'Yes' : 'No'], ['Periodic sync', a[7]===1 ? 'Established' : 'Unavailable'], ['Control bindings',number(t[2])], ['Rejected timing packets',number(rx.rejected)], ['Radio completions / bad CRC',`${number(radio[0])} / ${number(radio[9])}`], ['PPS arm attempts rejected',number(rx.pps_rejected)], ['Fit residual (internal)',fit.rms_valid ? `${number(fit.rms_ns)} ns` : 'Unknown'], ['Correction age',fit.age_valid ? `${number(fit.age_ms)} ms` : 'Unknown'], ['Last PPS arm lead', rx.pps_plan?.[0] ? `${number(rx.pps_plan[0])} ns` : 'Unknown'], ['Map age at PPS arm', rx.pps_plan?.[0] ? `${number(rx.pps_plan[1])} µs` : 'Unknown'], ['Last control error (history)', conn[8] ? `Code ${conn[8]} at ${number(conn[12]/1000)} s uptime` : 'None recorded']]);
   text('receiver-error', r.error || (r.fresh ? 'Identity-bound telemetry received from the HAT.' : 'Receiver observation is stale; inspect its power and diagnostic connection.'));
@@ -121,7 +181,8 @@ function render(d) {
   text('ntp-status', `chrony: ${states['chrony.service'] || 'unknown'} · ${stale ? 'Last observed' : c.complete ? 'PToB PPS disciplined' : c.chrony_holdover ? 'PTOB holdover' : 'Current PToB timing unavailable'}`);
   text('wifi-status', `PTPd: ${states['ptob-ptp-wifi.service'] || 'unknown'} · ${stale ? 'Last observed' : c.complete ? 'PToB timing current' : 'Current PToB timing unavailable'}`);
   const guard = d.clock_chain?.server;
-  text('ethernet-status', `${d.ethernet_link ? 'Link up' : d.ethernet_link === false ? 'No cable / link down' : 'Link unknown'} · ${stale || !guard?.fresh ? 'Guard observation stale or unavailable' : guard.ready && guard.running ? 'PTP child ready' : 'PTP child withheld: ' + (guard.reason || 'Not ready')}`);
+  const serving = guard?.source_mode?.startsWith('local ') ? 'PTP on ' + guard.source_mode : 'PTP child ready';
+  text('ethernet-status', `${d.ethernet_link ? 'Link up' : d.ethernet_link === false ? 'No cable / link down' : 'Link unknown'} · ${stale || !guard?.fresh ? 'Guard observation stale or unavailable' : guard.ready && guard.running ? serving : 'PTP child withheld: ' + (guard.reason || 'Not ready')}`);
   text('ptp', d.observations.ptp.text || d.observations.ptp.error || 'Unavailable');
   const events=(r.events || []).slice(-12).reverse(); $('events').replaceChildren();
   for (const e of events) { const tr=document.createElement('tr'); for (const value of [`${(e.ms/1000).toFixed(1)} s`,device(d,e.peer), eventNames[e.kind] || `Event ${e.kind}`,e.kind===13 && e.result===22 ? '0x16 · local close' : e.result,`${e.detail} / ${e.a} / ${e.b}${e.missed ? ` · ${e.missed} missed` : ''}`]) { const td=document.createElement('td'); td.textContent=value; tr.append(td); } $('events').append(tr); }
@@ -141,6 +202,7 @@ async function refresh() {
     text('age', 'Previous observations must be treated as stale');
     for (const id of ['receiver','pps','clock','output']) stage(id, 'wait', 'Stale', 'Waiting for a fresh device sample');
     if(lastData)sourceReport(lastData,true);
+    if(lastData)renderEthernetBench(lastData,true);
     text('source-state','Stale observation');text('source-summary','Dashboard connection lost. Source details below are last observed; current GM and admission are unknown.');
     text('updated', 'Retrying automatically');
   } finally { busy = false; $('refresh').disabled = false; }

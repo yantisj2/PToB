@@ -696,6 +696,31 @@ static void functional_map_refresh(void) {
   }
   int64_t offset = functional_source.utc_offset_ns;
   struct r2_source_clock retained = functional_source;
+  /* The owner resets its minute of dwell if the previous deadline
+   * lapses, even when the new snapshot itself is valid. */
+  struct gm7_source edge;
+  struct r2_capture edge_at={fake_hf*16,4,R2_CAPTURE_NOW};
+  c.pps_established=true;
+  c.last_rmc=(int64_t)fake_kernel-R2_GPS_FRESH_US+1;
+  assert(!gm7_source_snapshot(&edge,&c,&fake_raw,edge_at,fake_kernel));
+  assert(edge.physical_ready&&edge.until_us==(uint64_t)c.last_pps+R2_PPS_FRESH_US);
+  assert(!gm7_source_snapshot(&edge,&c,&fake_raw,edge_at,fake_kernel+1));
+  assert(edge.physical_ready&&edge.until_us==(uint64_t)c.last_pps+R2_PPS_FRESH_US);
+  c.pps_established=false;
+  assert(!gm7_source_snapshot(&edge,&c,&fake_raw,edge_at,fake_kernel+1));
+  assert(!edge.physical_ready&&!edge.gnss_healthy);
+  c.pps_established=true;
+  c.view.state=R2_TIME_PPS_HOLD;
+  c.view.fix_active=c.view.source_available=false;
+  c.last_rmc=-1;
+  struct gm7_source held;
+  struct r2_capture held_at={fake_hf*16,4,R2_CAPTURE_NOW};
+  assert(!gm7_source_snapshot(&held,&c,&fake_raw,held_at,fake_kernel));
+  assert(held.physical_ready&&held.utc_available&&held.pps_healthy&&held.gnss_healthy);
+  struct r2_source_clock unbound=fake_raw;
+  unbound.utc_bound=false;
+  assert(!gm7_source_snapshot(&held,&c,&unbound,held_at,fake_kernel));
+  assert(!held.physical_ready&&!held.utc_available&&!held.gnss_healthy);
   r2_service_clock(&c);
   assert(promoted_valid &&
          !memcmp(&retained, &functional_source, sizeof retained));
@@ -1534,6 +1559,18 @@ static void durable_control_cases(void){
   cycle(&service_work);
   assert(!owner.eligible&&!owner.serving&&fake_native_live[GM7_STANDBY]&&
       scheduler.job[GM7_STANDBY].kind==GM7_STATUS&&!scheduler.job[GM7_STANDBY].positive);
+  struct gm7_job st=scheduler.job[GM7_STANDBY];
+  uint32_t completed=status_tx.completed;
+  assert(status_tx.queued>0);
+  fake_native_live[GM7_STANDBY]=false;
+  fake_result[fake_result_count++]=(struct r2_gm7_tx){.ticket=st.ticket,
+      .generation=st.generation,.buffer_version=st.buffer_version,.epoch=4,
+      .primary_address=(uint32_t)((st.window.nominal+42)*16),
+      .aux_address=(uint32_t)((st.window.nominal+551)*16),
+      .aux_end=(uint32_t)((st.window.nominal+1400)*16),.slot=GM7_STANDBY,.complete=true,.exposed=true};
+  tick_to(st.window.latest_end+60000);cycle(&service_work);
+  assert(diagnostic.status.completed==completed+1&&diagnostic.status.sequence==(uint32_t)st.sequence);
+  assert(!(diagnostic.status.flags&GM7_HOT));
   /* A real completed first ANN is processed before a delayed worker can
    * discard the consumed handoff just because its reserved_end has passed. */
   takeover_fixture();cycle(&service_work);assert(owner.reserved);

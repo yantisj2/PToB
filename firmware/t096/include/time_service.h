@@ -36,8 +36,6 @@ int r2_gnss_input_error(void);
 #ifdef R2_HT1
 void r2_gnss_setup_status(unsigned out[5]); /* Step, verified, unverified, band mask, PPS flags. */
 const char *r2_gnss_sample(unsigned kind,uint32_t *received_ms);
-void r2_gnss_pps_led_set(bool on); /* Main owner, display only. */
-bool r2_gnss_pps_led_active(void);
 uint8_t r2_time_gnss_dimension(void);
 bool r2_gnss_positioned_pps(void);
 #endif

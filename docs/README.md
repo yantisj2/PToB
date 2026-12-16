@@ -1,5 +1,10 @@
 # Design background
 
+GM7 grandmasters include [T096](t096/build.md) and [HT1](ht1/build.md) on
+nRF52840 and the experimental [HV4 primary](hv4/build.md) on ESP32-S3.
+See [group setup](GETTING_STARTED.md) for role selection and
+[HV4 diagnostics](hv4/diagnostics.md) for continuous GNSS qualification.
+
 The experimental [Pi/M-HAT gateway](../gateways/pi5/README.md) has a separate
 [setup guide](pi5/setup.md), [monitoring guide with generic screenshots](../gateways/pi5/dashboard/README.md),
 [timing/clock documentation](pi5/README.md) and [USB/PTP continuation plan](pi5/bridge-work.md).
@@ -35,9 +40,17 @@ GM-granted, low-priority T096 exchange, conditional averaging, shadow-PPS
 validation and per-link propagation correction. It includes reproducible
 synthetic arithmetic; ranging and automatic compensation are not implemented.
 
+The [PToB LR proposal](ble-long-range-proposal.md) examines a 4 Hz LE Coded S=2
+timing service, target compatibility and a relay that follows an ordinary
+16 Hz grandmaster while serving LR clients.
+
 The [GM7 operations guide](t096/gm-operations.md) covers ACTIVE/HOT/COLD setup
 and observation; the [implementation guide](t096/gm7-implementation.md) defines
 current source behavior and compatibility.
+
+The [multi-master mesh proposal](multi-master-mesh.md) describes independent
+GM pairs in neighboring areas, relay fallback to a parent area and an optional
+bridge that combines two or three references. It includes an offline phase check.
 
 The [time zone contract overview](time-zones.md) describes four authenticated
 coarse bytes, dynamic updates and three-period leases. T096 .209 supports GM

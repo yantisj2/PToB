@@ -39,18 +39,29 @@ def main():
         if b.returncode:raise RuntimeError('native compile failed; see '+name+'.build.log')
         commands[name]=cmd;return str(out/name)
     reader=build('reader-model');checked=build('reader-model-sanitized',('-g','-fsanitize='+a.sanitizer,'-fno-sanitize-recover=all'))
-    def run(name,seconds,binary=reader,marker=500,direct=False,**env):
+    def run(name,seconds,binary=reader,marker=500,direct=False,gpio=None,**env):
         truth=out/(name+'.truth.jsonl')
-        r=subprocess.run([binary,str(seconds),str(marker),'/sys/model/assert']+(['1f00178000'] if direct else []),capture_output=True,text=True,timeout=120,
+        argv=[binary,str(seconds),str(marker),'/sys/model/assert']
+        if direct or gpio is not None:
+            argv.append('1f00178000' if direct else '-')
+        if gpio is not None:
+            argv.append(str(gpio))
+        r=subprocess.run(argv,capture_output=True,text=True,timeout=120,
                          env=dict(os.environ,PTOB_FAKE_TRUTH=str(truth),**{k:str(v) for k,v in env.items()}))
         (out/(name+'.jsonl')).write_text(r.stdout);(out/(name+'.stderr')).write_text(r.stderr)
         facts=[json.loads(l) for l in truth.read_text().splitlines()] if truth.exists() else []
         return r,r.stdout.splitlines(),facts
 
-    for argv in ([],['60','500'],['0','500','-'],['60','333','-'],['691201','500','-'],['60','500','-','zz'],['60','500','-','1f00178000','x']):
+    for argv in ([],['60','500'],['0','500','-'],['60','333','-'],['691201','500','-'],
+                 ['60','500','-','zz'],['60','500','-','1f00178000','x'],['60','500','-','1f00178000','6']):
         r=subprocess.run([reader,*argv],capture_output=True,text=True,timeout=10)
         assert r.returncode==2 and not r.stdout and 'usage' in r.stderr,argv
     cases.append('invalid_arguments_refused_before_any_device_access')
+
+    r,lines,_=run('gps_gpio6',10,gpio=6,PTOB_FAKE_JMP_GPIO=6)
+    assert r.returncode==0 and not r.stderr,r.stderr
+    assert json.loads(lines[0])['gpio']==6 and not json.loads(lines[0])['direct_requested']
+    cases.append('gps_gpio6_capture_uses_the_reviewed_mailbox_input')
 
     for binary,label,seconds in ((reader,'two_wraps',400),(checked,'sanitized',90)):
         r,lines,facts=run(label,seconds,binary)

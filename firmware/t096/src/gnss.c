@@ -35,8 +35,6 @@ static const struct gpio_dt_spec vext=GPIO_DT_SPEC_GET(DT_NODELABEL(vext_enable)
 static const struct gpio_dt_spec pps=GPIO_DT_SPEC_GET(DT_NODELABEL(pps),gpios);
 #ifdef R2_HT1
 #include "uc6580_setup.h"
-static const struct gpio_dt_spec pps_led=GPIO_DT_SPEC_GET(DT_NODELABEL(gnss_pps_led),gpios);
-static bool pps_led_on;
 static struct uc6580_setup setup;
 static bool setup_tx;
 #endif
@@ -187,12 +185,6 @@ static void setup_poll(int64_t now)
     atomic_clear(&aid_tx_state);
   }
 }
-void r2_gnss_pps_led_set(bool on)
-{
-  if(on&&(atomic_get(&stop_requested)||atomic_get(&error)))on=false;
-  if(pps_led_on!=on&&!gpio_pin_set_dt(&pps_led,on))pps_led_on=on;
-}
-bool r2_gnss_pps_led_active(void){return pps_led_on;}
 #endif
 #ifdef R2_GM7_NATIVE
 uint32_t r2_gnss_rx_rearms(void){return rx_rearms;}
@@ -438,9 +430,6 @@ void r2_gnss_poll(int64_t now)
 }
 void r2_gnss_stop(void)
 {
-#ifdef R2_HT1
-  r2_gnss_pps_led_set(false);
-#endif
   if(atomic_set(&stop_requested,1))return;
 #ifdef R2_DC_PROFILE
   r2_dc_gnss_stop();

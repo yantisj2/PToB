@@ -27,9 +27,11 @@ import time
 if globals().get('__package__'):
     from .chrony_sock import Feed,sender
 
-STATE=Path('/var/lib/ptob/pi5/pio-shadow')
 LOCK=Path('/run/lock/ptob-stability.lock')
-REVIEWED_KERNELS=('6.18.50+rpt-rpi-2712',)
+PROFILES={
+    'ble': (16,'ptob-pps','/dev/pps-ptob','6.18.50+rpt-rpi-2712',Path('/var/lib/ptob/pi5/pio-shadow')),
+    'gps': (6,'ptob-gnss-pps','/dev/pps-gnss','6.18.65+rpt-rpi-2712',Path('/var/lib/ptob/pi5-gnss/pio-shadow')),
+}
 NAME=re.compile(r'[a-z0-9][a-z0-9-]{0,40}')
 BYTES_PER_SECOND=700   # edges, markers at 2 Hz, kernel assertions and status
 PILOT_LIMIT_S=900
@@ -65,13 +67,30 @@ def cohort(s):
     return hashlib.sha256(json.dumps(token).encode()).hexdigest()[:16]
 
 
-def status_record():
-    record=dict(t='status',raw_ns=raw_ns(),eligible=False)
-    try:
-        s=collector();record.update(eligible=eligible(s),cohort=cohort(s))
-        record['temp_mC']=int(read('/sys/class/thermal/thermal_zone0/temp'))
-    except Exception as e:record['error']=type(e).__name__
-    return record
+def status_reader(target):
+    gnss=None
+    if target=='gps':
+        sys.path.insert(0,'/opt/ptob/pi5-gnss')
+        try:
+            from gnss_status import GnssStatus
+            gnss=GnssStatus()
+        finally:
+            sys.path.pop(0)
+
+    def sample():
+        record=dict(t='status',raw_ns=raw_ns(),eligible=False)
+        try:
+            if gnss is None:
+                s=collector();record.update(eligible=eligible(s),cohort=cohort(s))
+            else:
+                reason=gnss.reason()
+                token=[read('/proc/sys/kernel/random/boot_id'),gnss.device]
+                record.update(eligible=reason is None,reason=reason,
+                              cohort=hashlib.sha256(json.dumps(token).encode()).hexdigest()[:16])
+            record['temp_mC']=int(read('/sys/class/thermal/thermal_zone0/temp'))
+        except Exception as e:record['error']=type(e).__name__
+        return record
+    return sample
 
 
 def rp1_l1():
@@ -95,56 +114,90 @@ def fifo_window():
     return start
 
 
-def pps_irq():
-    rows=[l for l in read('/proc/interrupts').splitlines() if re.search(r'\bpinctrl-rp1\s+16\s+Edge\s+ptob-pps',l)]
+def pps_irq(pin,driver):
+    pattern=rf'\bpinctrl-rp1\s+{pin}\s+Edge\s+{re.escape(driver)}(?:\.|\s|$)'
+    rows=[l for l in read('/proc/interrupts').splitlines() if re.search(pattern,l)]
     if len(rows)!=1:raise ValueError('exact PPS IRQ unavailable')
     return int(rows[0].split(':')[0])
 
 
-def observe():
+def observe(target):
     """Configuration the capture must leave unchanged; compared before and after."""
-    irq=pps_irq()
-    return dict(gpio16=cmd(['pinctrl','get','16']),clocks=pio_clocks(),l1=read(rp1_l1()),
+    pin,driver,_,_,_=PROFILES[target]
+    irq=pps_irq(pin,driver)
+    gpio=cmd(['pinctrl','get',str(pin)])
+    # Ignore instantaneous pin level when comparing the configuration.
+    gpio['out']=gpio['out'].split('|',1)[0].strip()
+    return dict(clocks=pio_clocks(),l1=read(rp1_l1()),
                 governor=read('/sys/devices/system/cpu/cpufreq/policy0/scaling_governor'),
                 pps_irq=irq,pps_irq_cpu=read('/proc/irq/%d/effective_affinity_list'%irq),
                 chrony_config_sha256=hashlib.sha256(Path('/etc/chrony/chrony.conf').read_bytes()).hexdigest(),
-                pio_holders=cmd(['fuser','/dev/pio0'])['rc']==0)
+                pio_holders=cmd(['fuser','/dev/pio0'])['rc']==0,**{f'gpio{pin}':gpio})
+
+
+def observer_phc(target):
+    net=Path('/sys/class/net/eth0')
+    clocks={p.name for base in (net,net/'device/ptp',net/'phydev/ptp')
+            for p in base.glob('ptp*') if p.name[3:].isdigit() and
+            p.resolve()==(Path('/sys/class/ptp')/p.name).resolve()}
+    root=Path('/run/ptob-gnss-clocks' if target=='gps' else '/run/ptob-clocks')
+    owner=json.loads(read(root/'transfer.json'))
+    age=time.clock_gettime(time.CLOCK_BOOTTIME)-owner['observed_boottime_s']
+    if len(clocks)!=1 or not owner['running'] or not 0<=age<5:
+        raise ValueError('no unique Ethernet PHC with fresh transfer guard')
+    device='/dev/'+next(iter(clocks))
+    if device!=owner['destination'] or not Path(device).is_char_device():
+        raise ValueError('transfer destination differs from Ethernet PHC')
+    return device
 
 
 def preflight(params):
     """Refuse anything but the reviewed, quiet, complete installation."""
     name=params['name'];seconds=params['seconds'];release=platform.release()
+    target=params.get('target','ble')
+    pin,driver,device_name,kernel,state_dir=PROFILES[target]
+    markers=params.get('markers','mailbox' if target=='gps' else 'direct')
+    if target=='gps' and (markers!='mailbox' or params.get('chrony_sock')):
+        raise ValueError('GPS PIO capture requires firmware markers and no chrony feed')
     if not NAME.fullmatch(name):raise ValueError('capture name must be lowercase letters, digits and hyphens')
-    if release not in params.get('kernels',REVIEWED_KERNELS):raise ValueError('unreviewed kernel '+release)
-    before=observe()
-    if before['l1']!=params.get('l1','0'):raise ValueError('RP1 L1 state differs from the requested population')
+    if release!=kernel:raise ValueError('unreviewed kernel '+release)
+    before=observe(target)
+    if before['l1']!=params.get('l1','1' if target=='gps' else '0'):
+        raise ValueError('RP1 L1 state differs from the requested population')
     if before['pio_holders']:raise ValueError('PIO already held')
     if Path('/sys/module/ptob_pps_direct').exists() or read('/sys/kernel/tracing/kprobe_events'):
         raise ValueError('diagnostic probes still active')
-    if before['pps_irq_cpu']!='3':raise ValueError('PPS IRQ placement changed')
-    if before['gpio16']['rc'] or '16: ip' not in before['gpio16']['out']:raise ValueError('GPIO16 is not already an input')
+    if target=='ble' and before['pps_irq_cpu']!='3':raise ValueError('PPS IRQ placement changed')
+    gpio=before[f'gpio{pin}']
+    if gpio['rc'] or not gpio['out'].startswith(f'{pin}: ip'):
+        raise ValueError(f'GPIO{pin} is not already an input')
     if len(before['clocks'])!=2 or any(l.split()[4]!='200000000' for l in before['clocks']):
         raise ValueError('unexpected PIO source clock')
-    device=Path('/dev/pps-ptob').resolve(strict=True);edge=Path('/sys/class/pps')/device.name/'assert'
-    if not read(edge.parent/'name').startswith('ptob-pps'):raise ValueError('wrong PPS device')
-    first=collector()
-    if not eligible(first):raise ValueError('no complete admitted source')
+    device=Path(device_name).resolve(strict=True);edge=Path('/sys/class/pps')/device.name/'assert'
+    if not read(edge.parent/'name').startswith(driver):raise ValueError('wrong PPS device')
+    first=status_reader(target)()
+    if not first['eligible']:raise ValueError('PPS source unavailable: '+(first.get('reason') or first.get('error') or 'ineligible'))
     headers=Path('/usr/src/linux-headers-'+re.sub(r'-rpi-\w+$','-common-rpi',release))/'include/uapi'
     if not (headers/'misc/rp1_pio_if.h').is_file():raise ValueError('RP1 PIO user header not installed')
-    base=STATE/name
+    base=state_dir/name
     if base.exists():raise ValueError('capture name already used; choose a new one')
-    STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
-    if shutil.disk_usage(STATE).free<3*seconds*BYTES_PER_SECOND+(64<<20):raise ValueError('insufficient free space')
+    state_dir.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if shutil.disk_usage(state_dir).free<3*seconds*BYTES_PER_SECOND+(64<<20):raise ValueError('insufficient free space')
     sock=params.get('chrony_sock')
     if sock and not Path(sock).is_socket():raise ValueError('chrony SOCK refclock is not configured at that path')
     fifo=None
-    if params.get('markers','direct')=='direct':
+    if markers=='direct':
         if not Path('/dev/mem').exists():raise ValueError('/dev/mem is required for direct markers')
         fifo='%x'%fifo_window()
-    return dict(kernel=release,before=before,assert_path=str(edge),headers=str(headers),base=str(base),fifo_address=fifo,
+    phc=None
+    if params.get('observe_phc'):
+        if markers!='mailbox' or sock:raise ValueError('PHC observation requires mailbox and no feed')
+        phc=observer_phc(target)
+        if shutil.disk_usage(state_dir).free<seconds*12000+(64<<20):raise ValueError('insufficient PHC capture space')
+    return dict(target=target,gpio=pin,kernel=release,before=before,assert_path=str(edge),headers=str(headers),base=str(base),fifo_address=fifo,phc=phc,
                 # A kernel that does not reboot on panic needs a person if a register access ever faults.
                 panic_sysctl=read('/proc/sys/kernel/panic'),
-                start_cohort=cohort(first),kernel_log_tail=cmd(['dmesg'])['out'].splitlines()[-1:])
+                start_cohort=first['cohort'],kernel_log_tail=cmd(['dmesg'])['out'].splitlines()[-1:])
 
 
 def build(base,source,headers):
@@ -199,13 +252,13 @@ def run_reader(argv,path,status=None,feed=None,stop=None,status_period_s=1.0):
     return counts
 
 
-def finish(base,pre,counts):
+def finish(base,pre,counts,status):
     """Cleanup audit: what the capture must have left unchanged."""
-    after=observe();before=pre['before']
+    after=observe(pre.get('target','ble'));before=pre['before']
     log=cmd(['dmesg'])['out'].splitlines();tail=pre['kernel_log_tail']
     index=max((i for i,l in enumerate(log) if tail and l==tail[0]),default=None)
     done=dict(schema=1,counts=counts,after=after,unchanged={k:after[k]==before[k] for k in before if k!='pio_holders'},
-              pio_released=not after['pio_holders'],end_cohort=status_record().get('cohort'),
+              pio_released=not after['pio_holders'],end_cohort=status().get('cohort'),
               new_kernel_log=(log[index+1:] if index is not None else log[-200:])[-500:],
               kernel_log_continuous=index is not None,ended_utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()))
     (Path(base)/'done.json').write_text(json.dumps(done,indent=2)+'\n')
@@ -216,13 +269,17 @@ def capture(base,params,pre,stop=None):
     with LOCK.open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         os.sched_setaffinity(0,{0,1,2})
+        status=status_reader(pre.get('target','ble'))
         feed=Feed(sender(params['chrony_sock'])) if params.get('chrony_sock') else None
         argv=[str(Path(base)/'reader'),str(params['seconds']),str(params.get('marker_ms',500)),pre['assert_path']]
-        if pre.get('fifo_address'):argv.append(pre['fifo_address'])
+        argv.extend((pre.get('fifo_address') or '-',str(pre.get('gpio',16))))
+        if pre.get('phc'):
+            if pre['phc']!=observer_phc(params['target']):raise ValueError('PHC changed')
+            argv=['/usr/bin/env','PTOB_OBSERVE_PHC='+pre['phc']]+argv
         os.sync()
-        try:counts=run_reader(argv,Path(base)/'capture.jsonl',status=status_record,feed=feed,stop=stop)
+        try:counts=run_reader(argv,Path(base)/'capture.jsonl',status=status,feed=feed,stop=stop)
         except Exception as e:counts=dict(error=type(e).__name__+': '+str(e))
-        return finish(base,pre,counts)
+        return finish(base,pre,counts,status)
 
 
 def run_detached(base):
@@ -243,9 +300,9 @@ def prepare(params):
     return pre
 
 
-def state(name):
+def state(name,target):
     if not NAME.fullmatch(name):raise ValueError('invalid capture name')
-    base=STATE/name
+    base=PROFILES[target][-1]/name
     if not base.is_dir():raise ValueError('no such capture')
     out=dict(name=name,unit=cmd(['systemctl','is-active',unit(name)])['out'].strip(),
              size=(base/'capture.jsonl').stat().st_size if (base/'capture.jsonl').exists() else 0,
@@ -256,6 +313,8 @@ def state(name):
 
 def main(params):
     action=params['action']
+    target=params.get('target','ble');name=params['name']
+    if target not in PROFILES or not NAME.fullmatch(name):raise ValueError('invalid target or capture name')
     if action=='pilot':
         if not 1<=params['seconds']<=PILOT_LIMIT_S:raise ValueError('an attached pilot is limited to %d seconds'%PILOT_LIMIT_S)
         pre=prepare(params);done=capture(pre['base'],params,pre)
@@ -270,13 +329,14 @@ def main(params):
                     '--property=TimeoutStopSec=30','--property=UMask=0077',
                     sys.executable,str(base/'runner.py'),str(base)])
         return dict(action=action,preflight=pre,launch=launch,unit=unit(params['name']),source_sha256=globals().get('PTOB_SOURCE_SHA256'))
-    if action=='status':return dict(action=action,**state(params['name']))
+    if action=='status':return dict(action=action,**state(name,target))
     if action=='stop':
-        stop=cmd(['systemctl','stop',unit(params['name'])],timeout=60)
-        return dict(action=action,stop=stop,**state(params['name']))
+        state(name,target)
+        stop=cmd(['systemctl','stop',unit(name)],timeout=60)
+        return dict(action=action,stop=stop,**state(name,target))
     if action=='fetch':
-        current=state(params['name']);offset=params['offset'];limit=min(params.get('limit',CHUNK_LIMIT),CHUNK_LIMIT)
-        with (STATE/params['name']/'capture.jsonl').open('rb') as f:
+        current=state(name,target);offset=params['offset'];limit=min(params.get('limit',CHUNK_LIMIT),CHUNK_LIMIT)
+        with (PROFILES[target][-1]/name/'capture.jsonl').open('rb') as f:
             f.seek(offset);chunk=f.read(limit)
         return dict(action=action,offset=offset,data=base64.b64encode(chunk).decode(),chunk_sha256=hashlib.sha256(chunk).hexdigest(),**current)
     raise ValueError('unknown action')

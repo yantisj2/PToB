@@ -21,6 +21,8 @@ int main(void) {
       parse_hex(&in,sizeof in,line+2);
       fake_time=capture_us=in.kernel;capture_tick=in.hf*16;
       if(!initialized) {
+        /* Match the GM owner and modeled RADIO capture epoch. */
+        capture_test_epoch=4;
         assert(!r2_radio_service_init(0,&in.path));
         r2_radio_service_continuous(true);fake_adv_success=true;
         initialized=true;

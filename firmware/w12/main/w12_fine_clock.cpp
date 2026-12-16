@@ -215,6 +215,34 @@ bool w12_fine_current(uint64_t* tick20){
   if(!ok&&active){error=-2;contain();}
   portEXIT_CRITICAL(&mux);return ok;
 }
+#ifdef PTOB_HV4_PRIMARY
+hv4::gm::Pair hv4_fine_pair(hv4::gm::PairStats& counts){
+  // Exclude lock contention, pending-radio inspection and conversion from
+  // the clock pair. Keep the same ownership and hardware failure fences.
+  hv4::gm::Pair pair{};
+  portENTER_CRITICAL(&mux);
+  bool ok=active && !error && pending_ok();
+  if(ok){
+    pair=hv4::gm::paired_read(coarse,[&]() -> uint64_t {
+      uint32_t raw=0;
+      ok=latch(raw);
+      // Raw counter zero is a valid wrap point. Reserve zero for failure.
+      return ok ? uint64_t(raw)+1 : 0;
+    },counts);
+    if(pair.tick){
+      w12::fine::Time t{};
+      ok=counter.current(1,uint32_t(pair.tick-1),coarse(),t) &&
+         receiver.coordinate(t.raw80,0,pair.tick);
+    }
+  }
+  if(!ok){
+    if(active){error=-2;contain();}
+    pair={coarse(),0};
+  }
+  portEXIT_CRITICAL(&mux);
+  return pair;
+}
+#endif
 bool w12_fine_bt_bracket(uint64_t* before,uint64_t* after,uint32_t* slots,uint32_t* half_us,W12FineBleRead read){
   if(before)*before=0;
   if(after)*after=0;

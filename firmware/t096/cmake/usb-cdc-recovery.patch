@@ -32,10 +32,11 @@
  		trans->cb = NULL;
  		k_sem_give(&trans->sem);
  
-@@ -171,17 +176,16 @@
+@@ -170,18 +175,16 @@
+ 
  	if (!trans) {
  		if (status == USB_DC_EP_DATA_OUT) {
- 			uint32_t bytes;
+-			uint32_t bytes;
 -			/* In the unlikely case we receive data while no
 -			 * transfer is ongoing, we have to consume the data
 -			 * anyway. This is to prevent stucking reception on
@@ -59,7 +60,7 @@
  
  			LOG_ERR("RX data lost, no transfer");
  		}
-@@ -203,15 +207,16 @@
+@@ -203,15 +206,16 @@
  	struct usb_transfer_data *trans = NULL;
  	int key, ret = 0;
  
@@ -81,7 +82,7 @@
  
  	for (size_t i = 0; i < ARRAY_SIZE(ut_data); i++) {
  		if (!k_sem_take(&ut_data[i].sem, K_NO_WAIT)) {
-@@ -251,10 +256,19 @@
+@@ -251,10 +255,19 @@
  
  	if (flags & USB_TRANS_WRITE) {
  		/* start writing first chunk */
@@ -130,7 +131,7 @@
  		return;
  	}
  
-@@ -291,8 +296,17 @@
+@@ -290,8 +295,16 @@
  
  	LOG_DBG("Got %zd bytes from ringbuffer send to ep %x", len, ep);
  
@@ -139,8 +140,7 @@
 +	int ret = usb_transfer(ep, data, len, USB_TRANS_WRITE,
 +			       cdc_acm_write_cb, dev_data);
 +	if (ret < 0) {
-+		/* The rejected API start did not consume the claimed bytes. */
-+		ring_buf_get_finish(dev_data->tx_ringbuf, 0);
++		/* get_ptr only borrows the bytes. Consume only after acceptance. */
 +		if (!usb_transfer_is_busy(ep)) {
 +			dev_data->tx_ready = true;
 +		}
@@ -148,9 +148,9 @@
 +		return;
 +	}
  
- 	ring_buf_get_finish(dev_data->tx_ringbuf, len);
+ 	ring_buf_consume(dev_data->tx_ringbuf, len);
  }
-@@ -328,8 +342,11 @@
+@@ -327,8 +340,11 @@
  
  done:
  	if (dev_data->configured) {
@@ -164,7 +164,7 @@
  	}
  }
  
-@@ -580,11 +597,35 @@
+@@ -579,11 +595,35 @@
   *
   * @param dev CDC ACM device struct.
   */
@@ -200,7 +200,7 @@
  
  	if (dev_data->cb && dev_data->tx_ready) {
  		k_work_submit_to_queue(&USB_WORK_Q, &dev_data->cb_work);
-@@ -631,6 +672,7 @@
+@@ -630,6 +670,7 @@
  	struct cdc_acm_dev_data_t * const dev_data = dev->data;
  
  	dev_data->rx_irq_ena = true;

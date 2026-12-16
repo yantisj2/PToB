@@ -67,7 +67,7 @@ static uint64_t mono_us(void){return (uint64_t)now*1000;}
 static uint64_t lt_now(void){return (uint64_t)now*16000;}
 static uint64_t lt_random(void){return 0;}
 static bool live_precision;
-static bool precision_synced(uint64_t tick){(void)tick;return live_precision;}
+static bool precision_synced(void){return live_precision;}
 static struct {bool bound;uint64_t context_until;} timing;
 static void put(unsigned type,struct bt_conn *c,unsigned error){assert(lt_events.count<4);lt_events.event[lt_events.count++]=(struct lt_event){.type=type,.conn=c,.error=error};}
 static int k_msgq_get(void *q,struct lt_event *e,int wait){(void)q;(void)wait;if(!lt_events.count)return -EAGAIN;*e=lt_events.event[0];memmove(lt_events.event,lt_events.event+1,--lt_events.count*sizeof *e);return 0;}

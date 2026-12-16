@@ -27,10 +27,34 @@ int main(void){
  o.now=start+GM7_NOMINEE_GRACE_US-1;nominate(&o);assert(o.nominee==900);
  o.now++;nominate(&o);assert(o.nominee==901 && o.nominee_reason==GM7_N_STATUS_TIMEOUT);
  puts("PASS stale STATUS retains preference only; grace expiry selects ready replacement with cause");
- o=setup();o.peer[0].flags &= ~GM7_SHADOW;nominate(&o);assert(o.nominee==900);
- o.now+=1000000;o.peer[0].flags |= GM7_SHADOW;nominate(&o);assert(o.nominee_ready_at==o.now);
+ /* Generate the real on-wire transition. Simply clearing SHADOW leaves
+  * an invalid STATUS with a train that would hide the grace bypass. */
+ o=setup();
+ struct gm7_owner standby={.identity=900,.boot=1000,.gm_capable=true,
+     .eligible=true,.scope=o.scope,.selected_contact=o.now,
+     .source={.quality=o.source.quality,.source_gen=3,.capture_gen=4},
+     .group={.id=1,.epoch=1}};
+ struct gm7_packet packet;
+ assert(!gm7_owner_control(&standby,&packet,o.now));
+ assert(!gm7_validate(&packet) && packet.kind==GM7_STATUS &&
+        packet.body.control.birth_us && !packet.body.control.train_gen);
+ struct gm7_peer ready=o.peer[0];
+ o.peer[0].flags=packet.flags;
+ o.peer[0].received.control=packet.body.control;
+ nominate(&o);
+ assert(o.nominee==900 && !remote_prepared(&o,&o.peer[0]) && !o.yield_ready);
+ struct gm7_owner missing=o;
+ o.now+=1000000;o.peer[0]=ready;nominate(&o);assert(o.nominee_ready_at==o.now);
  o.peer[0].flags &= ~GM7_ELIGIBLE;nominate(&o);assert(!o.nominee && o.nominee_reason==GM7_N_INELIGIBLE);
- puts("PASS transient SHADOW loss recovers; explicit ineligibility removes immediately");
+ o=missing;o.peer[0].received.control.term++;nominate(&o);
+ assert(!o.nominee && o.nominee_reason==GM7_N_SCOPE);
+ o=setup();o.peer[0].received.control.train_gen++;nominate(&o);
+ assert(!o.nominee && o.nominee_reason==GM7_N_SCOPE);
+ o=missing;o.now+=GM7_NOMINEE_GRACE_US;
+ o.peer[0].received.control_until=o.now+4500000;
+ o.peer[1]=peer(&o,901,o.now+4500000,65535);
+ nominate(&o);assert(o.nominee==901 && o.nominee_reason==GM7_N_UNREADY_TIMEOUT);
+ puts("PASS missing train preserves preference only, recovery, scope fences and ready replacement");
  o=setup();o.peer[0].received.control.birth_us=0;
  nominate(&o);assert(o.nominee==900 && !remote_prepared(&o,&o.peer[0]));
  o.peer[0].flags &= ~GM7_ELIGIBLE;nominate(&o);

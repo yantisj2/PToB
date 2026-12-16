@@ -2,10 +2,17 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-[example.json](example.json) is the shared schema-1 example for T096, W12, SS3
-and macOS, plus the offline N30 target. Every ID is synthetic. Keep a real deployment registry in an ignored
+[example.json](example.json) shows schema 1 with T096, W12, SS3, M-HAT and macOS entries.
+The same schema supports N30, HT1 and HV4. Every ID is synthetic. Keep a real deployment registry in an ignored
 local file, then give the same file to each target's tooling. T096, W12 and SS3 consume it through their `build.py --registry` argument. The
 macOS client uses `sh clients/macos/build.sh --registry FILE` from the root. No live discovery or credentials are stored here.
+
+Heltec WiFi LoRa 32 V4 uses target `hv4` for both base and GNSS assemblies.
+Add only verified factory identities. See [HV4 setup](../docs/hv4/build.md).
+
+M-HAT entries use target `mhat` with the verified 64-bit factory device ID.
+Use a display alias such as `MH-1`. The Particle serial is a separate identity.
+The alias does not change GM priority.
 
 The `devices` object maps each nonzero 16-digit lowercase device ID to `alias`
 and `target`. Optional `uuid` is a separately assigned canonical 128-bit UUID;
@@ -40,6 +47,7 @@ This file operation neither changes installed maps nor accesses hardware.
 T-Watch Ultra device rows use target `twatch`. Add real bindings only after
 factory identity verification; the target supports the SX1262 variant only.
 
-HT1 accepts the target value `ht1`. HT1-1 is reserved for the first delivered
-unit. Add its real row only after its factory identity is verified. The current
-HT1 developer build creates its own isolated synthetic registry fixture.
+HT1 uses the target value `ht1`. Bind each five-character unit name, such as
+`HT1-1` or `HT1-2`, only after verifying the factory identity. The HT1 build
+uses the selected deployment map for device-bound images and an isolated
+synthetic fixture for offline builds.

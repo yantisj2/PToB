@@ -55,13 +55,34 @@ its independent LoRa fallback and HOLD display.
    [macOS guide](../../clients/macos/README.md). Normal RC images include USB
    timing; the normal GM backend does not publish a USB source map.
 
+### When RC can serve time
+
+RC advertises to clients only after eight one-second samples average at
+least 90% usable time. Service also requires a live authenticated parent,
+a valid fit and a continuously tracking PLL. Accumulated correction age must
+stay below 250 ms, except on an HT1 receiving through exactly one admitted
+relay, where the limit is 300 ms. Fresh corrections take effect immediately.
+The limit includes upstream age and cannot extend source or admission expiry. A relay must show a rooted path before selection.
+An idle relay can start its timing train on demand.
+
+An RC receiving through two or more relays can show an estimated clock labeled
+**EST** while its continuous clock map and authenticated source and parent
+permission are current. The accumulated correction age must stay below 750 ms.
+This display mode has no known UTC accuracy bound. BLE relay and USB timing
+continue to use the precision requirements above.
+
+A held clock can still drive the display. During an outage, an existing BLE
+train may carry packets with zero corrections while clients wait for recovery.
+Neither the display nor the train alone establishes timing authority. A lock
+does not establish an absolute UTC error bound.
+
 ## Capabilities and specifications
 
 | Area | Current configuration |
 | --- | --- |
 | Hardware | Heltec T096 / HT-n5262G; Nordic **nRF52840**, **UC6580 GNSS** with PPS, **SX1262 LoRa** radio. |
-| Display | **80 × 160** portrait color TFT; digital/analog clock, RF activity, precision, system and shadow-PPS pages; LoRa page when enabled. |
-| Display behavior | Front digital seconds, actual local PPS and clock-loss indications receive priority; other regions update opportunistically. Whole-page frame rate varies with timing work. Eligible screensaver starts after **5 minutes** idle at **50% brightness**; the USB diagnostic System page stays visible while selected. |
+| Display | **80 × 160** portrait TFT with clock, RF activity, precision, System timing history, Shadow PPS and optional LoRa pages. |
+| Display behavior | The screensaver starts after **10 minutes** idle with usable timing, at **50% brightness**. The moving clock stays visible indefinitely. A **250 ms** continuous timing outage or a button press returns to the normal display. System stays visible while selected. |
 | BLE timing | Authenticated **G1/RC7** precision reception and relay. Current coarse TZ wire uses **GM7 revision 4, JOIN revision 5, RC control/capability revision 8**. |
 | GM coordination | Broadcast ANN/STATUS/ROLE, persistent G1 following without GM admission, local HOT readiness and independent GNSS qualification. Client GATT admission remains required. |
 | LoRa timing | **Passive wire3** fallback with a designated boot-default transmitter or manually enabled GM transmitter, exporting qualified local GM time or authenticated locked BLE time. |

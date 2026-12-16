@@ -61,7 +61,7 @@ struct r2_service_status {
  uint64_t source_frame_ns,time_sampled_us;
  uint64_t display_coarse_utc;
  union {uint64_t display_coarse_at,rc_display_hold_until;};
- bool display_coarse_valid;
+ bool display_coarse_valid,rc_deep_display; /* Display deadline uses rc_display_hold_until at RC2+. */
 #ifdef R2_HT1
  uint32_t rc_coarse_ttl_us; /* Display-only expiry from time_sampled_us. */
 #endif
@@ -78,6 +78,7 @@ struct r2_service_status {
  int error;
  uint8_t lamps[8];
  uint16_t rc_check_generation; /* Diagnostic stamp in existing status padding. */
+ uint16_t rc_ui_rms_q4; /* Display only. Raw fit stays in precision. */
  struct r2_link_quality_view reception; /* Existing selected timing-parent delivery. */
  bool normal;
  bool configured,active,closing,closed,serving,follower,follower_clock_valid;

@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "core.h"
+#ifdef R2_TIMING_CHECKPOINT
+#include "timing_checkpoint.h"
+#endif
 #ifdef R2_HT1
 #include "uc6580_setup.h"
 #endif
@@ -173,8 +176,18 @@ int r2_parse(const char *line, struct r2_request *out)
   if (out->op == R2_DIAG) {
    uint64_t chunk=0;if(count!=7||!hex(parts[6],4,&chunk))return -EINVAL;
    bool valid=chunk<264;
+#ifdef R2_GM7_SURVEY
+   valid=valid||chunk==0x30d;
+#endif
+#ifdef R2_RC_AGE_SHADOW
+   valid=valid||chunk==0x30c||chunk==0x30e||chunk==0x30f;
+#endif
 #ifdef R2_FAULT_DURABLE
    valid=valid||(chunk>=512&&chunk<640); /* additive128x64B read-only journal */
+#endif
+#ifdef R2_TIMING_CHECKPOINT
+   valid=valid||(chunk>=R2_TIMING_CHECKPOINT_CHUNK&&
+                 chunk<R2_TIMING_CHECKPOINT_CHUNK+R2_TIMING_CHECKPOINT_SLOTS);
 #endif
 #ifdef R2_NATIVE_BLE
    valid=valid||(chunk>=R2_RADIO_RX_CHANNEL_PAGE_BASE&&

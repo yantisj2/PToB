@@ -1,0 +1,25 @@
+# Copyright (c) 2026 Jonathan Yantis. MIT.
+[Unit]
+Description=Guarded Ethernet PTP bench for the Pi 5 GPS HAT
+After=network.target chrony.service ptob-gnss-phc.service
+Wants=chrony.service ptob-gnss-phc.service
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 /opt/ptob/pi5-gnss/clock_chain.py --gnss serve
+Restart=on-failure
+RestartSec=3
+WatchdogSec=5
+TimeoutStopSec=3
+KillMode=control-group
+RuntimeDirectory=ptob-gnss-clocks
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadWritePaths=/run
+RestrictAddressFamilies=AF_UNIX AF_PACKET AF_NETLINK AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

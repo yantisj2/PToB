@@ -3,10 +3,10 @@
   "capacity": 7,
   "description": "Failure-only bounded prepare FIFO observation; optional verbose counters remain explicit.",
   "original_additions": "Copyright (c) 2026 Jonathan Yantis. MIT. Zephyr source retains Apache-2.0.",
-  "input_sha256": "b57dedd4690419aa905d35af822037fe86c2a3c257884e5d1e031c46dac94ebb",
-  "failure_patch_sha256": "1520e1e02437313ec79edbc7e637f773e9997910dd1534772246a4e488ecab21",
+  "input_sha256": "d18e9e34215b66a8aaf6d1a73597f1ad01448624a8b42799911d66ae66de90f0",
+  "failure_patch_sha256": "4fe03ced9136940970fc3a5a10d310ce7083347cd8d5c8d786b8761b96d8b828",
   "output_sha256": {
-    "failure-only": "eec341d5707674dc670128d6e678491f646e3125b6204fcac15812809032cb74",
-    "verbose": "54abe8c0d1a3d00eb8d7f505db61a541950230d037c67dabf441c42396f6d8ae"
+    "failure-only": "68b6e1aba5f91e6d3b514e628e8d4c808d492ad38bd5d5db1391ef4f1c8fc210",
+    "verbose": "aefa41a6f034b8295cc0eb5134d1231d13fe1c289fddaf48fe972d64a8a13904"
   }
 }

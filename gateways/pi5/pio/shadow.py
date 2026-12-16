@@ -43,7 +43,7 @@ def remote(args,params,timeout):
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     profile=json.loads(args.connection.expanduser().read_text())
     source=payload()+'print(json.dumps(main(PARAMS),allow_nan=False))\n'
-    result=module.execute(profile,source,params,root=True,timeout=timeout)
+    result=module.execute(profile,source,params,root=True,timeout=timeout,target=args.target)
     if result.get('source_sha256') not in (None,hashlib.sha256(source.encode()).hexdigest()):
         raise ValueError('executed source identity mismatch')
     return result,hashlib.sha256(source.encode()).hexdigest()
@@ -77,15 +77,17 @@ def main():
     p.add_argument('--name',help='new lowercase capture name; the target refuses to reuse one')
     p.add_argument('--seconds',type=int,help='fixed duration: pilot up to 900, start up to 691200')
     p.add_argument('--marker-ms',type=int,choices=(100,250,500,1000),default=500)
-    p.add_argument('--l1',choices=('0','1'),default='0',help='required RP1 PCIe L1 state; a separate population per value')
+    p.add_argument('--l1',choices=('0','1'),help='required RP1 PCIe L1 state (BLE 0, GPS 1 by default)')
     p.add_argument('--chrony-sock',help='existing noselect chrony SOCK refclock path on the Pi; omit for capture only')
     p.add_argument('--capture',type=Path,help='analyse: saved reader JSON lines')
+    p.add_argument('--observe-phc',action='store_true',help='sample the guarded eth0 PHC read-only around mailbox markers')
     p.add_argument('--markers',choices=('auto','direct','mailbox'),default='auto',
                    help='capture: direct FIFO markers with firmware fallback (auto/direct) or firmware only; analysis: which kind maps the edges')
     p.add_argument('--bracket',choices=('put','wide'),default='put',help='firmware marker bracket; report each as its own population')
     p.add_argument('--rt-marks',type=int,choices=(2,4,8,16),default=8,help='markers used to read CLOCK_REALTIME at an edge; fewer follow a slewing clock, more average read noise')
     p.add_argument('--csv',type=Path,help='analyse/pilot: also write a per-pulse table')
-    p.add_argument('--connection',type=Path,default=Path.home()/'.config/ptob/pi5.json')
+    p.add_argument('--target',choices=('ble','gps'),default='ble',help='enrolled Pi and PPS wiring profile')
+    p.add_argument('--connection',type=Path,help='private SSH enrollment for the target')
     p.add_argument('--out',type=Path,help='new ignored artifacts/ path')
     args=p.parse_args()
     if args.action=='analyse':
@@ -95,10 +97,17 @@ def main():
         return
     if not args.name or not NAME.fullmatch(args.name):p.error('--name must be lowercase letters, digits and hyphens')
     if not args.out:p.error('--out is required')
-    out=new_file(args.out);params=dict(action=args.action,name=args.name)
+    if args.connection is None:
+        filename='pi5-gnss.json' if args.target=='gps' else 'pi5.json'
+        args.connection=Path.home()/'.config/ptob'/filename
+    out=new_file(args.out);params=dict(action=args.action,name=args.name,target=args.target)
     if args.action in ('pilot','start'):
         if not args.seconds:p.error('--seconds is required')
-        params.update(seconds=args.seconds,marker_ms=args.marker_ms,l1=args.l1,chrony_sock=args.chrony_sock,
+        if args.target=='gps':
+            if args.markers=='direct' or args.chrony_sock:p.error('GPS capture uses mailbox markers and no chrony feed')
+            args.markers='mailbox'
+        params.update(seconds=args.seconds,marker_ms=args.marker_ms,l1=args.l1 or ('1' if args.target=='gps' else '0'),
+                      chrony_sock=args.chrony_sock,observe_phc=args.observe_phc,
                       markers='mailbox' if args.markers=='mailbox' else 'direct',
                       reader_source=(HERE/'reader.c').read_text())
         if args.action=='start':params['modules']=payload()

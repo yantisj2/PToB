@@ -12,6 +12,9 @@ enum r2_gm7_journal_stage {
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#ifdef R2_GM7_SURVEY
+void r2_gm7_survey_snapshot(uint8_t out[64]);
+#endif
 int r2_gm7_diagnostic_format(char *, size_t, unsigned page, const char *source,
                              uint64_t physical_boot, bool runtime_gm);
 /* Bounded asynchronous owner request. EINPROGRESS means queued; gm00 reports

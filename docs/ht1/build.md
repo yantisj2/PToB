@@ -13,7 +13,7 @@ hardware review from a clean source snapshot. An image built from a dirty tree
 exposes diagnostic USB, but its source-integrity gate prevents display, GNSS
 and radio startup.
 
-Fixed500 builds store long USB reply format strings in a generated lossless
+HT1 builds store long USB reply format strings in a generated lossless
 byte-pair dictionary to fit the application partition. The formatter and USB
 field schema are shared with other profiles.
 
@@ -23,6 +23,10 @@ artifacts/deps/venv/bin/python firmware/ht1/tools/build.py \
 artifacts/deps/venv/bin/python firmware/ht1/tools/build.py \
   --deps artifacts/deps --profile RC --out artifacts/ht1-dev-rc
 ```
+
+Use `--screensaver-trial` to build with a two-minute idle period and five
+minutes of saver display before the panel powers off. Ordinary builds use ten
+and thirty minutes, respectively. The native receipt records the trial flag.
 
 The preview uses Clang with ASan/UBSan and FFmpeg with `drawtext`. On macOS it
 has been checked with Homebrew LLVM. Set `CC` to the Clang path if needed.
@@ -37,7 +41,13 @@ the moved saver tiles write only their reserved rectangle. It emits native
 160×80 PNGs plus enlarged watch, timing, GM status, proximity and controls
 boards. The proximity fixture checks four-peer discovery, stable quadrants,
 the 90-second hold, parent handoff and immediate BLE RX off path. Add
-`--sample-map` to include the fictional minimap.
+`--sample-map` to include the fictional minimap. `battery-states.png` shows
+all four bands, unavailable readings and USB power. `battery-headers.png`
+shows the meter across regular pages. `clock-reception.png` shows BLE bars
+on the clock and all three saver positions. The fixtures check that the meter
+leaves the rest of the frame and the saver untouched, and that all three saver
+PPS tiles still match their full frames. `system.png` shows the timing history
+page through acquisition, recovery, an ongoing loss, and a device fault.
 
 ## Build a local minimap
 
@@ -68,6 +78,7 @@ is unavailable. The vendor specifies 21 ± 1 dBm for this board.
 | White PPS LED | P0.16 active-low |
 | ST7735 | P0.12 CS, P0.22 D/C, P0.20 reset, P1.00 SCK, P0.24 MOSI, P0.13 active-low panel power, P0.15 active-low PWM backlight |
 | Front controls | P1.10 and P0.14 |
+| Battery sense | P0.11 active-high divider enable, P0.05/AIN3 for BAT_ADC, 390 kΩ / 100 kΩ divider |
 | SX1262 | P1.11 CS, P0.02 reset, P0.29 BUSY, P0.31 DIO1, P1.13 SCK/P1.14 MOSI/P0.03 MISO. DIO2 owns RF switching. DIO3 supplies the 1.8 V TCXO. |
 
 Pin and display-mode provenance comes from
@@ -80,6 +91,9 @@ The shared RAM-only build retains its smaller application envelope. Confirm
 the installed bootloader and protected regions against the delivered unit.
 
 The PPS edge remains an nRF GPIOTE/PPI input to the shared capture timer.
+The white LED uses that same edge through GPIOTE/PPI, with a separate 125 ms
+TIMER2 one-shot to switch it off. The USB `clock` reply reports route availability
+in `pps_led_hw` and the sampled level in `pps_led`.
 HT1 checks the UC6580 at 115200 baud after startup. It preserves the receiver's
 enabled L1 constellations, ensures GPS L1 is enabled and disables other bands
 for the stock antenna. It checks 1 Hz navigation and GGA/RMC/GSA output and
@@ -118,6 +132,29 @@ after GPIOTE has claimed reset. Confirm actual RX/TX behavior and any
 path-specific timing bias on the delivered board before relying on it as a
 reference.
 
+## Battery sensing
+
+The HT1 v1.0 schematic shows an MCU-switched 4.9:1 voltage divider and a
+CN3165 charger. The MCU reads USB VBUS. The charger's `CHRG` output drives the
+red LED directly. The plug on the screen means VBUS is present, including
+after charge terminates. [Heltec HT1 v1.0 schematic](https://resource.heltec.cn/download/Mesh_Node_T1/schematic/Mesh_Node_T1_V1.0.pdf)
+
+The optional UI worker samples on battery power about every five seconds.
+The divider settles for at least 10 ms. The nRF52840 SAADC measures with its
+0.6 V internal reference, gain 1/2 and a 40 μs acquisition window. Each
+measurement runs offset calibration and uses the median of seven conversions
+after discarding the first. Time and PPS work retain priority. The last valid
+band expires after 20 seconds without a fresh reading and the meter shows a
+dash. After USB disconnect, the gauge waits for a fresh battery reading.
+[Nordic nRF52840 SAADC specification](https://docs.nordicsemi.com/r/bundle/ps_nrf52840/page/saadc.html)
+
+The three nominal transitions are 3.55, 3.77 and 4.02 V. Each uses
+30 mV of hysteresis in either direction and requires two consecutive readings
+to change an established band. These are display thresholds for loaded
+voltage. State of charge depends on the cell, load, temperature and age.
+The voltage conversion and thresholds await bench validation against the
+delivered HT1 and its cell. [TI battery gauging algorithm comparison](https://www.ti.com/lit/an/sluaar3/sluaar3.pdf)
+
 <a id="first-device-bound-review"></a>
 
 ## Device-bound review
@@ -131,15 +168,17 @@ and `0x89abcdef` in `DEVICEID[1]` yield `89abcdef01234567` as the build input.
 
 After exact identity is verified, build a device-bound review image with the
 local deployment registry, local trust enrollment and the deployment's existing
-LoRa transmitter ID. The builder adds HT1-1 to the registry copy in its
-artifact bundle and rejects alias or factory collisions. Trust comes from the
+LoRa transmitter ID. Pass the device's assigned unit name with `--label`.
+The builder adds that binding to the registry copy in its artifact bundle and
+rejects alias or factory collisions. Trust comes from the
 enrollment file, and mesh selection is still discovered and authenticated at
 runtime. This command performs a native build and inspection only.
 
 ```sh
 artifacts/deps/venv/bin/python firmware/ht1/tools/build.py \
-  --deps artifacts/deps --profile RC --out artifacts/ht1-1-rc-review \
-  --factory-id "$ht1_verified_id" --registry artifacts/local/registry.json \
+  --deps artifacts/deps --profile RC --out artifacts/ht1-rc-review \
+  --factory-id "$ht1_verified_id" --label "$ht1_unit" \
+  --registry artifacts/local/registry.json \
   --enrollment artifacts/local/enrollment.json \
   --lora-transmitter-factory "$existing_lora_transmitter_id"
 ```
@@ -163,6 +202,11 @@ captures the later SX1262 HeaderValid edge and confirms it with the packet CRC.
 Using the launch timestamp unchanged at the receive edge makes the fitted
 clock late by the marker gap, which includes the on-air header time.
 
+HT1 RC builds with `--fixed500-rx` apply **+102,932,382 ns** by default.
+For an individual receiver, `--fixed500-rx-event-delay-ns` replaces the
+default. Use an explicit `0` to measure the uncorrected phase. This setting
+does not affect BLE, other LoRa profiles or T096.
+
 With HT1 receiving LoRa, use `lora-diag` to record authenticated `event_tick`
 and `event_ns` for new pairs. Read local PPS with the `shadow` cursor. Use
 consecutive positioned PPS edges with corroborating GNSS second labels that
@@ -170,8 +214,7 @@ bracket each event in the same capture epoch. Interpolate reference UTC at
 the event tick and take the median of reference UTC minus event UTC. Supply
 that signed correction in nanoseconds to the existing RC build
 command with `--fixed500-rx --fixed500-rx-event-delay-ns "$ht1_delay_ns"`.
-Keep the measured value with the local receiver, emitter and PHY record. A
-build with the option omitted is suitable for measuring the original phase.
+Keep the measured value with the local receiver, emitter and PHY record.
 
 The correction advances each accepted receive sample before fitting.
 `lora-diag.event_delay_ns` reports the configured value. Collect a fresh
@@ -216,3 +259,33 @@ python3 -B firmware/ht1/tools/control.py gm --build "$installed_build"
 python3 -B firmware/ht1/tools/control.py enter-dfu --build "$installed_build"
 python3 -B firmware/ht1/tools/control.py leave-dfu --build "$installed_build"
 ```
+
+## System timing events
+
+Read the oldest retained event and current System counters with
+`control.py events --build "$installed_build"`. Pass the previous reply's
+`sequence` as a decimal `--cursor` to read the next event in the same boot.
+The reply retains the shared event cursor, with explicit missed and overwritten
+counts. The System display is USB page `06`. BLE Proximity and the minimap keep
+USB page `05`.
+
+The additive `ht1` array has schema 1, followed in order by state, path, last
+cause, loss start in boot-relative milliseconds, completed duration in
+milliseconds, total, input, device and unknown losses, correction expiries,
+BLE sync losses, admission deadlines, renewal deadlines, internal faults,
+latest fault code, permission expiries, the latest correction-gap evidence
+mask and last parent roam in boot-relative milliseconds. State values 0–2 are waiting, live
+and lost. Path values 0–2 are none, BLE and GNSS. Cause values 0–8 are none,
+correction expiry, BLE sync loss, admission, renewal, internal fault, unknown
+local source loss and parent roam. Zero duration represents an ongoing or absent event.
+A zero roam timestamp means no parent change has been recorded this boot.
+Kind 42 records the replacement parent in `peer`, the previous parent ID in
+`a` (low word) and `b` (high word), and whether timing was usable just before
+the handoff in `detail`. Initial parent selection continues to use kind 4.
+Use the raw event rows with these counters when correlating correction expiry,
+radio capture and control timers. [Shared event format](../t096/diagnostics.md#events-and-interpretation)
+
+The evidence mask also appears in field `b` of the HT1 holdover-expiry event.
+Each set bit records a receiver observation since the last successful clock
+update. More than one observation can occur in one gap. The exact field
+definitions live alongside the firmware code. [HT1 evidence flags](../../firmware/t096/include/ht1_timing_diag.h)

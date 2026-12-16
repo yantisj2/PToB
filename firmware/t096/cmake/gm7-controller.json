@@ -3,23 +3,22 @@
   "description": "GM7-only composition after preserved capture/prepare/precision transforms. Original additions Copyright 2026 Jonathan Yantis, MIT; generated Zephyr source retains Apache-2.0.",
   "inputs": {
     "ull.c": [
-      "eec341d5707674dc670128d6e678491f646e3125b6204fcac15812809032cb74",
-      "54abe8c0d1a3d00eb8d7f505db61a541950230d037c67dabf441c42396f6d8ae"
+      "68b6e1aba5f91e6d3b514e628e8d4c808d492ad38bd5d5db1391ef4f1c8fc210",
+      "aefa41a6f034b8295cc0eb5134d1231d13fe1c289fddaf48fe972d64a8a13904"
     ],
     "lll_scan.c": [
-      "866d98e66400eb3fe50dfa04f116c47bc0f6b8817f1c60e617dc671ff6c59ead",
-      "d35b86f7a610d520223e29e71dffd715115acb984da33627eb1e357b48be6560"
+      "e595e0a187e15ec555376a2f1ce3700fe4f9aee8e0fdf09932da903f5e339f5f",
+      "a022d50b264664789b28fed473c9d67966707336d932d91c02d350767fe11e69"
     ],
     "lll_scan_aux.c": [
-      "24195a07274f350ef41505fcf073c8a265e53c830e2883fb0c966fa14298676d",
-      "0fecaab1d5bb1da7b424b51e04d89494596c99049b9b8fec81c0dd87d203c464",
-      "6805875bd20449bdc6460ac5e6e9d7f7a3646f73b8d4a961256f4e7e33e33c48"
+      "c80ffa9396fc71e642a4d8621d98de906ebfc46a420ff8f1a72f58d4fdf18623",
+      "82290e3fd4a77361bf2f1ec9b4290fa74efeab3654f7064b0e78b2344905b80b"
     ],
     "ull_adv_sync.c": [
-      "f0b04377de589f60ff00971ed641910878f5a13d21b0be5bd3f5d114341c8e93"
+      "c03028c9a280b67ada16a81220744d8cd271df0fe18e4ce7b44ec0e6d353292b"
     ],
     "hci_driver.c": [
-      "61517cbb3440f86997a07925ff6a1ca0795207a9b544f406a929fce5462824cb"
+      "fb7d4e33b929e1f5532f685c52776798abbda474bb2f23c68030e9f00bde0538"
     ]
   }
 }

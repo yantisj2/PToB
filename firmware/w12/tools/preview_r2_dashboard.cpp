@@ -74,7 +74,13 @@ int main(int argc,char** argv){
   q.evaluated20+=uint64_t(9999*60+59-60)*20000000;q.original20=q.evaluated20;mesh.g1_clock_model.tick=q.evaluated20;
   render("relative-lock-9999-59");assert(state.r2_lock_seconds==9999*60+59);
   mesh.rc7_bound=true;mesh.rc7_depth=1;mesh.joined_peer=identities[1];mesh.joined_boot=22;
+  mesh.g1_corrected_until_us=mesh.follower_snapshot_us+300000;
   render("relay-lock-tc02-rc1-9999-59");assert(!std::strcmp(state.followed_clock,"TC-02 RC1")&&state.r2_relative_lock);
+  auto aged_mesh=mesh;aged_mesh.follower_snapshot_us=mesh.g1_corrected_until_us;
+  auto aged_dashboard=dashboard;DisplayState aged_state;
+  aged_dashboard.apply(aged_state,aged_mesh);
+  assert(aged_state.valid&&!std::strcmp(aged_state.followed_clock,"TC-02 RC1")&&!std::strcmp(aged_state.role,"FOLLOW"));
+  assert(!aged_state.r2_relative_lock&&!aged_state.r2_lock_seconds);
   mesh.rc7_bound=false;mesh.rc7_depth=0;mesh.joined_peer=mesh.joined_boot=0;
   mesh.rc7_relay_only=mesh.rc7_relay_only_requested=true;render("relative-lock-forced-relay");
   mesh.rc7_relay_only=mesh.rc7_relay_only_requested=false;

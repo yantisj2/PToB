@@ -42,7 +42,7 @@ typedef struct {unsigned type;} nrf_usbd_common_evt_t;
 typedef struct {union {uint8_t *rx;uint32_t addr;} p_data;size_t size;} nrf_usbd_common_ep_transfer_t;
 typedef nrf_usbd_common_ep_transfer_t nrf_usbd_common_transfer_t;
 typedef int nrfx_err_t;
-enum {NRFX_SUCCESS,NRFX_ERROR_INVALID_STATE,NRFX_ERROR_INVALID_ADDR,NRFX_ERROR_BUSY};
+#include <cerrno>
 #define NRF_USBD_COMMON_FAILED_TRANSFERS_DEBUG 0
 #define NRF_USBD_COMMON_DMAREQ_PROCESS_DEBUG 0
 #define NRF_USBD_COMMON_ISO_DEBUG 0
@@ -225,7 +225,7 @@ int main(int argc,char **argv){
  m_ep_dma_waiting=m_ep_ready=2;ep_state.more_transactions=true;
  usbd_dmareq_process();assert(!starts); /* late completion may not launch queued DMA */
  nrf_usbd_common_transfer_t offered={};
- assert(nrf_usbd_common_ep_transfer(0x81,&offered)==NRFX_ERROR_INVALID_STATE&&!starts);
+ assert(nrf_usbd_common_ep_transfer(0x81,&offered)==-EIO&&!starts);
  nrf_usbd_common_disable();assert(!stops);++cases;
  reset();dma_available=0;fault_at=5;normal_dma_at=10;
  assert(!r2_usb_dma_take()&&now_ms==10&&dma_available==1&&r2_lifecycle_failure==2);
