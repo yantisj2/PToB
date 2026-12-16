@@ -93,7 +93,7 @@ W12_STACK_FRAME void gm_air_poll(uint64_t now){
         if(gm7_owner_reserve(&owner,at+4000,at+64000,at)){failure=31;return;}
         gm7_packet packet{};
         if(gm7_owner_planned_control(&owner,&packet,micros())||
-           gm7_ad_encode(bytes,sizeof bytes,&packet,&owner.group)){
+           hv4::gm::encode_control(bytes,sizeof bytes,packet,owner.group)){
             gm7_owner_reservation_cancel(&owner,micros());failure=32;return;
         }
         length=gm7_wire_size(packet.kind)+4;

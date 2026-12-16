@@ -46,7 +46,7 @@ after 15 idle seconds. The second button resets the board.
 - **Switch to RC / GM** requires the GM build and active BLE100. Switching clears the previous clock and parent and requires fresh admission. Reboot restores the build default.
 - **Bluetooth** controls BLE service. In RC, choose Auto or require a minimum relay depth of 1, 2 or 3. Turning BLE off stops GM service.
 - **LoRa** toggles passive SX1262 reception and opens Link Details on equipped builds.
-- **Clock Zone** selects UTC or AUTO. AUTO uses the received zone in RC and the configured offset in GM.
+- **Clock Zone** selects UTC or AUTO. AUTO uses the received zone in RC and US Central time in GM. GM follows the March and November daylight saving transitions using GNSS UTC.
 - **Power Off** opens a confirmation with Cancel selected. Select Shut Down, hold and release. USER wakes the board.
 
 Settings are temporary. After **REQUESTED**, check the resulting state on

@@ -126,8 +126,15 @@ commissioned M-HAT bridge uses 254. Dedicated LoRa priorities 1 and 2
 retain precedence. These are policy values, independent of local PPS RMS.
 
 A returning preferred source must qualify and become the nominated HOT
-standby. The active owner requires 30 seconds of better HOT status and
-at least 30 seconds of service before issuing a timed YIELD. Source,
+standby. The active owner requires 30 seconds of preference and at least
+30 seconds of service before issuing a timed YIELD. A missed STATUS keeps
+only the preference timer within the 30-second nomination grace. A fresh,
+authenticated HOT on the same scope is required to yield. Explicit loss of
+HOT resets the timer. WAIT indicates an unconfirmed nominee. Inspect
+`nominee`, `peer_prio`, `peer_flags`, `peer_age_ms` and `pref_s` on USB.
+The GM clock and outgoing metadata use US Central time under the 2007
+rules. Check `gm_zone_min` for −360 in winter and −300 in summer.
+UTC timing and the RC receiver's zone selection are unchanged. Source,
 scope and calendar checks still apply. Priority alone cannot displace
 an active leader on first contact.
 The primary build selects size optimization for ESP-IDF and retains

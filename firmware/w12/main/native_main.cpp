@@ -494,6 +494,10 @@ void pps(const gnss_pps::Observation& edge){
       unsigned(gpio_get_level(GPIO_NUM_0)==0),unsigned(mesh.hv4_min_hop),mesh.gm_queued,mesh.gm_errors,
       gm.serving?"EST":"OFF",unsigned(gm.armed),unsigned(gm.fallback),unsigned(gm.sent),unsigned(gm.clients),unsigned(gm.reason),
       gm.leader,gm.boot,gm.dwell,unsigned(gm.eligible),unsigned(gm.blockers),gm.accepted,unsigned(gm.failed));
+#ifdef PTOB_HV4_PRIMARY
+  response.format("nominee=%016" PRIx64 " pref_s=%u peer_age_ms=%u peer_prio=%u peer_flags=%u gm_zone_min=%d ",
+      gm.nominee,unsigned(gm.preference_s),unsigned(gm.status_age_ms),unsigned(gm.priority),unsigned(gm.flags),int(gm.zone_minutes));
+#endif
 #else
   response.format("W12_V12_GPS ");
 #endif

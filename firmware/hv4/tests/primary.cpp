@@ -28,13 +28,15 @@ static void preference(gm7_owner o, uint8_t priority, bool preferred) {
     c.variance = 65535;
     const auto start = o.now;
     const auto utc = o.source.utc_us + start - o.source.sampled_us;
-    auto update = [&](uint64_t elapsed) {
+    auto update = [&](uint64_t elapsed, bool fresh=true) {
         auto source = o.source;
         source.sampled_us = source.pps_at = start + elapsed;
         source.utc_us = utc + elapsed;
         source.until_us = source.sampled_us + 1500000;
-        ++c.sequence;
-        peer.received.control_until = source.until_us;
+        if (fresh) {
+            ++c.sequence;
+            peer.received.control_until = source.until_us;
+        }
         gm7_preparation prep{};
         gm7_owner_update(&o, &source, &prep, source.sampled_us);
     };
@@ -60,6 +62,29 @@ static void preference(gm7_owner o, uint8_t priority, bool preferred) {
     peer.flags |= GM7_HOT;
     c.hot = peer.identity;
     c.hot_boot = peer.boot;
+    // STATUS misses can span several leases. No stale report can yield,
+    // even after the preference timer matures. An explicit loss resets it.
+    const auto original = o;
+    for (unsigned i=1;i<=32;++i) {
+        update(i*1000000ULL, i==1 || i==12 || i==22);
+        assert(o.serving && !o.yield_ready);
+    }
+    gm7_packet stale{};
+    assert(!gm7_owner_control(&o,&stale,o.now) && !(stale.flags & GM7_YIELD));
+    const auto gap=o;
+    update(33000000);
+    assert(o.yield_ready==preferred);
+    o=gap;
+    peer.flags &= ~GM7_HOT;
+    update(33000000);
+    peer.flags |= GM7_HOT;
+    update(34000000);
+    assert(!o.yield_ready);
+    o=gap;
+    update(53000000,false);
+    update(54000000);
+    assert(!o.yield_ready);
+    o=original;
     for (unsigned i = 1; i <= 31; ++i) {
         update(i * 1000000ULL);
         assert(o.serving && o.yield_ready == (preferred && i == 31));
@@ -72,6 +97,14 @@ static void preference(gm7_owner o, uint8_t priority, bool preferred) {
 }
 
 int main() {
+    static_assert(hv4::central_minutes(1772956799999999ULL)==-360);
+    static_assert(hv4::central_minutes(1772956800000000ULL)==-300);
+    static_assert(hv4::central_minutes(1793516399999999ULL)==-300);
+    static_assert(hv4::central_minutes(1793516400000000ULL)==-360);
+    static_assert(hv4::central_minutes(1836460799999999ULL)==-360);
+    static_assert(hv4::central_minutes(1836460800000000ULL)==-300);
+    static_assert(hv4::central_minutes(1857020399999999ULL)==-300);
+    static_assert(hv4::central_minutes(1857020400000000ULL)==-360);
     using namespace hv4::gm;
     r2_group_config group{};
     group.id = 17;
@@ -101,6 +134,11 @@ int main() {
     gm7_packet packet{};
     assert(!gm7_owner_planned_control(&owner, &packet, now));
     assert(packet.kind == GM7_ANNOUNCE && packet.body.control.priority1 == 192);
+    uint8_t wire[GM7_TZ_MAX_AD_BYTES]{};
+    assert(!encode_control(wire,sizeof wire,packet,group));
+    gm7_packet decoded{};
+    assert(!gm7_ad_decode(&decoded,wire,gm7_wire_size(packet.kind)+4,&group));
+    assert(decoded.body.control.tz.id==2 && decoded.body.control.tz.offset_min==-360);
     assert(!gm7_owner_output(&owner, now));
     assert(gm7_owner_reservation_commit(&owner, now + 4000, now + 20000, now));
     assert(!gm7_owner_reservation_commit(&owner, now + 4000, now + 20000, now + 20000));

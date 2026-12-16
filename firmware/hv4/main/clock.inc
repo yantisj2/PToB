@@ -70,7 +70,7 @@ void gm_face(const DisplayState& s){
     int64_t shown=int64_t(p.gps)*1000000;
     const char* zone="UTC";
 #ifdef R2_TZ_WIRE
-    if(!p.utc && valid)zone=v12::local_zone(r2_tz_manual(),shown,shown);
+    if(!p.utc && valid)zone=v12::local_zone(r2_tz{2,hv4::central_minutes(shown)},shown,shown);
 #endif
     const int sec=valid?int(shown/1000000%86400):-1;
     clock_base(sec,zone,!p.fix?"NO FIX":!p.pps?"NO PPS":"PPS");
@@ -97,7 +97,7 @@ void gm_face(const DisplayState& s){
             centered(105,41,fit?"TRACK":"--");
         }
     }
-    centered(105,56,!s.ble_rx_enabled?"BLE OFF":g.serving?(g.fallback?"HOT OK":"NO HOT"):
+    centered(105,56,!s.ble_rx_enabled?"BLE OFF":g.serving?(g.fallback?"HOT OK":g.nominee?"WAIT":"NO HOT"):
              g.armed?"STANDBY":p.live?"FOLLOW":"WAIT");
 }
 void gm_precision(const DisplayState& s){
@@ -110,7 +110,7 @@ void gm_precision(const DisplayState& s){
     duration(69,22,g.serving||g.armed?g.role_seconds:g.dwell);
     text(1,31,"PPS RMS");text(69,31,g.serving?"HOT PEER":"BLE MAP");
     metric(1,40,p.fit_rms,p.pps&&p.fix&&p.fit_rms!=UINT32_MAX);
-    text(69,40,g.serving?(g.fallback?"CONFIRMED":"NONE"):(p.live?"LIVE":"WAIT"));
+    text(69,40,g.serving?(g.fallback?"CONFIRMED":g.nominee?"PENDING":"NONE"):(p.live?"LIVE":"WAIT"));
     line(0,51,127,51);
     fix(1,55,p);text(69,55,p.pps?"PPS LIVE":"PPS --");
 }

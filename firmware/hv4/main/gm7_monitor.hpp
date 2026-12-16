@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include "events.hpp"
+#include "central.hpp"
 #include <cstddef>
 #ifdef PTOB_HV4_PRIMARY
 #include "ptob_gps_shadow_clock.hpp"
@@ -14,6 +15,14 @@ namespace hv4::gm {
 // Lower wins. Prefer native GNSS clocks (128) over estimated TX, then M-HAT (254).
 inline constexpr uint8_t PrimaryPriority = 192;
 #ifdef PTOB_HV4_PRIMARY
+inline int encode_control(uint8_t *ad, size_t capacity, gm7_packet& packet, const r2_group_config& group) {
+#ifdef R2_TZ_WIRE
+    auto& c = packet.body.control;
+    c.tz = {2, hv4::central_minutes(c.sent_utc_us)};
+    if (!r2_tz_valid(c.tz)) c.tz = r2_tz_unknown();
+#endif
+    return gm7_ad_encode(ad, capacity, &packet, &group);
+}
 extern gm7_owner owner;
 extern gm7_preparation preparation;
 extern uint32_t publications, joins, failure;
@@ -23,6 +32,10 @@ bool project(uint64_t tick,int64_t& utc);
 struct Status {
     uint64_t leader, boot, expires;
     uint32_t dwell, accepted;
+    uint64_t nominee=0;
+    uint32_t preference_s=0, status_age_ms=0;
+    uint8_t priority=0, flags=0;
+    int16_t zone_minutes=INT16_MIN;
     uint32_t required=60, role_seconds=0, pps_seconds=0;
     uint16_t blockers;
     bool observing, eligible, failed;

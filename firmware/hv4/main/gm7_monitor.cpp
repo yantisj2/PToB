@@ -113,12 +113,21 @@ void poll() {
     out.sent=publications;
     out.clients=joins;
     out.reason=failure;
+    if (source.utc_available) out.zone_minutes = hv4::central_minutes(source.utc_us);
     if(out.serving){
+        out.nominee=owner.nominee;
+        if(owner.quality_better_id && now>=owner.quality_better_since)
+            out.preference_s=(now-owner.quality_better_since)/1000000;
         out.leader=owner.identity;
         out.boot=owner.boot;
         for(const auto& peer:owner.peer){
-            if(peer.used && peer.identity==owner.nominee && peer.boot==owner.nominee_boot &&
-               (peer.flags&GM7_HOT) && gm7_candidate_mesh_current(&peer,&owner.scope,now))
+            if(!peer.used || peer.identity!=owner.nominee || peer.boot!=owner.nominee_boot) continue;
+            const auto& r=peer.received;
+            out.priority=r.control.priority1;
+            out.flags=peer.flags;
+            if(r.control_until>=r.control.max_age_us && now>=r.control_until-r.control.max_age_us)
+                out.status_age_ms=(now-(r.control_until-r.control.max_age_us))/1000;
+            if((peer.flags&GM7_HOT) && gm7_candidate_mesh_current(&peer,&owner.scope,now))
                 out.fallback=true;
         }
     }
@@ -187,7 +196,11 @@ size_t cold_status(uint8_t *ad, size_t capacity, uint64_t root, uint64_t boot) {
     control.accuracy = 0xff;
     control.variance = 0xffff;
 #endif
+#ifdef PTOB_HV4_PRIMARY
+    if (encode_control(ad, capacity, packet, owner.group))
+#else
     if (gm7_ad_encode(ad, capacity, &packet, &owner.group))
+#endif
         return 0;
     return gm7_wire_size(packet.kind) + 4;
 }

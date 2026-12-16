@@ -585,10 +585,18 @@ static void nominate(struct gm7_owner *o) {
                 policy_compare(quality(&chosen->received.control),
                                     o->source.quality) < 0;
   if (!better) {
-#ifdef MHAT_COMMISSIONED_BUILD
+#if defined(MHAT_COMMISSIONED_BUILD) || defined(PTOB_HV4_PRIMARY)
     /* Retain *preference* through a short gap in STATUS reception only.
      * A stale peer cannot trigger YIELD. An explicit loss of HOT, a changed
      * boot, a changed scope or a worse priority restarts the dwell. */
+#ifdef PTOB_HV4_PRIMARY
+    /* HV4 scans three primary channels while transmitting. Keep only the
+     * preference timer for the existing nomination grace. The next fresh
+     * authenticated HOT must still pass all preparation and calendar gates. */
+    const uint64_t gap_limit = GM7_NOMINEE_GRACE_US;
+#else
+    const uint64_t gap_limit = 2000000;
+#endif
     if (chosen && chosen == current && chosen->kind == GM7_STATUS &&
         chosen->identity == o->quality_better_id &&
         chosen->boot == o->quality_better_boot &&
@@ -596,7 +604,7 @@ static void nominate(struct gm7_owner *o) {
         nominee_scope_compatible(chosen, &o->scope) &&
         policy_compare(quality(&chosen->received.control), o->source.quality) < 0 &&
         o->now >= chosen->received.control_until &&
-        o->now - chosen->received.control_until < 2000000) {
+        o->now - chosen->received.control_until < gap_limit) {
       o->yield_ready = false;
       return;
     }

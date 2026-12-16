@@ -74,7 +74,9 @@ W12_STACK_FRAME void reply(uint64_t now){
     x.control=false;
     r2_join_record out{};
 #ifdef R2_TZ_WIRE
-    out.tz=r2_tz_manual();
+    if(now>=owner.source.sampled_us && now<owner.source.until_us)
+        out.tz={2,hv4::central_minutes(owner.source.utc_us+(now-owner.source.sampled_us))};
+    if(!r2_tz_valid(out.tz))out.tz=r2_tz_unknown();
 #endif
     out.sender=provision.identity;out.receiver=peer.identity;
     out.sender_boot=boot_id;out.receiver_boot=x.peer_boot;
