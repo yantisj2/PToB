@@ -28,6 +28,16 @@ extern gm7_preparation preparation;
 extern uint32_t publications, joins, failure;
 void model(const ptob_gps::Affine<20000000>::Model&,uint64_t tick,int64_t utc);
 bool project(uint64_t tick,int64_t& utc);
+// Read-only observations of published follow-ups, never RF captures.
+struct TxObservation {
+    uint64_t programmed, wire, pps;
+    int64_t utc, pps_second;
+    uint32_t sequence, train, publication, cookie, event, channel, generation, width;
+    int32_t projection[4];
+};
+void observe_tx(TxObservation& row);
+TxObservation tx_observation(uint32_t sequence); // zero requests newest
+
 #endif
 struct Status {
     uint64_t leader, boot, expires;

@@ -852,6 +852,12 @@ void stop_all(){
   char nonce_text[17]{},ticket_text[17]{},mac[18]{},boot_text[17]{};char extra=0;uint64_t nonce=0,permit=0,boot=0;
   const uint64_t admitted=micros();
 #ifdef PTOB_HV4_PRIMARY
+  if(::siscanf(text,"v12 txprobe %16s %c",nonce_text,&extra)==1 &&
+     v12::hex_id(nonce_text,nonce) && nonce!=last_nonce){
+    last_nonce=nonce;
+    diagnostics::tx_report(nonce,admitted);
+    return;
+  }
   unsigned page_index=0;
   if(::siscanf(text,"v12 faults %16s %3u %c",nonce_text,&page_index,&extra)==2 && page_index<=136 &&
      v12::hex_id(nonce_text,nonce) && nonce!=last_nonce){

@@ -126,10 +126,10 @@ W12_STACK_FRAME bool publish(const periodic_tx::EstimateRecord* record){
     r2_relay_packet packet{};
     const auto local=uint64_t(utc-offset);
     uint64_t created=local;
+    int64_t tx_utc=0;
     if(record){
         const auto& sel=record->observed.selected;
         const auto address=record->tick20+Rc7TxReference::AddressDelta20;
-        int64_t tx_utc=0;
         if(!record->estimated||address>tick||tick-address>4000000||
            tx_estimate::publication(sel.data)!=publication||
            !hv4::gm::project(address,tx_utc))return true; // wait for a fresh event
@@ -158,6 +158,23 @@ W12_STACK_FRAME bool publish(const periodic_tx::EstimateRecord* record){
     if(!data(0,bytes,sizeof bytes,true))return false;
     if(!record && !periodic_tx::start_estimated(bytes,sizeof bytes))return false;
     if(record)timing_lamps(true,record->observed.selected.data[7]!=0,now);
+    if(record){
+        hv4::gm::TxObservation row{};
+        row.programmed=record->tick20;
+        row.utc=tx_utc;
+        row.wire=packet.correction[0].ticks*125/2;
+        row.train=s.train;
+        row.publication=publication;
+        row.cookie=record->observed.kind;
+        row.event=record->observed.selected.event;
+        row.channel=record->channel;
+        row.width=uint32_t(record->anchor.after-record->anchor.before);
+        for(unsigned i=0;i<4;++i){
+            const auto v=record->projections20[i];
+            row.projection[i]=v>=row.programmed?int32_t(v-row.programmed):-int32_t(row.programmed-v);
+        }
+        hv4::gm::observe_tx(row);
+    }
     previous=packet.correction[0];
     ++publication;
     inc(hv4::gm::publications);

@@ -106,6 +106,15 @@ int main() {
     static_assert(hv4::central_minutes(1857020399999999ULL)==-300);
     static_assert(hv4::central_minutes(1857020400000000ULL)==-360);
     using namespace hv4::gm;
+    assert(!tx_observation(0).sequence);
+    for(unsigned i=1;i<=18;++i){
+        TxObservation row{};
+        row.publication=i+100;
+        observe_tx(row);
+        assert(tx_observation(0).sequence==i);
+    }
+    assert(!tx_observation(2).sequence && tx_observation(3).publication==103);
+    assert(tx_observation(18).publication==118 && !tx_observation(19).sequence);
     r2_group_config group{};
     group.id = 17;
     group.epoch = 1;

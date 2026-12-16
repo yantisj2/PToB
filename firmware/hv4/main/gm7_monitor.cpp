@@ -18,6 +18,29 @@ struct Mapping {
     int64_t offset;
 };
 static Mapping staged, pending_map, current;
+static TxObservation observations[16];
+static uint32_t observed;
+static portMUX_TYPE observation_lock = portMUX_INITIALIZER_UNLOCKED;
+
+void observe_tx(TxObservation& row) {
+    // Same serialized owner and model as project(). Only copy under lock.
+    row.pps = current.fit.last_tick;
+    row.pps_second = current.offset / 1000000000LL + current.fit.last_number;
+    row.generation = current.fit.generation;
+    portENTER_CRITICAL(&observation_lock);
+    if (observed != UINT32_MAX) {
+        row.sequence = ++observed;
+        observations[observed % 16] = row;
+    }
+    portEXIT_CRITICAL(&observation_lock);
+}
+TxObservation tx_observation(uint32_t sequence) {
+    portENTER_CRITICAL(&observation_lock);
+    if (!sequence) sequence = observed;
+    auto row = observations[sequence % 16];
+    portEXIT_CRITICAL(&observation_lock);
+    return row.sequence == sequence ? row : TxObservation{};
+}
 void model(const ptob_gps::Affine<20000000>::Model& fit,uint64_t tick,int64_t utc){
     int64_t relative;
     staged={};
