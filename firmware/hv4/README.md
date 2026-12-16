@@ -67,7 +67,11 @@ For a phase check, open **Shadow PPS on a separate GNSS-equipped receiver**.
 It shows signed mean, RMS, maximum absolute phase, rolling P95/P99 and
 accepted versus observed edges. The optional LR reading compares LoRa to PPS.
 
-GM PPS RMS describes the local GNSS fit. BLE transmit time is estimated,
+In GM mode, Clock and Precision show **SYNC RMS** for the upstream BLE
+clock during acquisition and standby. A missing or expired estimate shows
+**--**. Only the transmitting GM shows **PPS RMS** for its local GNSS fit.
+
+BLE transmit time is estimated,
 and receiver bias contributes to the measured phase. Absolute UTC accuracy
 and HV4 radio offsets remain unqualified. See [timing assumptions](../../docs/hv4/build.md#timing-assumptions).
 

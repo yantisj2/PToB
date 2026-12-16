@@ -60,6 +60,24 @@ const char* gm_role(const hv4::gm::Status& g){
     return g.failed?"FAULT":g.serving?"ACTIVE":g.armed?"HOT":g.eligible?"READY":
            g.observing?"DWELL":"COLD";
 }
+// GM profile also covers receivers waiting for nomination or on standby.
+// A local fit and a LoRa link estimate cannot substitute for BLE sync.
+uint32_t gm_rms(const DisplayState& s){
+    const auto& p=s.panel;
+    if(p.gm.failed)return UINT32_MAX;
+    if(p.gm.serving)return p.gps&&p.pps&&p.fix?p.fit_rms:UINT32_MAX;
+    return s.precision_lora?UINT32_MAX:face_rms(s);
+}
+void gm_metric(const DisplayState& s,int title_y,int value_y){
+    const auto rms=gm_rms(s);
+    text(1,title_y,s.panel.gm.serving?"PPS RMS":"SYNC RMS");
+    metric(1,value_y,rms,rms!=UINT32_MAX);
+}
+bool gm_dial(const DisplayState& s){
+    const auto& p=s.panel;
+    return p.gps&&p.pps&&p.fix&&p.gm.eligible&&gm_rms(s)<=200&&
+           (p.gm.serving||s.r2_relative_lock);
+}
 void gm_face(const DisplayState& s){
     const auto& p=s.panel;
     const auto& g=p.gm;
@@ -75,14 +93,15 @@ void gm_face(const DisplayState& s){
     const int sec=valid?int(shown/1000000%86400):-1;
     clock_base(sec,zone,!p.fix?"NO FIX":!p.pps?"NO PPS":"PPS");
     const bool fit=valid&&p.fit_rms!=UINT32_MAX;
-    text(1,44,"PPS RMS");
-    metric(1,55,p.fit_rms,fit);
+    gm_metric(s,44,55);
     if(p.fix&&p.satellites>=0&&p.satellites<100){
         std::snprintf(buf,sizeof buf,"%dSV",p.satellites);
         text(79-int(std::strlen(buf))*6,55,buf);
     }
-    if(fit&&p.fit_rms<=200&&g.eligible&&!g.failed)
+    if(gm_dial(s))
         dial(105,32,20,sec);
+    else if(!g.serving&&g.eligible&&valid&&!g.failed&&!s.precision_lora)
+        instrument(s,105,32,sec);
     else {
         const char* title=!p.fix?"FIX":!p.pps?"PPS":!fit?"FIT":!g.eligible?"DWELL":"SYNC";
         centered(105,16,g.failed?"FAULT":title);
@@ -108,8 +127,7 @@ void gm_precision(const DisplayState& s){
     text(1,13,"PPS LOCK");text(69,13,gm_role(g));
     if(g.observing)duration(1,22,g.pps_seconds);else text(1,22,"--:--:--");
     duration(69,22,g.serving||g.armed?g.role_seconds:g.dwell);
-    text(1,31,"PPS RMS");text(69,31,g.serving?"HOT PEER":"BLE MAP");
-    metric(1,40,p.fit_rms,p.pps&&p.fix&&p.fit_rms!=UINT32_MAX);
+    gm_metric(s,31,40);text(69,31,g.serving?"HOT PEER":"BLE MAP");
     text(69,40,g.serving?(g.fallback?"CONFIRMED":g.nominee?"PENDING":"NONE"):(p.live?"LIVE":"WAIT"));
     line(0,51,127,51);
     fix(1,55,p);text(69,55,p.pps?"PPS LIVE":"PPS --");
