@@ -11,6 +11,8 @@ extern "C" {
 #endif
 struct r2_group_config;
 namespace hv4::gm {
+// Lower wins. Prefer native GNSS clocks (128) over estimated TX, then M-HAT (254).
+inline constexpr uint8_t PrimaryPriority = 192;
 #ifdef PTOB_HV4_PRIMARY
 extern gm7_owner owner;
 extern gm7_preparation preparation;

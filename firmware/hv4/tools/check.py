@@ -63,6 +63,8 @@ def check(out):
     if (type(journal) is not bool or f'#define HV4_FAULT_JOURNAL {int(journal)}\n' not in header
             or (journal and (not receipt['gm7_serving'] or receipt['binding'] != 'FACTORY_MAC'))):
         raise ValueError('Invalid diagnostic journal binding')
+    if receipt.get('gm7_priority') != (build.PRIMARY_PRIORITY if receipt['gm7_serving'] else None):
+        raise ValueError('GM7 priority differs from the HV4 source policy')
     if receipt['gm7_observer'] != gm or (receipt['gm7_serving'] and (not gm or not receipt['estimated_relay'])) or (gm and (
             not receipt['gm7_status'] or not receipt['fine_clock'] or
             receipt['listening_percent'] != 100 or 'gnss_profile' not in device)):

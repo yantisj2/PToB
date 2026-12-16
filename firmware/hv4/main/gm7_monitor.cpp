@@ -62,7 +62,7 @@ void sample(uint64_t now, uint64_t utc, uint64_t pps_age, uint64_t rmc_age, uint
         s.gnss_healthy = s.pps_healthy = s.utc_available = true;
         s.quality = {128, 248, 0xfe, 128, 0xffff};
 #ifdef PTOB_HV4_PRIMARY
-        s.quality.priority1=64;
+        s.quality.priority1 = PrimaryPriority;
         s.physical_ready=staged.fit.valid;
         s.until_us=now+std::min(30000000-pps_age,44000000-rmc_age)/20;
 #else

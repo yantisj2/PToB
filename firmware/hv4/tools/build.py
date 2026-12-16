@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
@@ -27,6 +28,12 @@ ROUTES = {GPS: 39, 'l76k_rx38_pps41_en34': 38}
 ZERO = '0' * 16
 FEM = {'v4.2': 42, 'v4.3': 43}
 BLE = w12.phase_offsets()
+# Read the same policy the controller puts in STATUS and ANNOUNCE.
+_priority, = re.findall(r'constexpr uint8_t PrimaryPriority = (\d+);',
+                        (APP / 'main/gm7_monitor.hpp').read_text())
+PRIMARY_PRIORITY = int(_priority)
+if not 128 < PRIMARY_PRIORITY < 254:
+    raise ValueError('HV4 must rank after native GNSS and before M-HAT')
 LORA_DELAY_NS = 99328000
 
 
@@ -159,7 +166,7 @@ def main():
     receipt = dict(schema=1, artifact_class='PTOB_HV4_' + args.profile, profile=args.profile,
         fault_journal=args.fault_journal, gm7_observer=gm, gm7_status=gm, runtime_profiles=["GM", "RC"] if gm else ["RC"], gm7_serving=args.experimental_primary,
         gm7_tx='PROGRAMMED_1M_ADDRESS_ESTIMATE' if args.experimental_primary else 'OFF',
-        gm7_priority=64 if args.experimental_primary else None, sources=snapshot,
+        gm7_priority=PRIMARY_PRIORITY if args.experimental_primary else None, sources=snapshot,
         clock_backend=w12.fine_backend(args.fine_clock), battery=battery, gnss_rx=rx if gnss else None,
         public_commit=revision, source_dirty=bool(w12.git(REPO, 'status', '--porcelain', '--',
         'firmware/hv4', 'firmware/w12', 'registry/registry.py', 'tools/firmware_artifacts.py')),

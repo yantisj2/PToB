@@ -119,7 +119,17 @@ The observer configuration excludes nomination and timing service.
 ### Experimental primary
 
 Add `--estimated-relay --experimental-primary` to a GNSS GM build.
-The image still boots in GM and supports the same runtime RC switch.
+The image boots in GM and supports the runtime RC switch. GM7 compares
+`priority1` first, with lower values preferred. Ordinary T096 and HT1
+sources use 128, HV4 uses 192 for estimated BLE transmission, and the
+commissioned M-HAT bridge uses 254. Dedicated LoRa priorities 1 and 2
+retain precedence. These are policy values, independent of local PPS RMS.
+
+A returning preferred source must qualify and become the nominated HOT
+standby. The active owner requires 30 seconds of better HOT status and
+at least 30 seconds of service before issuing a timed YIELD. Source,
+scope and calendar checks still apply. Priority alone cannot displace
+an active leader on first contact.
 The primary build selects size optimization for ESP-IDF and retains
 assertions. The optional SX1262 remains receive-only.
 Check the resulting app size against the installed partition before use.

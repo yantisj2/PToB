@@ -8,6 +8,69 @@
 static int64_t now = 2000000;
 int64_t esp_timer_get_time() { return now; }
 
+// Synthetic received STATUS records. Exercise the production owner with HV4's
+// actual source and election state. Keep the primary test clock untouched.
+static void preference(gm7_owner o, uint8_t priority, bool preferred) {
+    gm7_owner_clock(&o, nullptr, nullptr);
+    auto &peer = o.peer[0];
+    peer.used = true;
+    peer.identity = 201;
+    peer.boot = 301;
+    peer.kind = GM7_STATUS;
+    peer.flags = GM7_ELIGIBLE | GM7_CAPABLE;
+    auto &c = peer.received.control;
+    c.sender = peer.identity;
+    c.boot = peer.boot;
+    c.priority1 = priority;
+    c.priority2 = 128;
+    c.clock_class = 2;
+    c.accuracy = 255;
+    c.variance = 65535;
+    const auto start = o.now;
+    const auto utc = o.source.utc_us + start - o.source.sampled_us;
+    auto update = [&](uint64_t elapsed) {
+        auto source = o.source;
+        source.sampled_us = source.pps_at = start + elapsed;
+        source.utc_us = utc + elapsed;
+        source.until_us = source.sampled_us + 1500000;
+        ++c.sequence;
+        peer.received.control_until = source.until_us;
+        gm7_preparation prep{};
+        gm7_owner_update(&o, &source, &prep, source.sampled_us);
+    };
+    if (!o.serving) {
+        update(0);
+        assert(o.initial_due == !preferred);
+        peer.flags = GM7_CAPABLE;
+        update(1);
+        assert(o.initial_due); // Unqualified peers cannot veto election.
+        return;
+    }
+    c.birth_us = o.scope.birth;
+    c.founder = o.scope.founder;
+    c.term = o.scope.term;
+    c.active = o.scope.active;
+    c.active_boot = o.scope.boot;
+    c.timing_epoch = o.scope.timing_epoch;
+    c.train_gen = o.scope.train;
+    c.source_gen = c.capture_gen = c.shadow_gen = 1;
+    peer.flags |= GM7_SHADOW;
+    update(0);
+    assert(o.nominee == peer.identity && !o.yield_ready);
+    peer.flags |= GM7_HOT;
+    c.hot = peer.identity;
+    c.hot_boot = peer.boot;
+    for (unsigned i = 1; i <= 31; ++i) {
+        update(i * 1000000ULL);
+        assert(o.serving && o.yield_ready == (preferred && i == 31));
+    }
+    gm7_packet packet{};
+    assert(!gm7_owner_control(&o, &packet, o.now));
+    assert(bool(packet.flags & GM7_YIELD) == preferred);
+    update(31750000);
+    assert(o.serving == !preferred);
+}
+
 int main() {
     using namespace hv4::gm;
     r2_group_config group{};
@@ -31,17 +94,21 @@ int main() {
         now += 50000;
     }
     assert(owner.initial_due);
+    preference(owner, 128, true);  // T096 / HT1
+    preference(owner, 254, false); // M-HAT
     assert(gm7_owner_reserve(&owner, now + 4000, now + 64001, now));
     assert(!gm7_owner_reserve(&owner, now + 4000, now + 64000, now));
     gm7_packet packet{};
     assert(!gm7_owner_planned_control(&owner, &packet, now));
-    assert(packet.kind == GM7_ANNOUNCE && packet.body.control.priority1 == 64);
+    assert(packet.kind == GM7_ANNOUNCE && packet.body.control.priority1 == 192);
     assert(!gm7_owner_output(&owner, now));
     assert(gm7_owner_reservation_commit(&owner, now + 4000, now + 20000, now));
     assert(!gm7_owner_reservation_commit(&owner, now + 4000, now + 20000, now + 20000));
     now += 20000;
     poll();
     assert(status().serving && !owner.first_announce_start && !owner.first_announce_end);
+    preference(owner, 128, true);  // T096 / HT1
+    preference(owner, 254, false); // M-HAT
     sample(now, 0, 30000000, 0, 1);
     poll();
     assert(!status().serving && !gm7_owner_output(&owner, now));
