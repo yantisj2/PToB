@@ -803,11 +803,12 @@ void pps(const gnss_pps::Observation& edge){
 #endif
   ui_rms_ns=state.rms_ns;
 #ifdef PTOB_HV4_GM
+  if(shown_gm&&(page==display_pages::Front||page==display_pages::Precision))
+    ui_rms_ns=hv4::gm_rms(state);
   if(shown_gm&&page==display_pages::Front){
     ui_valid=panel.gps&&panel.fix&&panel.pps;
     ui_utc=ui_valid?panel.gps:0;
     ui_utc_us=ui_valid?uint64_t(local.ns/1000):0;
-    ui_rms_ns=panel.fit_rms;
     ui_state=panel.gm.failed?"FAULT":panel.gm.serving?"ACTIVE":panel.gm.armed?"HOT":
              panel.gm.eligible?"READY":panel.gm.observing?"DWELL":"COLD";
     std::snprintf(ui_follow,sizeof ui_follow,"%s",ui_valid?"GNSS":"NONE");

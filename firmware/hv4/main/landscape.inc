@@ -123,14 +123,7 @@ void utc(int y, const char *title, uint32_t sec) {
     text(1, y, title);
     text(31, y, clock);
 }
-// Keep the selected clock's quality separate from the background receiver.
-uint32_t face_rms(const DisplayState &s) {
-    if (!s.valid || s.r2_mode_pending || !std::strcmp(s.role, "HOLD"))
-        return UINT32_MAX;
-    if (s.precision_lora)
-        return s.precision_live && s.lora_time_valid ? s.rms_ns : UINT32_MAX;
-    return s.panel.live ? s.ble_model_rms : UINT32_MAX;
-}
+using hv4::face_rms;
 bool show_dial(const DisplayState &s) {
     return face_rms(s) <= 200 && (s.precision_lora || s.r2_relative_lock);
 }

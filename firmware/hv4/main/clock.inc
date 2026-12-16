@@ -60,14 +60,7 @@ const char* gm_role(const hv4::gm::Status& g){
     return g.failed?"FAULT":g.serving?"ACTIVE":g.armed?"HOT":g.eligible?"READY":
            g.observing?"DWELL":"COLD";
 }
-// GM profile also covers receivers waiting for nomination or on standby.
-// A local fit and a LoRa link estimate cannot substitute for BLE sync.
-uint32_t gm_rms(const DisplayState& s){
-    const auto& p=s.panel;
-    if(p.gm.failed)return UINT32_MAX;
-    if(p.gm.serving)return p.gps&&p.pps&&p.fix?p.fit_rms:UINT32_MAX;
-    return s.precision_lora?UINT32_MAX:face_rms(s);
-}
+using hv4::gm_rms;
 void gm_metric(const DisplayState& s,int title_y,int value_y){
     const auto rms=gm_rms(s);
     text(1,title_y,s.panel.gm.serving?"PPS RMS":"SYNC RMS");

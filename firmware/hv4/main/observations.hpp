@@ -8,6 +8,24 @@
 #include <cstring>
 
 namespace hv4 {
+// Keep the selected clock's quality separate from the background receiver.
+template<class State> uint32_t face_rms(const State &s) {
+    if (!s.valid || s.r2_mode_pending || !std::strcmp(s.role, "HOLD"))
+        return UINT32_MAX;
+    if (s.precision_lora)
+        return s.precision_live && s.lora_time_valid ? s.rms_ns : UINT32_MAX;
+    return s.panel.live ? s.ble_model_rms : UINT32_MAX;
+}
+#ifdef PTOB_HV4_GM
+// GM profile also covers receivers waiting for nomination or on standby.
+// A local fit and a LoRa link estimate cannot substitute for BLE sync.
+template<class State> uint32_t gm_rms(const State& s){
+    const auto& p=s.panel;
+    if(p.gm.failed)return UINT32_MAX;
+    if(p.gm.serving)return p.gps&&p.pps&&p.fix?p.fit_rms:UINT32_MAX;
+    return s.precision_lora?UINT32_MAX:face_rms(s);
+}
+#endif
 inline int bands(int mv) {
     return mv < 2700 || mv > 4350 ? 0 : 1 + (mv >= 3550) + (mv >= 3770) + (mv >= 4020);
 }
