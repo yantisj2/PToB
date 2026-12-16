@@ -2,6 +2,16 @@
 // HMAC, replay, source mapping and public controller calls run in relay_poll.
 #ifdef V12_R2_RC7_TX_ESTIMATE_LAB
 static_assert(V12_R2_G1_LISTENING_PERCENT==100,"RC7 server requires BLE100");
+// HV4 commits a profile change only after parent_diagnostic_poll has
+// drained the old radio owners. GM7 owns the shared TX hardware in GM,
+// including when a standby has a valid upstream clock.
+inline bool relay_server_enabled(){
+#ifdef PTOB_HV4_GM
+  return !gm_profile;
+#else
+  return true;
+#endif
+}
 Rc7RelayEstimate relay_map;
 Rc7RelayHold relay_hold;
 #if defined(PTOB_N30) && !defined(PTOB_TWATCH)
@@ -184,6 +194,7 @@ bool relay_quarantine_timed_out[4]{};
 uint32_t relay_admission_overlaps=0,relay_quarantine_timeouts=0;
 bool relay_api(int rc,R2Api site){if(!rc)return true;error(rc,site);return false;}
 uint32_t relay_flags(uint64_t now20){
+ if(!relay_server_enabled())return 0;
 #ifdef PTOB_RC9
  if(relay_profile==9)return 0;
 #endif
@@ -400,7 +411,7 @@ int relay_gap(ble_gap_event* e,void*){
       uint16_t(!closing)<<7|uint16_t(!fault)<<8|uint16_t(!relay_stopping)<<9|
       uint16_t(relay_generation!=UINT32_MAX)<<10|uint16_t(relay_challenge<UINT64_MAX-1)<<11|
       uint16_t(e->connect.conn_handle!=peer.handle)<<14|uint16_t(e->connect.conn_handle!=relay_session.handle)<<15;
-    const bool owned=descriptor&&relay_admission_locked&&
+    const bool owned=relay_server_enabled()&&descriptor&&relay_admission_locked&&
       relay_acl_available()&&peer.handle==None&&!peer.connecting&&full_listening()&&!closing&&!fault&&!relay_stopping&&
       relay_generation!=UINT32_MAX&&relay_challenge<UINT64_MAX-1;
     if(!owned){
@@ -460,6 +471,7 @@ uint16_t relay_control_bytes(){
  return RC_DYNAMIC_CONTROL_BYTES;
 }
 int relay_access(uint16_t h,uint16_t,ble_gatt_access_ctxt* ctx,void* profile){
+  if(!relay_server_enabled())return BLE_ATT_ERR_UNLIKELY;
 #ifdef PTOB_G1_RC9_SERVER
   const auto expected=reinterpret_cast<uintptr_t>(profile)==9?9:7;
   if(relay_profile!=expected)return BLE_ATT_ERR_UNLIKELY;
@@ -506,6 +518,7 @@ const ble_gatt_chr_def rc9_chars[]={[]{ble_gatt_chr_def c{};c.uuid=&rc9_data_uui
 void relay_input(const rc7_path& parent,const rc5_origin& origin,const uint8_t* proof,uint64_t original20,
                  uint32_t incarnation,uint64_t completion20,uint32_t inherited_age,uint64_t parent_tx_ns=0){
   (void)parent_tx_ns;
+  if(!relay_server_enabled())return;
 #ifdef PTOB_G1_RC9_SERVER
   if(relay_profile==9||rc9_server_selected(micros()))return;
 #endif
@@ -537,7 +550,7 @@ void relay_input(const rc7_path& parent,const rc5_origin& origin,const uint8_t* 
 }
 void relay_stage_origin(const rc7_path& parent,const rc5_origin& origin,const uint8_t* proof,
                         const periodic_rx::Stamp& capture,uint64_t available20){
-  if(!relay_pa||!full_listening()||!synced||sync_terminating||sync_cleanup_requested||
+  if(!relay_server_enabled()||!relay_pa||!full_listening()||!synced||sync_terminating||sync_cleanup_requested||
      sync_cleanup_queued||capture.epoch!=sync_capture_epoch||
      !Rc7Client::captured(capture,available20))return;
   const auto now=micros();
@@ -956,6 +969,11 @@ bool relay_check_lock(){
 }
 #include "rc9_server_native.inc"
 void relay_poll(uint64_t now,bool upstream_due,bool admitting){
+  if(!relay_server_enabled()){
+    // Still retire delayed connections. relay_close would stop shared GM TX.
+    relay_quarantine_poll(now);
+    return;
+  }
   if(final_notice.deadline && relay_notice_poll(now))return;
   const bool actual_upstream=admitting||peer.connecting||peer.handle!=None;
   if(!full_listening()||closing||fault){if(relay_owned())relay_close(now);return;}

@@ -22,7 +22,7 @@ or measure a received clock against GNSS.
 | --- | --- |
 | Follow a mesh clock | The default RC build discovers and authenticates a parent. BLE50 is receive-only. BLE100 supports optional estimated relay service. |
 | Observe a grandmaster | Build with `--profile GM --fine-clock` and local GNSS. The device boots as a COLD observer. |
-| Serve as primary or standby | Add `--estimated-relay --experimental-primary` to the GM build. This enables GM7 election, HOT standby and BLE time service at priority 192. |
+| Serve as primary or standby | Add `--estimated-relay --experimental-primary` to the GM build. This enables GM7 election, HOT standby and BLE time service at priority 192. The RC7 relay server stays off throughout GM mode, including HOT standby. |
 
 GM7 prefers a qualified T096 or HT1 over HV4, and HV4 over M-HAT.
 An active HV4 waits for a better peer to qualify as HOT before handing over.

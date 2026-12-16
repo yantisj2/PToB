@@ -269,6 +269,41 @@ def main():
                 for case in ('n30-admission-short-gap','n30-admission-hard-loss','n30-admission-ready-loss'):
                     run([n30_server, case], case)
                     receipt['server_cases'].append(case)
+            # Exercise the actual HV4 gate with the synthetic NimBLE owner.
+            # Scope the define to the relay include. GM7 has its own fixture.
+            hv4 = out / 'hv4-relay'
+            native = replace_once((out / 'native_g1_fixture.cpp').read_text(),
+                '#include "rc7_relay_native.inc"', """
+bool gm_profile=true;
+#define PTOB_HV4_GM 1
+#include "rc7_relay_native.inc"
+#undef PTOB_HV4_GM
+""")
+            (out / 'hv4-worker.cpp').write_text(native)
+            test = replace_once((out / 'server.cpp').read_text(),
+                '#include "native_g1_fixture.cpp"', '#include "hv4-worker.cpp"')
+            test = replace_once(test, 'v12::mode=v12::R2Mode::Client;v12::relay_poll(fake_now,false);assert(discovery_configured==3',
+                """v12::mode=v12::R2Mode::Client;
+ if(which=="hv4-profile"){
+   v12::relay_poll(fake_now,false);
+   v12::relay_poll(fake_now,true,true);
+   assert(!v12::relay_flags(0)&&!v12::relay_configured&&!discovery_configured);
+   v12::gm_profile=false;
+   v12::relay_poll(fake_now,false);
+   assert(v12::relay_configured&&v12::relay_flags(0)&&discovery_configured==3);
+   v12::relay_close(fake_now);
+   assert(!v12::relay_owned());
+   v12::gm_profile=true;
+   v12::relay_poll(fake_now,false);
+   assert(!v12::relay_flags(0)&&!v12::relay_configured&&!v12::fault);
+   return 0;
+ }
+ v12::relay_poll(fake_now,false);assert(discovery_configured==3""")
+            (out / 'hv4-server.cpp').write_text(test)
+            run([*server_flags, '-DPTOB_W12_LORA_RX=1', out / 'hv4-server.cpp',
+                 *objects, '-o', hv4], 'hv4-server-build')
+            run([hv4, 'hv4-profile'], 'hv4-profile')
+            receipt['server_cases'].append('hv4-profile')
         changed = [str(p) for p in inputs if sha(p) != before[str(p)]]
         if changed:
             raise RuntimeError('Inputs changed during check: ' + ', '.join(changed))

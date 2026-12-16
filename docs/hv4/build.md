@@ -119,7 +119,14 @@ The observer configuration excludes nomination and timing service.
 ### Experimental primary
 
 Add `--estimated-relay --experimental-primary` to a GNSS GM build.
-The image boots in GM and supports the runtime RC switch. GM7 compares
+The image boots in GM and supports the runtime RC switch. The
+`--estimated-relay` option supplies the shared BLE transmit estimator.
+Only RC mode can advertise or serve an RC7 relay. In GM mode the
+`rs7` flags are zero, including while following another GM. Publication
+and admission counters may retain prior RC history. GM7 management,
+standby reception and active root service remain available.
+
+GM7 compares
 `priority1` first, with lower values preferred. Ordinary T096 and HT1
 sources use 128, HV4 uses 192 for estimated BLE transmission, and the
 commissioned M-HAT bridge uses 254. Dedicated LoRa priorities 1 and 2
