@@ -1,0 +1,152 @@
+{
+  "A": {
+    "gates": {
+      "275": [
+        179939422,
+        250,
+        7.6163,
+        54,
+        275,
+        84.2164,
+        100
+      ],
+      "300": [
+        179932373,
+        250,
+        7.6166,
+        54,
+        300,
+        92.1695,
+        107
+      ],
+      "live_closed_us_by_page": [
+        166234653,
+        166227604
+      ]
+    },
+    "phase": {
+      "records": 2607,
+      "continuous": 2598,
+      "both": 2123,
+      "early_only": 186,
+      "late_only": 206,
+      "neither": 83,
+      "all_rms": [
+        60.06,
+        62.13
+      ],
+      "paired_rms": [
+        60.08,
+        62.02
+      ],
+      "paired_max": [
+        232,
+        248
+      ],
+      "median_change_in_absolute_error": -3,
+      "improved": 1080,
+      "tied": 5,
+      "worsened": 1038
+    }
+  },
+  "B": {
+    "gates": {
+      "275": [
+        90027008,
+        250,
+        0.0,
+        0,
+        275,
+        70.1349,
+        61
+      ],
+      "300": [
+        90021637,
+        250,
+        0.0,
+        0,
+        300,
+        85.6353,
+        68
+      ],
+      "live_closed_us_by_page": [
+        90027008,
+        90021637
+      ]
+    },
+    "phase": {
+      "records": 1246,
+      "continuous": 1237,
+      "both": 933,
+      "early_only": 111,
+      "late_only": 128,
+      "neither": 65,
+      "all_rms": [
+        64.97,
+        67.07
+      ],
+      "paired_rms": [
+        65.07,
+        67.33
+      ],
+      "paired_max": [
+        186,
+        220
+      ],
+      "median_change_in_absolute_error": -8,
+      "improved": 490,
+      "tied": 2,
+      "worsened": 441
+    }
+  },
+  "C": {
+    "gates": {
+      "275": [
+        59988953,
+        300,
+        97.367,
+        31,
+        275,
+        96.2369,
+        31
+      ],
+      "300": [
+        59985992,
+        300,
+        97.3669,
+        31,
+        250,
+        1.4408,
+        7
+      ],
+      "live_closed_us_by_page": [
+        1579497,
+        1579497
+      ]
+    },
+    "phase": {
+      "records": 874,
+      "continuous": 865,
+      "both": 692,
+      "early_only": 63,
+      "late_only": 65,
+      "neither": 45,
+      "all_rms": [
+        61.32,
+        64.02
+      ],
+      "paired_rms": [
+        61.51,
+        64.96
+      ],
+      "paired_max": [
+        215,
+        226
+      ],
+      "median_change_in_absolute_error": -1.0,
+      "improved": 347,
+      "tied": 5,
+      "worsened": 340
+    }
+  }
+}

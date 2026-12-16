@@ -1,8 +1,15 @@
-# Research papers — drafts
+# Research papers
 
 The [PToB research library](https://ptob.dev/research/#paper-library) collects
-paper summaries, PDFs and related experiments. This index records the draft
+paper summaries, PDFs and related experiments. This index records the
 editions, source files and reproduction instructions.
+
+**Research preprint · 15 December 2026**
+[When Is a BLE Timing Correction Too Late?](ble-correction-age/main.pdf)
+compares the time a receiver remains eligible for service with the effect of
+applying a late BLE correction. Five monitored windows supplied 11,924 paired
+decisions at 900 local GNSS pulses. Only eight pairs fell in the 275–300 ms band.
+[Source, data and replay](ble-correction-age/README.md) · [Edition record](ble-correction-age/edition.json)
 
 **Approved public review draft, 4 November 2026 — push deferred:**
 [Sparse One-Way LoRa Clock Transfer](lora-sparse-timing/sparse-one-way-lora-clock-transfer.pdf)

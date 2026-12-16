@@ -1,0 +1,422 @@
+% Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: CC-BY-4.0
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=.77in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,booktabs,array,xcolor,tikz,fancyhdr}
+\usetikzlibrary{arrows.meta}
+\definecolor{ink}{HTML}{24465B}\definecolor{pale}{HTML}{EDF2F3}
+\definecolor{amber}{HTML}{A85F2B}\definecolor{green}{HTML}{26705B}
+\usepackage[colorlinks=true,allcolors=ink]{hyperref}
+\hypersetup{pdftitle={When Is a BLE Timing Correction Too Late?},pdfauthor={Jonathan Yantis},pdfsubject={Research preprint, 15 December 2026}}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}\setlength{\headheight}{14pt}
+\setlength{\emergencystretch}{2em}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small PToB: correction age and quartz holdover}
+\fancyhead[R]{\small PREPRINT -- 15 December 2026}\fancyfoot[C]{\thepage}
+\newcommand{\ms}{\,\mathrm{ms}}\newcommand{\ns}{\,\mathrm{ns}}
+\newcommand{\us}{\,\mu\mathrm{s}}
+\newcommand{\capline}[1]{\par{\small\color{ink}#1\par}}
+\begin{document}
+\begin{center}
+{\LARGE\bfseries When Is a BLE Timing Correction Too Late?}\par
+\vspace{4pt}{\large Correction Age and Quartz Holdover on the nRF52840}\par
+\vspace{6pt}Jonathan Yantis\quad\textit{Independent researcher}\par
+15 December 2026\quad Research preprint
+\end{center}
+\vspace{-7pt}
+\begin{abstract}\noindent
+A relay can deliver an accurate timestamp with little remaining time to use it.
+We distinguish the lifetime of a clock estimate from the value of a late
+update on a 16 Hz Bluetooth Low Energy (BLE) path. Three earlier captures
+compare age limits and the cost of projecting a quartz clock one packet
+interval further. In five subsequent windows the receiver met its service
+condition for 65.3\% of observed time at 300 ms and 34.5\% under a concurrent
+275 ms shadow rule. We replayed 11,924 decisions twice, applying or omitting
+one update, and compared both clocks at the next local GNSS pulse. Among
+203 updates aged 250 to 275 ms the median of the five window medians was
+0 ns. Only eight reached the next band, all below 278 ms. The longer
+allowance helped maintain service between arrivals. The phase evidence
+remains too sparse to decide when a correction near 300 ms should be used.
+\end{abstract}
+\vspace{-4pt}
+\section{The receiver's decision}
+At 16 Hz a receiver has a new opportunity every 62.5 ms. Suppose it can
+establish the time of a past radio event only after a later packet carries
+the corresponding correction. If the first follow-up is lost, the event
+continues to age while the receiver waits. A relay adds a second wait and
+passes forward the age it inherited. A packet can arrive promptly on the
+last link and still leave the receiver close to its limit.
+
+There are two engineering decisions. How long may the receiver rely on its
+current estimate? When a correction finally arrives, should it replace
+that estimate? Changing an expiry timer answers the first question. The
+second depends on the error in the clock already running and the information
+in the delayed observation. Conflating them can make a change in the time
+reported as locked look like an improvement in oscillator performance.
+
+CheepSync used low-level timestamps and drift compensation for BLE
+advertisers~\cite{cheep}. In a relay, a further question arises even
+when the last radio event was captured exactly. How much of the
+observation's useful life had already elapsed when it reached the
+receiver? We can vary the expiry rule on the same traffic without asking
+the transmitter to spend more airtime.
+
+The earlier PToB holdover study measured how long a frozen W12 clock stayed
+within a sampled tolerance~\cite{duration}. Here we examine a shorter interval
+on a different platform, with the radio still running. We first measure
+the receiver's decision to remain eligible. We then ask how much a
+\emph{given} clock estimate changed in error over one more packet interval.
+Section~\ref{sec:next} compares two different
+clock estimates at the \emph{same} instant.
+
+\newpage
+\section{What the age counter measures}
+The grandmaster supplies a time scale to a T096 relay. An HT1 client observes
+the relay's periodic transmissions. Each node uses an nRF52840. A timing
+observation combines a local receive capture with the parent's time for
+the associated earlier transmission. A later message supplies that time.
+Correct event association and a continuous counter are prerequisites for
+interpreting the difference~\cite{zephyr}.
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth,font=\small]
+\draw[ink,->] (0,0)--(15,0);
+\foreach \x/\name in {1.8/{Receive},6.0/{Commit},10.2/{Witness 1},13.6/{Witness 2}}{
+\draw[ink] (\x,-.12)--(\x,.12);\node[below] at (\x,-.12){\name};}
+\draw[amber,thick,<->] (1.8,.45)--node[above]{follow-up and processing}(6,.45);
+\draw[green,thick,<->] (6,1.08)--node[above]{time since commit}(13.6,1.08);
+\draw[ink,thick,<->] (10.2,.45)--node[above]{about 62.5 ms}(13.6,.45);
+\node[align=center,ink] at (1.8,-1.05){parent age\\already present};
+\node[align=center,ink] at (6,-1.05){new clock map\\takes effect};
+\node[align=center,ink] at (11.9,-1.05){same frozen map scored twice};
+\end{tikzpicture}
+\end{center}
+\capline{\textbf{Figure 1.} One receiver event and two subsequent observations. The drawing is schematic. A later observation can score an earlier map even if the live clock has since changed.}
+
+\subsection{Accumulated age and local projection}
+Write $a_p$ for the age carried by the parent, $r$ for the receive tick,
+$c$ for the commit tick and $t\ge c$ for the tick at which the client
+uses the clock. Let $D$ denote the local rate-scaled elapsed time.
+For a continuous update, ignoring integer rounding,
+\[
+ A(t)\simeq a_p+D(r,c)+D(c,t),\qquad H(t)=(t-c)/f_0,
+ \qquad f_0=16\,\mathrm{MHz}.
+\]
+The implementation rounds elapsed contributions up to microseconds. The
+replay horizon $H$ uses nominal ticks. Even at $H=0$ a new map may have
+substantial accumulated age. For example, a map committed at age 240 ms
+has only 10 ms left under a 250 ms limit. A 300 ms limit leaves 60 ms,
+still less than one nominal packet interval.
+
+\subsection{Why a brief expiry can have a long effect}
+For limit $L$ the diagnostic counts a gate as open when common permission
+checks pass, $A(t)<L$, and the corresponding stream has settled. Each stream
+tracks eight completed listening windows of roughly one second. It credits
+an interval as usable when both ends are usable, truncates each window to
+whole percent, and requires a sum of at least 720 out of 800. Thus a stream
+can receive fresh packets yet wait for a deficient window to roll out.
+An average loss of ten percentage points is enough to reach the boundary.
+
+The live and shadow streams maintain separate histories over the same
+traffic. Shadows have no authority to steer the oscillator, select a parent
+or publish time. The common checks retain tracking, source expiry, context
+and discipline requirements. These counters describe one local condition
+for precision service. They cannot certify an electrical output.
+
+\newpage
+\section{Three concurrent comparisons at fixed cadence}
+On 14 December we selected three captures with both alternate limits instrumented on
+the downstream receiver. Earlier two-limit trials lack a concurrent third
+control. Each row below represents a distinct time window. An HT1
+grandmaster used all 37 data channels. The relay used a standard 21-channel
+set in A and a different 21-channel set in B and C. Both trains retained
+the nominal 16 Hz schedule. No change in transmitted traffic was required
+to evaluate the two controls.
+
+\begin{center}\small
+\begin{tabular}{@{}cllrrrr@{}}
+\toprule
+Run & Builds (G/R/C) & Relay set & G Hz & R Hz & Live limit & Duration (s)\\
+\midrule
+A & 456/455/457 & Standard &16.0142&16.0055&250 ms&179.932\\
+B & 459/459/457 & Alternate&16.0223&15.9997&250 ms&90.022\\
+C & 459/459/460 & Alternate&16.0505&16.0300&300 ms&59.986\\
+\bottomrule
+\end{tabular}
+\end{center}
+\capline{\textbf{Table 1.} Firmware suffixes follow 0.15 in grandmaster, relay and client order. Rates come from transmitter observations. Durations use the page comparing 250 and 300 ms.}
+
+\subsection{Observed time and interruptions}
+Each read provides cumulative observed microseconds, microseconds open and
+open-to-closed transitions. The owner assigns each elapsed interval to the
+preceding state. It skips service intervals longer than 250 ms regardless
+of the tested age limit. All six endpoint differences reported zero skips.
+The two pages in each run differed in duration by at most 7.049 ms. For
+each control we divide its open time by its own observed span. We use the
+250/300 page for the repeated live value.
+
+\begin{center}
+\begin{tikzpicture}[x=.114cm,y=.81cm,font=\small]
+\foreach \x in {0,25,50,75,100}{
+\draw[black!16] (\x,-.42)--(\x,2.53);
+\node[above] at (\x,2.55){\x\%};}
+\foreach \y/\run/\a/\b/\c in {2/A/7.6166/84.2164/92.1695,1/B/0/70.1349/85.6353,0/C/1.4408/96.2369/97.3669}{
+\node[left] at (-2,\y){\textbf{\run}};
+\fill[ink] (0,\y+.13) rectangle (\a,\y+.34);
+\fill[green] (0,\y-.105) rectangle (\b,\y+.105);
+\fill[amber] (0,\y-.34) rectangle (\c,\y-.13);}
+\foreach \x/\colorname/\lbl in {12/ink/250,43/green/275,74/amber/300}{
+\fill[\colorname] (\x,-.96) rectangle (\x+4,-.74);
+\node[right] at (\x+4,-.85){\lbl\ ms};}
+\end{tikzpicture}
+\end{center}
+\capline{\textbf{Figure 2.} Fraction of observed time with the settled gate open. The zero in B at 250 ms is a measured closed gate throughout the window.}
+\begin{center}\small
+\begin{tabular}{@{}crrrcrrr@{}}
+\toprule
+&\multicolumn{3}{c}{Time open (\%)}&&\multicolumn{3}{c}{Transitions out}\\
+\cmidrule{2-4}\cmidrule{6-8}
+Run&250 ms&275 ms&300 ms&&250 ms&275 ms&300 ms\\
+\midrule
+A&\textbf{7.62}&84.22&92.17&&54&100&107\\
+B&\textbf{0.00}&70.13&85.64&&0&61&68\\
+C&1.44&96.24&\textbf{97.37}&&7&31&31\\
+\bottomrule
+\end{tabular}
+\end{center}
+\capline{\textbf{Table 2.} Bold percentages identify the live policy. In B the 250 ms gate never opened and therefore could never fall. Counts alone would rank that condition first.}
+
+\newpage
+\section{What a further packet interval costs}
+In A the first 25 ms extension recovered 76.60 percentage points of
+eligibility. The next 25 ms recovered another 7.95 points. In B and C the
+second increment was 15.50 and 1.13 points respectively. These differences
+depend on the schedule, the placement of losses and the eight-window rule.
+A distribution of packet loss alone cannot recover the gate history.
+
+In C the active gate was closed for $59.985992-58.406495=1.579497$ s
+across a window containing 31 falls. The endpoints provide no longest
+outage. A run that begins or ends closed can also have a partial interval.
+A brief poll showing lock is therefore weak evidence of uninterrupted
+service. The different firmware and observation periods also prevent
+attributing the difference between A and B to channel choice.
+
+\subsection{Replaying the downstream quartz clock}
+For each accepted record we retain three quantities in capture order:
+the local receive tick, the parent's transmit time and the tick at which
+the correction became available. We subtract fixed origins separately in
+each run~\cite{data}. The resulting replay produced the same projected residuals
+as the original coordinates. The downstream accepted sequences were consecutive. Their readers reported zero
+missed records. The upstream trace readers reported 568, 337 and 194
+misses. We use no reconstructed upstream events. Missing radio receptions
+can still remove observations from the downstream data.
+
+We start the receiver rate fit afresh for each run and use the PToB
+clock discipline and projection routines. A continuous map preserves phase
+at commit and applies its outstanding phase adjustment over one second.
+Freezing a map retains this scheduled adjustment. Later updates continue
+to train the main replay. They cannot change an earlier frozen copy.
+The offline input supplies zero inherited age and no calibrated link
+bias. It supports a comparison by local projection horizon only.
+
+For a frozen map $M_i$ effective at tick $c_i$, a later parent observation
+$(r_j,T_j)$ supplies the signed residual
+\[
+ e_{ij}=M_i(r_j)-T_j,\qquad H_{ij}=(r_j-c_i)/16\ \text{microseconds}.
+\]
+The replay scores each witness before using it for training. It starts
+scoring after 48 input records, retains a ring of 16 map slots and uses
+continuous maps with replay age below 500 ms. No step fence occurred.
+The finite ring and the start and end of each run limit coverage.
+
+\subsection{A paired comparison with a shared starting clock}
+We retained the original replay bands $230\le H<260$ and $285\le H<315$
+in milliseconds. The bands cover the two observed clusters near 244 and
+307 ms. They were selected during analysis. Each map contributes at most
+one observation to each band. We pair on the map's commit tick within
+the run and show the unmatched outcomes as well. A pair shares an
+initial estimate but uses two different BLE witnesses. Variation in
+either witness contributes to the measured change.
+
+\newpage
+\section{Observed phase and missing witnesses}
+\begin{center}\small
+\begin{tabular}{@{}crrrrrr@{}}
+\toprule
+Run&Inputs&Continuous maps&Both&Early only&Late only&Neither\\
+\midrule
+A&2,607&2,598&2,123&186&206&83\\
+B&1,246&1,237&933&111&128&65\\
+C&874&865&692&63&65&45\\
+\bottomrule
+\end{tabular}
+\end{center}
+\capline{\textbf{Table 3.} All continuous maps, including those created during warm-up and at the end of capture. Each row's last four columns partition the maps. An absent witness has unknown error.}
+
+\begin{center}\small
+\begin{tabular}{@{}crrrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{All RMS (ns)}&\multicolumn{2}{c}{Paired RMS (ns)}&\multicolumn{2}{c}{Paired peak $|e|$ (ns)}\\
+\cmidrule{2-3}\cmidrule{4-5}\cmidrule{6-7}
+Run&Early&Late&Early&Late&Early&Late\\
+\midrule
+A&60.06&62.13&60.08&62.02&232&248\\
+B&64.97&67.07&65.07&67.33&186&220\\
+C&61.32&64.02&61.51&64.96&215&226\\
+\bottomrule
+\end{tabular}
+\end{center}
+\capline{\textbf{Table 4.} Uncentered RMS uses $\sqrt{\sum e^2/n}$. All includes single-band maps. Paired columns use only maps represented in both bands. Peaks are maxima at observed witnesses.}
+
+Pairing changes the denominator. For example, A originally had 2,309 early
+and 2,329 late residuals. With the same 2,123 maps on both sides, RMS
+increased by 1.94 ns. The corresponding increases were 2.26 ns in B
+and 3.45 ns in C. The sign of the change for a typical individual map
+deserves separate examination.
+
+\begin{center}\small
+\begin{tabular}{@{}crrrr@{}}
+\toprule
+Run&Smaller later&Equal&Larger later&Median $(|e_{late}|-|e_{early}|)$\\
+\midrule
+A&1,080&5&1,038&$-3$ ns\\
+B&490&2&441&$-8$ ns\\
+C&347&5&340&$-1$ ns\\
+\bottomrule
+\end{tabular}
+\end{center}
+\capline{\textbf{Table 5.} Direction of the absolute change within each matched pair. RMS weights large residuals more heavily. The median and RMS can move in opposite directions.}
+
+\subsection{A scale for holdover}
+For a constant uncompensated rate error $y$ in ppm, the drift in ns over
+$h$ ms is $yh$. As a dimensional example, a 0.18 ppm rate error gives
+54 ns in 300 ms and 9 ns in the additional 50 ms from 250 to 300 ms.
+A trained clock already compensates much of its raw frequency error.
+Moreover, inherited age consumes part of the allowance before local
+prediction begins. Adding 54 ns to the measured RMS would count a
+different physical quantity and assume an unjustified error model.
+
+Maps overlap in time, share training samples and sometimes share witnesses.
+The most impaired intervals may supply neither witness. These three windows
+therefore support descriptive comparisons. Treating thousands of maps as
+independent trials would overstate the evidence for a portable effect.
+
+\newpage
+\section{Apply or skip at a common pulse}\label{sec:next}
+On 15 December we acquired a separate series on a T096 grandmaster,
+a T096 relay and an HT1 receiver. Both trains retained 16 Hz. A receiver
+trace on build 0.15.469 recorded the authenticated original's inherited
+age, event, publication and clock context before fitting. We checked
+accepted sequence continuity, parent and root identity, and the progression
+of the delivered map at pulse edges. The receiver reacquired the relay
+before each 60 s settling interval and 180 s observation window.
+
+Two preliminary windows on another receiver had no local pulse reference.
+We retained those for transport analysis and changed receivers. Of six
+attempts on the new path, five had complete monitoring. The sixth retained
+the downstream trace but lost grandmaster monitoring after about 11 s
+when the host could no longer verify exclusive console ownership. We
+exclude it from all results below. Both short dry captures are excluded.
+
+\subsection{One change to the estimator's history}
+After 48 inputs of fresh training in each window, clone the fitter and
+clock just before each accepted update $i$. Branch $+$ applies it.
+Branch $-$ omits it and retains the prior rate and outstanding phase
+adjustment. Both receive all subsequent accepted inputs in order. At
+the single pulse $p$ in $(t_i,t_i+1\,\mathrm{s}]$, where $t_i$ is completion
+time, compare absolute errors against the same reference $R$,
+\[
+ D_i=|C_i^+(p)-R(p)|-|C_i^-(p)-R(p)|.
+\]
+A negative difference favors applying. The comparison holds subsequent
+traffic fixed. It measures an estimator response conditional on admission.
+The unmodified replay reproduced the observed rate fit and trim in all
+864 sampled comparisons.
+
+The receiver captured its own GNSS pulse per second (PPS) on the 16 MHz
+radio timebase. The pulses never trained either branch. We required
+a fix, PPS without hold, whole-second RMC time arriving within 500 ms
+and consistent adjacent seconds. We subtracted the pre-existing 10,543 ns
+receiver correction from the reference in parent coordinates, with no
+centering on the observations. The firmware leaves absolute association
+unknown. Common GNSS errors and uncalibrated path delays limit interpretation
+to exploratory relative phase at the sampled edges.
+
+\begin{center}\small
+\begin{tabular}{@{}crrrrrr@{}}
+\toprule
+Window & Inputs & 275 ms & 300 ms & Falls at 300 ms & Paired & 250--275 ms\\
+\midrule
+1 & 2,386 & 27.3\% & 52.5\% & 132 & 2,322 & 33\\
+2 & 2,336 & 12.0\% & 37.7\% & 113 & 2,274 & 53\\
+3 & 2,492 & 38.4\% & 82.2\% & 176 & 2,434 & 43\\
+4 & 2,513 & 45.4\% & 72.9\% & 137 & 2,450 & 37\\
+5 & 2,506 & 49.4\% & 81.4\% & 157 & 2,444 & 37\\
+\bottomrule
+\end{tabular}
+\end{center}
+\capline{\textbf{Table 6.} Eligibility under the 275 ms shadow and 300 ms live rules.
+The last column counts paired decisions by age at commit. Every window
+supplied 180 usable pulses. Several decisions share each pulse.}
+
+\newpage
+\section{The difference between waiting and updating}
+Of 12,233 accepted inputs, 240 trained the five replays and 69 lacked a
+full second before the scheduled cutoff. Neither branch reached $1\us$
+at a scored endpoint. The 11,924 comparisons draw on only 900 pulse
+observations. Sharing pulses and training history makes the window the
+natural unit for reporting variation.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Age at commit & Pairs & Apply better & Skip better & Window medians of $D_i$ (ns)\\
+\midrule
+Below 225 ms & 11,702 & 5,474 & 5,456 & 0, 0, 0, 0, 0\\
+225--250 ms & 0 & --- & --- & ---\\
+250--275 ms & 203 & 83 & 104 & 0, 1, 0, 0, 4\\
+275--300 ms & 8 & 2 & 3 & 41.5, 18, 0.5, 0, $-4.5$\\
+At least 300 ms & 11 & 7 & 3 & 4, $-1$, $-4$, 0.5, $-3.5$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\capline{\textbf{Table 7.} Lower endpoints are inclusive. Remaining comparisons
+are ties. The estimator can process an input even when its age precludes
+precision service. The last row is outside the live service limit.}
+
+Of the 203 observations aged 250--275 ms, 185 followed a successful
+opportunity, 15 followed one miss and three followed at least two.
+Only the first group met the planned coverage rule within this band.
+Its five medians ranged from $-0.5$ to $+3.5\ns$ with a median of zero.
+The eight observations in the next band spanned just 275.297--277.729 ms.
+Shifting the reference by $-100\ns$ reversed the signs of the first two
+medians there. This sensitivity check supplies no calibration bound.
+
+\subsection{Why the longer lifetime helped}
+The live rule allowed 584.22 s of 894.35 observed seconds. The 275 ms
+shadow allowed 308.56 s over a nearly identical span. The 250 ms shadow
+never satisfied the eight-second condition. In window 3, extending
+eligibility by 25 ms raised the eligible fraction by 43.7 percentage
+points. Each earlier update can carry the clock further toward its
+successor. A small reduction in time spent stale can keep the rolling
+fraction above 90\%, even when very few updates arrive in that age band.
+
+\section{Discussion and conclusion}
+The service advantage of 300 ms leaves the acceptance question open.
+A follow-up should retain natural arrivals and separately delay the same
+observation in offline branches to five ages from 277.5 to 297.5 ms.
+Requiring the observation to remain the newest available input isolates
+the cost of waiting, at the price of selecting gaps. Real late deliveries
+remain necessary to test how well those comparisons transfer. No continuous
+peak, electrical output accuracy or universal cutoff follows from this pilot.
+
+\begingroup\footnotesize
+\begin{thebibliography}{9}
+\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+\bibitem{cheep} S. Sridhar, P. Misra, G. S. Gill and J. Warrior, \emph{CheepSync: A Time Synchronization Service for Resource Constrained Bluetooth Low Energy Advertisers}, \href{https://arxiv.org/abs/1501.06479}{arXiv:1501.06479}, 2016 revision.
+\bibitem{duration} J. Yantis, \emph{Empirical Sub-Microsecond Holdover on BLE-Trained Software Clocks}, PToB research draft, 30 October 2026.
+\bibitem{zephyr} J. Yantis, \emph{Trustworthy Hardware Timestamps in Zephyr: Event Association, Clock Continuity, and Service Availability}, PToB research draft, 1 November 2026.
+\bibitem{data} J. Yantis, \emph{Correction age on the nRF52840}, selected counters, receiver observations and PPS replay, accompanying preprint edition, 15 December 2026. Repository directory \texttt{papers/ble-correction-age}.
+\end{thebibliography}
+\endgroup
+{\footnotesize Copyright \copyright\ 2026 Jonathan Yantis. Manuscript, figures and selected data: \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}.}
+\end{document}

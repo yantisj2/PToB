@@ -1,5 +1,9 @@
 # Manuscript history
 
+## 2026-12-15 — BLE correction age and quartz holdover
+
+- Publish the author-approved [seven-page preprint](ble-correction-age/main.pdf), [LaTeX source](ble-correction-age/main.tex), [selected observations and replay](ble-correction-age/README.md) and [edition hashes](ble-correction-age/edition.json). Publication labels changed after author review. The measurements, numerical results and limits are unchanged. The delayed-update experiment remains a proposal.
+
 ## 2026-11-06 — V14 BLE service and profile public review
 
 - Publish the approved release candidate at the existing manuscript paths.
