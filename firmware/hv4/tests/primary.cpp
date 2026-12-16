@@ -106,6 +106,20 @@ int main() {
     static_assert(hv4::central_minutes(1857020399999999ULL)==-300);
     static_assert(hv4::central_minutes(1857020400000000ULL)==-360);
     using namespace hv4::gm;
+    TxPhase ph;
+    assert(!ph.update(1,65535,0x0fffffff-99,500));
+    assert(ph.update(1,0,100,1250502)==-50);
+    assert(ph.update(1,2,500,3750498)==100);
+    assert(!ph.update(1,3,700,5000600) && ph.samples()==1);
+    assert(!ph.update(2,4,900,6250600) && ph.samples()==1);
+    assert(!ph.update(2,5,1101,7500600) && ph.samples()==1);
+    assert(!ph.update(2,10,2101,13750600) && ph.samples()==1);
+    ph.reset();
+    for(unsigned i=0;i<100;++i){
+        const auto ns=ph.update(1,i,i*200,100+1250000ULL*i+i%2*4);
+        if(i>=31)assert(ns==(i%2?-100:100) && ph.samples()==32);
+    }
+    assert(!ph.update(1,100,0x10000000,125000100) && !ph.samples());
     assert(!tx_observation(0).sequence);
     for(unsigned i=1;i<=18;++i){
         TxObservation row{};

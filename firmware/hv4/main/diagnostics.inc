@@ -6,7 +6,7 @@ static Journal journal;
     v12::frame_begin(response,nonce,ticket.issue(now),now,factory_text,session,V12_SOURCE_REVISION,V12_BUILD_ID);
     auto row=hv4::gm::tx_observation(0);
     const auto top=row.sequence;
-    response.format("HV4_TX version=1 latest=%u residual_ns=%u estimated=1\n",
+    response.format("HV4_TX version=2 latest=%u residual_ns=%u estimated=1\n",
                     unsigned(top),unsigned(HV4_GM_TX_RESIDUAL_NS));
     for(unsigned i=0;i<8;++i){
         if(i)row=i<top?hv4::gm::tx_observation(top-i):hv4::gm::TxObservation{};
@@ -15,6 +15,7 @@ static Journal journal;
             unsigned(row.event),unsigned(row.channel));
         response.format("tick=%" PRIu64 " utc=%" PRId64 " wire=%" PRIu64 " pps=%" PRIu64 " second=%" PRId64 " ",
             row.programmed,row.utc,row.wire,row.pps,row.pps_second);
+        response.format("adjust_ns=%d samples=%u ",int(row.adjustment),row.samples);
         response.format("gen=%u width=%u p0=%d p1=%d p2=%d p3=%d\n",
             unsigned(row.generation),unsigned(row.width),int(row.projection[0]),int(row.projection[1]),
             int(row.projection[2]),int(row.projection[3]));

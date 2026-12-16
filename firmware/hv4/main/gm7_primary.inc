@@ -11,6 +11,7 @@ uint32_t publication=0;
 int64_t offset=0;
 uint64_t frame=0;
 r2_relay_correction previous{};
+hv4::gm::TxPhase tx_phase;
 
 bool live_source(){
     return timely() && gm7_owner_output(&owner,micros());
@@ -120,13 +121,14 @@ W12_STACK_FRAME bool publish(const periodic_tx::EstimateRecord* record){
     if(!record){
         offset=(utc/1000000000-100)*1000000000;
         frame=uint64_t(utc-offset)-500000000;
-        publication=0;previous={};
+        publication=0;previous={};tx_phase.reset();
     }
     if(publication==UINT32_MAX||utc<=offset||now>=owner.source.until_us)return false;
     r2_relay_packet packet{};
     const auto local=uint64_t(utc-offset);
     uint64_t created=local;
     int64_t tx_utc=0;
+    int32_t adjustment=0;
     if(record){
         const auto& sel=record->observed.selected;
         const auto address=record->tick20+Rc7TxReference::AddressDelta20;
@@ -136,7 +138,8 @@ W12_STACK_FRAME bool publish(const periodic_tx::EstimateRecord* record){
         // Only the primary's estimated ADDRESS timestamp receives this term.
         // RC relay and client calibration remain independent.
         static_assert(HV4_GM_TX_RESIDUAL_NS>=0 && HV4_GM_TX_RESIDUAL_NS<=10000);
-        const auto ns=uint64_t(tx_utc-offset+HV4_GM_TX_RESIDUAL_NS);
+        adjustment=tx_phase.update(s.train,sel.event,record->observed.kind,record->tick20);
+        const auto ns=uint64_t(tx_utc-offset+HV4_GM_TX_RESIDUAL_NS+adjustment);
         if(ns<frame||ns>=local)return true;
         packet.correction[0]={publication,sel.event,record->channel,(ns*2+62)/125,s.train};
         packet.count=1;
@@ -161,6 +164,8 @@ W12_STACK_FRAME bool publish(const periodic_tx::EstimateRecord* record){
     if(record){
         hv4::gm::TxObservation row{};
         row.programmed=record->tick20;
+        row.adjustment=adjustment;
+        row.samples=tx_phase.samples();
         row.utc=tx_utc;
         row.wire=packet.correction[0].ticks*125/2;
         row.train=s.train;

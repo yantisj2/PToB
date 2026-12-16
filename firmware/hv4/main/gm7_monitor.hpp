@@ -6,6 +6,7 @@
 #include <cstddef>
 #ifdef PTOB_HV4_PRIMARY
 #include "ptob_gps_shadow_clock.hpp"
+#include "tx_phase.hpp"
 extern "C" {
 #include "../../t096/protocol/gm7_owner.h"
 }
@@ -33,7 +34,8 @@ struct TxObservation {
     uint64_t programmed, wire, pps;
     int64_t utc, pps_second;
     uint32_t sequence, train, publication, cookie, event, channel, generation, width;
-    int32_t projection[4];
+    int32_t projection[4], adjustment;
+    unsigned samples;
 };
 void observe_tx(TxObservation& row);
 TxObservation tx_observation(uint32_t sequence); // zero requests newest
