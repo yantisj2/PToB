@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Disable both HT1 side-button wake inputs in System OFF. On HT1-1 with
+  battery power, the operator verified that tapping either side button left
+  the unit off and the dedicated power/reset button restarted normally.
+  The application and display saver retain both controls. T096 keeps its
+  original wake button.
+- Restore host coverage for the RC advertising precision gate, USB reply
+  clock fixture and native GM7 time-zone owner.
+
 - Update HT1 motion and compass handling, GNSS setup, instrument and minimap
   views, and shared screen service tests. Include host coverage for sensor
   power transitions and orientation.

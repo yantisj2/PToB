@@ -78,7 +78,7 @@ is unavailable. The vendor specifies 21 ± 1 dBm for this board.
 | GNSS | P0.04 active-low enable, P0.26 active-low reset, P0.07 TX/P0.08 RX at the MCU, P1.09 PPS |
 | White PPS LED | P0.16 active-low |
 | ST7735 | P0.12 CS, P0.22 D/C, P0.20 reset, P1.00 SCK, P0.24 MOSI, P0.13 active-low panel power, P0.15 active-low PWM backlight |
-| Front controls | P1.10 and P0.14 |
+| Side controls | P1.10 and P0.14. Both wake inputs are disabled in System OFF. |
 | ICM-42607-P and MMC5983MA | P1.06 active-low sensor supply, P1.03 SDA, P0.10 SCL |
 | Battery sense | P0.11 active-high divider enable, P0.05/AIN3 for BAT_ADC, 390 kΩ / 100 kΩ divider |
 | SX1262 | P1.11 CS, P0.02 reset, P0.29 BUSY, P0.31 DIO1, P1.13 SCK/P1.14 MOSI/P0.03 MISO. DIO2 owns RF switching. DIO3 supplies the 1.8 V TCXO. |

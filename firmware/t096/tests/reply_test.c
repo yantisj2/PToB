@@ -5,6 +5,7 @@
 #include <limits.h>
 #include <string.h>
 #include "app.h"
+#include "rc_depth_display.h"
 #include "time_service.h"
 #include "ui.h"
 /* Formatting fixture: input servicing is outside this test boundary. */
@@ -97,6 +98,11 @@ static bool dequeue_case,delivered;
 static const char *dequeue_verb="status";
 static jmp_buf completed;
 int64_t k_uptime_get(void) { return fake_now; }
+/* The formatter fixture advances in milliseconds, one tick per step. */
+static uint64_t k_uptime_ticks(void) { return (uint64_t)fake_now; }
+static uint64_t k_ticks_to_us_floor64(uint64_t ticks) {
+ return ticks>UINT64_MAX/1000 ? UINT64_MAX : ticks*1000;
+}
 static inline void k_thread_priority_set(void *thread,int priority) {}
 static inline void *k_current_get(void) {return NULL;}
 void r2_platform_snapshot(struct r2_platform *out) {*out=fixture;}

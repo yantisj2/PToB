@@ -7,7 +7,7 @@ roles, admission, LoRa timing, and source expiry. [Set up a group](../GETTING_ST
 
 ## Controls and screens
 
-Tap either front button to advance or wake the saver. Hold for 2.5 seconds to
+Tap either side button to advance or wake the saver. Hold for 2.5 seconds to
 open the menu. In the menu, tap to advance and hold for 2.5 seconds to select.
 When the menu says **RELEASE**, let go before starting another hold.
 On BLE / System, release after at least 1.5 seconds and before 2.5 seconds to show the LED key.
@@ -129,7 +129,7 @@ dial and dims the backlight. Its reception bars move with the dial and follow
 the clock's BLE delivery and LoRa RSSI rules. After thirty minutes in the saver,
 the display powers off. The white LED continues flashing with local GNSS PPS
 or stays solid while the display is off and timing continues without local PPS.
-An outage must last at least 250 ms to wake the clock. Either front button can
+An outage must last at least 250 ms to wake the clock. Either side button can
 also wake it.
 
 The BLE / System lights redraw at a target of 4 Hz. Blue shows RX, green TX,

@@ -17,8 +17,10 @@ The 160 × 80 landscape display puts the time, source, and reception at a glance
 ## Get started
 
 1. Set up [private enrollment and a shared registry](../../docs/GETTING_STARTED.md#2-create-private-enrollment-and-a-shared-map), then follow the [HT1 device-bound build guide](../../docs/ht1/build.md#device-bound-review).
-2. Hold a front button for 2.5 seconds to open the menu and choose **GM** or **RC**.
+2. Hold a side button for 2.5 seconds to open the menu and choose **GM** or **RC**.
 3. Check source and PPS on **Precision**. In RC mode, check the BLE parent on **Clock**.
+4. After **Power Off**, use the dedicated power/reset button to restart.
+   Leave both side buttons released during reset to avoid entering BLE OTA.
 
 | Mode | What it does |
 | --- | --- |
