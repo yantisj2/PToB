@@ -37,7 +37,7 @@ if(CONFIG_BOARD_HT1)
  if(R2_HT1_SAVER_TRIAL)
   target_compile_definitions(app PRIVATE R2_HT1_SAVER_TRIAL=1)
  endif()
- target_sources(app PRIVATE src/ht1_battery.c)
+ target_sources(app PRIVATE src/ht1_battery.c src/ht1_motion.c)
  target_sources(app PRIVATE src/uc6580_setup.c)
 endif()
 if(NOT R2_DC_PROFILE AND NOT R2_PC_PROFILE AND NOT R2_LEGACY_GM_REGRESSION AND

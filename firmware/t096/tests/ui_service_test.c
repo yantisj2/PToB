@@ -44,7 +44,7 @@ int main(int argc,char **argv){
   if(mode==16){assert(first_saver>=300350&&first_saver<=300400&&saver_positions==7&&dim_seen&&awake_after_dim);assert(random_calls==2&&random_at[0]-first_saver>=30000&&random_at[0]-first_saver<=30020&&random_at[1]-random_at[0]>=29980&&random_at[1]-random_at[0]<=30020);assert(!status.screensaver&&status.brightness_percent==100&&status.page==3&&status.buttons==2&&!status.profile_toggles&&!status.poweroff&&status.menu.open&&status.menu.item==R2_MENU_POWER);}
   if(mode==17){assert(!first_saver&&frame_calls>=24);for(unsigned i=1;i<24;i++)assert(starts[i]-starts[i-1]>=R2_UI_RF_INTERVAL_MS-20&&starts[i]-starts[i-1]<=R2_UI_RF_INTERVAL_MS+20);}
   if(mode>=18&&mode<24){assert(first_saver>=300350&&dim_seen&&awake_after_dim&&!status.screensaver&&status.brightness_percent==100&&status.page==0);if(mode==19||mode==20||mode==22||mode==23)assert(r2_ui_face_locked(&model,fake_now));}
-  if(mode==24)assert(first_saver&&dim_seen&&status.page==R2_UI_SHADOW_PAGE&&status.shadow.samples>=600&&status.shadow.elapsed_ms>=600000&&!status.shadow.missing);
+  if(mode==24)assert(!first_saver&&!dim_seen&&!status.screensaver&&status.brightness_percent==100&&status.page==R2_UI_SHADOW_PAGE&&status.shadow.samples>=600&&status.shadow.elapsed_ms>=600000&&!status.shadow.missing);
   if(mode==25)assert(first_saver&&dim_seen&&awake_after_dim&&!status.screensaver&&status.page==R2_UI_SHADOW_PAGE&&status.shadow.samples>=3);
   if(mode>=26&&mode<34){
    assert(status.shadow.samples>=3&&status.shadow.warmup>=11&&shadow_session.start_tick>=UINT64_C(12000000)*16);

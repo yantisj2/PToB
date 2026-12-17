@@ -34,6 +34,7 @@ void r2_gnss_aid_status(struct r2_gnss_aid_status *out);
 void r2_gnss_observe(const uint8_t *bytes,size_t size,int64_t received);
 int r2_gnss_input_error(void);
 #ifdef R2_HT1
+void r2_gnss_model_status(unsigned out[4]); /* Desired, read back, threshold, failures. */
 void r2_gnss_setup_status(unsigned out[5]); /* Step, verified, unverified, band mask, PPS flags. */
 const char *r2_gnss_sample(unsigned kind,uint32_t *received_ms);
 uint8_t r2_time_gnss_dimension(void);

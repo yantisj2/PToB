@@ -494,6 +494,7 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
  return label(fb,93,61,note,1,ink);
 }
 
+#include "ui_ht1_instrument.inc"
 #include "ui_ht1_minimap.inc"
 #include "ui_ht1_proximity.inc"
 #ifdef R2_TIMING_DIAGNOSTICS
@@ -505,15 +506,10 @@ static bool ht1_render(uint8_t *fb,const struct r2_ui_model *m,const struct r2_u
 {
  if(st->page==R2_UI_MINIMAP_PAGE&&!st->menu.open&&!st->help&&
     !(st->screensaver&&r2_ui_saver_allowed(m,now))){
-  if(!m->profile_rc&&m->ble_rx_requested&&!m->profile_switching&&m->role==R2_UI_GM&&
-     m->scope_active&&!r2_ui_lora_primary(m,now))
-   return ht1_proximity(fb,m,now,false,false,st->battery_level);
-  if(m->profile_rc&&m->ble_rx_requested){
-   bool live=r2_ui_ht1_ble_live(m,now),lora_selected=r2_ui_lora_primary(m,now);
-   if(live||!lora_selected||!m->proximity.map_after_ms||now<m->proximity.map_after_ms)
-    return ht1_proximity(fb,m,now,live,lora_selected,st->battery_level);
-  }
-  return ht1_minimap(fb,m,now);
+  if(!ht1_chart_selected(m,now))
+   return ht1_proximity(fb,m,now,m->profile_rc&&r2_ui_ht1_ble_live(m,now),
+                        m->profile_rc&&r2_ui_lora_primary(m,now),st->battery_level);
+  return ht1_minimap(fb,m,now,st->heading);
  }
  R2_UI_BOOL_CALL(fill(fb,0,0,R2_UI_WIDTH,R2_UI_HEIGHT,C_BG));
  if(st->menu.open)return ht1_menu(fb,m,st,now);
@@ -525,6 +521,7 @@ static bool ht1_render(uint8_t *fb,const struct r2_ui_model *m,const struct r2_u
   R2_UI_BOOL_CALL(label(fb,8,42,"PPS LAMP = LOCAL EDGE",1,C_DIM));
   return label(fb,8,60,"TAP BACK",1,C_DIM);
  }
+ if(st->page==R2_UI_INSTRUMENT_PAGE)return ht1_instrument(fb,m,st,now);
  if(st->page==0)return ht1_watch(fb,m,st,s,zone,now);
  if(st->page==R2_UI_PRECISION_PAGE)return ht1_precision(fb,m,st,s,now,fresh);
  if(st->page==R2_UI_SHADOW_PAGE)return ht1_shadow(fb,&st->shadow,fresh&&m->clock.fix_active&&!m->clock.input_error,

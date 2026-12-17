@@ -34,7 +34,7 @@ static bool ht1_system(uint8_t *fb,const struct r2_ui_model *m,
  const bool estimate=s->native_depth_estimate;
  const bool sourced=s->utc_valid&&(backup||held||live||estimate);
  uint16_t ink=sourced?(held||estimate?C_AMBER:backup?C_CYAN:C_GREEN):lost?C_RED:C_AMBER;
- R2_UI_BOOL_CALL(ht1_mast(fb,"SYSTEM",m->profile_rc?"RC":"GM",C_DIM,st->battery_level));
+ R2_UI_BOOL_CALL(ht1_mast(fb,"STABILITY",m->profile_rc?"RC":"GM",C_DIM,st->battery_level));
  R2_UI_BOOL_CALL(ht1_panel(fb,3,16,154,16));
  R2_UI_BOOL_CALL(inset_badge(fb,8,19,10,10,ink));
  if(sourced){

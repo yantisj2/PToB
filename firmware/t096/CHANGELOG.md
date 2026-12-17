@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Update HT1 motion and compass handling, GNSS setup, instrument and minimap
+  views, and shared screen service tests. Include host coverage for sensor
+  power transitions and orientation.
+- Keep HV4-specific nomination grace separate from nRF52840 election policy.
+  T096 and HT1 retain their GM7 priority and original confirmation rules.
+
 - Give cold relay connections four seconds to connect and warm relay renewal
   up to twelve seconds on both T096 and HT1. The prior lease caps renewal,
   and an established relay can wait up to 625 ms for fresh source permission

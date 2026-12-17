@@ -35,6 +35,7 @@ has been checked with Homebrew LLVM. Set `CC` to the Clang path if needed.
 python3 firmware/ht1/tools/preview.py --out artifacts/ht1-preview
 ```
 
+The `instruments.png` board covers tilt, level, expired position and missing sensors.
 The preview tool runs the firmware renderer against synthetic clock, radio,
 role and menu states. It also checks PPS tile/full-frame pixel parity and that
 the moved saver tiles write only their reserved rectangle. It emits native
@@ -78,6 +79,7 @@ is unavailable. The vendor specifies 21 ± 1 dBm for this board.
 | White PPS LED | P0.16 active-low |
 | ST7735 | P0.12 CS, P0.22 D/C, P0.20 reset, P1.00 SCK, P0.24 MOSI, P0.13 active-low panel power, P0.15 active-low PWM backlight |
 | Front controls | P1.10 and P0.14 |
+| ICM-42607-P and MMC5983MA | P1.06 active-low sensor supply, P1.03 SDA, P0.10 SCL |
 | Battery sense | P0.11 active-high divider enable, P0.05/AIN3 for BAT_ADC, 390 kΩ / 100 kΩ divider |
 | SX1262 | P1.11 CS, P0.02 reset, P0.29 BUSY, P0.31 DIO1, P1.13 SCK/P1.14 MOSI/P0.03 MISO. DIO2 owns RF switching. DIO3 supplies the 1.8 V TCXO. |
 
@@ -131,6 +133,101 @@ TX completion, cutoff, a coincident completion, and initialization failure
 after GPIOTE has claimed reset. Confirm actual RX/TX behavior and any
 path-specific timing bias on the delivered board before relying on it as a
 reference.
+
+### Receiver motion model
+
+After the six startup checks, the UART owner queries the UC6580 lock point
+model with `$CFGDYN`. It requests Portable until the IMU has observed 90
+continuous quiet seconds, then Static. Confirmed motion or stale data selects
+Portable again. If movement occurs during Static verification, the Portable
+request takes priority. Requests share the existing asynchronous UART with
+time aiding and passive samples. A transaction already on the wire must finish.
+
+The [UC6580 protocol, section 3.3.19](https://en.unicore.com/uploads/file/UFirebirdII%20Series%20Protocol%20Specification_EN_R1.5.pdf#page=69)
+defines separate model and speed threshold fields. HT1 writes only the model
+using mask 1. It issues no save, reset, constellation or pulse configuration
+command during a switch. The timing owner keeps processing PPS and UART input,
+including real faults and expiry.
+
+The USB `clock` response includes `gnss_model` with four values in order.
+
+1. Requested mode, with 0 unknown, 1 Portable and 2 Static.
+2. Receiver readback in the same encoding. Zero means unconfirmed.
+3. Last reported static hold speed threshold in cm/s.
+4. Cumulative query timeouts or verification failures, capped at 255.
+
+The owner queries again after writing, accepts only a checksum-valid model
+reply within one second, backs off ten seconds on failure, and checks a
+confirmed model every minute. Inspect PPS edge counts and capture epochs,
+clock generation, source epoch, fit validity, UART faults and queue drops on
+both sides of a change. Static mode cannot establish a surveyed antenna
+position or a timing improvement. Compare PPS with an independent reference
+before making an accuracy claim.
+
+## Motion checks
+
+The USB edge is the normal top. The accelerometer reports negative X
+toward that edge, positive Y toward screen right and positive Z out of the
+glass. The compass uses the opposite Z sign. The renderer compensates for
+tilt and the current landscape orientation.
+
+Use `--compass-offset X Y Z` to supply the individual card’s magnetic offsets
+in raw sensor order. The default is three zeros. Keep the LoRa map visible
+and use only samples with magnetic read flag 16 set. For an estimate, hold
+the card level away from magnetic objects, take readings at four quarter turns
+and average X and Y separately. Average Z from matched face-up and face-down
+readings at the same location. Check the arrow against an independent
+compass. The build receipt records these values in `ht1_compass_offset`.
+
+The UI worker uses the dedicated sensor pins as open-drain GPIO. Both hardware
+TWI instances share peripherals with active SPI owners. The ICM-42607-P
+uses ±2 g at 25 Hz, two-sample averaging and the low-power wake oscillator. The gyroscope stays off. Two successive changes of about
+47 mg on any axis latch INT1 (P1.01). The worker checks the pin without
+allocating a GPIOTE channel and reads gravity every 500 ms at rest. A motion
+event, pending motion or flip, visible chart, or GNSS / IMU screen selects
+100 ms reads. After motion the
+faster cadence lasts at least 1.2 seconds. The landscape decision still
+requires 500 ms of consecutive qualifying readings.
+
+The motion interrupt alone never clears the stability timer. The display
+looks for a change of at least 65 mg between acceleration vectors or a load
+outside 0.88–1.12 g. It requires at least four such observations spanning
+500 ms or more, with no gap above 300 ms between them. This is a handling
+estimate. A confirmed move restarts the 90-second receiver dwell.
+
+A completed LoRa chart or GNSS / IMU screen enables MMC5983MA single measurements at up to
+10 Hz with BW=11. The device returns to standby after each conversion.
+BLE Proximity, the roaming hold, menus, help, and the missing-map screen
+do not request conversions. The saver and dark panel keep the accelerometer
+on the independent sensor supply while the compass stays in standby.
+System OFF and maintenance shutdown stop the sensor worker. Verify power
+draw separately on hardware.
+[ICM-42607-P register reference](https://cdn.icstop.com/upload/pdfs/e4/bf/e4bf0a7bb3f61c947dce412cd3d9eaf8.pdf) ·
+[MMC5983MA register reference](https://s.heltec.cn/download/Mesh_Node_T1/Accelerometer/MMC5983MA.PDF)
+
+The identity-bound USB `menu` reply includes `motion` with uptime in ms,
+flags, accelerometer XYZ (16384 counts/g), magnetometer XYZ (2048 counts/G),
+landscape flip and heading. Flags 1, 2, 4, 8 and 16 indicate power, IMU setup,
+compass measurement requested, accelerometer read and magnetic read respectively.
+Bits with values 32, 64 and 128 indicate verified low-power setup, fast read
+cadence and a motion event on the latest sample. Heading is
+zero if unavailable or 1–16 clockwise from magnetic north.
+
+The separate `imu_activity` pair gives the motion state and quiet seconds.
+State 0 means unavailable, 1 settling, 2 recently moved and 3 still.
+After 750 ms without a valid sample the pair returns to `[0,0]`. To test
+continuity on an authorized unit, log this pair and sample uptime through
+ordinary pages, the saver, panel sleep and wake. Check that a button tap
+preserves the count, sustained handling resets it without lighting the
+panel, and magnetic reads stop on leaving the compass pages.
+
+```sh
+python3 -B firmware/ht1/tests/motion_power.py
+mkdir -p artifacts/ht1-tests
+cc -std=c11 -Wall -Wextra -Werror -Ifirmware/t096/include \
+  firmware/ht1/tests/orientation.c -o artifacts/ht1-tests/orientation
+artifacts/ht1-tests/orientation
+```
 
 ## Battery sensing
 
@@ -260,14 +357,14 @@ python3 -B firmware/ht1/tools/control.py enter-dfu --build "$installed_build"
 python3 -B firmware/ht1/tools/control.py leave-dfu --build "$installed_build"
 ```
 
-## System timing events
+## Stability timing events
 
-Read the oldest retained event and current System counters with
+Read the oldest retained event and current Stability counters with
 `control.py events --build "$installed_build"`. Pass the previous reply's
 `sequence` as a decimal `--cursor` to read the next event in the same boot.
 The reply retains the shared event cursor, with explicit missed and overwritten
-counts. The System display is USB page `06`. BLE Proximity and the minimap keep
-USB page `05`.
+counts. The Stability display is USB page `06`. BLE Proximity and the minimap keep
+USB page `05`. GNSS / IMU is page `07` and works without a map asset.
 
 The additive `ht1` array has schema 1, followed in order by state, path, last
 cause, loss start in boot-relative milliseconds, completed duration in

@@ -3,8 +3,13 @@
 The optional north-up map is centered on a fixed LoRa transmitter. The default
 view spans 0.75 miles north to south and about 1.875 miles east to west. The TX
 diamond turns from green to amber when LoRa reception expires, and the readout
-switches from bars to time since the last packet. The cyan dot follows a fresh
-local fix inside the map. Range can still appear when the card is outside the map.
+switches from bars to time since the last packet. The cyan arrow marks a fresh
+local fix inside the map and points along the card’s estimated magnetic
+heading in 16 directions. The map stays north-up. Hold the card flat with
+the top of the displayed text pointing ahead, or upright with the screen
+facing you. Near portrait or without a usable heading, the marker becomes
+a dot. Nearby metal and magnets can distort the reading. Magnetic declination
+is not applied. Range can still appear outside the map.
 
 ## Ask an agent to make a private map
 

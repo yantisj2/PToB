@@ -14,7 +14,8 @@ static void text_at(int x,int y,const char *word){
 }
 int main(int argc,char **argv){assert(argc==2);
  for(unsigned page=0;page<R2_UI_PAGES;page++){
-  assert(actual_saver(page,300000,true,false,false,false)==true);
+  assert(actual_saver(page,300000,true,false,false,false)==(page!=R2_UI_SHADOW_PAGE));
+  assert(actual_saver(page,UINT64_MAX,true,false,false,false)==(page!=R2_UI_SHADOW_PAGE));
   assert(!actual_saver(page,299999,true,false,false,false));
   assert(!actual_saver(page,300000,false,false,false,false));
   assert(!actual_saver(page,300000,true,true,false,false));
@@ -35,5 +36,5 @@ int main(int argc,char **argv){assert(argc==2);
  s.page=R2_UI_SYSTEM_PAGE;s.menu.open=true;r2_ui_render(fb,&m,&s,1000);assert(samples==0);
  s.menu.open=false;s.help=true;r2_ui_render(fb,&m,&s,1000);assert(samples==0);
  assert(!memcmp(&before,&m,sizeof m));
- puts("PASS normal System, ordinary saver on every page, no UI USB MMIO or model mutation");return 0;
+ puts("PASS normal System, Shadow PPS stays awake, no UI USB MMIO or model mutation");return 0;
 }

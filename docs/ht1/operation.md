@@ -13,6 +13,14 @@ When the menu says **RELEASE**, let go before starting another hold.
 On BLE / System, release after at least 1.5 seconds and before 2.5 seconds to show the LED key.
 Use the primary button to wake from System OFF.
 
+Hold the card with the opposite long edge up for half a second to turn the
+display 180°. Either landscape position must be within 30° of upright and
+fairly still. Laying it down, tilting it slightly or turning it to portrait
+keeps the last landscape orientation. The low-power accelerometer
+monitors movement on every page, in the saver and while the panel is off.
+Only the LoRa map and GNSS / IMU page request compass samples.
+Movement alone leaves the panel asleep. System OFF ends monitoring.
+
 | Screen | What to read |
 | --- | --- |
 | Clock | Local time and source, analog dial and beat badge, local PPS lamp, RMS, PLL lock, and reception bars. The bars prefer recent selected-parent BLE delivery and fall back to fresh LoRa RSSI. |
@@ -20,8 +28,9 @@ Use the primary button to wake from System OFF.
 | Precision | Source, servo, RMS, GNSS fix dimension, satellites used, physical PPS or qualified hold, and ACTIVE or HOT time. Active GM shows `HOT PEER` with `SELECTED` or `NONE`. Local GNSS and PPS stay visible during LoRa fallback. |
 | Shadow PPS | Local GNSS PPS compared with the received BLE clock. The screen reports session state, elapsed time, signed mean, RMS, P95, P99, maximum, and sample counts. |
 | LoRa | RX timing and inferred quality, or TX permission, status, and airtime. |
-| System | Current timing, the last primary timing loss with its age and duration, and loss counters for this boot. |
+| Stability | Current timing, the last primary timing loss with its age and duration, and loss counters for this boot. |
 | BLE Proximity / Minimap | View your current GM, relay depth, or receive-only role. In RC, see the BLE timing path and nearby devices. In LoRa, see position relative to the configured TX site, signal or last RX age, and RMS. [Set up a minimap](minimap.md) |
+| GNSS / IMU | Read tilt and magnetic direction on the left, local position, reception and recent movement on the right. Tap again to return to Clock. |
 
 The top-right battery meter shows one to four voltage bands. One amber
 segment means low battery. A dash means the reading is unavailable. On USB,
@@ -37,6 +46,39 @@ through **Min Hop 3**. Auto RC can use a GM or an eligible relay. Min Hop
 requires an authenticated upstream path at that depth or deeper. The hop
 choices are dimmed and skipped while BLE RX is off or the card is in GM mode.
 Changing the minimum in RC starts fresh admission. Reboot restores Auto RC.
+
+### GNSS / IMU
+
+Hold the display upright for a level horizon. The amber aircraft stays
+centered as the horizon moves with tilt. The dial shows all brown when flat
+with the glass up and all blue with the glass down. Read the rotating
+compass at the amber index. Cyan N marks magnetic north. The letters disappear
+when heading is unavailable. The compass uses 16 directions and depends on
+[per-card offsets](build.md#motion-checks). The accelerometer estimates tilt
+from gravity. Acceleration can disturb the reading.
+
+The two rows show local latitude and longitude in decimal degrees. A lost or
+expired position clears both. SV counts satellites used. The bars and adjacent
+number show recent peak satellite signal strength in dB-Hz, independent of
+position availability. Bars light at 20, 27, 34 and 41 dB-Hz.
+
+IMU shows WAIT while gathering samples, MOVED after sustained motion,
+and STILL after ten quiet seconds. A single button press or brief bump
+should leave the timer running. Repeated vibration can still trigger MOVED.
+The green timer includes those first ten seconds. It shows minutes and seconds,
+then hours and minutes, then days and hours. Movement resets it. A gap
+over 750 ms restarts observation. Dashes mean no current reading. Smooth travel
+can look still.
+
+After 90 seconds of continuous quiet, including the first ten seconds, HT1
+requests the receiver’s Static navigation model. Confirmed movement or stale
+IMU data requests Portable and restarts the full wait. The same rule runs
+on every screen, in the saver and with the panel asleep. STILL reports the
+accelerometer estimate. Check [receiver readback](build.md#receiver-motion-model)
+for the actual model. Static does not establish a surveyed position or a
+timing accuracy bound.
+
+### BLE Proximity and minimap
 
 BLE Proximity uses the shared display aliases. A diamond marks a grandmaster,
 a filled square marks a publishing relay, and a hollow square marks an idle
@@ -73,7 +115,12 @@ During BLE acquisition, the clock can show the authenticated time zone and amber
 `COARSE` time from an authenticated GM JOIN or a fresh relay original. The dial
 and PLL continue to show acquisition state.
 
-The analog saver starts after ten minutes idle with usable timing. It moves the
+Shadow PPS stays at full brightness while selected, even while waiting for
+a signal. The saver and automatic panel sleep stay off. Leaving the page
+restarts the idle timer. The usual PPS and source checks still apply.
+
+On other pages the analog saver starts after ten minutes idle with usable
+timing. It moves the
 dial and dims the backlight. Its reception bars move with the dial and follow
 the clock's BLE delivery and LoRa RSSI rules. After thirty minutes in the saver,
 the display powers off. The white LED continues flashing with local GNSS PPS
@@ -99,9 +146,9 @@ current time-zone metadata, and owner or queue faults in either role. A HOT
 selection can persist while the peer's readiness report is missing. See the
 [GM7 operations guide](../t096/gm-operations.md#2-establish-active-and-confirm-hot).
 
-## System timing history
+## Stability timing history
 
-Tap from LoRa to reach System, then tap again for BLE Proximity or the map.
+Tap from LoRa to reach Stability, then tap again for BLE Proximity or the map.
 The first line shows UTC, the selected source alias and the BLE relay level
 when reported. Local GNSS, LoRa fallback and held time are labeled in the
 same row.
@@ -123,7 +170,7 @@ different cause. A card can start looking for a new parent after a loss has
 already begun. USB events retain the old and new parent identities.
 
 The live counters reset at boot. Export the USB event stream to retain field
-evidence across reboots. [USB event and counter format](build.md#system-timing-events)
+evidence across reboots. [USB event and counter format](build.md#stability-timing-events)
 
 ## Mobile RC selection
 

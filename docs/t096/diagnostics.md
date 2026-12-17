@@ -277,7 +277,7 @@ A map expiry or pairing gap counts under Input. These observations describe
 where delivery stopped. They can occur with periodic BLE sync still active.
 
 The framed `events` reply appends the `timing` array. Schema 1 reports the same
-ordered values as the [HT1 timing summary](../ht1/build.md#system-timing-events).
+ordered values as the [HT1 timing summary](../ht1/build.md#stability-timing-events).
 Kind 42 gives the new parent in `peer`, the previous factory ID as low and high
 words in `a` and `b`, and prior usable timing in `detail`.
 
@@ -1183,10 +1183,10 @@ do not compare a warmed population with an unqualified cold-start population
 without identifying that difference. A first-sample maximum alone does not
 establish a measurement fault or GNSS sawtooth error.
 
-From 0.15.94, explicitly selecting shadow page 6 wakes the display and excludes
-that page from the normal five-minute screensaver. The measurement session ends
-when the page is left or its existing scope/reference conditions stop it. The
-change does not keep a map, source or timing output valid. Collect raw signed
+Selecting Shadow PPS (USB page 04 on T096 or 03 on HT1) wakes the display
+and prevents idle dimming, the screensaver and automatic panel sleep while
+the page is selected. Measurement still requires an eligible source and PPS.
+Keeping the screen awake does not extend map, source or output validity. Collect raw signed
 `shadow` records and their sequence/counter, map, parent/root and reference
 metadata; the displayed mean is phase, not a rate measurement. Unknown PPS/UTC
 association and uncalibrated RF timestamp origins remain explicit. Displayed
@@ -1242,10 +1242,8 @@ a withdrawn map, expired BLE time, stopped BLE or stale UI input shows `--`.
 This is a relative receiver-fit diagnostic, not calibrated UTC/output accuracy.
 The old `CORRECTION` label and its age-display path are removed from Precision.
 
-The five-minute screensaver is available on every page when the existing
-clock/source eligibility checks pass. A selected Precision/Shadow PPS observer
-continues behind the saver, retaining its session and independent-GNSS fence.
-Navigating to another page wakes that page and restarts its idle interval.
+Precision keeps its normal saver policy even when it shares the Shadow PPS
+observer in RC mode. Navigating to another page restarts the idle interval.
 
 Active-GM `BEAT RMS` requires the existing live, authorized timing snapshot,
 fresh GM source and valid observed transmit-beat RMS. Its sample count is the

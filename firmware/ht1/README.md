@@ -1,5 +1,7 @@
 # PToB Time Card · HT1
 
+**GM7 and RC7 · Beta** · Qualified nRF52840 grandmasters take precedence over [HV4](../hv4/README.md).
+
 A GNSS-backed BLE grandmaster and relay clock for the **Heltec Mesh Node T1**.
 The 160 × 80 landscape display puts the time, source, and reception at a glance.
 
@@ -46,11 +48,12 @@ does not establish an absolute UTC error bound.
 
 ## On the card
 
-Tap to cycle the screens. The clock and analog saver show reception bars
+Tap to cycle the screens. Shadow PPS stays visible at full brightness until
+you leave the page. The clock and analog saver show reception bars
 beside the dial when following a source. The four-segment battery meter sits
 in the top-right corner of the regular headers. BLE Proximity shows the card’s
 role. In RC it adds the timing parent, up to four observed timing devices, and
-the selected stream’s RSSI and packet loss. System shows UTC and the current
+the selected stream’s RSSI and packet loss. Stability shows UTC and the current
 timing path, with the most recent loss and its diagnostic counters.
 [Controls and screens](../../docs/ht1/operation.md#controls-and-screens) ·
 [HT1 USB status and controls](../../docs/ht1/build.md#exact-device-usb-controls)
@@ -61,8 +64,8 @@ timing path, with the most recent loss and its diagnostic counters.
 
 | BLE proximity | Optional LoRa minimap |
 | --- | --- |
-| <img src="../../docs/ht1/images/proximity.png" width="320" alt="HT1 receiving directly from TC-03 as RC1, with nearby devices, RSSI and packet loss"> | <img src="../../docs/ht1/images/minimap.png" width="320" alt="Fictional minimap with a river, a TX diamond and a cyan receiver marker"> |
-| Illustrative RC role, timing parent, nearby devices and stream reception. | Fictional terrain and positions show the transmitter, receiver fix and LoRa reception. |
+| <img src="../../docs/ht1/images/proximity.png" width="320" alt="HT1 receiving directly from TC-03 as RC1, with nearby devices, RSSI and packet loss"> | <img src="../../docs/ht1/images/minimap.png" width="320" alt="Fictional minimap with a river, a TX diamond and a cyan receiver heading arrow"> |
+| Illustrative RC role, timing parent, nearby devices and stream reception. | Fictional terrain and positions show the transmitter, receiver fix, magnetic heading and LoRa reception. |
 
 [Create a private map](../../docs/ht1/minimap.md#ask-an-agent-to-make-a-private-map)
 

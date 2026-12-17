@@ -68,6 +68,19 @@ static int command_status(uint8_t value,const uint8_t *args,size_t n)
  return rc;
 }
 static bool command(uint8_t value,const uint8_t *args,size_t n){return !command_status(value,args,n);}
+#ifdef CONFIG_BOARD_HT1
+/* Only the UI worker changes scan direction, between complete SPI jobs.
+ * MV and BGR stay set. Reverse both axes together, including partial tiles. */
+int ht1_display_flip(bool flipped)
+{
+ uint8_t next=flipped?0xa8:0x68;
+#ifdef R2_UI_PARTIAL_JOBS
+ ui_region_budget_mode=false;
+#endif
+ transaction_deadline=k_uptime_get()+50;
+ return command_status(0x36,&next,1);
+}
+#endif
 int r2_display_init(void)
 {
 #ifdef R2_UI_PARTIAL_JOBS

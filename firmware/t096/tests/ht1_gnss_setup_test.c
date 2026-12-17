@@ -130,6 +130,13 @@ static void established_pps_hold(void)
   assert(c.view.valid&&c.view.fix_active);
   c.pps_established=true; /* The native owner admits only receiver-qualified, fitted PPS. */
   uint32_t epoch=c.view.source_epoch;
+  const uint32_t generation=c.view.generation, faults=c.view.faults;
+  feed(&c,3060000,"CFGDYN,3,0,15");
+  feed(&c,3070000,"OK");
+  feed(&c,3080000,"CFGDYN,3,1,15");
+  feed(&c,3090000,"CFGDYN,3,0,15");
+  assert(c.pps_established&&c.view.valid&&c.view.fix_active&&c.view.source_epoch==epoch);
+  assert(c.view.generation==generation&&c.view.faults==faults);
   feed(&c,3100000,"GNRMC,000003.00,V,,,,,,,010126,,,N");
   assert(c.view.state==R2_TIME_PPS_HOLD&&c.view.valid&&!c.view.fix_active&&c.view.source_epoch==epoch);
   for(int64_t at=4000000;at<=70000000;at+=1000000)r2_clock_pps(&c,at,at);
@@ -141,8 +148,43 @@ static void established_pps_hold(void)
   assert(!c.pps_established&&!c.view.valid&&c.view.source_epoch!=epoch);
 }
 
+static void model_switch(void)
+{
+  struct uc6580_dynamic d={0};
+  char out[64],reply_line[64];
+  assert(uc6580_dynamic_next(&d,0,false,out,sizeof out)&&!strcmp(out,"$CFGDYN\r\n"));
+  uc6580_dynamic_observe(&d,1,"$CFGDYN,1,1,0*00");
+  assert(!d.observed);
+  sentence(reply_line,sizeof reply_line,"CFGDYN,3,0,15","");
+  uc6580_dynamic_observe(&d,10,reply_line);
+  assert(d.observed==UC_PORTABLE&&d.threshold==15);
+  assert(!uc6580_dynamic_next(&d,100,false,out,sizeof out));
+  assert(uc6580_dynamic_next(&d,200,true,out,sizeof out)&&!strcmp(out,"$CFGDYN,1,1,0\r\n"));
+  assert(!d.observed&&!uc6580_dynamic_next(&d,150199,true,out,sizeof out));
+  assert(uc6580_dynamic_next(&d,150200,true,out,sizeof out)&&!strcmp(out,"$CFGDYN\r\n"));
+  sentence(reply_line,sizeof reply_line,"CFGDYN,3,1,15","");
+  uc6580_dynamic_observe(&d,150100,reply_line);
+  assert(!d.observed);
+  uc6580_dynamic_observe(&d,150300,reply_line);
+  assert(d.observed==UC_STATIC&&d.threshold==15&&!d.failures);
+  assert(uc6580_dynamic_next(&d,150400,false,out,sizeof out)&&!strcmp(out,"$CFGDYN,1,0,0\r\n"));
+  assert(uc6580_dynamic_next(&d,300400,false,out,sizeof out));
+  sentence(reply_line,sizeof reply_line,"CFGDYN,3,0,15","");
+  uc6580_dynamic_observe(&d,300450,reply_line);
+  assert(d.observed==UC_PORTABLE&&d.threshold==15);
+  /* Movement while the Static write is still unconfirmed. */
+  assert(uc6580_dynamic_next(&d,310000,true,out,sizeof out));
+  assert(uc6580_dynamic_next(&d,320000,false,out,sizeof out)&&!strcmp(out,"$CFGDYN,1,0,0\r\n"));
+  assert(uc6580_dynamic_next(&d,470000,false,out,sizeof out));
+  assert(!uc6580_dynamic_next(&d,1470000,false,out,sizeof out));
+  assert(!d.observed&&d.failures==1);
+  assert(!uc6580_dynamic_next(&d,1470001,false,out,sizeof out));
+  assert(uc6580_dynamic_next(&d,11470000,false,out,sizeof out)&&!strcmp(out,"$CFGDYN,1,0,0\r\n"));
+}
+
 int main(void) {
   setup_sequence();
+  model_switch();
   independent_diagnostics();
   established_pps_hold();
   puts("PASS UC6580 configuration, independent fix diagnostics and qualified PPS hold/withdrawal");

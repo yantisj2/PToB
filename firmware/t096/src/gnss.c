@@ -36,6 +36,8 @@ static const struct gpio_dt_spec pps=GPIO_DT_SPEC_GET(DT_NODELABEL(pps),gpios);
 #ifdef R2_HT1
 #include "uc6580_setup.h"
 static struct uc6580_setup setup;
+static struct uc6580_dynamic dynamic;
+static int64_t motion_poll_at,setup_tx_at;
 static bool setup_tx;
 #endif
 static struct gpio_callback edge_callback;
@@ -80,7 +82,7 @@ static int aid_format(uint64_t utc){
 void r2_gnss_aid(uint64_t utc,uint64_t at,bool valid,bool local_fix){
  int64_t now=r2_time_now_us();
 #ifdef R2_HT1
- if(setup.step!=UC6580_DONE)return;
+ if(setup.step!=UC6580_DONE||dynamic.phase)return;
 #endif
 #ifdef R2_DC_PROFILE
  if(atomic_get(&bridge_state))return;
@@ -124,7 +126,7 @@ static void observe_sample(const uint8_t *data,size_t size,int64_t received)
 
 const char *r2_gnss_sample(unsigned kind,uint32_t *received_ms)
 {
- if(setup.step!=UC6580_DONE||atomic_get(&aid_tx_state)||aid_status.ack==1||
+ if(setup.step!=UC6580_DONE||dynamic.phase||atomic_get(&aid_tx_state)||aid_status.ack==1||
     atomic_get(&disabled)||atomic_get(&stop_requested)||atomic_get(&error))return NULL;
  if(sample_kind!=kind){sample_kind=(uint8_t)kind;sample_ready=false;aid_reply_len=0;}
  if(!sample_ready)return NULL;
@@ -136,7 +138,7 @@ const char *r2_gnss_sample(unsigned kind,uint32_t *received_ms)
  * adapter writes UART; a checksum-valid response within2s belongs to its aid. */
 void r2_gnss_observe(const uint8_t *bytes,size_t size,int64_t received){
 #ifdef R2_HT1
- bool configuring=setup.step!=UC6580_DONE;
+ bool configuring=setup.step!=UC6580_DONE||dynamic.phase;
  if(!configuring&&sample_kind){if(!sample_ready)observe_sample(bytes,size,received);return;}
 #else
  const bool configuring=false;
@@ -147,7 +149,10 @@ void r2_gnss_observe(const uint8_t *bytes,size_t size,int64_t received){
   else if(ch=='\r'||ch=='\n'){
    aid_reply[aid_reply_len]=0;
 #ifdef R2_HT1
-   if(configuring)uc6580_setup_observe(&setup,received,aid_reply);
+   if(configuring){
+     if(setup.step!=UC6580_DONE)uc6580_setup_observe(&setup,received,aid_reply);
+     else uc6580_dynamic_observe(&dynamic,received,aid_reply);
+   }
    else
 #endif
    if(!strcmp(aid_reply,"$OK*04"))aid_status.ack=2;
@@ -165,6 +170,11 @@ void r2_gnss_setup_status(unsigned out[5])
   out[0]=setup.step;out[1]=setup.verified;out[2]=setup.failed;
   out[3]=setup.systems;out[4]=setup.pps_flag;
 }
+void r2_gnss_model_status(unsigned out[4])
+{
+  out[0]=dynamic.wanted;out[1]=dynamic.observed;
+  out[2]=dynamic.threshold;out[3]=dynamic.failures;
+}
 bool r2_gnss_positioned_pps(void)
 {
   return (setup.verified&(1u<<UC6580_PPS))&&setup.pps_flag==1;
@@ -176,9 +186,18 @@ static void setup_poll(int64_t now)
      atomic_get(&rx_recovering)||
 #endif
      atomic_get(&stop_requested)||atomic_get(&error)||atomic_get(&aid_tx_state))return;
-  size_t size=uc6580_setup_next(&setup,now,(char *)aid_tx,sizeof aid_tx);
+  size_t size;
+  if(setup.step==UC6580_DONE){
+    if(now<motion_poll_at||aid_status.ack==1)return;
+    motion_poll_at=now+50000;
+    struct ht1_motion v=ht1_motion_snapshot();
+    bool stationary=ht1_motion_fresh(&v,(uint32_t)k_uptime_get())&&
+                    v.activity==HT1_STILL&&v.quiet_s>=90;
+    size=uc6580_dynamic_next(&dynamic,now,stationary,(char *)aid_tx,sizeof aid_tx);
+    if(size){sample_kind=UC6580_SAMPLE_NONE;sample_ready=false;aid_reply_len=0;}
+  }else size=uc6580_setup_next(&setup,now,(char *)aid_tx,sizeof aid_tx);
   if(!size)return;
-  aid_size=size;aid_at=now;aid_abort_sent=false;setup_tx=true;
+  aid_size=size;setup_tx_at=now;aid_abort_sent=false;setup_tx=true;
   atomic_set(&aid_tx_state,1);
   if(uart_tx(uart,aid_tx,aid_size,100000)){
     setup_tx=false;
@@ -293,7 +312,11 @@ static void aid_poll(int64_t now){
 #endif
   atomic_clear(&aid_tx_state);state=0;
  }
- if(state==1&&(atomic_get(&stop_requested)||now<aid_at||now-aid_at>=100000)&&!aid_abort_sent){
+ int64_t tx_at=aid_at;
+#ifdef R2_HT1
+ if(setup_tx)tx_at=setup_tx_at;
+#endif
+ if(state==1&&(atomic_get(&stop_requested)||now<tx_at||now-tx_at>=100000)&&!aid_abort_sent){
   aid_abort_sent=true;aid_abort_at=now;int rc=uart_tx_abort(uart);
   /* DONE may win the abort race. Never free an unreturned DMA buffer. */
   if(rc&&atomic_get(&aid_tx_state)==1)fail(rc);

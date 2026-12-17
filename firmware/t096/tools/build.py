@@ -79,6 +79,7 @@ def time_zone_config(mode, zone, offset, gm7):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', choices=['t096', 'ht1'], default='t096')
+    parser.add_argument('--ht1-compass-offset', type=int, nargs=3)
     parser.add_argument('--ht1-minimap', type=Path, help='Offline HT1 map asset')
     parser.add_argument('--ble-tx-dbm', type=int, choices=(0, 4, 8),
                         help='Optional controller TX setting in dBm for BLE link tests')
@@ -115,6 +116,8 @@ def main():
     parser.add_argument('--tz-offset-min', type=int, help='Manual effective minutes east of UTC')
     args = parser.parse_args()
     ht1 = args.target == 'ht1'
+    if args.ht1_compass_offset and (not ht1 or any(abs(v)>32767 for v in args.ht1_compass_offset)):
+        parser.error('Compass offsets require HT1 and three signed sensor counts in -32767..32767')
     if args.ht1_saver_trial and not ht1:
         parser.error('The screensaver trial requires the HT1 target')
     if args.timing_checkpoint and (ht1 or args.profile not in ('GM', 'RC') or not args.lora_passive_slow):
@@ -258,7 +261,8 @@ def main():
     if ht1:
         receipt.update(application='target/zephyr/zephyr.bin', board='ht1',
                        enrollment_mode=ht1_mode, flash_layout='PENDING_DELIVERED_BOARD',
-                       ht1_saver_trial=args.ht1_saver_trial)
+                       ht1_saver_trial=args.ht1_saver_trial,
+                       ht1_compass_offset=args.ht1_compass_offset or [0,0,0])
     if map_asset is not None:
         receipt['ht1_minimap_sha256'] = hashlib.sha256(map_asset).hexdigest()
         (out/'ht1_minimap.json').write_bytes(map_asset)
@@ -362,6 +366,10 @@ def main():
     (out/'target/ptob_device.h').write_text('#define PTOB_DEVICE_ID "'+identity+'"\n'
         '#define PTOB_DEVICE_LABEL "'+label+'"\n#define PTOB_DEVICE_BATTERY '+str(battery)+'\n'+
         (f'#define PTOB_DEVICE_OFFLINE {int(ht1_mode == ht1_inputs.FIXTURE_MODE)}\n' if ht1 else ''))
+    if ht1:
+        with (out/'target/ptob_device.h').open('a') as stream:
+            for axis, value in zip('XYZ', receipt['ht1_compass_offset']):
+                stream.write(f'#define HT1_MAG_OFFSET_{axis} ({value})\n')
     env=os.environ.copy()
     for name in ['CFLAGS','CXXFLAGS','CPPFLAGS','LDFLAGS','ZEPHYR_EXTRA_MODULES','EXTRA_CONF_FILE','DTC_OVERLAY_FILE']:
         env.pop(name,None)

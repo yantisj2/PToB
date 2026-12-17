@@ -57,12 +57,59 @@ static void verify_regions(const struct r2_ui_model *m,struct r2_ui_status *s)
  }
 }
 
+static void preview_instrument(const char *dir,struct r2_ui_model m)
+{
+ struct r2_ui_status s={.page=R2_UI_INSTRUMENT_PAGE,.battery_level=HT1_BATTERY_HIGH,
+  .activity=HT1_MOVED,.heading=3,.right=32,.top=94,.face=-12};
+ m.sampled_ms=now;
+ m.clock.mono_us=now*1000;
+ m.map_position=(struct r2_position){.valid=true,.received_us=m.clock.mono_us-100000,
+  .latitude_e7=356789123,.longitude_e7=-1062415678};
+ m.clock.input_error=0;m.clock.fix_active=true;m.gnss_dimension=3;
+ m.clock.sats_used=12;m.clock.gga_age_us=100000;
+ m.clock.gsv_peak_dbhz=43;m.clock.gsv_at_s=now/1000;
+ assert(ht1_compass_page(&m,&s,now));
+ s.menu.open=true;assert(!ht1_compass_page(&m,&s,now));s.menu.open=false;
+ s.screensaver=true;assert(!ht1_compass_page(&m,&s,now));s.screensaver=false;
+ save(dir,"instrument",&m,&s);
+ s.heading=1;s.right=s.face=0;s.top=100;s.activity=HT1_STILL;
+ m.imu_quiet_s=754;
+ save(dir,"instrument-level",&m,&s);
+ m.imu_quiet_s=3600;
+ save(dir,"instrument-hour",&m,&s);
+ m.imu_quiet_s=2*86400+23*3600;
+ save(dir,"instrument-days",&m,&s);
+ m.imu_quiet_s=754;
+ assert(frame[39*160+20]==R2_UI_COLOR_WHITE);
+ assert(frame[30*160+24]==R2_UI_COLOR_SKY&&frame[48*160+24]==R2_UI_COLOR_EARTH);
+ s.top=0;
+ for(int face=-100;face<=100;face+=200){
+  s.face=face;
+  save(dir,face>0?"instrument-flat":"instrument-down",&m,&s);
+  for(int y=-24;y<=24;y++)for(int x=-24;x<=24;x++){
+   if(x*x+y*y>24*24)continue;
+   unsigned ink=frame[(39+y)*160+39+x];
+   assert(ink==(face>0?R2_UI_COLOR_EARTH:R2_UI_COLOR_SKY)||
+          ink==R2_UI_COLOR_AMBER||ink==R2_UI_COLOR_BLACK);
+  }
+ }
+ s.face=0;s.top=100;m.imu_quiet_s=0;
+ m.map_position.received_us=m.clock.mono_us-R2_GPS_FRESH_US;
+ m.clock.gga_age_us=R2_GPS_FRESH_US;m.clock.gsv_peak_dbhz=24;
+ s.heading=0;s.activity=HT1_SETTLING;
+ save(dir,"instrument-search",&m,&s);
+ m.clock.gsv_at_s-=3;s.activity=HT1_NO_IMU;s.top=0;
+ save(dir,"instrument-off",&m,&s);
+ for(unsigned i=0;i<16;i++){s.heading=i+1;r2_ui_render(frame,&m,&s,now);}
+}
+
 static void preview_system(const char *dir,struct r2_ui_model m)
 {
  struct r2_ui_status s={.page=R2_UI_SYSTEM_PAGE,.battery_level=HT1_BATTERY_HIGH};
  assert(r2_ui_next_page(R2_UI_LORA_PAGE)==R2_UI_SYSTEM_PAGE);
  assert(r2_ui_next_page(R2_UI_SYSTEM_PAGE)==R2_UI_MINIMAP_PAGE);
- assert(r2_ui_next_page(R2_UI_MINIMAP_PAGE)==0);
+ assert(r2_ui_next_page(R2_UI_MINIMAP_PAGE)==R2_UI_INSTRUMENT_PAGE);
+ assert(r2_ui_next_page(R2_UI_INSTRUMENT_PAGE)==0);
  preview_timing=(struct ht1_timing_diag){.state=HT1_TIMING_LIVE,.path=HT1_TIMING_GNSS};
  save(dir,"system-gnss",&m,&s);
  preview_timing=(struct ht1_timing_diag){0};
@@ -330,6 +377,7 @@ static void verify_proximity(const char *dir,struct r2_ui_model m)
  r2_ui_ht1_track(&m,&empty,start);
  assert(m.proximity.root==3&&!m.proximity.map_after_ms);
  m.proximity.peers=&heard;
+ assert(!ht1_compass_page(&m,&s,now));
  save(dir,"proximity-direct",&m,&s);
  assert(frame[40*R2_UI_WIDTH+46]==R2_UI_COLOR_WHITE);
  assert(frame[72*R2_UI_WIDTH+6]==R2_UI_COLOR_PANEL);
@@ -365,6 +413,7 @@ static void verify_proximity(const char *dir,struct r2_ui_model m)
  uint64_t deadline=now+90000;
  assert(lost.proximity.map_after_ms==deadline&&lost.proximity.root==3);
  lost.proximity.peers=&heard;
+ assert(!ht1_compass_page(&lost,&s,now));
  save(dir,"proximity-roam",&lost,&s);
  assert(frame[72*R2_UI_WIDTH+6]==R2_UI_COLOR_BG);
 
@@ -386,6 +435,18 @@ static void verify_proximity(const char *dir,struct r2_ui_model m)
  off.ble_rx_requested=false;
  r2_ui_ht1_track(&off,&still_lost,now);
  assert(!off.proximity.root&&!off.proximity.map_after_ms);
+#ifdef R2_HT1_MINIMAP
+ assert(ht1_compass_page(&still_lost,&s,now));
+ assert(ht1_compass_page(&off,&s,now));
+ struct r2_ui_status hidden=s;
+ hidden.help=true;assert(!ht1_compass_page(&off,&hidden,now));
+ hidden=s;hidden.menu.open=true;assert(!ht1_compass_page(&off,&hidden,now));
+ hidden=s;hidden.screensaver=true;assert(!ht1_compass_page(&off,&hidden,now));
+ hidden=s;hidden.screen_off=true;assert(!ht1_compass_page(&off,&hidden,now));
+ hidden=s;hidden.page=0;assert(!ht1_compass_page(&off,&hidden,now));
+#else
+ assert(!ht1_compass_page(&off,&s,now));
+#endif
  save(dir,"proximity-ble-off",&off,&s);
  assert(!memcmp(map,frame,sizeof map));
  off.proximity.map_after_ms=now+90000;
@@ -447,7 +508,18 @@ static void verify_minimap(const char *dir,struct r2_ui_model m)
  const unsigned tx=(HT1_MAP_H/2-4)*R2_UI_WIDTH+R2_UI_WIDTH/2;
  const unsigned tx_label=69*R2_UI_WIDTH+48;
  const unsigned bar=71*R2_UI_WIDTH+35;
+ s.heading=3; /* North-east. */
  save(dir,"map-live",&m,&s);
+ assert(frame[marker-4*R2_UI_WIDTH+4]==R2_UI_COLOR_CYAN);
+ for(unsigned h=1;h<=16;h++){
+  s.heading=h;
+  r2_ui_render(frame,&m,&s,now);
+  assert(frame[marker]==R2_UI_COLOR_CYAN);
+  if(h==1)assert(frame[marker-6*R2_UI_WIDTH]==R2_UI_COLOR_CYAN);
+  if(h==9)assert(frame[marker+6*R2_UI_WIDTH]==R2_UI_COLOR_CYAN);
+ }
+ s.heading=0;
+ r2_ui_render(frame,&m,&s,now);
  assert(frame[marker]==R2_UI_COLOR_CYAN&&frame[tx]==R2_UI_COLOR_GREEN&&frame[bar]==R2_UI_COLOR_CYAN);
  assert(frame[tx_label]==R2_UI_COLOR_GREEN);
  struct r2_ui_model expiring=m;
@@ -496,6 +568,7 @@ static void verify_minimap(const char *dir,struct r2_ui_model m)
 
  m.map_position.latitude_e7=HT1_MAP_LAT_E7-HT1_MAP_LAT_SPAN_E7;
  m.map_position.longitude_e7=HT1_MAP_LON_E7+HT1_MAP_LON_SPAN_E7;
+ s.heading=6;
  r2_ui_render(frame,&m,&s,now);
  assert(frame[HT1_MAP_H*R2_UI_WIDTH-1]==R2_UI_COLOR_CYAN);
  assert(frame[(HT1_MAP_H+1)*R2_UI_WIDTH-1]==R2_UI_COLOR_MAP_DIVIDER);
@@ -691,6 +764,7 @@ int main(int argc,char **argv)
  save(dir,"map-not-loaded",&map_off,&s);
  s.page=R2_UI_LORA_PAGE;
 #endif
+ preview_instrument(dir,m);
  verify_proximity(dir,m);
  m.lora.transmitter=true;
  m.lora.active=false;

@@ -1,5 +1,7 @@
 # T096 · GNSS, BLE mesh and USB clock
 
+**GM7 and RC7 · Beta** · Qualified nRF52840 grandmasters take precedence over [HV4](../hv4/README.md).
+
 PToB firmware for the **Heltec T096 (HT-n5262G)**. Use it as a GNSS-backed
 grandmaster, a BLE receiver/relay with a local clock display, or a dedicated
 GNSS-to-USB source for macOS. Optional LoRa supplies a separate fallback timing
@@ -82,7 +84,7 @@ does not establish an absolute UTC error bound.
 | --- | --- |
 | Hardware | Heltec T096 / HT-n5262G; Nordic **nRF52840**, **UC6580 GNSS** with PPS, **SX1262 LoRa** radio. |
 | Display | **80 × 160** portrait TFT with clock, RF activity, precision, System timing history, Shadow PPS and optional LoRa pages. |
-| Display behavior | The screensaver starts after **10 minutes** idle with usable timing, at **50% brightness**. The moving clock stays visible indefinitely. A **250 ms** continuous timing outage or a button press returns to the normal display. System stays visible while selected. |
+| Display behavior | The screensaver starts after **10 minutes** idle with usable timing, at **50% brightness**. The moving clock stays visible indefinitely. A **250 ms** continuous timing outage or a button press returns to the normal display. System and Shadow PPS stay visible while selected. |
 | BLE timing | Authenticated **G1/RC7** precision reception and relay. Current coarse TZ wire uses **GM7 revision 4, JOIN revision 5, RC control/capability revision 8**. |
 | GM coordination | Broadcast ANN/STATUS/ROLE, persistent G1 following without GM admission, local HOT readiness and independent GNSS qualification. Client GATT admission remains required. |
 | LoRa timing | **Passive wire3** fallback with a designated boot-default transmitter or manually enabled GM transmitter, exporting qualified local GM time or authenticated locked BLE time. |

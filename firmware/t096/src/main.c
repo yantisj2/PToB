@@ -30,6 +30,9 @@
 #include "usb_source.h"
 #endif
 #include "ui.h"
+#ifdef CONFIG_BOARD_HT1
+#include "ht1_motion.h"
+#endif
 #ifdef R2_LORA
 #include "lora_service.h"
 #include "lora_watchdog.h"
@@ -151,14 +154,14 @@ static void __attribute__((noinline)) clock_reply(const struct r2_request *r,uin
   r2_json_format(&writer,",\"gnss_rx_rearms\":%u",r2_gnss_rx_rearms());
 #endif
 #ifdef R2_HT1
-  unsigned setup[5];r2_gnss_setup_status(setup);
+  unsigned setup[5],model[4];r2_gnss_setup_status(setup);r2_gnss_model_status(model);
   int gsv_age=t.gsv_peak_dbhz==UINT8_MAX?-1:(uint8_t)((uint8_t)(t.mono_us/1000000)-t.gsv_at_s);
   int receiver_at=r2_json_result(&writer);
   if(receiver_at<0||(size_t)receiver_at>=sizeof json)return;
   int receiver=r2_console_snprintf(json+receiver_at,sizeof json-(size_t)receiver_at,clock_receiver,
-    ",\"gnss_setup\":[%u,%u,%u],\"gnss_receiver\":[%u,%u],\"gsv\":[%d,%u,%u],"
+    ",\"gnss_setup\":[%u,%u,%u],\"gnss_receiver\":[%u,%u],\"gnss_model\":[%u,%u,%u,%u],\"gsv\":[%d,%u,%u],"
     "\"fix_dimension\":%u,\"pps_led\":%s,\"pps_hold\":%s,\"pps_led_hw\":%s",
-    setup[0],setup[1],setup[2],setup[3],setup[4],gsv_age,t.gsv_group_sats,gsv_age<0?0u:t.gsv_peak_dbhz,
+    setup[0],setup[1],setup[2],setup[3],setup[4],model[0],model[1],model[2],model[3],gsv_age,t.gsv_group_sats,gsv_age<0?0u:t.gsv_peak_dbhz,
     r2_time_gnss_dimension(),
     r2_json_bool(r2_capture_pps_led_active()),r2_json_bool(t.state==R2_TIME_PPS_HOLD),
     r2_json_bool(r2_capture_pps_led_available()));
@@ -353,6 +356,16 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
 #endif
     int n=r2_console_snprintf(json,sizeof json,menu,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"silicon\":\"%s\",\"unit\":\"%s\",\"result\":%d,\"open\":%s,\"item\":%u,\"lora_menu\":%s,\"ble_menu\":%s,\"idle_seconds\":%u,\"hold_percent\":%u,\"button_down\":%s,\"drawn\":%s,\"page\":%u,\"ble_rx_requested\":%s,\"ble_min_hop\":%u,\"action_result\":%d,\"action_item\":%u}",R2_SOURCE_SHA,(unsigned long long)identity.boot,identity.silicon,identity.unit,result, r2_json_bool(u.menu.open),u.menu.item, r2_json_bool(u.menu.lora),r2_json_bool(u.menu.ble),u.menu.seconds,u.menu.hold_percent, r2_json_bool(u.button_down), r2_json_bool(u.drawn_menu),u.page, r2_json_bool(rx),min_hop,u.menu_result,u.menu_result_item);
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
+#ifdef CONFIG_BOARD_HT1
+    struct ht1_motion v=ht1_motion_snapshot();
+    bool fresh=ht1_motion_fresh(&v,(uint32_t)k_uptime_get());
+    if(n<1)return;
+    int extra=r2_console_snprintf(json+n-1,sizeof json-(size_t)n+1,motion,
+        ",\"motion\":[%u,%u,%d,%d,%d,%d,%d,%d,%u,%u],\"imu_activity\":[%u,%u]}",
+        v.ms,v.flags,v.accel[0],v.accel[1],v.accel[2],v.mag[0],v.mag[1],v.mag[2],v.flipped,v.heading,
+        fresh?(unsigned)v.activity:HT1_NO_IMU,fresh?v.quiet_s:0u);
+    if(extra<0||(size_t)extra>=sizeof json-(size_t)n+1)return;
+#endif
     send_reply(r,arrival);
     return;
   }
@@ -753,7 +766,7 @@ static void __attribute__((noinline)) gm7_ui_logic(uint64_t now,bool platform_re
 #ifdef R2_HT1
  m.gnss_dimension=local->gsa_dimension;
 #endif
-#ifdef R2_HT1_MINIMAP
+#if defined(R2_HT1) && defined(R2_TZ_AUTO)
  m.map_position=local->position;
 #endif
  memcpy(m.unit,identity.unit,sizeof m.unit);

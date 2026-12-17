@@ -19,3 +19,14 @@ struct uc6580_setup {
 /* At most one correction and readback per setting, with no persistent save. */
 size_t uc6580_setup_next(struct uc6580_setup *s, int64_t now, char *out, size_t size);
 void uc6580_setup_observe(struct uc6580_setup *s, int64_t at, const char *line);
+
+/* Runtime lock-point selection is independent of startup and PPS setup. */
+enum { UC_MODEL_UNKNOWN, UC_PORTABLE, UC_STATIC };
+struct uc6580_dynamic {
+  int64_t due;
+  uint16_t threshold;
+  uint8_t wanted, observed, phase, failures;
+  bool static_possible;
+};
+size_t uc6580_dynamic_next(struct uc6580_dynamic *d,int64_t now,bool stationary,char *out,size_t size);
+void uc6580_dynamic_observe(struct uc6580_dynamic *d,int64_t at,const char *line);

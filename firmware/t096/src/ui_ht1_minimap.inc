@@ -84,10 +84,7 @@ static bool ht1_map_background(uint8_t *fb)
 static bool ht1_map_offset(const struct r2_ui_model *m,uint64_t now,int64_t *east,int64_t *north)
 {
  const struct r2_position *p=&m->map_position;
- if(!p->valid||!m->clock.fix_active||m->clock.input_error||now<m->sampled_ms||
-    p->received_us<0||m->clock.mono_us<p->received_us)return false;
- int64_t age=m->clock.mono_us-p->received_us;
- if(age>=R2_GPS_FRESH_US||now-m->sampled_ms>=(uint64_t)(R2_GPS_FRESH_US-age+999)/1000)return false;
+ if(!ht1_position_live(m,now))return false;
  *north=(int64_t)p->latitude_e7-HT1_MAP_LAT_E7;
  *east=(int64_t)p->longitude_e7-HT1_MAP_LON_E7;
  if(*east>INT64_C(1800000000))*east-=INT64_C(3600000000);
@@ -122,8 +119,25 @@ static unsigned ht1_map_range(int64_t east,int64_t north)
  return low;
 }
 
-static bool ht1_map_dots(uint8_t *fb,int x,int y)
+static bool ht1_map_marker(uint8_t *fb,int x,int y,unsigned heading)
 {
+ /* Rotate the arrow in chart coordinates. Keep its pivot at the fix. */
+ if(heading&&heading<=16){
+  static const int8_t sine[16]={0,12,23,30,32,30,23,12,0,-12,-23,-30,-32,-30,-23,-12};
+  int east=sine[heading-1],north=sine[(heading+3)%16];
+  for(int dy=-7;dy<=7;dy++){
+   if(y+dy<0||y+dy>=HT1_MAP_H)continue;
+   for(int dx=-7;dx<=7;dx++){
+    if(x+dx<0||x+dx>=R2_UI_WIDTH)continue;
+    int ahead=dx*east-dy*north,side=dx*north+dy*east;
+    if(side<0)side=-side;
+    int tip=ahead+2*side,tail=ahead+side/2;
+    if(tip<=256&&tail>=-96)
+     R2_UI_BOOL_CALL(pixel(fb,x+dx,y+dy,tip<=192&&tail>=-48?C_CYAN:C_BG));
+   }
+  }
+  return true;
+ }
  /* Dark outlines preserve both shapes over roads, sand and forest. Clip at
   * the chart boundary so a fix on the bottom edge cannot touch the readout. */
  for(int dy=-2;dy<=2;dy++){
@@ -174,7 +188,7 @@ static bool ht1_map_radio(uint8_t *fb,const struct r2_lora_view *v,uint64_t elap
  return ht1_center(fb,13,30,69,timer,seen?C_WHITE:C_DIM);
 }
 
-static bool ht1_minimap(uint8_t *fb,const struct r2_ui_model *m,uint64_t now)
+static bool ht1_minimap(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,unsigned heading)
 {
  char range[16]="--",rms[16]="RMS --";
  const struct r2_lora_view *v=&m->lora;
@@ -194,9 +208,10 @@ static bool ht1_minimap(uint8_t *fb,const struct r2_ui_model *m,uint64_t now)
   if(distance>9900)R2_UI_BOOL_CALL(snprintf(range,sizeof range,">99MI"));
   else if(distance>=1000)R2_UI_BOOL_CALL(snprintf(range,sizeof range,"%u.%uMI",distance/100,distance%100/10));
   else R2_UI_BOOL_CALL(snprintf(range,sizeof range,"%u.%02uMI",distance/100,distance%100));
-  if(ht1_map_inside(east,north,&x,&y))R2_UI_BOOL_CALL(ht1_map_dots(fb,x,y));
+  if(ht1_map_inside(east,north,&x,&y))R2_UI_BOOL_CALL(ht1_map_marker(fb,x,y,heading));
  }
 #else
+ (void)heading;
  R2_UI_BOOL_CALL(fill(fb,0,0,R2_UI_WIDTH,HT1_MAP_H,C_BG));
  R2_UI_BOOL_CALL(ht1_center(fb,0,R2_UI_WIDTH,28,"MAP NOT LOADED",C_DIM));
 #endif

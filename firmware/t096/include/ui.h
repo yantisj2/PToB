@@ -14,6 +14,7 @@
 #include "ui_menu.h"
 #ifdef R2_HT1
 #include "ht1_battery.h"
+#include "ht1_motion.h"
 #include "ui_ht1_proximity.h"
 #endif
 #if defined(R2_HT1) || defined(R2_TIMING_DIAGNOSTICS)
@@ -82,6 +83,9 @@ struct r2_ui_model {
  uint64_t sampled_ms,ble_valid_until_us;
  /* Display-only hold, never consumed by timing, election or output. */
  uint64_t coarse_utc_us,coarse_at_us;bool coarse_valid;
+#ifdef R2_HT1
+ uint32_t imu_quiet_s; /* Render-local, in the existing alignment gap. */
+#endif
  uint64_t face_lock_until_us;uint32_t face_rms_ns;
  uint32_t queue_drops;
  unsigned reset_kind;
@@ -114,8 +118,6 @@ struct r2_ui_model {
  bool upstream_is_lora;
 #ifdef R2_HT1
  uint8_t gnss_dimension; /* Receiver GSA, never used for time qualification. */
-#endif
-#ifdef R2_HT1_MINIMAP
  struct r2_position map_position; /* Local GNSS, display only. */
 #endif
 #ifdef R2_HT1
@@ -123,10 +125,8 @@ struct r2_ui_model {
 #endif
 };
 #if defined(CONFIG_ARM) && defined(R2_GM7_NATIVE) && defined(R2_LORA) && defined(R2_TZ_WIRE)
-#ifdef R2_HT1_MINIMAP
+#ifdef R2_HT1
 _Static_assert(sizeof(struct r2_ui_model)==784,"Bounded HT1 proximity and position snapshot");
-#elif defined(R2_HT1)
-_Static_assert(sizeof(struct r2_ui_model)==760,"Bounded HT1 proximity snapshot");
 #else
 _Static_assert(sizeof(struct r2_ui_model)==728,"UI label tag must use existing padding");
 #endif
@@ -151,14 +151,26 @@ struct r2_ui_status {
 #ifdef R2_TZ_WIRE
  struct r2_tz drawn_tz;uint8_t drawn_tz_flags;
 #endif
- uint8_t drawn_lamps[8]; uint64_t profile_flash_until;bool profile_target_rc;
+ uint8_t drawn_lamps[8];
+#ifdef R2_HT1
+ int8_t right,top,face; /* Gravity in hundredths of g, display axes. */
+#endif
+ uint64_t profile_flash_until;bool profile_target_rc;
 #ifdef R2_HT1
  uint8_t battery_level; /* Optional local raster only. */
 #endif
 #ifdef R2_UI_SAVER_POWER
  bool screen_off,saver_loss_pending;
 #endif
- uint32_t profile_toggles; uint64_t drawn_model_ms;unsigned drawn_role;uint32_t poll_max_ms;bool drawn_scope,drawn_ble,drawn_pps,drawn_map;bool drawn_time,drawn_coarse,drawn_sync_grace;uint8_t logic_flags;int64_t drawn_utc_us;uint32_t frames,missed,buttons,max_frame_ms,last_frame_ms; int error; uint8_t page,drawn_page; bool ready,stopped,analog,help,poweroff; bool screensaver,drawn_screensaver;uint8_t screensaver_position,drawn_screensaver_position,brightness_percent; int16_t temperature_qc; bool temperature_valid; struct r2_shadow_session_view shadow; struct r2_ui_sync_display sync_display; struct r2_ui_holds holds;uint32_t logic_age_ms; struct r2_ui_menu menu;uint64_t menu_result_until;int menu_result;uint8_t menu_result_item;bool button_down,drawn_menu; };
+ uint32_t profile_toggles; uint64_t drawn_model_ms;unsigned drawn_role;uint32_t poll_max_ms;bool drawn_scope,drawn_ble,drawn_pps,drawn_map;bool drawn_time,drawn_coarse,drawn_sync_grace;uint8_t logic_flags;int64_t drawn_utc_us;uint32_t frames,missed,buttons,max_frame_ms,last_frame_ms; int error; uint8_t page,drawn_page; bool ready,stopped,analog,help,poweroff; bool screensaver,drawn_screensaver;uint8_t screensaver_position,drawn_screensaver_position,brightness_percent; int16_t temperature_qc; bool temperature_valid;
+#ifdef R2_HT1
+ uint8_t activity;
+#endif
+ struct r2_shadow_session_view shadow; struct r2_ui_sync_display sync_display; struct r2_ui_holds holds;uint32_t logic_age_ms; struct r2_ui_menu menu;uint64_t menu_result_until;int menu_result;uint8_t menu_result_item;bool button_down,drawn_menu;
+#ifdef R2_HT1
+ uint8_t heading; /* 1..16 clockwise from magnetic north, zero unavailable. */
+#endif
+};
 uint8_t r2_ui_menu_enabled(const struct r2_ui_model *);
 static inline uint8_t r2_ui_menu_controls(const struct r2_ui_model *m,const struct r2_ui_menu *menu){
  if(menu->open&&menu->ble){
@@ -219,6 +231,29 @@ struct r2_tz r2_ui_display_zone(const struct r2_ui_model *,uint64_t now_ms,int64
 #ifdef R2_LORA
 /* Watch presentation only; independent RF clocks keep their own data. */
 bool r2_ui_lora_primary(const struct r2_ui_model *,uint64_t now_ms);
+#ifdef R2_HT1
+/* Page 5 can show either Proximity or the LoRa chart. Use exactly the
+ * renderer's selection for sensor power, including the RC roaming hold. */
+static inline bool ht1_chart_selected(const struct r2_ui_model *m,uint64_t now)
+{
+ if(!m->ble_rx_requested)return true;
+ if(!m->profile_rc)return m->profile_switching||m->role!=R2_UI_GM||
+                         !m->scope_active||r2_ui_lora_primary(m,now);
+ return !r2_ui_ht1_ble_live(m,now)&&r2_ui_lora_primary(m,now)&&
+        m->proximity.map_after_ms&&now>=m->proximity.map_after_ms;
+}
+
+static inline bool ht1_compass_page(const struct r2_ui_model *m,const struct r2_ui_status *s,uint64_t now)
+{
+ if(s->menu.open||s->help||s->screensaver||s->screen_off||s->poweroff||s->stopped||m->profile_switching)return false;
+ if(s->page==R2_UI_INSTRUMENT_PAGE)return true;
+#ifdef R2_HT1_MINIMAP
+ return s->page==R2_UI_MINIMAP_PAGE&&ht1_chart_selected(m,now);
+#else
+ (void)m;(void)s;(void)now;return false;
+#endif
+}
+#endif
 bool r2_ui_lora_train_current(const struct r2_ui_model *,uint64_t now_ms);
 /* Current learned baseline: positive excess, or zero inside its noise floor. */
 bool r2_ui_lora_tof_ns(const struct r2_ui_model *,uint64_t now_ms,uint32_t *);
@@ -336,6 +371,9 @@ unsigned r2_ui_take_lora_toggle(void);
 #endif
 void r2_ui_profile_flash(bool rc);
 uint32_t r2_ui_stack_unused(void);
+#ifdef CONFIG_BOARD_HT1
+int ht1_display_flip(bool flipped);
+#endif
 int r2_display_init(void);
 int r2_display_frame(const uint8_t *fb);
 /* One completed command/row at a time. Callbacks own no live SPI DMA.

@@ -200,6 +200,13 @@ def inspect(out,allow_development=False):
         require(0x20002000 <= initial_sp <= 0x20040000 and reset_vector & 1 and
                 0x26000 <= (reset_vector & ~1) < 0x26000+len(binary), 'HT1 application vector table')
         header = (out/'target/ptob_device.h').read_text().splitlines()
+        if 'ht1_compass_offset' in r or any('HT1_MAG_OFFSET_' in line for line in header):
+            offsets = r.get('ht1_compass_offset')
+            require(isinstance(offsets,list) and len(offsets)==3 and
+                    all(type(v) is int and abs(v)<=32767 for v in offsets) and
+                    [line for line in header if 'HT1_MAG_OFFSET_' in line] ==
+                    [f'#define HT1_MAG_OFFSET_{axis} ({v})' for axis,v in zip('XYZ',offsets)],
+                    'HT1 magnetic offsets differ from receipt')
         device = json.loads((out/'device.json').read_text())
         identity, label = device['device_id'], device['label']
         fixture = r['enrollment_mode'] == ht1_inputs.FIXTURE_MODE

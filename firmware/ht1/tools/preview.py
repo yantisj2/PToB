@@ -16,6 +16,9 @@ from registry import header as registry_header, load as load_registry
 FIXTURE = Path(__file__).with_name('preview.c')
 SAMPLE_MAP = Path(__file__).with_name('sample-minimap.json')
 BOARDS = {
+    'instruments': [('instrument', 'Recent movement'), ('instrument-level', 'Upright and still'),
+                    ('instrument-flat', 'Flat, glass up'), ('instrument-down', 'Flat, glass down'),
+                    ('instrument-search', 'Expired fix, live reception'), ('instrument-off', 'Sensors unavailable')],
     'watch': [('clock-gm', 'GM clock'), ('clock-hot', 'HOT follower'),
               ('clock-zone-wait', 'Timezone received'), ('clock-rc-coarse', 'Coarse timing'),
               ('clock-rc', 'RC relay'), ('clock-sync', 'Acquiring'),

@@ -1,6 +1,9 @@
 /* Copyright(c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT.
  * Included by the sole UI owner; static/nonreentrant, no IRQ/timer owner. */
 #include "console_formats.h"
+#ifdef CONFIG_BOARD_HT1
+#include "ht1_motion.h"
+#endif
 #ifdef R2_HT1
 #include "ui_ht1_layout.h"
 #define UI_BAND_ROWS HT1_BAND_ROWS
@@ -531,6 +534,9 @@ static void worker(void *a,void *b,void *c){
  atomic_set(&input_ready,atomic_get(&stop_requested)?0:1);
 #ifdef R2_HT1
  struct r2_ht1_peers peers={0};
+#ifdef CONFIG_BOARD_HT1
+ bool flipped=false,chart_drawn=false;
+#endif
 #endif
  while(!atomic_get(&stop_requested)){
   /* Urgent arbitration contains only the already bounded try-copy/scalars.
@@ -548,14 +554,26 @@ static void worker(void *a,void *b,void *c){
   struct ui_job job={.m=&m,.s=&s,.background=false};
    if(!job_copy(&job,true)){atomic_set(&ui_worker_phase,UI_READY);k_sleep(K_MSEC(1));continue;}
   uint64_t now=k_uptime_get();
-  if(job.control!=observed_control){observed_control=job.control;due=now;}
+  if(job.control!=observed_control){
+#ifdef CONFIG_BOARD_HT1
+   chart_drawn=false;
+#endif
+   observed_control=job.control;due=now;
+  }
 #ifdef R2_UI_SAVER_DURATION_MS
   if(s.screen_off||atomic_get(&panel_dark)){
    if(s.screen_off!=!!atomic_get(&panel_dark)&&worker_priority(9)){
     /* Panel power changes and wake initialization always run at base 9. */
     atomic_set(&ui_worker_phase,UI_UNSAFE);
     if(job_current(&job)){
+#ifdef CONFIG_BOARD_HT1
+     chart_drawn=false;
+     ht1_motion_tick((uint32_t)now,!s.poweroff,false);
+#endif
      int result=s.screen_off?r2_display_off():r2_display_init();
+#ifdef CONFIG_BOARD_HT1
+     if(!result&&!s.screen_off&&flipped)result=ht1_display_flip(true);
+#endif
      if(!result&&!s.screen_off)result=r2_display_brightness(100);
      key=ui_take();status.error=result;
      if(!result){
@@ -566,6 +584,12 @@ static void worker(void *a,void *b,void *c){
      ui_drop(key);
     }
    }else if(s.screen_off&&optional_enter()){
+#ifdef CONFIG_BOARD_HT1
+    /* The sensor supply is independent of VEXT. Reuse this worker's
+     * existing idle poll without lighting the panel or sampling heading. */
+    ht1_motion_tick((uint32_t)now,!s.poweroff,false);
+    if(!optional_enter())continue;
+#endif
 #ifdef R2_TIMING_CHECKPOINT
     r2_timing_checkpoint_poll((uint32_t)now);
     if(!optional_enter())continue;
@@ -636,6 +660,32 @@ static void worker(void *a,void *b,void *c){
   if(!optional_enter())continue;
 #endif
 #ifdef CONFIG_BOARD_HT1
+  /* Only a completed chart or instrument frame can start measurements. Withdraw eligibility
+   * immediately on a change, before rendering its replacement. */
+  if(!ht1_compass_page(&m,&s,now))chart_drawn=false;
+  ht1_motion_tick((uint32_t)now,!s.poweroff,chart_drawn);
+  if(!optional_enter())continue;
+  struct ht1_motion motion=ht1_motion_snapshot();
+  if(!s.screensaver&&flipped!=motion.flipped){
+   rc=ht1_display_flip(motion.flipped);
+   if(rc){draw_failed=true;continue;}
+   flipped=motion.flipped;
+   /* No old partial frame may complete in the new coordinate system. */
+   ui_partial_state.background.remaining=ui_partial_state.loss.remaining=0;
+   due=now;
+  }
+  bool recent=ht1_motion_fresh(&motion,(uint32_t)now);
+  s.heading=recent?motion.heading:0;
+  s.activity=recent?motion.activity:HT1_NO_IMU;
+  m.imu_quiet_s=recent?motion.quiet_s:0;
+  int sign=motion.flipped?-1:1;
+  int right=sign*motion.accel[1]*100/16384,top=-sign*motion.accel[0]*100/16384;
+  int face=motion.accel[2]*100/16384,g2=right*right+top*top+face*face;
+  bool gravity=recent&&g2>=85*85&&g2<=115*115;
+  s.right=gravity?right:0;
+  s.top=gravity?top:0;
+  s.face=gravity?face:0;
+  if(!optional_enter())continue;
   s.battery_level=r2_ht1_battery_tick((uint32_t)now);
   if(!optional_enter())continue;
 #endif
@@ -659,7 +709,7 @@ static void worker(void *a,void *b,void *c){
    if(s.screensaver&&!allowed){
     atomic_set(&ui_worker_phase,UI_READY);k_sleep(K_MSEC(1));continue;
    }
-   bool enter=!s.screensaver&&allowed&&!s.menu.open&&!job.stable&&!job.wake_press&&
+   bool enter=!s.screensaver&&s.page!=R2_UI_SHADOW_PAGE&&allowed&&!s.menu.open&&!job.stable&&!job.wake_press&&
 #if defined(R2_TIMING_DIAGNOSTICS) && !defined(R2_HT1)
     s.page!=R2_UI_SYSTEM_PAGE&&
 #endif
@@ -718,6 +768,10 @@ static void worker(void *a,void *b,void *c){
     ui_partial_state.background.page=s.page;ui_partial_state.background.position=s.screensaver_position;
     ui_partial_state.background.temperature_qc=m.temperature_qc;
     ui_partial_state.background.control_flags=s.screensaver|(s.menu.open?2u:0u)|(m.temperature_valid?4u:0u)|(s.help?8u:0u);
+#ifdef CONFIG_BOARD_HT1
+    if(ht1_compass_page(&m,&s,now))ui_partial_state.background.control_flags|=16u;
+    else chart_drawn=false;
+#endif
     bool fresh=now>=m.sampled_ms&&now-m.sampled_ms<=2500&&(!m.ble_time_selected||r2_ui_ble_current(&m,now));
     int64_t utc=0;bool coarse=false,time=r2_ui_display_time(&m,now,&utc,&coarse);
     bool grace=r2_ui_sync_display_time(&s.sync_display,&m,now,&utc);if(grace){time=coarse=true;}
@@ -753,7 +807,13 @@ static void worker(void *a,void *b,void *c){
     if(!urgent()&&worker_priority(9)&&!result&&job_current(&job)){
      ui_partial_state.background.remaining&=~(1u<<band);ui_partial_state.background.face&=~(1u<<band);
      background_face(&job,end);
-     if(!ui_partial_state.background.remaining){background_complete(&job,end);due=s.page==1&&!s.screensaver?job.render_ms+R2_UI_RF_INTERVAL_MS:end+250;}
+     if(!ui_partial_state.background.remaining){
+      background_complete(&job,end);
+#ifdef CONFIG_BOARD_HT1
+      chart_drawn=(ui_partial_state.background.control_flags&16u)&&job_current(&job);
+#endif
+      due=s.page==1&&!s.screensaver?job.render_ms+R2_UI_RF_INTERVAL_MS:end+250;
+     }
     }
     continue;
   }
@@ -762,6 +822,7 @@ static void worker(void *a,void *b,void *c){
  atomic_set(&input_ready,0);
  (void)worker_priority(9);atomic_set(&ui_worker_phase,UI_UNSAFE);
 #ifdef CONFIG_BOARD_HT1
+ ht1_motion_tick(0,false,false);
  r2_ht1_battery_stop();
 #endif
  r2_shadow_session_stop(&shadow_session,k_uptime_get());
