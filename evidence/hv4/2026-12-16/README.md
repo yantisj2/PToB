@@ -41,7 +41,7 @@ and nearest-rank absolute percentiles for the window and each block.
 The midpoint includes receiver bias and common errors. This run does not
 qualify absolute UTC, radio delay, availability, restart repeatability or LoRa.
 
-## Provenance and separate election observation
+## Provenance and separate election observations
 
 HV4 build 37 used source `dc39bc91`, 32-event controller phase averaging,
 and a commissioned GM-only residual. Application SHA-256 was
@@ -56,5 +56,29 @@ HV4 stopped at publication 39,867 with resource withdrawal and failure 15.
 TC-02 recorded withdrawal, took over and subsequently nominated HV4 HOT.
 This demonstrated failover. A scheduled YIELD remains unverified by this run.
 
-© 2026 Jonathan Yantis. Derived CSV under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+### Slow return to a preferred GM
+
+In a separate controlled run, build 38 (source `674e65c4`) was HOT when
+TC-02 temporarily switched to RC. HV4 took over. TC-02 returned to GM
+and first showed HOT about 72 s later. HV4 lost the nomination twice
+while awaiting fresh HOT confirmations. It first sampled HOT flags at
++165 s and retained its preference across a gap longer than 30 s.
+HV4 event 5 recorded the serving-to-idle transition with reason 7
+(YIELD), failure 0 and 3,286 publications. TC-02 first reported serving at
++210.5 s with zero missed deadlines. HV4 reported TX off and returned
+to HOT at +271.4 s without any further publications.
+
+The [USB observations](handoff.csv) use device-reported microseconds
+relative to the first TC-02 GM sample after RC. Negative times cover the initial transfer to HV4. Blank fields are unavailable
+on that device. Flags 19 indicate a prepared candidate, 23 include HOT.
+A retained nomination with an expired STATUS does not confirm HOT.
+These are asynchronous polls. They cannot establish interruption duration,
+overlap or a worst-case handoff bound. The HV4 transition reason comes
+from its event history, separate from the periodic status samples.
+
+**Open issue** · Measure successful STATUS reception between nomination and
+the first HOT report, then reduce missed reports without extending their
+authority. Repeat across boots and RF conditions. Keep HV4 priority 192.
+
+© 2026 Jonathan Yantis. Derived CSV files under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 Documentation and analysis code under [MIT](../../../LICENSE).

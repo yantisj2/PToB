@@ -26,6 +26,8 @@ or measure a received clock against GNSS.
 
 GM7 prefers a qualified T096 or HT1 over HV4, and HV4 over M-HAT.
 An active HV4 waits for a better peer to qualify as HOT before handing over.
+Intermittent STATUS reception can delay a [return to the preferred GM](../../evidence/hv4/2026-12-16/README.md#slow-return-to-a-preferred-gm)
+by several minutes. WAIT means the nomination lacks fresh confirmation.
 See [election and handover](../../docs/hv4/build.md#beta-primary).
 
 The GM qualifies its own GNSS and PPS while monitoring the mesh. Both

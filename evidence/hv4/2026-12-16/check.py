@@ -34,3 +34,16 @@ for start, length in [(0, 1800)] + [(s, 300) for s in range(0, 1800, 300)]:
              if r["ht1_1_ns"] and r["ht1_2_ns"]]
     summarize("midpoint", [(x+y)/2 for x, y in pairs])
     summarize("difference", [x-y for x, y in pairs])
+
+
+handoff = path.with_name("handoff.csv")
+if hashlib.sha256(handoff.read_bytes()).hexdigest() != "3ba848a3f2f7e66e9d9dec854bb248efe206b722232280498993c6b9f08bf2a1":
+    raise ValueError("Unexpected handoff.csv digest")
+with handoff.open(newline="") as stream:
+    trace = list(csv.DictReader(stream))
+tc = [r for r in trace if r["unit"] == "TC-02" and int(r["relative_us"]) >= 0]
+hv = [r for r in trace if r["unit"] == "HV4-1" and int(r["relative_us"]) >= 0]
+print("TC-02 first serving sample (s)", next(int(r["relative_us"])/1e6 for r in tc if r["serving"] == "1"))
+print("TC-02 maximum deadline misses", max(int(r["deadline_misses"]) for r in tc))
+print("HV4 first return to HOT (s)", next(int(r["relative_us"])/1e6 for r in hv if r["hot"] == "1"))
+print("HV4 publication counts after TX off", sorted({int(r["publications"]) for r in hv if r["serving"] == "0"}))
