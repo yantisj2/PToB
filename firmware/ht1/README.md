@@ -7,6 +7,7 @@ The 160 × 80 landscape display puts the time, source, and reception at a glance
 
 [Group setup](../../docs/GETTING_STARTED.md) ·
 [Build HT1](../../docs/ht1/build.md) ·
+[Firmware update checks](../../docs/ht1/build.md#firmware-update-checks) ·
 [Controls and screens](../../docs/ht1/operation.md#controls-and-screens) ·
 [Troubleshoot timing](../../docs/t096/diagnostics.md#events-and-interpretation)
 

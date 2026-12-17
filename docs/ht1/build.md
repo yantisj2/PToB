@@ -339,6 +339,47 @@ holdover expiry. PPS and BLE can witness the result independently.
 See the [December 11 Fixed500 results](../../evidence/lora/2026-12-11-fixed500/README.md)
 for the installed phase correction, edge comparison and holdover replay.
 
+## Firmware update checks
+
+Every authorized HT1 update starts and ends with **16 free fault slots**.
+For a read-only check, run this with the build currently installed.
+
+```sh
+python3 -B firmware/ht1/tools/control.py check-journal --build "$installed_build"
+```
+
+The command saves all 128 chunks (8 KiB) and a JSON receipt with the factory
+ID, boot, firmware identity, persistence results and SHA-256 under the ignored
+`artifacts/local/ht1-journals/` directory. Keep those files private. A failed
+check exits nonzero. An incomplete read cannot authorize a write.
+
+Use `control.update_firmware(installed, candidate, clear=..., install=...)`
+in the host maintenance job. The two paths are device-bound build directories.
+The job must own the device throughout. Supply reviewed actions that raise on
+failure. The public console tool has no flash writer.
+
+1. Verify ownership, recovery and the desired return role. The host archives
+   the complete journal and verifies the stored bytes before either action.
+2. For occupied slots, the host calls `clear(archive_directory)` once. Resolve
+   record provenance, confirm the same boot and compare the archived bytes
+   against live diagnostics and flash before clearing. Only the diagnostic
+   pages at `[0xe1000, 0xe3000)` may change. Verify application, enrollment,
+   history and other protected bytes by readback. Return to the same firmware
+   on a fresh boot. Empty journals skip this step.
+3. The host requires all 8,192 bytes erased before calling `install()`.
+   Use the bounded DFU drain, an application-only write and actual readback
+   including the preserved tail and protected regions. Restore the requested
+   role. The host verifies a fresh boot of the exact candidate and archives
+   the journal again.
+4. Stop and investigate any failed persistence, changed record or new fault.
+   Preserve the evidence. Never loop back to erase a failed update's records.
+
+Manual `enter-dfu` also requires a clean journal. After a manual return from
+the bootloader, run `check-journal` with the newly installed build. Normal
+boots and power cycles never trigger diagnostic cleanup.
+
+Run the offline checks with `python3 -B -m unittest discover -s firmware/ht1/tools`.
+
 ## Exact-device USB controls
 
 On macOS, use the device-bound build that matches the installed application.

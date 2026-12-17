@@ -4,7 +4,9 @@
 import argparse
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import json
+import tempfile
 import os
 from pathlib import Path
 import re
@@ -119,7 +121,102 @@ def connect(identity, label=LABEL):
             raise OSError('HT1 exclusive console release failed: '+str(release))
 
 
+def archive_journal(console):
+    """Save all slots, even when full or persistence has failed."""
+    console.owner()
+    first = console.query('status')
+    if not first['platform_ready'] or first['maintenance'][0] or first['profile'][1]:
+        raise RuntimeError('HT1 journal check requires a ready, stable runtime')
+    fields = ('silicon', 'source', 'boot')
+    results = ('crash_persist_result', 'fault_watchdog_result')
+    data = bytearray()
+    states = set()
+    for index in range(0x200, 0x280):
+        row = console.query(f'diag {index:04x}')
+        if (row['result'] != 0 or row['chunk'] != index or
+                any(row[key] != first[key] for key in fields) or
+                not re.fullmatch(r'[0-9a-fA-F]{128}', row['hex'])):
+            raise RuntimeError(f'Invalid HT1 diagnostic chunk {index:04x}')
+        states.add(tuple(row[key] for key in results))
+        data.extend(bytes.fromhex(row['hex']))
+    console.owner()
+    raw = bytes(data)
+    parent = REPO/'artifacts'/'local'/'ht1-journals'
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(dir=parent))
+    info = {k: first[k] for k in (*fields, 'unit', 'commit', 'version')}
+    info['sha256'] = hashlib.sha256(raw).hexdigest()
+    info['free'] = sum(raw[i:i+512] == b'\xff'*512 for i in range(0, 8192, 512))
+    info['persistence'] = [dict(zip(results, pair)) for pair in sorted(states)]
+    for name, payload in [('journal.bin', raw), ('journal.json', json.dumps(info).encode())]:
+        path = directory/name
+        with path.open('xb') as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+            if hasattr(fcntl, 'F_FULLFSYNC'):
+                fcntl.fcntl(stream.fileno(), fcntl.F_FULLFSYNC)
+        if path.read_bytes() != payload:
+            raise OSError('HT1 journal archive readback failed')
+    for folder in (directory, parent, parent.parent):
+        fd = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    print(f"{first['unit']} journal {info['free']}/16 free, archive {directory}", file=sys.stderr)
+    if len(states) != 1 or any(type(v) is not int or v not in (-2, 0) for v in next(iter(states))):
+        raise RuntimeError('HT1 fault persistence changed or failed. Review the archive.')
+    return directory
+
+
+def require_empty(console):
+    directory = archive_journal(console)
+    if (directory/'journal.bin').read_bytes() != b'\xff'*8192:
+        raise RuntimeError('HT1 has fault records. Stop for reviewed diagnostic maintenance.')
+    return directory
+
+
+def update_firmware(installed, candidate, *, clear, install):
+    """Run reviewed host actions once, with exact-build journal checks around them.
+
+    The caller owns the maintenance job. Actions acquire exclusive USB ownership
+    and return only after application and protected-region readback and reboot.
+    """
+    previous, label = read_binding(installed)
+    target, alias = read_binding(candidate)
+    if label != alias or previous[0] != target[0]:
+        raise ValueError('HT1 update bindings disagree')
+
+    def capture(identity, clean):
+        with Path(f'/tmp/ptob-lab-{label}.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with connect(identity, label) as console:
+                path = require_empty(console) if clean else archive_journal(console)
+                return path, json.loads((path/'journal.json').read_text())
+
+    path, before = capture(previous, False)
+    if before['free'] != 16:
+        clear(path)
+        path, cleared = capture(previous, True)
+        if cleared['boot'] == before['boot']:
+            raise RuntimeError('HT1 did not reboot after journal maintenance')
+    else:
+        cleared = before
+    install()
+    final, after = capture(target, True)
+    if after['boot'] in (cleared['boot'], before['boot']):
+        raise RuntimeError('HT1 update did not produce a fresh boot')
+    return final
+
+
 def arm_dfu(console):
+    require_empty(console)
+    _drain_to_dfu(console)
+
+
+def _drain_to_dfu(console):
+    """Shared by clean updates and separately reviewed diagnostic maintenance."""
     first=console.query('status')
     if not first['platform_ready'] or first['maintenance'][0] or first['profile'][1]:
         raise RuntimeError('HT1 requires ready, idle firmware before guarded DFU')
@@ -177,7 +274,7 @@ def usb_drive(factory, volume):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation',choices=('status','events','gm','rc','enter-dfu','leave-dfu'))
+    parser.add_argument('operation',choices=('status','events','gm','rc','check-journal','enter-dfu','leave-dfu'))
     parser.add_argument('--build',type=Path,required=True)
     parser.add_argument('--volume',type=Path,default=Path('/Volumes/mesh-node-t'))
     parser.add_argument('--cursor',type=int,default=0,help='Last received event sequence in this boot')
@@ -202,10 +299,14 @@ def main():
                 if port:
                     with connect(identity,label) as console:
                         if console.query('status')['platform_ready']:
+                            require_empty(console)
                             print(f'{label} returned to its verified application.')
                             return
             raise TimeoutError(f'Bootloader ejected, but verified {label} app did not return')
         with connect(identity,label) as console:
+            if args.operation=='check-journal':
+                require_empty(console)
+                return
             if args.operation=='enter-dfu':
                 arm_dfu(console)
             else:
