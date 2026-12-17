@@ -81,3 +81,26 @@ failure and 5 means disabled or incompatible storage. Treat capacity as
 unknown on I/O errors. Preserve evidence before any separate maintenance.
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
+
+## Primary publication failures
+
+A transition from serving to silent with owner reason 10 is a resource
+withdrawal. A timed YIELD has reason 7. Confirm the successor separately.
+The failure field retains the last transmitter error during standby.
+
+| Failure | Stage that stopped publication |
+| --- | --- |
+| 40 | Local reference counter read |
+| 41 | GNSS projection at the current tick |
+| 42 | Output permission before assembly |
+| 43 | Publication limit, time origin or source expiry |
+| 44 | Origin signature |
+| 45 | Relay packet validation or encoding |
+| 46 | Output permission after encoding |
+| 47 | Controller estimator payload preparation |
+| 48 | Periodic advertising data update |
+| 49 | Initial controller estimator start |
+
+Earlier builds reported 15 for a failed periodic publication. That value
+alone cannot identify which stage failed. Check the event at the first loss
+of service before attributing a later dwell restart to GNSS or a reboot.

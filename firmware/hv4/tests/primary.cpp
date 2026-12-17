@@ -81,8 +81,20 @@ static void preference(gm7_owner o, uint8_t priority, bool preferred) {
     update(34000000);
     assert(!o.yield_ready);
     o=gap;
-    update(53000000,false);
-    update(54000000);
+    for (unsigned j=33;j<62;++j) update(j*1000000ULL,false);
+    assert(!o.yield_ready);
+    assert(!gm7_owner_control(&o,&stale,o.now) && !(stale.flags & GM7_YIELD));
+    update(62000000);
+    assert(o.yield_ready == preferred);
+    if (preferred) {
+        // The standby lease expires between the owner poll and packet assembly.
+        o.source.until_us += 1000000;
+        peer.received.control_until = o.now + 1;
+        assert(!gm7_owner_control(&o,&stale,o.now+1) && !(stale.flags & GM7_YIELD));
+    }
+    o=gap;
+    for (unsigned j=33;j<84;++j) update(j*1000000ULL,false);
+    update(84000000);
     assert(!o.yield_ready);
     o=original;
     for (unsigned i = 1; i <= 31; ++i) {

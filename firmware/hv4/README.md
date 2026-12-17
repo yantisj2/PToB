@@ -1,7 +1,7 @@
 # Heltec WiFi LoRa 32 V4 · HV4
 
 HV4 runs on the ESP32-S3 with a 128 × 64 OLED. Use the base board as a BLE
-receiver, or add an L76K with PPS to run an **experimental GM7 grandmaster**
+receiver, or add an L76K with PPS to run an **beta GM7 grandmaster**
 or measure a received clock against GNSS.
 
 [Build and configure](../../docs/hv4/build.md) · [Group setup](../../docs/GETTING_STARTED.md) · [Fault diagnostics](../../docs/hv4/diagnostics.md)
@@ -26,7 +26,7 @@ or measure a received clock against GNSS.
 
 GM7 prefers a qualified T096 or HT1 over HV4, and HV4 over M-HAT.
 An active HV4 waits for a better peer to qualify as HOT before handing over.
-See [election and handover](../../docs/hv4/build.md#experimental-primary).
+See [election and handover](../../docs/hv4/build.md#beta-primary).
 
 The GM qualifies its own GNSS and PPS while monitoring the mesh. Both
 32-sample models must be ready and the source must complete a continuous
@@ -36,6 +36,16 @@ The GM qualifies its own GNSS and PPS while monitoring the mesh. Both
 If dwell starts over, compare the boot session and uptime in the
 [event history](../../docs/hv4/diagnostics.md). A loss of source qualification
 can restart dwell without rebooting the device.
+
+## Measured BLE timing
+
+With a +4,090 ns GM transmit residual, two HT1 receivers measured **71.9 ns**
+and **54.9 ns RMS** against their own GNSS PPS over 30 minutes. They supplied
+972 and 1,718 valid seconds out of 1,800 respectively. On the 921 common
+seconds their midpoint had a −21 ns median and 52.8 ns RMS. Receiver bias
+and gaps limit the comparison. Absolute transmit accuracy remains unknown.
+
+[Phase data, exclusions and reproducible statistics](../../evidence/hv4/2026-12-16/README.md)
 
 ## Use the USER button
 

@@ -41,7 +41,7 @@ Start with the target matching your hardware:
 | --- | --- | --- |
 | Heltec T096 | GM/RC mesh clock or separate DC GNSS/USB image | [T096 README](firmware/t096/README.md) |
 | Heltec Mesh Node T1 | PToB Time Card with GNSS grandmaster, BLE relay and landscape display | [Time Card README](firmware/ht1/README.md) |
-| Heltec WiFi LoRa 32 V4 | Landscape BLE receiver with optional SX1262 reception, L76K Shadow PPS, experimental relay and GNSS GM7 primary | [HV4 README](firmware/hv4/README.md) |
+| Heltec WiFi LoRa 32 V4 | Landscape BLE receiver with optional SX1262 reception, L76K Shadow PPS, experimental relay and beta GNSS GM7 primary | [HV4 README](firmware/hv4/README.md) |
 | Meshnology W12 | Receiver; optional experimental relay with estimated transmit timing | [W12 README](firmware/w12/README.md) |
 | M5Stack StickS3 (SS3) | Receiver and experimental relay with estimated transmit timing | [SS3 README](firmware/ss3/README.md) |
 | Meshnology N30 | BLE RC with passive LoRa timing fallback and portrait OLED | [N30 README](firmware/n30/README.md) |
@@ -51,10 +51,10 @@ Start with the target matching your hardware:
 | Raspberry Pi 5 + M-HAT | Experimental BLE → PPS → chrony → NTP/PTP gateway and [GPS-fed GM mode](docs/pi5/reverse.md) | [Pi 5 README](gateways/pi5/README.md) · [setup](docs/pi5/setup.md) · [monitor](gateways/pi5/dashboard/README.md) |
 | Raspberry Pi 5 + Hacker Gadgets GPS HAT | Standalone GPS PPS/chrony reference and Ethernet PTP bench preparation | [Image build and setup](gateways/pi5/gnss/README.md) |
 
-**GM7 runs on nRF52840 and ESP32-S3.** The [Heltec V4 primary option](docs/hv4/build.md)
+**GM7 is in beta on T096, HT1 and HV4.** Qualified nRF52840 sources take priority over ESP32-S3. The [Heltec V4 primary option](docs/hv4/build.md)
 uses local GNSS and PPS for election, HOT standby and BLE time service.
-Its BLE transmit timestamp is estimated. The relative phase results above
-do not establish HV4 transmit accuracy. See [HV4 diagnostics](docs/hv4/diagnostics.md)
+Its BLE transmit timestamp is estimated. The [HT1 shadow measurements](evidence/hv4/2026-12-16/README.md)
+report relative receiver phase with incomplete coverage. See [HV4 diagnostics](docs/hv4/diagnostics.md)
 for source continuity and fault records.
 
 For T096 GMs, follow the **[current GM7 guide](docs/t096/gm7-implementation.md)**

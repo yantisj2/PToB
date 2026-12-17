@@ -539,6 +539,23 @@ static bool nominee_scope_compatible(const struct gm7_peer *p,const struct gm7_s
       (c->train_gen==s->train ||
        (p->kind==GM7_STATUS && !(p->flags&GM7_SHADOW) && !c->train_gen));
 }
+#ifdef PTOB_HV4_PRIMARY
+/* A channel-37 STATUS can be missed for an entire nomination interval
+ * while the ESP scans all three channels. Keep a preferred HOT nomination
+ * for one additional interval only if no fresh replacement is ready.
+ * This never extends receipt validity or grants authority to transmit. */
+static uint64_t hv4_preference_grace(const struct gm7_owner *o,
+                                     const struct gm7_peer *p,
+                                     const struct gm7_peer *best) {
+  if (!best && p && p->kind == GM7_STATUS &&
+      p->identity == o->quality_better_id && p->boot == o->quality_better_boot &&
+      (p->flags & (GM7_HOT | GM7_SHADOW)) == (GM7_HOT | GM7_SHADOW) &&
+      nominee_scope_compatible(p, &o->scope) &&
+      policy_compare(quality(&p->received.control), o->source.quality) < 0)
+    return 2 * GM7_NOMINEE_GRACE_US;
+  return GM7_NOMINEE_GRACE_US;
+}
+#endif
 static void nominate(struct gm7_owner *o) {
   const struct gm7_peer *best=NULL,*current=NULL;
   uint32_t why=GM7_N_SELECTED;
@@ -550,6 +567,11 @@ static void nominate(struct gm7_owner *o) {
     if(!best || q<0 || (q==0 && (p->identity<best->identity ||
         (p->identity==best->identity && p->boot<best->boot))))best=p;
   }
+#ifdef PTOB_HV4_PRIMARY
+  const uint64_t nomination_grace = hv4_preference_grace(o, current, best);
+#else
+  const uint64_t nomination_grace = GM7_NOMINEE_GRACE_US;
+#endif
   if(current) {
     if(current->quarantined || current->kind==GM7_WITHDRAW)why=GM7_N_DEPARTED;
     else if((current->flags&(GM7_ELIGIBLE|GM7_CAPABLE))!=(GM7_ELIGIBLE|GM7_CAPABLE))why=GM7_N_INELIGIBLE;
@@ -557,7 +579,7 @@ static void nominate(struct gm7_owner *o) {
      * Preserve preference briefly; a positively different scope still fences. */
     else if(current->received.control.birth_us && !nominee_scope_compatible(current,&o->scope))why=GM7_N_SCOPE;
     else if(remote_prepared(o,current))o->nominee_ready_at=o->now;
-    else if(o->now>=o->nominee_ready_at && o->now-o->nominee_ready_at<GM7_NOMINEE_GRACE_US) {
+    else if(o->now>=o->nominee_ready_at && o->now-o->nominee_ready_at<nomination_grace) {
       /* Keep preference only. An expired report is never a confirmed HOT. */
     } else why=peer_current(current,o->now)?GM7_N_UNREADY_TIMEOUT:GM7_N_STATUS_TIMEOUT;
     if(why!=GM7_N_SELECTED)current=NULL;
@@ -593,7 +615,7 @@ static void nominate(struct gm7_owner *o) {
     /* HV4 scans three primary channels while transmitting. Keep only the
      * preference timer for the existing nomination grace. The next fresh
      * authenticated HOT must still pass all preparation and calendar gates. */
-    const uint64_t gap_limit = GM7_NOMINEE_GRACE_US;
+    const uint64_t gap_limit = nomination_grace;
 #else
     const uint64_t gap_limit = 2000000;
 #endif
@@ -1178,6 +1200,15 @@ static int control(struct gm7_owner *o, struct gm7_packet *p, uint64_t now,
     }
   }
   if (!planned && o->serving && o->yield_ready) {
+#ifdef PTOB_HV4_PRIMARY
+    const struct gm7_peer *target = peer_for(o, o->nominee, o->nominee_boot, false);
+    if (!target || !remote_prepared(o, target) || !(target->flags & GM7_HOT) ||
+        target->identity != o->quality_better_id || target->boot != o->quality_better_boot ||
+        policy_compare(quality(&target->received.control), o->source.quality) >= 0) {
+      o->yield_ready = false;
+      return gm7_validate(p);
+    }
+#endif
     if (c->sent_utc_us > GM7_UTC_MAX - 750000 || now > INT64_MAX - 750000)
       return -EOVERFLOW;
     p->flags |= GM7_YIELD;

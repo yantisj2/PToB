@@ -3,6 +3,9 @@
 These dated collections support review of specific experiments. They are not a
 single pooled benchmark or a statement of current firmware acceptance.
 
+[HV4 GM7 with two HT1 Shadow PPS receivers](hv4/2026-12-16/README.md)
+reports relative BLE phase, coverage and exclusions for a 30-minute run.
+
 The [research portal](https://ptob.dev/research/#measurements) summarizes the
 measurement methods and results alongside the papers.
 

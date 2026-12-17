@@ -116,7 +116,7 @@ retirement errors. `gm_tx=OFF` refers to root timing. Check remote
 `control_fresh`, sender identity, boot and admission result separately.
 The observer configuration excludes nomination and timing service.
 
-### Experimental primary
+### Beta primary
 
 Add `--estimated-relay --experimental-primary` to a GNSS GM build.
 The image boots in GM and supports the runtime RC switch. The
@@ -134,8 +134,11 @@ retain precedence. These are policy values, independent of local PPS RMS.
 
 A returning preferred source must qualify and become the nominated HOT
 standby. The active owner requires 30 seconds of preference and at least
-30 seconds of service before issuing a timed YIELD. A missed STATUS keeps
-only the preference timer within the 30-second nomination grace. A fresh,
+30 seconds of service before issuing a timed YIELD. A STATUS report expires after
+4.5 seconds. HV4 normally retains the nomination for 30 seconds after
+readiness lapses. If the last report identified a preferred HOT and no
+replacement is prepared, it retains the nomination and preference timer
+for up to 60 seconds. This does not extend HOT confirmation. A fresh,
 authenticated HOT on the same scope is required to yield. Explicit loss of
 HOT resets the timer. WAIT indicates an unconfirmed nominee. Inspect
 `nominee`, `peer_prio`, `peer_flags`, `peer_age_ms` and `pref_s` on USB.
@@ -156,7 +159,7 @@ before reserving its first announcement. ESP32 uses a 60 ms submission and
 completion envelope with a controller count of one. It lacks RF start/end
 captures and does not establish the T096 timing guarantee.
 
-During service `gm_tx=EST` identifies the experimental owner. `pubs` counts
+During service `gm_tx=EST` identifies the estimated transmitter. `pubs` counts
 periodic payload submissions and `joins` counts submitted JOIN accepts.
 Check remote admission and advancing corrections independently. The root
 maps the matched descriptor's programmed 1M event to the ADDRESS endpoint
@@ -176,7 +179,7 @@ this filter. A constant residual changes bias independently of this filter.
 
 #### Inspect GM transmit timing
 
-On an experimental primary, send `v12 txprobe NONCE` with a fresh nonzero
+On a beta primary, send `v12 txprobe NONCE` with a fresh nonzero
 16-digit hexadecimal nonce. Verify the response like a status frame, including
 factory, source, build, session, nonce, both CRCs and deadline. The header
 reports the residual and latest sequence. Eight rows follow, newest first.
@@ -239,7 +242,11 @@ unknown. HV4 starts with the W12 receiver adjustment of +7,671 ns and
 estimated relay residual of +4,026 ns above the nominal BLE1M ADDRESS
 conversion. Both are provisional. A two-clock comparison includes the receiver bias.
 
-The experimental primary defaults to the same +4,026 ns. For a commissioned
+For the [two-receiver beta measurements](../../evidence/hv4/2026-12-16/README.md),
+the commissioned HV4 used `--gm-tx-residual-ns 4090` (+64 ns). This setting
+is specific to the tested GM. It leaves RC and LoRa calibration unchanged.
+
+The beta primary defaults to the same +4,026 ns. For a commissioned
 primary, `--gm-tx-residual-ns N` replaces that value for GM transmission
 only (0 through 10,000 ns). The receipt records the value and override flag.
 Increasing it advances advertised time, subject to 62.5 ns quantization.

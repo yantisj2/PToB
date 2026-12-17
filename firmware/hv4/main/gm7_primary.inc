@@ -114,7 +114,10 @@ bool data(unsigned set,const uint8_t* bytes,size_t length,bool pa=false){
 W12_STACK_FRAME bool publish(const periodic_tx::EstimateRecord* record){
     uint64_t tick=0;
     int64_t utc=0;
-    if(!clock_reference_read(&tick)||!hv4::gm::project(tick,utc)||!live_source())return false;
+    auto fail=[](uint32_t stage){failure=stage;return false;};
+    if(!clock_reference_read(&tick))return fail(40);
+    if(!hv4::gm::project(tick,utc))return fail(41);
+    if(!live_source())return fail(42);
     const auto now=micros();
     const auto& s=owner.scope;
     const uint64_t ids[4]={provision.identity};
@@ -123,7 +126,7 @@ W12_STACK_FRAME bool publish(const periodic_tx::EstimateRecord* record){
         frame=uint64_t(utc-offset)-500000000;
         publication=0;previous={};tx_phase.reset();
     }
-    if(publication==UINT32_MAX||utc<=offset||now>=owner.source.until_us)return false;
+    if(publication==UINT32_MAX||utc<=offset||now>=owner.source.until_us)return fail(43);
     r2_relay_packet packet{};
     const auto local=uint64_t(utc-offset);
     uint64_t created=local;
@@ -155,11 +158,12 @@ W12_STACK_FRAME bool publish(const periodic_tx::EstimateRecord* record){
     packet.origin={0,1,boot_id,s.timing_epoch,created,expires,frame,offset,0,0};
     packet.route={0,0,0,0,boot_id,s.train,publication+1,s.capture_gen,s.train,UINT32_MAX};
     uint8_t bytes[190],proof[32];
-    if(r2_group_origin_sign3(proof,&packet.origin,&provision.group,ids)||
-       r2_group_relay_encode3(bytes,&packet,proof,&provision.group,ids)||!live_source())return false;
-    if(record && !periodic_tx::prepare_estimated_payload(bytes,sizeof bytes))return false;
-    if(!data(0,bytes,sizeof bytes,true))return false;
-    if(!record && !periodic_tx::start_estimated(bytes,sizeof bytes))return false;
+    if(r2_group_origin_sign3(proof,&packet.origin,&provision.group,ids))return fail(44);
+    if(r2_group_relay_encode3(bytes,&packet,proof,&provision.group,ids))return fail(45);
+    if(!live_source())return fail(46);
+    if(record && !periodic_tx::prepare_estimated_payload(bytes,sizeof bytes))return fail(47);
+    if(!data(0,bytes,sizeof bytes,true))return fail(48);
+    if(!record && !periodic_tx::start_estimated(bytes,sizeof bytes))return fail(49);
     if(record)timing_lamps(true,record->observed.selected.data[7]!=0,now);
     if(record){
         hv4::gm::TxObservation row{};
@@ -221,7 +225,7 @@ W12_STACK_FRAME bool pump(uint64_t now){
     if(!owned()){failure=11;return start();}
     periodic_tx::EstimateRecord record{};
     for(unsigned i=0;i<4 && periodic_tx::pop_estimated(record);++i){
-        if(record.estimated && !publish(&record)){failure=15;return false;}
+        if(record.estimated && !publish(&record))return false;
     }
     if(periodic_tx::status().fault||now>last_update+500000){failure=16;return false;}
     if(peer.handle==None && !ble_gap_ext_adv_active(1) && live_source()){
