@@ -90,27 +90,29 @@ int r2_bootloader_request(void)
   return clear?clear:rc?rc:-EIO;
 }
 
-/* Supported Zephyr System OFF; a released button becomes the wake source.
- * No off-state entry while a pressed wake pin would immediately reboot. */
+/* Let the user release the controls before entering System OFF. */
 #include <zephyr/sys/poweroff.h>
 #include <zephyr/usb/usb_device.h>
 #define R2_LOCK_UNIT 3u
 #include "health_lock.h"
 int r2_board_poweroff(void)
 {
+ const struct gpio_dt_spec button=GPIO_DT_SPEC_GET(DT_NODELABEL(tft_button),gpios);
+ int pressed=gpio_pin_get_dt(&button);if(pressed<0)return pressed;if(pressed)return -EAGAIN;
 #ifdef R2_HT1
- /* A held P1.10 at reset can select bootloader BLE OTA. Keep it out of
-  * System OFF wake and wait for both buttons to be released. */
- const struct gpio_dt_spec primary=GPIO_DT_SPEC_GET(DT_NODELABEL(tft_button),gpios);
- const struct gpio_dt_spec wake=GPIO_DT_SPEC_GET(DT_NODELABEL(tft_button_aux),gpios);
- int held=gpio_pin_get_dt(&primary);if(held<0)return held;if(held)return -EAGAIN;
-#else
- const struct gpio_dt_spec wake=GPIO_DT_SPEC_GET(DT_NODELABEL(tft_button),gpios);
+ /* S1 has a separate hardware power/reset path. Neither side input may
+  * wake the chip into the bootloader while the DFU key is held. */
+ const struct gpio_dt_spec aux=GPIO_DT_SPEC_GET(DT_NODELABEL(tft_button_aux),gpios);
+ pressed=gpio_pin_get_dt(&aux);if(pressed<0)return pressed;if(pressed)return -EAGAIN;
 #endif
- int pressed=gpio_pin_get_dt(&wake);if(pressed<0)return pressed;if(pressed)return -EAGAIN;
  const struct gpio_dt_spec vext=GPIO_DT_SPEC_GET(DT_NODELABEL(vext_enable),gpios);
  int rc=gpio_pin_set_dt(&vext,0);if(rc)return rc;
- rc=gpio_pin_interrupt_configure_dt(&wake,GPIO_INT_LEVEL_ACTIVE);if(rc)return rc;
+#ifdef R2_HT1
+ rc=gpio_pin_interrupt_configure_dt(&button,GPIO_INT_DISABLE);if(rc)return rc;
+ rc=gpio_pin_interrupt_configure_dt(&aux,GPIO_INT_DISABLE);if(rc)return rc;
+#else
+ rc=gpio_pin_interrupt_configure_dt(&button,GPIO_INT_LEVEL_ACTIVE);if(rc)return rc;
+#endif
  rc=usb_disable();if(rc)return rc;
  sys_poweroff();return -EIO;
 }
