@@ -11,7 +11,11 @@ Tap either front button to advance or wake the saver. Hold for 2.5 seconds to
 open the menu. In the menu, tap to advance and hold for 2.5 seconds to select.
 When the menu says **RELEASE**, let go before starting another hold.
 On BLE / System, release after at least 1.5 seconds and before 2.5 seconds to show the LED key.
-Use the primary button to wake from System OFF.
+For **System OFF**, release both buttons. Wake with the lower side button
+(Button 2, P0.14) while leaving the upper button released. The upper button
+(Button 1, P1.10) can select BLE OTA when held during reset. Both buttons
+still operate the menu and wake the display saver. The separate power/reset
+button retains its hardware function.
 
 Hold the card with the opposite long edge up for half a second to turn the
 display 180°. Either landscape position must be within 30° of upright and

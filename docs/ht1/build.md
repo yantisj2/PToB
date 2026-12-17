@@ -223,6 +223,7 @@ panel, and magnetic reads stop on leaving the compass pages.
 
 ```sh
 python3 -B firmware/ht1/tests/motion_power.py
+python3 -B firmware/ht1/tests/poweroff.py
 mkdir -p artifacts/ht1-tests
 cc -std=c11 -Wall -Wextra -Werror -Ifirmware/t096/include \
   firmware/ht1/tests/orientation.c -o artifacts/ht1-tests/orientation
