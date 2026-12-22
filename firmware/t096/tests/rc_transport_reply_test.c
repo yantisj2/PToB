@@ -11,7 +11,14 @@
 #define BT_GATT_ERR(n) (-(n))
 
 struct r2_capture {uint64_t tick;uint32_t epoch;};
+#define BT_CONN_STATE_CONNECTED 2
 struct bt_conn {int id;};
+struct bt_conn_info {unsigned state;};
+static uint16_t mtu=226;
+static uint16_t bt_gatt_get_mtu(struct bt_conn *c){assert(c);return mtu;}
+static int bt_conn_get_info(struct bt_conn *c,struct bt_conn_info *i){
+  assert(c);i->state=BT_CONN_STATE_CONNECTED;return 0;
+}
 struct bt_gatt_attr {int id;};
 static struct bt_conn connection, other;
 static struct bt_conn *lt_conn=&connection;
@@ -70,6 +77,9 @@ int main(void){
   struct rc7_control response=read_bound();
   assert(response.type==RC7_CAPABILITY&&response.next_challenge==7);
   assert(lt_server_read(&other,NULL,NULL,0,0)==BT_GATT_ERR(BT_ATT_ERR_UNLIKELY));
+  mtu=225;
+  assert(lt_server_read(lt_conn,NULL,NULL,0,0)==BT_GATT_ERR(BT_ATT_ERR_UNLIKELY));
+  mtu=226;
   lt_server_response(live_sample.tick,true);
   response=read_bound();
   assert(response.ready&&response.publication_floor==1000&&response.nonce==77&&response.sequence==88);

@@ -69,8 +69,11 @@ int main(void){
  assert(r2_group_join_receive(&delayed,&fresh,4000001)); /* consumed proof */
  delayed=server;assert(r2_group_join_receive(&delayed,&fresh,8000000)); /* original5s */
  fresh.demand=1;fresh.root=fresh.root_boot=0;fresh.source_epoch=fresh.publication=0;
- assert(!r2_group_join_encode(wire,&fresh,&g));assert(wire[2]==4);
- wire[2]=3;assert(r2_group_join_decode(&x,wire,sizeof wire,&g));wire[2]=4;
+ assert(!r2_group_join_encode(wire,&fresh,&g));assert(wire[2]==5);
+ for(unsigned version=3;version<=4;++version){
+  wire[2]=version;assert(r2_group_join_decode(&x,wire,sizeof wire,&g));
+ }
+ wire[2]=5;
  assert(!r2_group_join_receive(&server,&fresh,3004000));assert(server.proved);
  r2_group_join_remember(cache,&server,3004000);bool returned=false;for(unsigned i=0;i<8;i++)returned|=cache[i].identity==100;assert(returned);
  puts("PASS transient admission: fixed wire, wrong PSK, every-byte corruption, dual fresh challenge, duplicate name, submitted rename, replay/reboot/timeout fencing, membership without source authority");
