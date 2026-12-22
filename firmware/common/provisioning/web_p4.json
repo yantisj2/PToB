@@ -1,0 +1,1018 @@
+{
+  "config": "name = \"Caf\u00e9\"\nboot_mode = \"RC\"\nbattery_installed = true",
+  "epoch": 1,
+  "group": "fedcba9876543210",
+  "interrupted": {
+    "E": [
+      {
+        "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":1,\"generation\":0,\"map_state\":1,\"map_generation\":0}\n",
+        "request": "identify\n"
+      },
+      {
+        "reply": "P4 2 OK\n",
+        "request": "P4efcdab89674523012a0000000000000001004528000000000000000041f4be077885226bfe7ab2082a5e571218c1002668dfdf04c87fbbd0a77b7ddb548d7f02\n"
+      },
+      {
+        "reply": "P4 3 OK\n",
+        "request": "P4efcdab89674523012a000000000000000200574050544f4250525631010080000100000000000000efcdab89674523011032547698badcfe0100000001020500436166c3a90000000000000000000000000000001fe735e9\n"
+      },
+      {
+        "reply": "P4 4 OK\n",
+        "request": "P4efcdab89674523012a000000000000000300574000000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000000000000000000000000000000000000000000000000915290133fb366d5\n"
+      },
+      {
+        "reply": null,
+        "request": "P4efcdab89674523012a0000000000000004004b0145e84afde8\n"
+      },
+      {
+        "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002b\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":2,\"generation\":0,\"map_state\":1,\"map_generation\":0}\n",
+        "request": "identify\n"
+      }
+    ],
+    "M": [
+      {
+        "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":1,\"generation\":0,\"map_state\":1,\"map_generation\":0}\n",
+        "request": "identify\n"
+      },
+      {
+        "reply": "P4 2 OK\n",
+        "request": "P4efcdab89674523012a0000000000000001004528000000000000000041f4be077885226bfe7ab2082a5e571218c1002668dfdf04c87fbbd0a77b7ddb548d7f02\n"
+      },
+      {
+        "reply": "P4 3 OK\n",
+        "request": "P4efcdab89674523012a000000000000000200574050544f4250525631010080000100000000000000efcdab89674523011032547698badcfe0100000001020500436166c3a90000000000000000000000000000001fe735e9\n"
+      },
+      {
+        "reply": "P4 4 OK\n",
+        "request": "P4efcdab89674523012a000000000000000300574000000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000000000000000000000000000000000000000000000000915290133fb366d5\n"
+      },
+      {
+        "reply": "P4 5 SAVED\n",
+        "request": "P4efcdab89674523012a0000000000000004004b0145e84afde8\n"
+      },
+      {
+        "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":5,\"storage\":3,\"generation\":1,\"map_state\":1,\"map_generation\":0}\n",
+        "request": "identify\n"
+      },
+      {
+        "reply": "P4 6 OK\n",
+        "request": "P4efcdab89674523012a0000000000000005004d280000000000000000aa0c2826b6b0343432637338a5c0c4fc5d5f14177fc009410db979430a1ae6938d9b0e2a\n"
+      },
+      {
+        "reply": "P4 7 OK\n",
+        "request": "P4efcdab89674523012a000000000000000600574050544f42445350310100fc0f0100000000000000efcdab89674523010100000000000000010202000000000000000000000000000000000000000000000000009706897b\n"
+      },
+      {
+        "reply": "P4 8 OK\n",
+        "request": "P4efcdab89674523012a0000000000000007005740000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f610996350ddc940\n"
+      },
+      {
+        "reply": "P4 9 OK\n",
+        "request": "P4efcdab89674523012a0000000000000008005740000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006fe07355\n"
+      },
+      {
+        "reply": "P4 10 OK\n",
+        "request": "P4efcdab89674523012a000000000000000900574000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f5ad2891\n"
+      },
+      {
+        "reply": "P4 11 OK\n",
+        "request": "P4efcdab89674523012a000000000000000a0057400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000093056e3e\n"
+      },
+      {
+        "reply": "P4 12 OK\n",
+        "request": "P4efcdab89674523012a000000000000000b005740000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000efcdab896a97af95\n"
+      },
+      {
+        "reply": "P4 13 OK\n",
+        "request": "P4efcdab89674523012a000000000000000c00574067452301d2f7dbdc8a010000000000000000000000000000000f32547698badcfed7f29c0e9201000000000000000000000000000000ffffffffffffffffffffe4ec2cd6\n"
+      },
+      {
+        "reply": "P4 14 OK\n",
+        "request": "P4efcdab89674523012a000000000000000d005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb02f43a4\n"
+      },
+      {
+        "reply": "P4 15 OK\n",
+        "request": "P4efcdab89674523012a000000000000000e005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd687050b\n"
+      },
+      {
+        "reply": "P4 16 OK\n",
+        "request": "P4efcdab89674523012a000000000000000f005740fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff41f386e\n"
+      },
+      {
+        "reply": "P4 17 OK\n",
+        "request": "P4efcdab89674523012a0000000000000010005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffac819bf4\n"
+      },
+      {
+        "reply": "P4 18 OK\n",
+        "request": "P4efcdab89674523012a0000000000000011005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8e19a691\n"
+      },
+      {
+        "reply": "P4 19 OK\n",
+        "request": "P4efcdab89674523012a0000000000000012005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe8b1e03e\n"
+      },
+      {
+        "reply": "P4 20 OK\n",
+        "request": "P4efcdab89674523012a0000000000000013005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffca29dd5b\n"
+      },
+      {
+        "reply": "P4 21 OK\n",
+        "request": "P4efcdab89674523012a0000000000000014005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff65e71cbb\n"
+      },
+      {
+        "reply": "P4 22 OK\n",
+        "request": "P4efcdab89674523012a0000000000000015005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff477f21de\n"
+      },
+      {
+        "reply": "P4 23 OK\n",
+        "request": "P4efcdab89674523012a0000000000000016005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff21d76771\n"
+      },
+      {
+        "reply": "P4 24 OK\n",
+        "request": "P4efcdab89674523012a0000000000000017005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff034f5a14\n"
+      },
+      {
+        "reply": "P4 25 OK\n",
+        "request": "P4efcdab89674523012a0000000000000018005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3e4c956b\n"
+      },
+      {
+        "reply": "P4 26 OK\n",
+        "request": "P4efcdab89674523012a0000000000000019005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1cd4a80e\n"
+      },
+      {
+        "reply": "P4 27 OK\n",
+        "request": "P4efcdab89674523012a000000000000001a005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7a7ceea1\n"
+      },
+      {
+        "reply": "P4 28 OK\n",
+        "request": "P4efcdab89674523012a000000000000001b005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff58e4d3c4\n"
+      },
+      {
+        "reply": "P4 29 OK\n",
+        "request": "P4efcdab89674523012a000000000000001c005740fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff72a1224\n"
+      },
+      {
+        "reply": "P4 30 OK\n",
+        "request": "P4efcdab89674523012a000000000000001d005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd5b22f41\n"
+      },
+      {
+        "reply": "P4 31 OK\n",
+        "request": "P4efcdab89674523012a000000000000001e005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb31a69ee\n"
+      },
+      {
+        "reply": "P4 32 OK\n",
+        "request": "P4efcdab89674523012a000000000000001f005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff9182548b\n"
+      },
+      {
+        "reply": "P4 33 OK\n",
+        "request": "P4efcdab89674523012a0000000000000020005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff42205f00\n"
+      },
+      {
+        "reply": "P4 34 OK\n",
+        "request": "P4efcdab89674523012a0000000000000021005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff60b86265\n"
+      },
+      {
+        "reply": "P4 35 OK\n",
+        "request": "P4efcdab89674523012a0000000000000022005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff061024ca\n"
+      },
+      {
+        "reply": "P4 36 OK\n",
+        "request": "P4efcdab89674523012a0000000000000023005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff248819af\n"
+      },
+      {
+        "reply": "P4 37 OK\n",
+        "request": "P4efcdab89674523012a0000000000000024005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8b46d84f\n"
+      },
+      {
+        "reply": "P4 38 OK\n",
+        "request": "P4efcdab89674523012a0000000000000025005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa9dee52a\n"
+      },
+      {
+        "reply": "P4 39 OK\n",
+        "request": "P4efcdab89674523012a0000000000000026005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffcf76a385\n"
+      },
+      {
+        "reply": "P4 40 OK\n",
+        "request": "P4efcdab89674523012a0000000000000027005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffedee9ee0\n"
+      },
+      {
+        "reply": "P4 41 OK\n",
+        "request": "P4efcdab89674523012a0000000000000028005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd0ed519f\n"
+      },
+      {
+        "reply": "P4 42 OK\n",
+        "request": "P4efcdab89674523012a0000000000000029005740fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff2756cfa\n"
+      },
+      {
+        "reply": "P4 43 OK\n",
+        "request": "P4efcdab89674523012a000000000000002a005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff94dd2a55\n"
+      },
+      {
+        "reply": "P4 44 OK\n",
+        "request": "P4efcdab89674523012a000000000000002b005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb6451730\n"
+      },
+      {
+        "reply": "P4 45 OK\n",
+        "request": "P4efcdab89674523012a000000000000002c005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff198bd6d0\n"
+      },
+      {
+        "reply": "P4 46 OK\n",
+        "request": "P4efcdab89674523012a000000000000002d005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3b13ebb5\n"
+      },
+      {
+        "reply": "P4 47 OK\n",
+        "request": "P4efcdab89674523012a000000000000002e005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff5dbbad1a\n"
+      },
+      {
+        "reply": "P4 48 OK\n",
+        "request": "P4efcdab89674523012a000000000000002f005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f23907f\n"
+      },
+      {
+        "reply": "P4 49 OK\n",
+        "request": "P4efcdab89674523012a0000000000000030005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff27bd33e5\n"
+      },
+      {
+        "reply": "P4 50 OK\n",
+        "request": "P4efcdab89674523012a0000000000000031005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff05250e80\n"
+      },
+      {
+        "reply": "P4 51 OK\n",
+        "request": "P4efcdab89674523012a0000000000000032005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff638d482f\n"
+      },
+      {
+        "reply": "P4 52 OK\n",
+        "request": "P4efcdab89674523012a0000000000000033005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff4115754a\n"
+      },
+      {
+        "reply": "P4 53 OK\n",
+        "request": "P4efcdab89674523012a0000000000000034005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeedbb4aa\n"
+      },
+      {
+        "reply": "P4 54 OK\n",
+        "request": "P4efcdab89674523012a0000000000000035005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffcc4389cf\n"
+      },
+      {
+        "reply": "P4 55 OK\n",
+        "request": "P4efcdab89674523012a0000000000000036005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffaaebcf60\n"
+      },
+      {
+        "reply": "P4 56 OK\n",
+        "request": "P4efcdab89674523012a0000000000000037005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8873f205\n"
+      },
+      {
+        "reply": "P4 57 OK\n",
+        "request": "P4efcdab89674523012a0000000000000038005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb5703d7a\n"
+      },
+      {
+        "reply": "P4 58 OK\n",
+        "request": "P4efcdab89674523012a0000000000000039005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff97e8001f\n"
+      },
+      {
+        "reply": "P4 59 OK\n",
+        "request": "P4efcdab89674523012a000000000000003a005740fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff14046b0\n"
+      },
+      {
+        "reply": "P4 60 OK\n",
+        "request": "P4efcdab89674523012a000000000000003b005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd3d87bd5\n"
+      },
+      {
+        "reply": "P4 61 OK\n",
+        "request": "P4efcdab89674523012a000000000000003c005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7c16ba35\n"
+      },
+      {
+        "reply": "P4 62 OK\n",
+        "request": "P4efcdab89674523012a000000000000003d005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff5e8e8750\n"
+      },
+      {
+        "reply": "P4 63 OK\n",
+        "request": "P4efcdab89674523012a000000000000003e005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3826c1ff\n"
+      },
+      {
+        "reply": "P4 64 OK\n",
+        "request": "P4efcdab89674523012a000000000000003f005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1abefc9a\n"
+      },
+      {
+        "reply": "P4 65 OK\n",
+        "request": "P4efcdab89674523012a0000000000000040005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffdf65a732\n"
+      },
+      {
+        "reply": "P4 66 OK\n",
+        "request": "P4efcdab89674523012a0000000000000041005740fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffdfd9a57\n"
+      },
+      {
+        "reply": "P4 67 OK\n",
+        "request": "P4efcdab89674523012a0000000000000042005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff9b55dcf8\n"
+      },
+      {
+        "reply": "P4 68 OK\n",
+        "request": "P4efcdab89674523012a0000000000000043005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb9cde19d\n"
+      },
+      {
+        "reply": "P4 69 OK\n",
+        "request": "P4efcdab89674523012a0000000000000044005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1603207d\n"
+      },
+      {
+        "reply": "P4 70 OK\n",
+        "request": "P4efcdab89674523012a000000000000004500573cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff02a6a6ba\n"
+      },
+      {
+        "reply": null,
+        "request": "P4efcdab89674523012a0000000000000046004b014df3c915c4\n"
+      },
+      {
+        "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002b\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":3,\"generation\":1,\"map_state\":2,\"map_generation\":0}\n",
+        "request": "identify\n"
+      }
+    ]
+  },
+  "large_counter": {
+    "begin": "P4efcdab89674523012b00000000000000010045280100000000002000c772fe757e17e7b811bc4a15e2d10296609e98c51128dab2e156657859082c6049b6a770\n",
+    "enrollment": "50544f4250525631010080000200000000002000efcdab89674523011032547698badcfe0100000001020500436166c3a900000000000000000000000000000000000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0000000000000000000000000000000000000000000000003845988c",
+    "expected": "9007199254740993",
+    "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002b\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":3,\"generation\":9007199254740993,\"map_state\":3,\"map_generation\":1}\n"
+  },
+  "limits": {
+    "maximum": {
+      "names": {
+        "0000000000000001": "Roof 1",
+        "0000000000000002": "Roof 2",
+        "0000000000000003": "Roof 3",
+        "0000000000000004": "Roof 4",
+        "0000000000000005": "Roof 5",
+        "0000000000000006": "Roof 6",
+        "0000000000000007": "Roof 7",
+        "0000000000000008": "Roof 8",
+        "0000000000000009": "Roof 9",
+        "000000000000000a": "Roof 10",
+        "000000000000000b": "Roof 11",
+        "000000000000000c": "Roof 12",
+        "000000000000000d": "Roof 13",
+        "000000000000000e": "Roof 14",
+        "000000000000000f": "Roof 15",
+        "0000000000000010": "Roof 16",
+        "0000000000000011": "Roof 17",
+        "0000000000000012": "Roof 18",
+        "0000000000000013": "Roof 19",
+        "0000000000000014": "Roof 20",
+        "0000000000000015": "Roof 21",
+        "0000000000000016": "Roof 22",
+        "0000000000000017": "Roof 23",
+        "0000000000000018": "Roof 24",
+        "0000000000000019": "Roof 25",
+        "000000000000001a": "Roof 26",
+        "000000000000001b": "Roof 27",
+        "000000000000001c": "Roof 28",
+        "000000000000001d": "Roof 29",
+        "000000000000001e": "Roof 30",
+        "000000000000001f": "Roof 31",
+        "0000000000000020": "Roof 32",
+        "0000000000000021": "Roof 33",
+        "0000000000000022": "Roof 34",
+        "0000000000000023": "Roof 35",
+        "0000000000000024": "Roof 36",
+        "0000000000000025": "Roof 37",
+        "0000000000000026": "Roof 38",
+        "0000000000000027": "Roof 39",
+        "0000000000000028": "Roof 40",
+        "0000000000000029": "Roof 41",
+        "000000000000002a": "Roof 42",
+        "000000000000002b": "Roof 43",
+        "000000000000002c": "Roof 44",
+        "000000000000002d": "Roof 45",
+        "000000000000002e": "Roof 46",
+        "000000000000002f": "Roof 47",
+        "0000000000000030": "Roof 48",
+        "0000000000000031": "Roof 49",
+        "0000000000000032": "Roof 50",
+        "0000000000000033": "Roof 51",
+        "0000000000000034": "Roof 52",
+        "0000000000000035": "Roof 53",
+        "0000000000000036": "Roof 54",
+        "0000000000000037": "Roof 55",
+        "0000000000000038": "Roof 56",
+        "0000000000000039": "Roof 57",
+        "000000000000003a": "Roof 58",
+        "000000000000003b": "Roof 59",
+        "000000000000003c": "Roof 60",
+        "000000000000003d": "Roof 61",
+        "000000000000003e": "Roof 62",
+        "000000000000003f": "Roof 63",
+        "0000000000000040": "Roof 64",
+        "0000000000000041": "Roof 65",
+        "0000000000000042": "Roof 66",
+        "0000000000000043": "Roof 67",
+        "0000000000000044": "Roof 68",
+        "0000000000000045": "Roof 69",
+        "0000000000000046": "Roof 70",
+        "0000000000000047": "Roof 71",
+        "0000000000000048": "Roof 72",
+        "0000000000000049": "Roof 73",
+        "000000000000004a": "Roof 74",
+        "000000000000004b": "Roof 75",
+        "000000000000004c": "Roof 76",
+        "000000000000004d": "Roof 77",
+        "000000000000004e": "Roof 78",
+        "000000000000004f": "Roof 79",
+        "0000000000000050": "Roof 80",
+        "0000000000000051": "Roof 81",
+        "0000000000000052": "Roof 82",
+        "0000000000000053": "Roof 83",
+        "0000000000000054": "Roof 84",
+        "0000000000000055": "Roof 85",
+        "0000000000000056": "Roof 86",
+        "0000000000000057": "Roof 87",
+        "0000000000000058": "Roof 88",
+        "0000000000000059": "Roof 89",
+        "000000000000005a": "Roof 90",
+        "000000000000005b": "Roof 91",
+        "000000000000005c": "Roof 92",
+        "000000000000005d": "Roof 93",
+        "000000000000005e": "Roof 94",
+        "000000000000005f": "Roof 95",
+        "0000000000000060": "Roof 96",
+        "0000000000000061": "Roof 97",
+        "0000000000000062": "Roof 98",
+        "0000000000000063": "Roof 99",
+        "0000000000000064": "Roof 100",
+        "0000000000000065": "Roof 101",
+        "0000000000000066": "Roof 102",
+        "0000000000000067": "Roof 103",
+        "0000000000000068": "Roof 104",
+        "0000000000000069": "Roof 105",
+        "000000000000006a": "Roof 106",
+        "000000000000006b": "Roof 107",
+        "000000000000006c": "Roof 108",
+        "000000000000006d": "Roof 109",
+        "000000000000006e": "Roof 110",
+        "000000000000006f": "Roof 111",
+        "0000000000000070": "Roof 112",
+        "0000000000000071": "Roof 113",
+        "0000000000000072": "Roof 114",
+        "0000000000000073": "Roof 115",
+        "0000000000000074": "Roof 116",
+        "0000000000000075": "Roof 117",
+        "0000000000000076": "Roof 118",
+        "0000000000000077": "Roof 119",
+        "0000000000000078": "Roof 120",
+        "0000000000000079": "Roof 121",
+        "000000000000007a": "Roof 122",
+        "000000000000007b": "Roof 123",
+        "000000000000007c": "Roof 124",
+        "000000000000007d": "Roof 125",
+        "000000000000007e": "Roof 126",
+        "000000000000007f": "Roof 127",
+        "0000000000000080": "Roof 128"
+      },
+      "sha256": "a9b532a54661cbd52a68718cf2e46604a35fe8586fec7707154bf098dc8c0022"
+    },
+    "reject": [
+      {
+        "config": "name = \"Caf\u00e9\"\nboot_mode = \"RC\"\nbattery_installed = true",
+        "error": "Invalid map size",
+        "names": {
+          "0000000000000001": "Roof 1",
+          "0000000000000002": "Roof 2",
+          "0000000000000003": "Roof 3",
+          "0000000000000004": "Roof 4",
+          "0000000000000005": "Roof 5",
+          "0000000000000006": "Roof 6",
+          "0000000000000007": "Roof 7",
+          "0000000000000008": "Roof 8",
+          "0000000000000009": "Roof 9",
+          "000000000000000a": "Roof 10",
+          "000000000000000b": "Roof 11",
+          "000000000000000c": "Roof 12",
+          "000000000000000d": "Roof 13",
+          "000000000000000e": "Roof 14",
+          "000000000000000f": "Roof 15",
+          "0000000000000010": "Roof 16",
+          "0000000000000011": "Roof 17",
+          "0000000000000012": "Roof 18",
+          "0000000000000013": "Roof 19",
+          "0000000000000014": "Roof 20",
+          "0000000000000015": "Roof 21",
+          "0000000000000016": "Roof 22",
+          "0000000000000017": "Roof 23",
+          "0000000000000018": "Roof 24",
+          "0000000000000019": "Roof 25",
+          "000000000000001a": "Roof 26",
+          "000000000000001b": "Roof 27",
+          "000000000000001c": "Roof 28",
+          "000000000000001d": "Roof 29",
+          "000000000000001e": "Roof 30",
+          "000000000000001f": "Roof 31",
+          "0000000000000020": "Roof 32",
+          "0000000000000021": "Roof 33",
+          "0000000000000022": "Roof 34",
+          "0000000000000023": "Roof 35",
+          "0000000000000024": "Roof 36",
+          "0000000000000025": "Roof 37",
+          "0000000000000026": "Roof 38",
+          "0000000000000027": "Roof 39",
+          "0000000000000028": "Roof 40",
+          "0000000000000029": "Roof 41",
+          "000000000000002a": "Roof 42",
+          "000000000000002b": "Roof 43",
+          "000000000000002c": "Roof 44",
+          "000000000000002d": "Roof 45",
+          "000000000000002e": "Roof 46",
+          "000000000000002f": "Roof 47",
+          "0000000000000030": "Roof 48",
+          "0000000000000031": "Roof 49",
+          "0000000000000032": "Roof 50",
+          "0000000000000033": "Roof 51",
+          "0000000000000034": "Roof 52",
+          "0000000000000035": "Roof 53",
+          "0000000000000036": "Roof 54",
+          "0000000000000037": "Roof 55",
+          "0000000000000038": "Roof 56",
+          "0000000000000039": "Roof 57",
+          "000000000000003a": "Roof 58",
+          "000000000000003b": "Roof 59",
+          "000000000000003c": "Roof 60",
+          "000000000000003d": "Roof 61",
+          "000000000000003e": "Roof 62",
+          "000000000000003f": "Roof 63",
+          "0000000000000040": "Roof 64",
+          "0000000000000041": "Roof 65",
+          "0000000000000042": "Roof 66",
+          "0000000000000043": "Roof 67",
+          "0000000000000044": "Roof 68",
+          "0000000000000045": "Roof 69",
+          "0000000000000046": "Roof 70",
+          "0000000000000047": "Roof 71",
+          "0000000000000048": "Roof 72",
+          "0000000000000049": "Roof 73",
+          "000000000000004a": "Roof 74",
+          "000000000000004b": "Roof 75",
+          "000000000000004c": "Roof 76",
+          "000000000000004d": "Roof 77",
+          "000000000000004e": "Roof 78",
+          "000000000000004f": "Roof 79",
+          "0000000000000050": "Roof 80",
+          "0000000000000051": "Roof 81",
+          "0000000000000052": "Roof 82",
+          "0000000000000053": "Roof 83",
+          "0000000000000054": "Roof 84",
+          "0000000000000055": "Roof 85",
+          "0000000000000056": "Roof 86",
+          "0000000000000057": "Roof 87",
+          "0000000000000058": "Roof 88",
+          "0000000000000059": "Roof 89",
+          "000000000000005a": "Roof 90",
+          "000000000000005b": "Roof 91",
+          "000000000000005c": "Roof 92",
+          "000000000000005d": "Roof 93",
+          "000000000000005e": "Roof 94",
+          "000000000000005f": "Roof 95",
+          "0000000000000060": "Roof 96",
+          "0000000000000061": "Roof 97",
+          "0000000000000062": "Roof 98",
+          "0000000000000063": "Roof 99",
+          "0000000000000064": "Roof 100",
+          "0000000000000065": "Roof 101",
+          "0000000000000066": "Roof 102",
+          "0000000000000067": "Roof 103",
+          "0000000000000068": "Roof 104",
+          "0000000000000069": "Roof 105",
+          "000000000000006a": "Roof 106",
+          "000000000000006b": "Roof 107",
+          "000000000000006c": "Roof 108",
+          "000000000000006d": "Roof 109",
+          "000000000000006e": "Roof 110",
+          "000000000000006f": "Roof 111",
+          "0000000000000070": "Roof 112",
+          "0000000000000071": "Roof 113",
+          "0000000000000072": "Roof 114",
+          "0000000000000073": "Roof 115",
+          "0000000000000074": "Roof 116",
+          "0000000000000075": "Roof 117",
+          "0000000000000076": "Roof 118",
+          "0000000000000077": "Roof 119",
+          "0000000000000078": "Roof 120",
+          "0000000000000079": "Roof 121",
+          "000000000000007a": "Roof 122",
+          "000000000000007b": "Roof 123",
+          "000000000000007c": "Roof 124",
+          "000000000000007d": "Roof 125",
+          "000000000000007e": "Roof 126",
+          "000000000000007f": "Roof 127",
+          "0000000000000080": "Roof 128",
+          "0000000000000081": "Overflow"
+        },
+        "target": "t096"
+      },
+      {
+        "config": "name = \"Caf\u00e9\"\nboot_mode = \"RC\"\nbattery_installed = true",
+        "error": "Invalid display alias",
+        "names": {
+          "0123456789abcdef": "Caf\u00e9"
+        },
+        "target": "t096"
+      },
+      {
+        "config": "name = \"Caf\u00e9\"\nboot_mode = \"DC\"\nbattery_installed = true",
+        "error": "boot_mode must be RC or GM",
+        "names": {
+          "0123456789abcdef": "Roof-1",
+          "fedcba987654320f": "West 2"
+        },
+        "target": "t096"
+      },
+      {
+        "config": "name = \"Roof\"\nboot_mode = \"GM\"",
+        "error": "This target supports only boot_mode = \"RC\"",
+        "names": {
+          "0123456789abcdef": "Roof-1",
+          "fedcba987654320f": "West 2"
+        },
+        "target": "w12"
+      },
+      {
+        "config": "name = \"Roof\"\nboot_mode = \"GM\"",
+        "error": "This target supports only boot_mode = \"RC\"",
+        "names": {
+          "0123456789abcdef": "Roof-1",
+          "fedcba987654320f": "West 2"
+        },
+        "target": "n30"
+      }
+    ]
+  },
+  "names": {
+    "0123456789abcdef": "Roof-1",
+    "fedcba987654320f": "West 2"
+  },
+  "provision": [
+    {
+      "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":1,\"generation\":0,\"map_state\":1,\"map_generation\":0}\n",
+      "request": "identify\n"
+    },
+    {
+      "reply": "P4 2 OK\n",
+      "request": "P4efcdab89674523012a0000000000000001004528000000000000000041f4be077885226bfe7ab2082a5e571218c1002668dfdf04c87fbbd0a77b7ddb548d7f02\n"
+    },
+    {
+      "reply": "P4 3 OK\n",
+      "request": "P4efcdab89674523012a000000000000000200574050544f4250525631010080000100000000000000efcdab89674523011032547698badcfe0100000001020500436166c3a90000000000000000000000000000001fe735e9\n"
+    },
+    {
+      "reply": "P4 4 OK\n",
+      "request": "P4efcdab89674523012a000000000000000300574000000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000000000000000000000000000000000000000000000000915290133fb366d5\n"
+    },
+    {
+      "reply": "P4 5 SAVED\n",
+      "request": "P4efcdab89674523012a0000000000000004004b0145e84afde8\n"
+    },
+    {
+      "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":5,\"storage\":3,\"generation\":1,\"map_state\":1,\"map_generation\":0}\n",
+      "request": "identify\n"
+    },
+    {
+      "reply": "P4 6 OK\n",
+      "request": "P4efcdab89674523012a0000000000000005004d280000000000000000aa0c2826b6b0343432637338a5c0c4fc5d5f14177fc009410db979430a1ae6938d9b0e2a\n"
+    },
+    {
+      "reply": "P4 7 OK\n",
+      "request": "P4efcdab89674523012a000000000000000600574050544f42445350310100fc0f0100000000000000efcdab89674523010100000000000000010202000000000000000000000000000000000000000000000000009706897b\n"
+    },
+    {
+      "reply": "P4 8 OK\n",
+      "request": "P4efcdab89674523012a0000000000000007005740000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f610996350ddc940\n"
+    },
+    {
+      "reply": "P4 9 OK\n",
+      "request": "P4efcdab89674523012a0000000000000008005740000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006fe07355\n"
+    },
+    {
+      "reply": "P4 10 OK\n",
+      "request": "P4efcdab89674523012a000000000000000900574000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f5ad2891\n"
+    },
+    {
+      "reply": "P4 11 OK\n",
+      "request": "P4efcdab89674523012a000000000000000a0057400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000093056e3e\n"
+    },
+    {
+      "reply": "P4 12 OK\n",
+      "request": "P4efcdab89674523012a000000000000000b005740000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000efcdab896a97af95\n"
+    },
+    {
+      "reply": "P4 13 OK\n",
+      "request": "P4efcdab89674523012a000000000000000c00574067452301d2f7dbdc8a010000000000000000000000000000000f32547698badcfed7f29c0e9201000000000000000000000000000000ffffffffffffffffffffe4ec2cd6\n"
+    },
+    {
+      "reply": "P4 14 OK\n",
+      "request": "P4efcdab89674523012a000000000000000d005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb02f43a4\n"
+    },
+    {
+      "reply": "P4 15 OK\n",
+      "request": "P4efcdab89674523012a000000000000000e005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd687050b\n"
+    },
+    {
+      "reply": "P4 16 OK\n",
+      "request": "P4efcdab89674523012a000000000000000f005740fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff41f386e\n"
+    },
+    {
+      "reply": "P4 17 OK\n",
+      "request": "P4efcdab89674523012a0000000000000010005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffac819bf4\n"
+    },
+    {
+      "reply": "P4 18 OK\n",
+      "request": "P4efcdab89674523012a0000000000000011005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8e19a691\n"
+    },
+    {
+      "reply": "P4 19 OK\n",
+      "request": "P4efcdab89674523012a0000000000000012005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe8b1e03e\n"
+    },
+    {
+      "reply": "P4 20 OK\n",
+      "request": "P4efcdab89674523012a0000000000000013005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffca29dd5b\n"
+    },
+    {
+      "reply": "P4 21 OK\n",
+      "request": "P4efcdab89674523012a0000000000000014005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff65e71cbb\n"
+    },
+    {
+      "reply": "P4 22 OK\n",
+      "request": "P4efcdab89674523012a0000000000000015005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff477f21de\n"
+    },
+    {
+      "reply": "P4 23 OK\n",
+      "request": "P4efcdab89674523012a0000000000000016005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff21d76771\n"
+    },
+    {
+      "reply": "P4 24 OK\n",
+      "request": "P4efcdab89674523012a0000000000000017005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff034f5a14\n"
+    },
+    {
+      "reply": "P4 25 OK\n",
+      "request": "P4efcdab89674523012a0000000000000018005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3e4c956b\n"
+    },
+    {
+      "reply": "P4 26 OK\n",
+      "request": "P4efcdab89674523012a0000000000000019005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1cd4a80e\n"
+    },
+    {
+      "reply": "P4 27 OK\n",
+      "request": "P4efcdab89674523012a000000000000001a005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7a7ceea1\n"
+    },
+    {
+      "reply": "P4 28 OK\n",
+      "request": "P4efcdab89674523012a000000000000001b005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff58e4d3c4\n"
+    },
+    {
+      "reply": "P4 29 OK\n",
+      "request": "P4efcdab89674523012a000000000000001c005740fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff72a1224\n"
+    },
+    {
+      "reply": "P4 30 OK\n",
+      "request": "P4efcdab89674523012a000000000000001d005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd5b22f41\n"
+    },
+    {
+      "reply": "P4 31 OK\n",
+      "request": "P4efcdab89674523012a000000000000001e005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb31a69ee\n"
+    },
+    {
+      "reply": "P4 32 OK\n",
+      "request": "P4efcdab89674523012a000000000000001f005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff9182548b\n"
+    },
+    {
+      "reply": "P4 33 OK\n",
+      "request": "P4efcdab89674523012a0000000000000020005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff42205f00\n"
+    },
+    {
+      "reply": "P4 34 OK\n",
+      "request": "P4efcdab89674523012a0000000000000021005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff60b86265\n"
+    },
+    {
+      "reply": "P4 35 OK\n",
+      "request": "P4efcdab89674523012a0000000000000022005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff061024ca\n"
+    },
+    {
+      "reply": "P4 36 OK\n",
+      "request": "P4efcdab89674523012a0000000000000023005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff248819af\n"
+    },
+    {
+      "reply": "P4 37 OK\n",
+      "request": "P4efcdab89674523012a0000000000000024005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8b46d84f\n"
+    },
+    {
+      "reply": "P4 38 OK\n",
+      "request": "P4efcdab89674523012a0000000000000025005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa9dee52a\n"
+    },
+    {
+      "reply": "P4 39 OK\n",
+      "request": "P4efcdab89674523012a0000000000000026005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffcf76a385\n"
+    },
+    {
+      "reply": "P4 40 OK\n",
+      "request": "P4efcdab89674523012a0000000000000027005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffedee9ee0\n"
+    },
+    {
+      "reply": "P4 41 OK\n",
+      "request": "P4efcdab89674523012a0000000000000028005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd0ed519f\n"
+    },
+    {
+      "reply": "P4 42 OK\n",
+      "request": "P4efcdab89674523012a0000000000000029005740fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff2756cfa\n"
+    },
+    {
+      "reply": "P4 43 OK\n",
+      "request": "P4efcdab89674523012a000000000000002a005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff94dd2a55\n"
+    },
+    {
+      "reply": "P4 44 OK\n",
+      "request": "P4efcdab89674523012a000000000000002b005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb6451730\n"
+    },
+    {
+      "reply": "P4 45 OK\n",
+      "request": "P4efcdab89674523012a000000000000002c005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff198bd6d0\n"
+    },
+    {
+      "reply": "P4 46 OK\n",
+      "request": "P4efcdab89674523012a000000000000002d005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3b13ebb5\n"
+    },
+    {
+      "reply": "P4 47 OK\n",
+      "request": "P4efcdab89674523012a000000000000002e005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff5dbbad1a\n"
+    },
+    {
+      "reply": "P4 48 OK\n",
+      "request": "P4efcdab89674523012a000000000000002f005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f23907f\n"
+    },
+    {
+      "reply": "P4 49 OK\n",
+      "request": "P4efcdab89674523012a0000000000000030005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff27bd33e5\n"
+    },
+    {
+      "reply": "P4 50 OK\n",
+      "request": "P4efcdab89674523012a0000000000000031005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff05250e80\n"
+    },
+    {
+      "reply": "P4 51 OK\n",
+      "request": "P4efcdab89674523012a0000000000000032005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff638d482f\n"
+    },
+    {
+      "reply": "P4 52 OK\n",
+      "request": "P4efcdab89674523012a0000000000000033005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff4115754a\n"
+    },
+    {
+      "reply": "P4 53 OK\n",
+      "request": "P4efcdab89674523012a0000000000000034005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeedbb4aa\n"
+    },
+    {
+      "reply": "P4 54 OK\n",
+      "request": "P4efcdab89674523012a0000000000000035005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffcc4389cf\n"
+    },
+    {
+      "reply": "P4 55 OK\n",
+      "request": "P4efcdab89674523012a0000000000000036005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffaaebcf60\n"
+    },
+    {
+      "reply": "P4 56 OK\n",
+      "request": "P4efcdab89674523012a0000000000000037005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8873f205\n"
+    },
+    {
+      "reply": "P4 57 OK\n",
+      "request": "P4efcdab89674523012a0000000000000038005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb5703d7a\n"
+    },
+    {
+      "reply": "P4 58 OK\n",
+      "request": "P4efcdab89674523012a0000000000000039005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff97e8001f\n"
+    },
+    {
+      "reply": "P4 59 OK\n",
+      "request": "P4efcdab89674523012a000000000000003a005740fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff14046b0\n"
+    },
+    {
+      "reply": "P4 60 OK\n",
+      "request": "P4efcdab89674523012a000000000000003b005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd3d87bd5\n"
+    },
+    {
+      "reply": "P4 61 OK\n",
+      "request": "P4efcdab89674523012a000000000000003c005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7c16ba35\n"
+    },
+    {
+      "reply": "P4 62 OK\n",
+      "request": "P4efcdab89674523012a000000000000003d005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff5e8e8750\n"
+    },
+    {
+      "reply": "P4 63 OK\n",
+      "request": "P4efcdab89674523012a000000000000003e005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3826c1ff\n"
+    },
+    {
+      "reply": "P4 64 OK\n",
+      "request": "P4efcdab89674523012a000000000000003f005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1abefc9a\n"
+    },
+    {
+      "reply": "P4 65 OK\n",
+      "request": "P4efcdab89674523012a0000000000000040005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffdf65a732\n"
+    },
+    {
+      "reply": "P4 66 OK\n",
+      "request": "P4efcdab89674523012a0000000000000041005740fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffdfd9a57\n"
+    },
+    {
+      "reply": "P4 67 OK\n",
+      "request": "P4efcdab89674523012a0000000000000042005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff9b55dcf8\n"
+    },
+    {
+      "reply": "P4 68 OK\n",
+      "request": "P4efcdab89674523012a0000000000000043005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb9cde19d\n"
+    },
+    {
+      "reply": "P4 69 OK\n",
+      "request": "P4efcdab89674523012a0000000000000044005740ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1603207d\n"
+    },
+    {
+      "reply": "P4 70 OK\n",
+      "request": "P4efcdab89674523012a000000000000004500573cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff02a6a6ba\n"
+    },
+    {
+      "reply": "P4 71 SAVED\n",
+      "request": "P4efcdab89674523012a0000000000000046004b014df3c915c4\n"
+    },
+    {
+      "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":71,\"storage\":3,\"generation\":1,\"map_state\":3,\"map_generation\":1}\n",
+      "request": "identify\n"
+    },
+    {
+      "reply": "P4 72 REBOOT\n",
+      "request": "P4efcdab89674523012a000000000000004700420028d79065\n"
+    },
+    {
+      "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002b\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":3,\"generation\":1,\"map_state\":3,\"map_generation\":1}\n",
+      "request": "identify\n"
+    }
+  ],
+  "psk_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "records": {
+    "enroll": "50544f4250525631010080000100000000000000efcdab89674523011032547698badcfe0100000001020500436166c3a900000000000000000000000000000000000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000000000000000000000000000000000000000000000091529013",
+    "map": "50544f42445350310100fc0f0100000000000000efcdab8967452301010000000000000001020200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f6109963000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000efcdab8967452301d2f7dbdc8a010000000000000000000000000000000f32547698badcfed7f29c0e9201000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "refused": {
+    "bad_crc": [
+      {
+        "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":1,\"generation\":0,\"map_state\":1,\"map_generation\":0}\n",
+        "request": "identify\n"
+      },
+      {
+        "reply": "P4 1 CRC\n",
+        "request": "P4efcdab89674523012a00000000000000010041000a83c200\n"
+      }
+    ],
+    "malformed": [
+      {
+        "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":1,\"generation\":0,\"map_state\":1,\"map_generation\":0}\n",
+        "request": "identify\n"
+      },
+      {
+        "reply": "P4 1 FRAME\n",
+        "request": "P4xx\n"
+      }
+    ],
+    "stale_generation": [
+      {
+        "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":1,\"generation\":0,\"map_state\":1,\"map_generation\":0}\n",
+        "request": "identify\n"
+      },
+      {
+        "reply": "P4 2 STATE\n",
+        "request": "P4efcdab89674523012a000000000000000100452801000000000000000000000000000000000000000000000000000000000000000000000000000000ce51afd9\n"
+      }
+    ],
+    "wrong_boot": [
+      {
+        "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":1,\"generation\":0,\"map_state\":1,\"map_generation\":0}\n",
+        "request": "identify\n"
+      },
+      {
+        "reply": "P4 1 BIND\n",
+        "request": "P4efcdab89674523012b000000000000000100410065cf676b\n"
+      }
+    ],
+    "wrong_sequence": [
+      {
+        "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":1,\"generation\":0,\"map_state\":1,\"map_generation\":0}\n",
+        "request": "identify\n"
+      },
+      {
+        "reply": "P4 1 BIND\n",
+        "request": "P4efcdab89674523012a0000000000000002004100e42c77e2\n"
+      }
+    ],
+    "wrong_silicon": [
+      {
+        "reply": "{\"target\":\"t096\",\"version\":\"test\",\"source\":\"test-source\",\"silicon\":\"0123456789abcdef\",\"boot\":\"000000000000002a\",\"setup\":true,\"p4\":1,\"next\":1,\"storage\":1,\"generation\":0,\"map_state\":1,\"map_generation\":0}\n",
+        "request": "identify\n"
+      },
+      {
+        "reply": "P4 1 BIND\n",
+        "request": "P4f0cdab89674523012a00000000000000010041000e589b6c\n"
+      }
+    ]
+  },
+  "schema": 1,
+  "silicon": "0123456789abcdef",
+  "synthetic": true,
+  "target": "t096"
+}

@@ -194,7 +194,8 @@ def exercise_chart(binary):
         assert fresh(ask).fields['map_state']==3
 
 
-def setup(app,board,deps,chart=False):
+@contextlib.contextmanager
+def setup_binary(app,board,deps,chart=False,*,sanitizers="address,undefined"):
     if not __debug__:
         raise RuntimeError('Assertions must be enabled')
     tiny=deps/'modules/crypto/tinycrypt/lib'
@@ -204,12 +205,17 @@ def setup(app,board,deps,chart=False):
         (path/'setup_under_test.h').write_text(source[source.index('#ifdef R2_HT1'):])
         binary=path/'setup'
         subprocess.run([os.getenv('CC','cc'),'-std=c11','-Wall','-Werror','-O1',
-                        '-fsanitize=address,undefined','-fno-sanitize-recover=all',
+                        f'-fsanitize={sanitizers}','-fno-sanitize-recover=all',
                         *(['-DR2_HT1=1'] if board=='ht1' else []),
                         *(['-DR2_USB_MINIMAP=1'] if chart else []),
                         '-I'+str(path),'-I'+str(HERE),'-I'+str(tiny/'include'),
                         HERE/'test_setup.c',HERE/'store.c',tiny/'source/sha256.c',
                         tiny/'source/utils.c','-o',binary],check=True)
+        yield binary
+
+
+def setup(app,board,deps,chart=False):
+    with setup_binary(app,board,deps,chart) as binary:
         if chart:
             exercise_chart(binary)
         else:
