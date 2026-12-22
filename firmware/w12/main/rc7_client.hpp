@@ -107,8 +107,10 @@ struct Rc7Client {
 #endif
     }
     lease_until=now+c.lease_us;
-#if defined(V12_R2_RC7_TX_ESTIMATE_LAB) && (defined(PTOB_W12_BLE_RECOVERY) || defined(PTOB_N30))
-    // Renew before the latter half of the signed lease is needed for retries.
+#if (defined(PTOB_W12_BLE_RECOVERY) || defined(PTOB_N30)) && \
+    (defined(V12_R2_RC7_TX_ESTIMATE_LAB) || (defined(PTOB_ESP_P1) && V12_R2_G1_LISTENING_PERCENT == 100))
+    // A last-minute start can exhaust the three starts/minute gate until
+    // expiry. Leave room for retries without relaxing the rate or lease.
     // An accepted renewal still requires a fresh request and source proof.
     renew_at=now+c.lease_us/2;
 #else

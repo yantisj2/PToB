@@ -49,7 +49,7 @@ a brief correction-age gap on that route, the clock face keeps its parent
 and advances on the local estimate for up to 250 ms. Precision lock expires
 at the original deadline.
 
-Relay-enabled W12 builds begin upstream RC7 renewal halfway through the granted
+P1 BLE100 and relay-enabled builds start RC7 renewal halfway through the
 lease. A six-minute lease starts renewal at three minutes. When BLE100 is still
 synchronized with the same relay, management has up to twelve seconds to connect
 and up to two seconds after connection for the authenticated exchange. Both

@@ -177,6 +177,13 @@ def main():
     for name in ('g1_rc_continuity_test','g1_startup_fixture','g1_parent_fixture','g1_lock_fallback_test','g1_gm_hold_test','rc7_relay_estimate_test','rc7_provisional_path_test','rc7_tx_reference_test','lifecycle_test','update_gate_test','fault_watchdog_test'):
         run([CXX,'-std=c++20',*flags,'-I'+str(APP/'main'),APP/'tests'/(name+'.cpp'),*objects,'-o',out/name],name+'-build')
         run([out/name],name+'-run')
+    for board,flag,duty in [('w12','PTOB_W12_BLE_RECOVERY',100),('n30','PTOB_N30',100),
+                            ('w12-half','PTOB_W12_BLE_RECOVERY',50)]:
+        name=board+'-p1-rc7-renewal'
+        run([CXX,'-std=c++20',*flags,'-I'+str(APP/'main'),'-DPTOB_ESP_P1=1','-D'+flag+'=1',
+             f'-DV12_R2_G1_LISTENING_PERCENT={duty}',APP/'tests/rc7_p1_renewal_test.cpp',
+             *objects,'-o',out/name],name+'-build')
+        run([out/name],name+'-run')
     run(['python3',APP/'tools/precision_priority_tests.py','--out',out/'precision-priority','--objects',out],'precision-before-control-and-radio-reservation')
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=APP,text=True).strip()
     (out/'receipt.json').write_text(json.dumps({'schema':1,'status':'PASSED','scope':'G1_EXACT_CODECS_AND_NATIVE_PUBLIC_BOUNDARY','source_commit':commit,'contract_sha256':sha(APP/'contracts/r2_g1_client.json'),'tests':records,'physical_RF':'NOT_RUN','precision':'UNAVAILABLE'},indent=2)+'\n')

@@ -323,8 +323,8 @@ bootstrap policy. Stop, fault, parent/profile and source-scope changes clear the
 session. BLE50 and RC7 retain their existing behavior. Thirty-minute sessions
 are not enabled by this version.
 
-RC7 admission renewal starts at five minutes by default. Relay-enabled W12
-starts halfway through the granted lease, at three minutes for a six-minute
+RC7 admission renewal starts at five minutes by default. P1 BLE100 receivers
+and relay-enabled W12 start halfway through the granted lease, at three minutes for a six-minute
 lease. Direct G1 JOIN replay refresh, pending admission and recovery after
 missing corrected clock progress each have separate diagnostics.
 
