@@ -93,6 +93,11 @@ bool analog_time(const Model&,uint64_t now,uint64_t& utc);
 bool saver_time(const Model&,uint64_t now,uint64_t& utc);
 bool pps_on(const Model&,uint64_t now);
 bool precision_current(const Model&,uint64_t now);
+// The local dial can remain on LoRa while the independent RC7 radio is ready.
+// Never use the fallback clock's lifetime to keep the TX indicator lit.
+inline bool relay_ready(const Model& m,uint64_t now){
+ return m.serving&&!m.mode_pending&&precision_current(m,now);
+}
 inline unsigned rf_bars(const Model& m,uint64_t now){return current(m,now)&&m.source!=Source::LoRa?signal_bars(m.signal,now):0;}
 // Duration of the final live, settled BLE lock. Scope, loss, expiry and a
 // missing publication reset it; navigation and new fit generations do not.

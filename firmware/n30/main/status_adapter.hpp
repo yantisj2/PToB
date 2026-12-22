@@ -45,7 +45,8 @@ inline Model model(const v12::R2Status& s,const DisplayState& d,uint64_t now,con
  p.valid=m.valid&&s.following&&corrected_live&&s.g1_clock_model.tick;
  p.rms_ns=p.valid?m.rms_ns:UINT32_MAX;p.locked=p.valid&&m.locked;p.source=m.source;
  m.hz=s.following?s.precision_hz:0;
- m.serving=healthy&&m.valid&&s.following&&corrected_live&&(s.rc7_server_flags&(1u<<4));
+ m.serving=healthy&&m.valid&&s.following&&corrected_live&&!s.g1_retained_estimate&&
+  !s.rc_parent.pending()&&s.rc_parent.state!=4&&(s.rc7_server_flags&(1u<<4));
  // Delivery denominator is available for admitted RC7 paths only. Scan/PA
  // callback counts cannot manufacture a direct-GM delivery percentage.
  if(s.following&&s.rc7_bound)m.delivery=std::min<uint16_t>(s.rc7_delivery,1000);

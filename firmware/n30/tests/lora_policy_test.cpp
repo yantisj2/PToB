@@ -44,6 +44,26 @@ int main(){
  ClockSelection choice;
  auto fresh=[&](uint64_t at,bool locked=true,uint32_t epoch=5){auto b=locked?m:Model{};b.sampled_us=b.utc_at_us=at;b.utc_us=90000000+at;b.until_us=at+SnapshotMaxUs;b.valid=true;b.locked=locked;b.state=State::Follow;b.source=Source::Ble;b.ble={at,b.utc_us,b.until_us,3,44,epoch,true,true};b.precision.scope=9;b.precision.valid=true;return b;};
  auto lv=[&](uint64_t at){auto v=l;v.sampled_us=at;v.utc_us=80000000+at;v.until_us=at+120000000;return v;};
+ // Local fallback must not hide a recovered RC7 server during return dwell.
+ {
+  ClockSelection display;
+  auto down=fresh(start,false);display.select(down,lv(start),start);
+  const auto at=start+162000;
+  auto b=fresh(at);b.source=Source::Rc1;b.serving=true;b.ble_requested=true;
+  b.precision.until_us=at+100000;
+  display.select(b,lv(at),at);
+  assert(!std::strcmp(source_label(b,at),"LOR")&&b.utc_us==80000000+at);
+  assert(relay_ready(b,at)&&!relay_ready(b,at+100000));
+  uint8_t tx[FrameBytes],rx[FrameBytes];View view;
+  for(unsigned page:{0u,1u}){
+   view.page=page;b.serving=true;render(tx,b,view,at);
+   b.serving=false;render(rx,b,view,at);
+   assert(std::memcmp(tx,rx,sizeof tx));
+  }
+  b.serving=true;b.mode_pending=true;assert(!relay_ready(b,at));
+  b.mode_pending=false;b.precision.until_us=at+2*SnapshotMaxUs;
+  assert(!relay_ready(b,at+SnapshotMaxUs));
+ }
  auto first=fresh(start,false);choice.select(first,lv(start),start);assert(first.source==Source::LoRa&&first.utc_us==81000000&&!first.serving);
  for(uint64_t dt=10000;dt<30000000;dt+=10000){auto b=fresh(start+dt);choice.select(b,lv(start+dt),start+dt);assert(b.source==Source::LoRa&&b.utc_us==80000000+start+dt);}
  auto reset=fresh(start+30000000,false);choice.select(reset,lv(start+30000000),start+30000000);assert(reset.source==Source::LoRa);

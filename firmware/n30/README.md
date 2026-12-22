@@ -63,6 +63,14 @@ scope. Permission-only gaps below **1.5 s** pause the dwell; longer gaps or
 quality/context changes reset it. Expired or unqualified LoRa yields to fresh
 qualified BLE. Each input keeps its own model and original timing permissions.
 
+The clock label identifies the time shown on the dial. **LOR** can appear
+alongside **TX** while the clock waits to return to BLE. The footer changes
+from **RC** to **TX** when the BLE relay has an active periodic advertiser
+and a ready timing map with current corrected time. The BLE + LoRa page
+shows **BLE RX+TX** and USB reports `N30_UI rc7_tx=1` for the same state.
+These indicate relay readiness. They do not confirm reception by a child.
+The **R** next to the footer means relay-only upstream selection.
+
 Behind one admitted RC7 relay, an untrained clock requires a mapped
 correction younger than **300 ms**. A fresh correction mapped with a
 trained clock in the same capture epoch can remain eligible up to a strict
