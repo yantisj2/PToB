@@ -153,7 +153,11 @@ and `mapGeneration`. Both generations must be positive BigInts. The previous
 map becomes stale after the enrollment commit until the new map commits.
 Keep a recovery copy and warn that existing membership and names will change.
 
-Both expect an async exchange of one ASCII line including LF for one reply
+For HT1, `replaceHT1` writes membership and names together. The chart is separate.
+For an enrolled T096, `updateT096Map` refreshes only the active name map.
+Review the exact boot, sequence and generations immediately before writing.
+
+The operations expect an async exchange of one ASCII line including LF for one reply
 within the supplied millisecond limit. Never interleave status polls. Reject
 partial reads and disconnects. On any error close the transport, reconnect
 and inspect every bank before deciding what to do. Never retry a commit.
@@ -189,7 +193,7 @@ and any bound factory IDs. Keep it out of Git and support logs.
 mkdir -p artifacts/local/mesh
 file=artifacts/local/mesh/my-mesh.json
 python3.11 -B tools/ptobctl mesh init "$file" --name "Home"
-python3.11 -B tools/ptobctl mesh add "$file" --node gm --name Summit --target t096 --role GM --revision 1
+python3.11 -B tools/ptobctl mesh add "$file" --node gm --name GM-01 --target t096 --role GM --revision 1
 python3.11 -B tools/ptobctl mesh check "$file"
 python3.11 -B tools/ptobctl mesh show "$file"
 ```
@@ -225,8 +229,9 @@ to start a new enrollment from a legacy plan.
 
 ### Bind and provision one clock
 
-Use `t096` or `ht1` for GM or RC. Common `w12`, `n30` and `hv4` support RC
-planning only. The hardware commands here are Nordic only. Use `--battery
+Use `t096` or `ht1` for GM or RC. Plan W12, N30 and SS3 as receivers. HV4 defaults to RC.
+Planning an HV4 GM requires an L76K with PPS and a GM-capable build.
+The common HV4 image only supports RC. The hardware commands here are Nordic only. Use `--battery
 installed` or `--battery absent` on T096 when known and `--rotation
 counterclockwise` on N30 when needed. The advertised name fits 24 UTF-8 bytes.
 Supply a separate `--alias` for names outside the ASCII display alphabet.
@@ -261,6 +266,35 @@ generations to refresh aliases. HT1 carries names in the full enrollment.
 After adding nodes, update previously provisioned maps separately.
 Removing a node from a file cannot revoke a credential.
 
-The file covers common P1 inputs. Fixed500 defaults, LoRa designation, HOT
-policy, USB duties and experimental profiles are outside this schema. Verify
-the actual role and radio settings independently.
+### Additional planning fields
+
+Use `mesh timing FILE --dual on --tx NODE --revision R` to designate one
+LoRa transmitter, or omit the transmitter to plan reception only. Use
+`--dual off` to turn it off. Node options include `--rx on|off|default`
+and `--duty hot|usb|normal`. The optional JSON fields are `dual`, `tx`,
+`rx` and `duty`. Keep the CLI and browser modules at matching revisions.
+The P1 export refuses unsupported plans. Verify effective radio settings
+and timing separately on the device.
+
+### Local update service
+
+The optional [web_job.py](web_job.py) adapter accepts one reviewed T096
+or HT1 maintenance operation from a trusted host process. It has no
+default image, shell command or hardware action. The operator calls
+`serve(board=..., silicon=..., version=..., image_sha256=..., reviewed_action=...)`
+after verifying ownership, build identity, recovery and the exact target.
+Use the development site at `http://127.0.0.1:8350/flasher/#plans` on a
+trusted Mac. A job on loopback port 8366 expires after five minutes.
+The browser confirms a single ticket. Losing the page does not cancel a write.
+
+The host callback receives a progress function accepting the stages in
+`STAGES`. It owns locking, diagnostic archival, safe drain, application
+installation and independent readback. Always use the required
+[HT1 update_firmware sequence](../../docs/ht1/build.md) on HT1.
+Return a receipt with exact `factory` and `observed_binary_sha256`,
+`free_slots` equal to 16, and true values for
+`new_application_readback_performed`, `protected_blocks_exact`,
+`tail_unchanged` and `fresh_boot_verified`. Preserve the host record.
+On a stopped or disconnected job, inspect it before taking further action.
+Never automatically reissue the operation. The final result is available
+for one minute. Synthetic tests use an in-memory callback without USB.

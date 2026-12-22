@@ -43,6 +43,18 @@ class Mesh(unittest.TestCase):
         self.assertEqual(self.cmd('plan','--node','gm')['names'], {'0000000000000001':'Roof'})
         self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
 
+    def test_hardware_intent(self):
+        self.cmd('add','--node','v4','--target','hv4','--name','Field')
+        self.assertEqual(self.cmd('show')['nodes'][1]['role'],'RC')
+        self.cmd('set','--node','v4','--role','GM')
+        self.cmd('bind','--node','v4','--target','hv4','--silicon','1234567890abcdef')
+        self.assertIn('GNSS',self.cmd('plan','--node','v4')['blocked'])
+        self.cmd('timing','--dual','on','--tx','v4',fail=True)
+        self.cmd('timing','--dual','on','--tx','gm')
+        self.cmd('set','--node','v4','--duty','hot','--rx','off')
+        self.assertEqual(self.cmd('show')['tx'],'gm')
+        self.cmd('projection','--node','v4','--revision',str(self.cmd('show')['revision']),fail=True)
+
     def test_sync(self):
         copy = self.file.with_name('copy.json')
         self.cmd('import','--from',str(self.file),path=copy)

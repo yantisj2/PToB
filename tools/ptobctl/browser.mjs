@@ -11,7 +11,7 @@ function id(hex) {
   require(typeof hex === 'string' && /^[0-9a-f]{16}$/.test(hex) && BigInt('0x'+hex) > 0n)
   return BigInt('0x'+hex)
 }
-function crc(bytes) {
+export function crc(bytes) {
   let c = -1
   for (const byte of bytes) {
     c ^= byte
@@ -131,19 +131,32 @@ export async function replaceT096(exchange, binding, options, expected) {
   return provision(exchange, binding, options, expected)
 }
 
-async function provision(exchange, binding, options, expected) {
+export async function replaceHT1(exchange, binding, options, expected) {
+  require(binding.target === 'ht1' && expected && typeof expected.generation === 'bigint' &&
+          expected.generation > 0n && expected.generation < max)
+  return provision(exchange, binding, options, expected)
+}
+
+export async function updateT096Map(exchange, binding, options, expected) {
+  require(binding.target === 't096' && expected &&
+          [expected.generation,expected.mapGeneration].every(g => typeof g === 'bigint' && g > 0n && g < max))
+  return provision(exchange, binding, options, expected, true)
+}
+
+async function provision(exchange, binding, options, expected, mapOnly=false) {
   const status = async () => identify(await exchange('identify\n',3000),binding)
   let r = await status()
   const boot = r.boot
   const fields = {E:['storage','generation'], M:['map_state','map_generation'], P:['prefs_state','prefs_generation']}
   if (expected) require(r.boot === expected.boot && r.next === expected.next &&
-                        r.generation === expected.generation && r.map_generation === expected.mapGeneration)
+                        r.generation === expected.generation && (r.target === 'ht1' || r.map_generation === expected.mapGeneration))
   const pages = records({...options, target:r.target, silicon:r.silicon,
-                         generation:r.generation+1n, mapGeneration:expected ? r.map_generation+1n : 1n, prefsGeneration:1n})
+                         generation:mapOnly ? r.generation : r.generation+1n, mapGeneration:expected ? r.map_generation+1n : 1n, prefsGeneration:1n})
   for (const op of Object.keys(pages)) {
     const [state,gen] = fields[op]
     require(expected ? r[state] === 3 : r[state] === 1 && r[gen] === 0n)
   }
+  if (mapOnly) delete pages.E
   require(r.next + 1 + Object.values(pages).reduce((n,p) => n+2+Math.ceil(p.length/64),0) < 65535)
   async function send(op, data, expected, deadline) {
     const timeout = Math.min(2000,deadline-performance.now())
@@ -163,7 +176,7 @@ async function provision(exchange, binding, options, expected) {
     const next = await status()
     const [state,gen] = fields[op]
     require(next.boot === boot && next.next === r.next && next[state] === 3 && next[gen] === r[gen]+1n)
-    for (const prev of Object.keys(pages)) {
+    for (const prev of mapOnly ? ['E','M'] : Object.keys(pages)) {
       const [bank,sequence] = fields[prev]
       // Replacing enrollment makes the previous display map stale until M commits.
       const stale = expected && op === 'E' && prev === 'M'

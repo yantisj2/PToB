@@ -24,9 +24,10 @@ export function rotatePublic(plan) {
     d.keyProfile = PUBLIC.profile;
   });
 }
-export const targets = ['t096', 'ht1', 'hv4', 'w12', 'n30'];
+export const targets = ['t096', 'ht1', 'hv4', 'w12', 'n30', 'ss3'];
 const encoder = new TextEncoder();
-const hex = (data) => Array.from(new Uint8Array(data), (x) => x.toString(16).padStart(2, '0')).join('');
+const hex = (data) =>
+  Array.from(new Uint8Array(data), (x) => x.toString(16).padStart(2, '0')).join('');
 function check(value, reason) {
   if (!value) throw Error(reason);
 }
@@ -48,7 +49,18 @@ function visible(name, limit) {
   );
 }
 export function validate(m) {
-  fields(m, ['schema', 'id', 'revision', 'history', 'name', 'keyProfile', 'profile', 'nodes']);
+  fields(m, [
+    'schema',
+    'id',
+    'revision',
+    'history',
+    'name',
+    'keyProfile',
+    'profile',
+    'nodes',
+    'dual',
+    'tx',
+  ]);
   check(
     m.schema === 'ptob.mesh/v1' &&
       m.profile === 'standard-ble-1.0' &&
@@ -82,6 +94,8 @@ export function validate(m) {
       'silicon',
       'batteryInstalled',
       'screenRotation',
+      'duty',
+      'rx',
     ]);
     check(
       typeof n.id === 'string' && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(n.id) && !ids.has(n.id),
@@ -90,8 +104,18 @@ export function validate(m) {
     ids.add(n.id);
     check(
       targets.includes(n.target) &&
-        (n.role === 'RC' || (n.role === 'GM' && ['ht1', 't096'].includes(n.target))),
-      'Choose RC, or GM on T096 or HT1.',
+        (n.role === 'RC' || (n.role === 'GM' && ['ht1', 't096', 'hv4'].includes(n.target))),
+      'Choose RC, or GM on T096, HT1 or GNSS-equipped HTV4.',
+    );
+    check(
+      !('duty' in n) ||
+        (n.duty === 'hot' && n.role === 'GM') ||
+        (n.duty === 'usb' && n.role === 'RC' && ['ht1', 't096'].includes(n.target)),
+      'Check the standby or USB role.',
+    );
+    check(
+      !('rx' in n) || (typeof n.rx === 'boolean' && (!n.rx || n.target !== 'ss3')),
+      'Check LoRa reception.',
     );
     check(visible(n.name, 24), 'Device names must fit 24 UTF-8 bytes.');
     const alias = n.alias ?? n.name;
@@ -114,7 +138,8 @@ export function validate(m) {
       devices.add(n.silicon);
     }
     check(
-      !('batteryInstalled' in n) || (n.target === 't096' && typeof n.batteryInstalled === 'boolean'),
+      !('batteryInstalled' in n) ||
+        (n.target === 't096' && typeof n.batteryInstalled === 'boolean'),
       'Battery setting requires T096.',
     );
     check(
@@ -123,10 +148,22 @@ export function validate(m) {
       'Rotation requires N30.',
     );
   }
+  check(!('dual' in m) || typeof m.dual === 'boolean', 'Check dual timing.');
+  check(
+    !('tx' in m) ||
+      (m.dual &&
+        m.nodes.some(
+          (n) => n.id === m.tx && n.role === 'GM' && ['ht1', 't096'].includes(n.target),
+        )),
+    'Choose one LoRa transmitter.',
+  );
   return m;
 }
 export function parsePlan(text) {
-  check(typeof text === 'string' && encoder.encode(text).length <= 524288, 'Plan file exceeds 512 KiB.');
+  check(
+    typeof text === 'string' && encoder.encode(text).length <= 524288,
+    'Plan file exceeds 512 KiB.',
+  );
   let m,
     count = 0;
   try {
@@ -204,8 +241,18 @@ export function project(m, id) {
   );
   return { node, names, revision: m.revision };
 }
+export function setupLimit(m, node) {
+  if (node.target === 'hv4' && node.role === 'GM')
+    return 'HTV4 grandmaster requires GNSS, PPS and the GM-capable build. Common firmware supports RC only.';
+  if (node.target === 'ss3') return 'StickS3 requires the board-specific installer.';
+  if (m.dual || node.duty || node.rx === false)
+    return 'This plan includes settings outside USB setup. Keep the backup and use the matching board tools.';
+  return '';
+}
 export function setupOptions(m, id) {
   const { node, names } = project(m, id);
+  const reason = setupLimit(m, node);
+  check(!reason, reason);
   return {
     name: node.name,
     role: node.role,

@@ -21,6 +21,7 @@ import {
   accept,
   project,
   digest,
+  setupLimit,
   setupOptions,
 } from './mesh.mjs';
 import { records } from './browser.mjs';
@@ -32,19 +33,22 @@ const usage = `ptobctl mesh COMMAND FILE [options]
   bind       --node ID --target BOARD --silicon 16HEX
   remove     --node ID  (local plan only, does not revoke credentials)
   rename     --name NAME
+  timing     --dual on|off [--tx NODE]
   rotate-public  --revision N  (upgrade a preview plan, then reprovision each clock)
   import     --from FILE  (accept a newer descendant only)
   plan       --node ID  (offline, requires binding)
   check      Print group, revision and fingerprint
 Optional add/set fields: --alias TEXT --battery installed|absent|unknown
                          --rotation clockwise|counterclockwise
+                         --duty hot|usb|normal --rx on|off|default
 Use --revision N to reject edits against a changed revision. No USB access.`;
 const commands = {
   'rotate-public': '',
   init: 'name',
+  timing: 'dual tx',
   show: '',
-  add: 'node target name role alias battery rotation',
-  set: 'node name role alias battery rotation',
+  add: 'node target name role alias battery rotation duty rx',
+  set: 'node name role alias battery rotation duty rx',
   bind: 'node target silicon',
   remove: 'node',
   rename: 'name',
@@ -108,7 +112,10 @@ async function run() {
       if (e.code !== 'ENOENT' || !['init', 'import'].includes(cmd)) throw e;
     }
     if (v.revision !== undefined)
-      check(String(m?.revision ?? 0) === v.revision, 'Revision changed. Read the latest file first.');
+      check(
+        String(m?.revision ?? 0) === v.revision,
+        'Revision changed. Read the latest file first.',
+      );
     if (cmd === 'init') {
       check(!m, 'File already exists.');
       m = createPlan(v.name);
@@ -122,6 +129,7 @@ async function run() {
     } else if (cmd === 'projection' || cmd === 'plan') {
       const projection = project(m, v.node);
       if (cmd === 'projection') {
+        setupOptions(m, v.node);
         check(v.revision, 'Choose the expected --revision.');
         console.log(
           JSON.stringify({
@@ -134,6 +142,11 @@ async function run() {
         return;
       }
       const n = projection.node;
+      const blocked = setupLimit(m, n);
+      if (blocked) {
+        console.log(JSON.stringify({ ...projection, blocked, hardwareChecked: false }));
+        return;
+      }
       const pages = records({
         ...setupOptions(m, n.id),
         silicon: n.silicon,
@@ -148,7 +161,9 @@ async function run() {
             ...projection,
             group: PUBLIC.group,
             epoch: publicProfile(m).epoch,
-            blankBankBytes: Object.fromEntries(Object.entries(pages).map(([k, v]) => [k, v.length])),
+            blankBankBytes: Object.fromEntries(
+              Object.entries(pages).map(([k, v]) => [k, v.length]),
+            ),
             hardwareChecked: false,
           },
           null,
@@ -158,6 +173,16 @@ async function run() {
       return;
     } else if (cmd !== 'check')
       m = await change(m, (d) => {
+        if (cmd === 'timing') {
+          check(
+            ['on', 'off'].includes(v.dual) && (!v.tx || v.dual === 'on'),
+            'Choose --dual on or off. Only dual timing can have a transmitter.',
+          );
+          d.dual = v.dual === 'on';
+          if (v.tx) d.tx = v.tx;
+          if (!d.dual) delete d.tx;
+          return;
+        }
         if (cmd === 'rename') {
           d.name = v.name;
           return;
@@ -181,6 +206,15 @@ async function run() {
           return;
         }
         for (const k of ['name', 'role', 'alias']) if (v[k] !== undefined) n[k] = v[k];
+        if (v.duty !== undefined) {
+          if (v.duty === 'normal') delete n.duty;
+          else n.duty = v.duty;
+        }
+        if (v.rx !== undefined) {
+          check(['on', 'off', 'default'].includes(v.rx), 'Choose --rx on, off or default.');
+          if (v.rx === 'default') delete n.rx;
+          else n.rx = v.rx === 'on';
+        }
         if (v.rotation !== undefined) n.screenRotation = v.rotation;
         if (v.battery !== undefined) {
           check(
