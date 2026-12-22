@@ -392,7 +392,9 @@ int run_model(){
 } // namespace rc7_permission_test
 
 #ifndef V12_RC7_PERMISSION_NATIVE
+#ifndef RC1_FUZZ_FIXTURE
 int main(){return rc7_permission_test::run_model();}
+#endif
 #else
 // The focused runner includes the existing native_g1_test callback/controller
 // fakes before this file. Only the device-binding adapter is synthetic; native
