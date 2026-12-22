@@ -187,11 +187,10 @@ of distribution. Review builds authorize no installation or upgrade.
 The [HV4 S3R2](../../../docs/hv4/build.md) profile requires 16 MiB flash,
 its native OLED and power routing, and GPIO16 free for fine capture. It
 disables battery measurement, GNSS, SX1262 and the primary fault journal.
-There is no GM or HOT role. Do not replace an existing primary or convert
-a table with a [diagnostic partition](../../../docs/hv4/diagnostics.md).
-The factory layout below is a proposed requirement, never evidence of what
-is installed. W12 and HV4 share layout bytes but require distinct firmware,
-target identity and enrollment records.
+There is no GM or HOT role. Keep primary builds separate. The OTA layout preserves the
+[diagnostic partition](../../../docs/hv4/diagnostics.md) but this RC image
+does not append to it. Verify the actual flash geometry and active slot
+before maintenance. A build-time table cannot identify installed partitions.
 
 ## ESP development images
 
@@ -240,7 +239,7 @@ image limit at 0x10000. The configuration store occupies six 4 KiB sectors.
 | Target | Selected application | Store start | Layout requirement |
 |---|---|---|---|
 | [N30](esp/n30.csv) | app0 | 0x33A000 | Requires app0 shortened by 24 KiB. Preserve both OTA starts, app1, OTA selection, SPIFFS and coredump. |
-| [HV4 RC](esp/partitions.csv) | factory | 0x400000 | Single application, NVS and PHY only before adding the store. Excludes fault-journal layouts. |
+| [HV4 RC](esp/hv4.csv) | app0 | 0x400000 | Append the store after coredump. Preserve NVS, OTA selection, both slot boundaries, app1, SPIFFS and the entire journal. |
 | [W12](esp/partitions.csv) | factory | 0x400000 | Preserve the single application, NVS and PHY data. |
 
 The adapter checks the full partition set and factory MAC. A missing

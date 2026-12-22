@@ -20,6 +20,14 @@ static esp_partition_t table[] = {
     {"app1", 0, 17, 0x340000, 0x330000, 4096, 0, 0},
     {"spiffs", 1, 130, 0x670000, 0x180000, 4096, 0, 0},
     {"coredump", 1, 3, 0x7f0000, 0x10000, 4096, 0, 0}
+#elif defined(PTOB_HV4)
+    {"nvs", 1, 2, 0x9000, 0x5000, 4096, 0, 0},
+    {"otadata", 1, 0, 0xe000, 0x2000, 4096, 0, 0},
+    {"app0", 0, 16, 0x10000, 0x140000, 4096, 0, 0},
+    {"app1", 0, 17, 0x150000, 0x140000, 4096, 0, 0},
+    {"spiffs", 1, 130, 0x290000, 0x160000, 4096, 0, 0},
+    {"coredump", 1, 3, 0x3f0000, 0x10000, 4096, 0, 0},
+    {"ptob_cfg", 1, 64, 0x400000, 0x6000, 4096, 0, 0}
 #else
     {"nvs", 1, 2, 0x9000, 0x6000, 4096, 0, 0},
     {"phy_init", 1, 1, 0xf000, 0x1000, 4096, 0, 0},
@@ -37,18 +45,18 @@ static void esp_partition_iterator_release(unsigned i){assert(i);}
 static int esp_partition_mmap(const esp_partition_t *p, unsigned off, unsigned n,
                               unsigned type, const void **out, unsigned *handle)
 {
-    assert(p==table+3 && !off && n==sizeof flash && !type);
+    assert(!strcmp(p->label,"ptob_cfg") && !off && n==sizeof flash && !type);
     *out=flash; *handle=7; return 0;
 }
 static void esp_partition_munmap(unsigned h){assert(h==7);}
 static int esp_partition_write(const esp_partition_t *p, unsigned off,const void *data,unsigned n)
 {
-    assert(p==table+3 && off+n<=sizeof flash);
+    assert(!strcmp(p->label,"ptob_cfg") && off+n<=sizeof flash);
     for(unsigned i=0;i<n;i++)assert(flash[off+i]==255);
     memcpy(flash+off,data,n);++writes;return 0;
 }
 static int esp_partition_erase_range(const esp_partition_t *p,unsigned off,unsigned n)
 {
-    assert(p==table+3 && n==4096 && !(off%4096) && off+n<=sizeof flash);
+    assert(!strcmp(p->label,"ptob_cfg") && n==4096 && !(off%4096) && off+n<=sizeof flash);
     memset(flash+off,255,n);++writes;return 0;
 }

@@ -60,8 +60,8 @@ def esp_candidate(path, board, receipt):
     require(0 < len(data) <= 0x100000 and re.fullmatch('[0-9a-f]{64}', build)
             and build.encode() in data and digest(data) == receipt['artifacts'][app],
             'Invalid ESP application or build identity')
-    expected = dict(board=board, file=app, slot='app0' if board == 'n30' else 'factory',
-                    layout='N30_OTA_P1' if board == 'n30' else board.upper()+'_FACTORY_P1',
+    expected = dict(board=board, file=app, slot='factory' if board == 'w12' else 'app0',
+                    layout='HV4_OTA_P1' if board == 'hv4' else 'N30_OTA_P1' if board == 'n30' else board.upper()+'_FACTORY_P1',
                     configuration_address=esp_migration.configuration_start(board),
                     configuration_bytes=24576, preserve_partition_table=True, full_erase_allowed=False,
                     required_partition_table_sha256=digest(table), required_partition_sector_sha256=digest(sector),

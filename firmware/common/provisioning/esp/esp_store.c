@@ -16,6 +16,14 @@ static const struct {
     {"app1", 0, 17, 0x340000, 0x330000},
     {"spiffs", 1, 130, 0x670000, 0x180000},
     {"coredump", 1, 3, 0x7f0000, 0x10000}
+#elif defined(PTOB_HV4)
+    {"nvs", 1, 2, 0x9000, 0x5000},
+    {"otadata", 1, 0, 0xe000, 0x2000},
+    {"app0", 0, 16, 0x10000, 0x140000},
+    {"app1", 0, 17, 0x150000, 0x140000},
+    {"spiffs", 1, 130, 0x290000, 0x160000},
+    {"coredump", 1, 3, 0x3f0000, 0x10000},
+    {"ptob_cfg", 1, 0x40, 0x400000, 6 * PS_PAGE}
 #else
     {"nvs", 1, 2, 0x9000, 0x6000},
     {"phy_init", 1, 1, 0xf000, 0x1000},
@@ -43,7 +51,7 @@ static const esp_partition_t *config_partition(void)
             return NULL;
         }
         seen |= 1u << i;
-        if (i == 3) config = p;
+        if (!strcmp(p->label, "ptob_cfg")) config = p;
     }
     return seen == (1u << COUNT)-1 ? config : NULL;
 }

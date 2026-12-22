@@ -24,7 +24,14 @@ LAYOUTS = {
 }
 
 
-LAYOUTS['hv4'] = LAYOUTS['w12'].copy()
+LAYOUTS['hv4'] = [
+    ('nvs', 1, 2, 0x9000, 0x5000),
+    ('otadata', 1, 0, 0xe000, 0x2000),
+    ('app0', 0, 16, 0x10000, 0x140000),
+    ('app1', 0, 17, 0x150000, 0x140000),
+    ('spiffs', 1, 130, 0x290000, 0x160000),
+    ('coredump', 1, 3, 0x3f0000, 0x10000),
+]
 
 
 def encode(rows):
@@ -48,7 +55,7 @@ def review(board, original, candidate, reserved):
     offset = configuration_start(board)
     if board == 'n30':
         rows[2] = (*rows[2][:4], offset - 0x10000)
-    rows.insert(3, ('ptob_cfg', 1, 0x40, offset, 6 * SECTOR))
+    rows.insert(len(rows) if board == 'hv4' else 3, ('ptob_cfg', 1, 0x40, offset, 6 * SECTOR))
     sector = encode(rows)
     if candidate != sector[:0xc00]:
         raise ValueError('Candidate changes protected layout')

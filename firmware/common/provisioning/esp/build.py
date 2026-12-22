@@ -37,10 +37,10 @@ def inspect(out, board, app, table, source):
     for key in ('PARTITION_TABLE_CUSTOM', 'LIBC_STDIN_LINE_ENDING_LF', 'LIBC_STDOUT_LINE_ENDING_LF'):
         if f'CONFIG_{key}=y' not in cfg:
             raise ValueError('Unexpected effective configuration for '+key)
-    row = dict(board=board, layout='N30_OTA_P1' if board=='n30' else board.upper()+'_FACTORY_P1', file=app, sha256=storage.digest(out/app),
+    row = dict(board=board, layout='HV4_OTA_P1' if board == 'hv4' else 'N30_OTA_P1' if board=='n30' else board.upper()+'_FACTORY_P1', file=app, sha256=storage.digest(out/app),
                size_bytes=size, load_address=0x10000, application_end_exclusive=0x110000,
                required_partition_table_sha256=storage.digest(out/table), runtime_modes=['RC'])
-    row.update(slot='app0' if board=='n30' else 'factory', preserve_partition_table=True,
+    row.update(slot='factory' if board == 'w12' else 'app0', preserve_partition_table=True,
                configuration_address=0x33a000 if board=='n30' else 0x400000,
                configuration_bytes=0x6000, full_erase_allowed=False)
     table_bytes = (out/table).read_bytes()
@@ -132,7 +132,7 @@ def main():
     out = args.out.resolve()
     board = args.board
     target = out / 'target'
-    table_csv = HERE / ('n30.csv' if board == 'n30' else 'partitions.csv')
+    table_csv = HERE / ('partitions.csv' if board == 'w12' else board+'.csv')
     sdk = Path(os.environ['IDF_PATH']).resolve()
     if ROOT / 'artifacts' / 'local' not in out.parents:
         parser.error('Use a fresh directory under artifacts/local/')

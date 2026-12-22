@@ -26,7 +26,7 @@ class EspStorage(unittest.TestCase):
                 pages.extend(records[k].ljust(4096, bytes([255])) for k in sorted(records))
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/'fixture'
-            for flags in ([], ['-DPTOB_N30=1']):
+            for flags in ([], ['-DPTOB_N30=1'], ['-DPTOB_HV4=1']):
                 subprocess.run([os.getenv('CC', 'cc'), '-std=c11', '-Wall', '-Werror', *flags,
                                 '-I'+str(here), '-I'+str(tests), tests/'fixture.c',
                                 here/'store.c', '-o', exe], check=True)

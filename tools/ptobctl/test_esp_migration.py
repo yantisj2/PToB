@@ -10,7 +10,7 @@ class LayoutTest(unittest.TestCase):
             expected = rows.copy()
             if board == 'n30':
                 expected[2] = ('app0', 0, 16, 0x10000, 0x32a000)
-            expected.insert(3, ('ptob_cfg', 1, 64, m.configuration_start(board), 24576))
+            expected.insert(6 if board == 'hv4' else 3, ('ptob_cfg', 1, 64, m.configuration_start(board), 24576))
             new = m.encode(expected)
             empty = m.BLANK * 6
             self.assertEqual(m.review(board, old, new[:3072], empty), new)
