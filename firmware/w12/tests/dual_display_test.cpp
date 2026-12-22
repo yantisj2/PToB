@@ -116,7 +116,21 @@ int main([[maybe_unused]] int argc,[[maybe_unused]] char** argv){
   mesh.g1_corrected_original20=ticks();mesh.g1_clock_model={ticks(),int64_t(valid.model_ns)+(int64_t(now)-1000000)*1000,0,0,0};
   assert(w12::ble_locked(mesh,now));observe(mesh);
  };
- feed();s={};apply(s,mesh);assert(s.precision_lora);
+ feed();s={};apply(s,mesh);
+#ifdef PTOB_W12_PORTRAIT
+ assert(!s.precision_lora&&s.timing_source==DisplayState::Ble);
+ // A current authenticated correction outlives a precision-only refusal.
+ mesh.g1_relative_quality.samples=0;
+ for(int i=0;i<17;i++){
+  now+=20000;radio.sampled_us=mesh.follower_snapshot_us=now;
+  assert(!w12::ble_locked(mesh,now)&&ptob_ble::display_current(mesh,now));
+  observe(mesh);s={};apply(s,mesh);
+  assert(s.timing_source==DisplayState::Ble&&s.ble_model_live&&!s.r2_relative_lock&&!s.portrait_hold);
+ }
+ assert(!ptob_ble::display_current(mesh,mesh.g1_corrected_until_us));
+#else
+ assert(s.precision_lora);
+#endif
  now+=100000;radio.sampled_us=now;feed();s={};s.rms_ns=49;apply(s,mesh);
  assert(!s.precision_lora&&s.precision_live&&s.rms_ns==49&&s.timing_source==DisplayState::Ble);
 

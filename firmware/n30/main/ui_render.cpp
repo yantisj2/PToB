@@ -288,7 +288,7 @@ void render(uint8_t f[FrameBytes],const Model& m,const View& v,uint64_t now){
   if(valid&&m.source==Source::LoRa&&m.rms_ns==UINT32_MAX)std::snprintf(s,sizeof s,"NEXT PAIR");
   else{rms(s,sizeof s,valid?m.rms_ns:UINT32_MAX);}
   center(f,107,s);
-  if(locked&&m.source!=Source::LoRa){box(f,3,106,6,8);box(f,4,103,4,5);}fill(f,4,117,56,1);text(f,5,120,relay_ready(m,now)?"TX":"RC");if(fresh&&m.mode_pending)text(f,23,120,">");else if(fresh&&m.relay_only)text(f,23,120,"R");
+  if(locked&&m.locked&&m.source!=Source::LoRa){box(f,3,106,6,8);box(f,4,103,4,5);}fill(f,4,117,56,1);text(f,5,120,relay_ready(m,now)?"TX":"RC");if(fresh&&m.mode_pending)text(f,23,120,">");else if(fresh&&m.relay_only)text(f,23,120,"R");
   const auto bars=rf_bars(m,now);
   for(unsigned i=0;i<4;i++){int x=35+int(i)*6,h=2+int(i)*2;const bool on=i<bars;if(on)fill(f,x,127-h,4,h);else{if(i)fill(f,x,127-h,4,1);fill(f,x,126,4,1);}}
  }else{

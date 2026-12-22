@@ -52,10 +52,14 @@ class DualClock {
   const auto prior=current_.mode_at(tick);
   const auto utc=current_.at(tick);
   if(current_.tick&&!utc)return;
+#if defined(PTOB_W12_PORTRAIT) && !defined(PTOB_HV4)
+  const bool ble_ready=ble.live(tick)&&ble.id==ble_id_;
+#else
   // Require 100 ms of fresh physical BLE progress after a coarse handoff.
   // A brief projection refusal does not restart a still-progressing fit.
   const bool ble_ready=ble.live(tick)&&ble.id==ble_id_&&
     (!utc||prior==ClockMode::Ble||(ble_since_&&tick-ble_since_>=2000000&&ble_last_&&ble_since_<ble_last_));
+#endif
   if(!ble_ready&&utc&&hold_scope&&scope_==hold_scope&&current_.mode==ClockMode::Ble&&
      current_.until&&tick<hold_until){
    // Freeze the existing actuator as HOLD. The original permission

@@ -120,7 +120,7 @@ class ClockSelection {
   const bool dwell_ready=view(now).qualified&&root_==m.ble.root&&boot_==m.ble.boot&&epoch_==m.ble.epoch&&
     origin_==m.precision.scope&&quality_scope_==m.precision.quality_scope&&now>=since_&&now-since_>=DwellUs;
   const bool old=lora_selected_,live_lora=lora_time(l,now,ignored);
-  if(qualified&&(!lora_selected_||!live_lora||dwell_ready))lora_selected_=false;
+  if(corrected_face(m,now)||(qualified&&(!lora_selected_||!live_lora||dwell_ready)))lora_selected_=false;
   else if(live_lora){lora_selected_=true;apply(m,l);}
   else if((lora_selected_||!time(m,now,ignored))&&lora_watch_time(l,now,ignored))apply_watch(m,l);
   if(old!=lora_selected_)record(Selection,now);

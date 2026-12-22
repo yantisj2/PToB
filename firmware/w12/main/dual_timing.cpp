@@ -75,12 +75,18 @@ void dual_timing_update(const v12::R2Status& b,const w12_lora_view& l,uint64_t b
   };
   static Link previous_link{};
   const Link link{b.joined_peer,b.joined_boot,b.root_identity,b.root_boot,b.source_epoch,b.rc7_bound};
+  // Keep the live dial through precision-only dips until the real deadline.
+  ble_ready=ptob_ble::display_current(b,now);
 #endif
  if(b.group_member&&b.root_identity==b.g1_clock_origin){
   const auto scope=(uint64_t(b.g1_relative_quality.scope_generation)<<32)|b.publication;
   if(ble_ready){
+   auto until=std::min({b.g1_corrected_until_us,b.g1_anchor_deadline_us,b.service_until_us,b.follower_snapshot_us+250000});
+#if defined(PTOB_W12_PORTRAIT) && !defined(PTOB_HV4)
+   if(b.rc7_bound)until=std::min(until,b.rc7_lease_until_us);
+#endif
    const auto utc=b.g1_clock_model.at(tick);
-   if(utc>0)ble={uint64_t(utc),deadline(std::min({b.g1_corrected_until_us,b.g1_anchor_deadline_us,b.service_until_us,b.follower_snapshot_us+250000}),now,before),
+   if(utc>0)ble={uint64_t(utc),deadline(until,now,before),
     b.g1_corrected_original20,scope,int32_t(std::lround(b.g1_clock_model.rate))};
   }
 #if defined(PTOB_W12_PORTRAIT) && !defined(PTOB_HV4)

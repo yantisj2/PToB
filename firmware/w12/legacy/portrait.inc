@@ -184,7 +184,7 @@ void clock(const DisplayState& s){
  source_strip(s,hold?"--":src,17);
  const uint32_t sec=local_day_second(s);
  clock_digits(30,sec,s.valid);
- if(lock||lor)dial(sec,lock?s.cadence_hz:0,65);
+ if(ble||lor)dial(sec,ble?s.cadence_hz:0,65);
  else{
   center(57,hold?(s.portrait_show_hold?"HOLD":"WAIT"):ble?"SYNCING":s.valid&&!std::strcmp(src,"--")?"WAIT":s.role);
   if(hold&&s.portrait_show_hold&&s.portrait_hold_s!=UINT32_MAX)std::snprintf(n,sizeof n,"AGE %us",unsigned(s.portrait_hold_s));
@@ -193,15 +193,17 @@ void clock(const DisplayState& s){
  }
  bezel(88,125);center(92,lor?"LINK RMS":"SYNC RMS",true);
  char metric[12];quality(metric,lor?s.lora_link_rms_ns:ble?s.ble_model_rms:UINT32_MAX);
- if(lock){
+ if(ble){
   // Same outlined shackle and body as the N30 sync RMS panel.
-  rect(23,99,4,5);rect(24,100,2,3,false);
-  rect(22,103,6,7);rect(23,104,4,5,false);
+  if(lock){
+   rect(23,99,4,5);rect(24,100,2,3,false);
+   rect(22,103,6,7);rect(23,104,4,5,false);
+  }
   const int len=int(std::strlen(metric));const bool small=len>5;
   label(29+(33-(len*(small?4:6)-1))/2,small?102:101,metric,small);
  }else center(101,metric);
  rect(22,112,37,1);
- char duration[12]="--:--";if(lock)elapsed_lock(duration,s.r2_lock_seconds);
+ char duration[12]="--:--";if(ble&&s.r2_lock_seconds)elapsed_lock(duration,s.r2_lock_seconds);
  center(116,duration,std::strlen(duration)>6);
 }
 void saver(const DisplayState& s,unsigned pos){
@@ -279,7 +281,6 @@ void render(const DisplayState& s){
   if(!saving){
    rect(19,30,44,13,false);
    clock_digits(30,local_day_second(s),s.valid);
-   // The dial is retained for a brief handoff, not the BLE lock indicator.
    if(!std::strcmp(s.role,"FOLLOW")&&!s.r2_relative_lock)rect(22,99,6,11,false);
   }
   const int strip=saving?top:17;

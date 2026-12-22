@@ -143,7 +143,6 @@ void verify_hold_region(){
         auto held=live;
         held.role="FOLLOW";
         held.r2_relative_lock=false;
-        held.portrait_hold=true;
         display_show(held);
         // A transient BLE loss changes only the lock, including at 82 ns.
         if(position<0)assert(!lit(23,99)&&!lit(22,103));

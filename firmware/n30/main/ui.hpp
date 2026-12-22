@@ -39,7 +39,7 @@ struct Model {
  char unit[25]="N30",parent[25]="NONE",root[25]="----";
  uint64_t sampled_us=0,utc_at_us=0,utc_us=0,until_us=0;
  uint32_t rms_ns=UINT32_MAX;uint16_t hz=0,delivery=UINT16_MAX;
- bool valid=false,locked=false,serving=false,relay_only=false,mode_pending=false;
+ bool corrected_face=false,valid=false,locked=false,serving=false,relay_only=false,mode_pending=false;
  bool ble_requested=false,lora_supported=false,ble_parked=false,ble_fault=false;
  Source source=Source::None;
  Signal signal{};
@@ -93,7 +93,11 @@ bool analog_time(const Model&,uint64_t now,uint64_t& utc);
 bool saver_time(const Model&,uint64_t now,uint64_t& utc);
 bool pps_on(const Model&,uint64_t now);
 bool precision_current(const Model&,uint64_t now);
-// The local dial can remain on LoRa while the independent RC7 radio is ready.
+inline bool corrected_face(const Model& m,uint64_t now){
+ return m.corrected_face&&!m.mode_pending&&ble_source(m.source)&&m.state==State::Follow&&
+  m.ble.following&&m.ble.valid&&precision_current(m,now);
+}
+// The dial and independent RC7 radio have separate ownership.
 // Never use the fallback clock's lifetime to keep the TX indicator lit.
 inline bool relay_ready(const Model& m,uint64_t now){
  return m.serving&&!m.mode_pending&&precision_current(m,now);

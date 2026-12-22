@@ -58,13 +58,12 @@ These values are not specifications or independent output accuracy.
 ## Timing and recovery
 
 BLE is primary; fresh direct LoRa supplies **LOR** fallback ahead of RC9.
-Returning from live LoRa requires **30 seconds of qualified BLE time** in one
-scope. Permission-only gaps below **1.5 s** pause the dwell; longer gaps or
-quality/context changes reset it. Expired or unqualified LoRa yields to fresh
-qualified BLE. Each input keeps its own model and original timing permissions.
+The dial follows a live authenticated BLE correction immediately, including
+while precision quality rebuilds. A quality dip alone does not switch to
+LoRa. The padlock and precision diagnostics still require relative lock.
+The 30-second quality observation does not delay a current corrected clock.
 
-The clock label identifies the time shown on the dial. **LOR** can appear
-alongside **TX** while the clock waits to return to BLE. The footer changes
+The clock label identifies the time shown on the dial. The footer changes
 from **RC** to **TX** when the BLE relay has an active periodic advertiser
 and a ready timing map with current corrected time. The BLE + LoRa page
 shows **BLE RX+TX** and USB reports `N30_UI rc7_tx=1` for the same state.

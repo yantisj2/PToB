@@ -93,7 +93,12 @@ upstream BLE signal strength. Dashes mark unavailable readings.
 
 [See RC3 and RC4 on Clock and Precision, plus WAIT and HOLD](../../docs/images/w12-deep-chain.png).
 
-During a BLE interruption shorter than **250 ms**, the clock can coast
+The dial follows the receiver’s corrected-time deadline. A dip in precision
+quality alone cannot switch the source to LoRa while the correction,
+authenticated context and receiver snapshot are current. The padlock
+reports precision lock separately.
+
+After a real interruption shorter than **250 ms**, the clock can coast
 on its last BLE rate. The padlock goes out while digital time advances.
 The parent, RMS and dial stay in place. Switching parents or losing the
 authenticated context ends this grace period. The local estimate grants

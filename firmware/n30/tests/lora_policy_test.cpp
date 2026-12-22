@@ -64,6 +64,18 @@ int main(){
   b.mode_pending=false;b.precision.until_us=at+2*SnapshotMaxUs;
   assert(!relay_ready(b,at+SnapshotMaxUs));
  }
+ {
+  ClockSelection display;
+  auto down=fresh(start,false);display.select(down,lv(start),start);
+  const auto at=start+10000;
+  auto b=fresh(at);b.locked=false;b.corrected_face=true;b.precision.until_us=at+123456;
+  display.select(b,lv(at),at,false);
+  assert(b.source==Source::Ble&&!b.locked&&!display.view(at).qualified);
+  assert(analog_time(b,at,utc)&&!pps_on(b,at));
+  assert(corrected_face(b,at+123455)&&!corrected_face(b,at+123456));
+  display.select(b,lv(at+123456),at+123456,false);
+  assert(b.source==Source::LoRa);
+ }
  auto first=fresh(start,false);choice.select(first,lv(start),start);assert(first.source==Source::LoRa&&first.utc_us==81000000&&!first.serving);
  for(uint64_t dt=10000;dt<30000000;dt+=10000){auto b=fresh(start+dt);choice.select(b,lv(start+dt),start+dt);assert(b.source==Source::LoRa&&b.utc_us==80000000+start+dt);}
  auto reset=fresh(start+30000000,false);choice.select(reset,lv(start+30000000),start+30000000);assert(reset.source==Source::LoRa);

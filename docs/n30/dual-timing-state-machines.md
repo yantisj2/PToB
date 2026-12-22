@@ -31,14 +31,8 @@ stateDiagram-v2
     }
     state "Display selection" as display {
         [*] --> BLE
-        BLE --> LoRa: BLE unqualified and independently usable LoRa
-        LoRa --> QualifyingBLE: current qualified BLE observed
-        QualifyingBLE --> PausedQualification: permission-only gap below1.5s
-        PausedQualification --> QualifyingBLE: current quality returns in exact same scope
-        PausedQualification --> LoRa:1.5s / fault / context or quality change
-        QualifyingBLE --> LoRa: quality loss / scope change / observation gap
-        QualifyingBLE --> BLE: 30s qualified source time and fresh settled publication
-        LoRa --> BLE: LoRa expired and fresh qualified BLE
+        BLE --> LoRa: corrected BLE unavailable and usable LoRa
+        LoRa --> BLE: fresh authenticated corrected BLE
     }
 ```
 
@@ -54,15 +48,15 @@ restore a BLE permission or keep the BLE owner from being supervised.
 | Physical input → output | A matched pair and a finalized deliverable model are distinct observations. Output uses original live permissions. |
 | Permission → owner selection | Withdraw output on expiry immediately. A physically arriving direct train may retain acquisition for the bounded15s physical-progress recovery interval; fresh authenticated current-parent PA must continue; this grants no time. Explicit mode, fault, context and operator constraints still fence it. |
 | Source observations → display | Observe at main-owner cadence. OLED work, page navigation and console/render delays cannot define source continuity. |
-| LoRa → BLE return | Require30s of qualified BLE time in one context, followed by a fresh settled display model. Permission-only gaps below1.5s pause qualification and earn no credit. At1.5s, or on scope/quality/OFF/fault/observer loss, require a new dwell. Expired/unqualified LoRa cannot suppress that current primary clock. |
+| LoRa → BLE return | A current corrected BLE model takes priority immediately. The separate 30 s quality observation tracks continuity and does not delay a live corrected display or authorize timing output. |
 | No physical progress → recovery | LoRa availability cannot reset the BLE progress timer. Recovery drains exact owners under the original 2s deadline and requires fresh authentication. |
 | Diagnostics → behavior | Reads consume no history and change no radio mode, source permission or parent. Queue loss and overwritten RAM history remain explicit. |
 
 The source observation scope includes root identity, root boot, source epoch,
 publication/train, local model origin and quality generation. Observer gaps of
 250ms or more and backward time reset continuity. Current rendering still
-checks its own freshness, permission, mode and settled quality; an observed
-history never grants a future output interval.
+checks its own freshness, permission and mode. Precision lock additionally
+requires settled quality. History never grants a future output interval.
 
 ## Reproduced sequences
 

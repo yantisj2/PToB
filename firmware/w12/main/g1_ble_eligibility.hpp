@@ -8,7 +8,7 @@ enum BleLockRefusal:uint32_t {
  BleSnapshot=32,BleCoarseExpiry=64,BleCorrectedExpiry=128,BleReplayExpiry=256,
  BleQuality=512,BleForecast=1024,BleRetained=2048
 };
-inline uint32_t ble_lock_refusal(const v12::R2Status& s,uint64_t now){
+inline uint32_t ble_clock_refusal(const v12::R2Status& s,uint64_t now){
  uint32_t mask=0;
  if(!s.requested)mask|=BleDisabled;
  if(s.fault||s.rx_capture.fault)mask|=BleFault;
@@ -19,13 +19,24 @@ inline uint32_t ble_lock_refusal(const v12::R2Status& s,uint64_t now){
  if(now<s.follower_snapshot_us||now-s.follower_snapshot_us>=SnapshotMaxUs)mask|=BleSnapshot;
  if(s.service_until_us<=now)mask|=BleCoarseExpiry;
  if(s.g1_corrected_until_us<=now)mask|=BleCorrectedExpiry;
+ if(s.g1_anchor_deadline_us<=now)mask|=BleReplayExpiry;
+ return mask;
+}
+inline uint32_t ble_lock_refusal(const v12::R2Status& s,uint64_t now){
+ auto mask=ble_clock_refusal(s,now);
  const auto until=s.g1_anchor_deadline_us;
- if(until<=now)mask|=BleReplayExpiry;
  if(mask&(BleDisabled|BleFault|BleMode|BleContext|BleSnapshot|BleRetained|BleReplayExpiry))return mask;
  const auto tick=s.g1_relative_quality.evaluated20;
  if(!s.g1_relative_quality.locked(tick,s.g1_clock_model))mask|=BleQuality;
  else if(s.g1_relative_quality.hold_ms(tick,s.g1_clock_model,until-now)<1000)mask|=BleForecast;
  return mask;
+}
+// A live corrected clock can drive a local dial while precision quality
+// rebuilds. This is never a relay, watchdog, PPS or lock predicate.
+inline bool display_current(const v12::R2Status& s,uint64_t now){
+ return s.group_member&&s.root_identity==s.g1_clock_origin&&s.g1_clock_model.tick&&
+  s.g1_corrected_original20&&(!s.rc7_bound||s.rc7_lease_until_us>now)&&
+  ble_clock_refusal(s,now)==BleReady;
 }
 inline const char* ble_lock_reason(uint32_t refusal){
  if(!refusal)return "READY";

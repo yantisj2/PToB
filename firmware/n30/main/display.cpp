@@ -221,6 +221,11 @@ void n30_display_publish(const v12::R2Status& s,const DisplayState& d,uint64_t n
  n30_lora_view lora;n30_lora_snapshot(lora);now=now_us();m.sampled_us=now;
  static n30::DisplayTimeZone display_zone;
  display_zone.update(m,s.tz_received,s.joined_peer,s.joined_boot,lora,now);
+ m.corrected_face=ptob_ble::display_current(s,now);
+ if(m.corrected_face){
+  m.precision.until_us=std::min({m.precision.until_us,s.service_until_us,s.follower_snapshot_us+n30::SnapshotMaxUs});
+  if(s.rc7_bound)m.precision.until_us=std::min(m.precision.until_us,s.rc7_lease_until_us);
+ }
  clock_selection.select(m,lora,now,n30::ble_locked(s,now));comparison.update(m,now);
  const auto rc9=v12::r2_rc9_status();now=now_us();m.sampled_us=now;
  n30::select_rc9(m,rc9,now,ptob_registry_name(rc9.server),ptob_registry_name(rc9.root));

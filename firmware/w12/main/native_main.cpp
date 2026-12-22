@@ -725,6 +725,13 @@ void pps(const gnss_pps::Observation& edge){
    state.precision_live=mode!=w12::ClockMode::Hold;
    state.precision_rate_ppb=common.rate;
    state.timing_source=state.precision_lora?DisplayState::Lora:mode==w12::ClockMode::Ble?DisplayState::Ble:DisplayState::NoSource;
+#if defined(PTOB_W12_PORTRAIT) && !defined(PTOB_HV4)
+   if(mode==w12::ClockMode::Ble&&ptob_ble::display_current(mesh,lora_now)){
+    state.ble_model_live=true;
+    state.ble_model_rms=state.rms_ns;
+    if(!w12::ble_locked(mesh,lora_now))state.r2_relative_lock=false;
+   }
+#endif
    if(ble_hold){
     state.role="FOLLOW";state.r2_relative_lock=false;state.hold_1us_ms=0;state.r2_lock_seconds=0;
    }else if(mode!=w12::ClockMode::Ble){
@@ -756,7 +763,12 @@ void pps(const gnss_pps::Observation& edge){
      && !shown_gm
 #endif
   ){
-   if(state.timing_source==DisplayState::Ble&&state.ble_model_live&&state.r2_relative_lock&&w12::ble_locked(mesh,micros()))
+#ifdef PTOB_HV4
+   const bool ble_face=state.r2_relative_lock&&w12::ble_locked(mesh,micros());
+#else
+   const bool ble_face=ptob_ble::display_current(mesh,micros());
+#endif
+   if(state.timing_source==DisplayState::Ble&&state.ble_model_live&&ble_face)
     saver_source={w12::PortraitSaver::Ble,mesh.joined_peer,mesh.joined_boot,mesh.root_identity,mesh.root_boot,
                  mesh.g1_relative_quality.scope_generation,mesh.source_epoch};
 #ifdef PTOB_W12_LORA_RX
@@ -1168,7 +1180,12 @@ void stop_all(){
   const auto mode=w12::dual_timing_segment(before).mode_at(before);
 #ifdef PTOB_W12_PORTRAIT
   static bool previously_ready=false;
-  const bool saver_ready=saver.clock()==w12::PortraitSaver::Ble?ble_ready:
+#ifndef PTOB_HV4
+  const bool face_ready=ptob_ble::display_current(mesh,selection_now);
+#else
+  const bool face_ready=ble_ready;
+#endif
+  const bool saver_ready=saver.clock()==w12::PortraitSaver::Ble?face_ready:
     saver.clock()==w12::PortraitSaver::LoRa&&phase==w12::LoRaUiPhase::Live&&lora_time.model_valid;
   if(previously_ready&&!saver_ready)last_ui=0;
   previously_ready=saver_ready;
