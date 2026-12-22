@@ -57,6 +57,18 @@ class RetentionTests(unittest.TestCase):
         r['artifact_class'] = 'PTOB_W12_RC'
         self.assertNotEqual(storage.grouping(generic, r), generic_group)
 
+    def test_first_local_build_registers_without_scanning_other_private_outputs(self):
+        local = self.repo / 'artifacts/local'
+        other = self.build().rename(local / 'other')
+        latest = self.build().rename(local / 'new')
+        with storage.locked(self.repo), contextlib.redirect_stdout(io.StringIO()):
+            storage.cleanup_after_build(self.repo, latest, True)
+        self.assertFalse((latest / 'target/code.obj').exists())
+        self.assertTrue((other / 'target/code.obj').exists())
+        self.assertEqual(storage.read(self.repo / 'artifacts' / storage.STATE / 'index.json')['builds'],
+                         [str(latest)])
+        storage.verify_bundle(latest)
+
     def test_automatic_catalog_limits_mutations_to_completed_group(self):
         old, previous, latest = [self.build() for _ in range(3)]
         unrelated = self.build(device='0000000000000002')
