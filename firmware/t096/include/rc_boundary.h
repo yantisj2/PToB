@@ -57,7 +57,10 @@ struct rc5_rate {int32_t ppb,rx_tx_bias_ns;uint32_t uncertainty_ppb,capture_ns,l
 struct rc5_reference {struct rc5_origin origin;uint8_t proof[16];uint64_t rx,completed_at,parent_tx_ns;uint32_t generation,age_us,bound;bool valid;
  /* Immutable match provenance for deferred diagnostics; never estimator input. */
  uint64_t original_available,followup_rx;uint32_t publication;uint16_t event;uint8_t channel;};
-struct rc5_pending {struct rc5_packet packet;uint64_t rx,available;uint16_t event;uint8_t channel;bool used;};
+/* The follow-up supplies its own corrections. Retain only the original
+ * publication, authenticated origin and proof alongside every capture. */
+struct rc5_original {struct rc5_origin origin;uint8_t proof[16];uint32_t publication;};
+struct rc5_pending {struct rc5_original packet;uint64_t rx,available;uint16_t event;uint8_t channel;bool used;};
 /* Challenge-bound coarse time is VALIDITY ONLY, never a precision sample.
  * Interval includes declared coarse oscillator uncertainty and challenge age.
  * expires is the authenticated sample-admission horizon, independent of local
