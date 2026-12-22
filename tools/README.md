@@ -155,3 +155,23 @@ and outside that interval on the second half. Compare the 102.4 ms candidate
 with the nearby control periods. A phase pattern can have aliases and does
 not identify a transmitter. A null result means a missing population or no
 training losses.
+
+## Check a W12 or N30 P1 display map offline
+
+Use Python 3.11+ with trusted local commissioning evidence. Run the synthetic
+tests without any private inputs. For a real bundle, supply the original
+owner-only enrollment file and the predecessor's installation receipt.
+Add the new installation receipt to check the completed update as well.
+
+```sh
+python3.11 -B tools/test_p1_map.py
+python3.11 -B tools/check_p1_map.py --bundle "$bundle" --registry "$registry" \
+  --enrollment "$enrollment" --predecessor "$previous_receipt" --installed "$new_receipt"
+```
+
+The check reconstructs all six configuration sectors in memory, including
+every alias, and compares their digest with the manifest and recorded flash
+readbacks. It supports generation one in the first banks, with the device
+alias as its name and clockwise rotation on N30. Other layouts need their
+own reconstruction. This check reads local files only. It cannot establish
+current device state, authorize installation or qualify timing.
