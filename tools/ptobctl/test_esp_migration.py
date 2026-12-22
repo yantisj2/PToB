@@ -1,0 +1,24 @@
+"""Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT"""
+import unittest
+import esp_migration as m
+
+
+class LayoutTest(unittest.TestCase):
+    def test_exact_layouts(self):
+        for board, rows in m.LAYOUTS.items():
+            old = m.encode(rows)
+            expected = rows.copy()
+            if board == 'n30':
+                expected[2] = ('app0', 0, 16, 0x10000, 0x32a000)
+            expected.insert(3, ('ptob_cfg', 1, 64, m.configuration_start(board), 24576))
+            new = m.encode(expected)
+            empty = m.BLANK * 6
+            self.assertEqual(m.review(board, old, new[:3072], empty), new)
+            for original, table, region in (
+                (old, old[:3072], empty), (old, new[:3071], empty),
+                (old, new[:3072], empty[:-1]+b'\0'),
+                (old[:-1]+b'\0', new[:3072], empty),
+                (old, new[:3072], empty[:-1]),
+            ):
+                with self.assertRaises(ValueError):
+                    m.review(board, original, table, region)

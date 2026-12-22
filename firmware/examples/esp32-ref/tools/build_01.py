@@ -50,7 +50,7 @@ def main(example=1):
     p.add_argument('--registry', type=Path, default=REPO / 'registry/example.json')
     p.add_argument('--board', choices=['generic', 'w12'], default='generic')
     if receiver:
-        p.add_argument('--tier', choices=['basic', 'refined', 'fine'], default='basic')
+        p.add_argument('--tier', choices=['basic', 'refined', 'fine'], default='refined')
         p.set_defaults(role='receiver', pulse_gpio=-1)
     else:
         p.add_argument('--role', choices=['leader', 'follower'], default='follower')
@@ -64,7 +64,7 @@ def main(example=1):
     tier = ['basic', 'refined', 'fine'].index(a.tier) if receiver else 0
     fine = tier == 2 if receiver else a.clock == 'mcpwm80'
     profile = 'RX_' + a.tier.upper() if receiver else a.role.upper()
-    version = '0.1.0' if receiver else '0.2.1'
+    version = '0.4.0' if receiver else '0.2.1'
     host_stack = 4096 if receiver else 8192
     counter_hz = 80000000 if fine else 20000000
     if out.exists() or REPO / 'artifacts' not in out.parents: p.error('fresh ignored artifacts/ output required')
@@ -142,10 +142,15 @@ def main(example=1):
          'physical_precision': 'UNKNOWN', 'installed': False,
          'approval_required': True, 'hardware_access': False,
          'clock_backend': {'mode': ('MCPWM80_' if fine else '') +
-                            ('GR3_DESCRIPTOR_RX_' if receiver else 'DESCRIPTOR_RX_PROGRAMMED_TX_') + a.board.upper(),
+                            ('GR3_RC7_DESCRIPTOR_RX_' if receiver else 'DESCRIPTOR_RX_PROGRAMMED_TX_') + a.board.upper(),
                            'counter_hz': counter_hz},
          'sdk_commit': SDK_COMMIT, 'controller_sha256': CONTROLLER_SHA, 'enrollment_sha256': digest(enrollment),
          'device_config_sha256': digest(a.device_config) if device else None}
+    if receiver:
+        from export_02 import export, RX
+        r['component'] = export(out / 'source', out / 'source' / RX, staged=True)
+        r['receiver'] = {'route': 'AUTO', 'max_depth': 2, 'wall_writer': False,
+                         'tier': a.tier, 'tracking_limit_us': 375000, 'relay_discovery': ['M1']}
     dump(out / 'receipt.json', r)
     env = dict(os.environ)
     for name in ['CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS', 'EXTRA_COMPONENT_DIRS', 'SDKCONFIG_DEFAULTS']:
@@ -180,7 +185,7 @@ def main(example=1):
             if re.search(r'\b' + name + r'$', symbols, re.M): raise ValueError('forbidden runtime symbol: ' + name)
         if receiver:
             # NimBLE links advertiser APIs for its peripheral role. Check calls
-            # from the receiver and demo, which only use GATT for temporary JOIN.
+            # from the receiver and demo, which use temporary GATT connections for JOIN and RQ7.
             archives = [out / 'target/esp-idf' / name / f'lib{name}.a' for name in ('ptob_rx', 'main')]
             calls = subprocess.check_output(['xtensa-esp-elf-nm', '--undefined-only', *map(str, archives)],
                                             env=env, text=True)
@@ -207,6 +212,10 @@ def main(example=1):
              'host_task_bytes': host_stack, 'scope': 'SELECTED_PLACEMENT_AND_STATIC_FRAMES_NOT_COMPLETE_CALL_GRAPH',
              'hardware_precision': 'UNMEASURED', 'hardware_access': False})
         rows = json.loads((out / 'target/compile_commands.json').read_text())
+        if receiver:
+            for unit in ('ref_clock.c', 'radio_math.c', 'counter.c'):
+                if not any(row['file'].endswith('/ptob_rx/shared/' + unit) for row in rows):
+                    raise ValueError('standalone component did not supply ' + unit)
         for row in rows:
             if 'firmware/w12/' in row['file'] or 'firmware/n30/' in row['file']: raise ValueError('operational target dependency')
         config = (out / 'local/sdkconfig').read_text()

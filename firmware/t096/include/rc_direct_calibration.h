@@ -1,4 +1,5 @@
 /* Operator-authorized temporary empirical BLE1M receive phase correction.
+ * The run and hash below identify the original 10543 ns baseline only.
  * Trained on direct TC01->TC03 independent PPS, excluding invalid reception.
  * Applied once at each T096 follower/RC delivered map; no raw tick rewriting,
  * no running witness feedback, no calibrated hardware/UTC claim. Extension to
@@ -8,7 +9,14 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <limits.h>
+/* Common T096 and HT1 images add a provisional per-hop trim from
+ * relative GNSS pulse comparisons in both relay directions. Keep the
+ * original calibration for other profiles and historical replay. */
+#ifdef R2_COMMON_IMAGE
+#define RC_DIRECT_PPS_CORRECTION_NS (10543 + 20)
+#else
 #define RC_DIRECT_PPS_CORRECTION_NS 10543
+#endif
 #define RC_DIRECT_PPS_CALIBRATION_RUN "rc-offset-calibration-10min-20261012-01"
 #define RC_DIRECT_PPS_CALIBRATION_SHA256 "d521620bcb29c88e934f64d1ac746cf2cf9a84ba7f489578aec13acbf3c14e66"
 _Static_assert(RC_DIRECT_PPS_CORRECTION_NS>=-100000 && RC_DIRECT_PPS_CORRECTION_NS<=100000,

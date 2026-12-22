@@ -1,4 +1,8 @@
+#ifdef R2_COMMON_IMAGE
+#include "mesh_boot.h"
+#endif
 #include "bounded_json.h"
+#include "console_formats.h"
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
  * Normal GM owner. RC7 remains in its separate unchanged backend. */
 #include "gm7_service.h"
@@ -1188,12 +1192,18 @@ static struct gm7_scope leader;
 static nrf_ppi_channel_t survey_route;
 static bool routed, pending;
 static uint64_t next_sample, completed_dwell;
-static uint32_t attempts, received, busy_samples;
-static uint8_t coverage[2];
 static unsigned survey_channel;
-static uint32_t survey_skipped, survey_late, survey_no_rssi;
-static uint8_t distribution[19];
-static uint8_t scan_page[64], chosen[5], map_kind;
+static uint8_t scan_page[64];
+
+/* Diagnostic 030d. Only the survey worker updates the staging copy.
+ * Publish one complete little-endian snapshot under the IRQ lock. */
+static struct survey_diagnostics {
+  uint32_t schema, ms, attempts, received, busy_samples, map_kind;
+  uint8_t chosen[5], coverage[2], reserved;
+  uint32_t skipped, late, no_rssi;
+  uint8_t distribution[19], pad;
+} scan;
+_Static_assert(sizeof scan == sizeof scan_page, "survey diagnostic size");
 
 void r2_gm7_survey_snapshot(uint8_t out[64]) {
   unsigned key = irq_lock();
@@ -1202,25 +1212,20 @@ void r2_gm7_survey_snapshot(uint8_t out[64]) {
 }
 
 static void survey_report(uint32_t ms) {
-  uint32_t words[] = {1, ms, attempts, received, busy_samples, map_kind};
+  scan.schema = 1;
+  scan.ms = ms;
   unsigned key = irq_lock();
-  memcpy(scan_page, words, sizeof words);
-  memcpy(scan_page + sizeof words, chosen, 5);
-  memcpy(scan_page + 29, coverage, 2);
-  memcpy(scan_page + 32, &survey_skipped, 4);
-  memcpy(scan_page + 36, &survey_late, 4);
-  memcpy(scan_page + 40, &survey_no_rssi, 4);
-  memcpy(scan_page + 44, distribution, sizeof distribution);
+  memcpy(scan_page, &scan, sizeof scan);
   irq_unlock(key);
 }
 
 static void survey_map(unsigned kind, const uint8_t *map) {
-  map_kind = kind;
+  scan.map_kind = kind;
   if (kind)
-    memcpy(chosen, map, 5);
+    memcpy(scan.chosen, map, 5);
   else
-    memset(chosen, 0, 5);
-  r2_gm7_train_map(chosen);
+    memset(scan.chosen, 0, 5);
+  r2_gm7_train_map(scan.chosen);
 }
 
 static void survey_retire(void) {
@@ -1252,7 +1257,7 @@ static void survey_poll(uint64_t now) {
     completed_dwell = 0;
     if (routed || survey.token)
       survey_retire();
-    if (map_kind == 1 || !gm7_scope_same(leader, owner.scope)) {
+    if (scan.map_kind == 1 || !gm7_scope_same(leader, owner.scope)) {
       leader = owner.scope;
       survey_map(0, NULL);
       survey_report(0);
@@ -1263,7 +1268,7 @@ static void survey_poll(uint64_t now) {
     if (owner.scope.active && owner.scope.active != identity &&
         r2_radio_service_leader_map(owner.scope.active, owner.scope.boot,
                                    owner.scope.train, map) &&
-        (map_kind != 2 || memcmp(map, chosen, 5))) {
+        (scan.map_kind != 2 || memcmp(map, scan.chosen, 5))) {
       survey_map(2, map);
       survey_report(0);
     }
@@ -1274,7 +1279,7 @@ static void survey_poll(uint64_t now) {
    * its separate continuous healthy-source dwell before it may serve. */
   if (!owner.gm_capable || !now || (survey.token && now < survey.token) ||
       owner.failed || owner.stopped) {
-    if (survey.token || routed || map_kind || completed_dwell)
+    if (survey.token || routed || scan.map_kind || completed_dwell)
       survey_stop();
     return;
   }
@@ -1289,24 +1294,23 @@ static void survey_poll(uint64_t now) {
     if (routed)
       return;
     gm7_survey_begin(&survey, token);
-    coverage[0] = coverage[1] = 0;
-    attempts = received = busy_samples = survey_channel = 0;
-    survey_skipped = survey_late = survey_no_rssi = 0;
-    memset(distribution, 0xff, sizeof distribution);
+    memset(&scan, 0, sizeof scan);
+    survey_channel = 0;
+    memset(scan.distribution, 0xff, sizeof scan.distribution);
     next_sample = now;
   }
   uint32_t ms = (now - token) / 1000;
   gm7_survey_extend(&survey, ms);
   if (ms >= survey.end_ms) {
     uint8_t map[5];
-    memset(distribution, 0, sizeof distribution);
+    memset(scan.distribution, 0, sizeof scan.distribution);
     /* Low nibble first. 0..14 in 2% bins, 15 means too few samples. */
     for (unsigned i = 0; i < 37; ++i) {
       unsigned n = survey.heard[0][i] + survey.heard[1][i];
       unsigned count = survey.busy[0][i] + survey.busy[1][i];
       unsigned bin = !gm7_survey_covered(&survey,0,i) || !gm7_survey_covered(&survey,1,i)
                          ? 15 : MIN(14u, 50 * count / n);
-      distribution[i / 2] |= bin << (4 * (i % 2));
+      scan.distribution[i / 2] |= bin << (4 * (i % 2));
     }
     if (gm7_survey_finish(&survey, token, true, ms, map))
       survey_map(1, map);
@@ -1321,30 +1325,31 @@ static void survey_poll(uint64_t now) {
     if (level == -EAGAIN)
       return;
     pending = false;
-    if (level > 0 && level < 127 && sample_us >= token && sample_us - token < 180000000) {
+    if (level > 0 && level < 127 && sample_us >= token && sample_us - token < 2000u * GM7_SURVEY_HALF_MS) {
       /* nRF52 RSSISAMPLE is the absolute value of received dBm. */
       bool busy = level <= 75;
       unsigned half = (sample_us - token) / 1000 >= survey.split_ms;
       bool was_covered = gm7_survey_covered(&survey, half, survey_channel);
       gm7_survey_observe(&survey, token, sample_us - token, survey_channel, busy);
       if (!was_covered && gm7_survey_covered(&survey, half, survey_channel))
-        ++coverage[half];
+        ++scan.coverage[half];
       /* Provisional energy bins are visible before the final coverage
        * check. The classifier uses the original two halves, not these bins. */
       unsigned ch = survey_channel, shift = 4 * (ch % 2);
       unsigned hits = survey.busy[0][ch] + survey.busy[1][ch];
       unsigned n = survey.heard[0][ch] + survey.heard[1][ch];
-      distribution[ch / 2] = (distribution[ch / 2] & ~(15u << shift)) |
+      scan.distribution[ch / 2] = (scan.distribution[ch / 2] & ~(15u << shift)) |
                               (MIN(14u, 50 * hits / n) << shift);
-      ++received;
-      busy_samples += busy;
+      ++scan.received;
+      scan.busy_samples += busy;
+      survey_channel = (survey_channel + 13) % 37;
     } else if (level == -ETIME) {
-      ++survey_late;
+      ++scan.late;
     } else if (level == -EBUSY || level == -ECANCELED) {
       next_sample = now;
-      ++survey_skipped;
+      ++scan.skipped;
     } else {
-      ++survey_no_rssi;
+      ++scan.no_rssi;
     }
   }
   if (now < next_sample || ms + 10 >= survey.end_ms)
@@ -1352,9 +1357,12 @@ static void survey_poll(uint64_t now) {
   /* Aim for 48 readings per channel per half. Retry a veto
    * at the next normal owner tick without spinning or delaying discovery. */
   unsigned half = ms >= survey.split_ms;
-  if (coverage[half] == 37 && survey.heard[half][(received * 13u) % 37u] >= 48)
+  unsigned next = gm7_survey_next(&survey, half, survey_channel, scan.coverage[half]);
+  if (next == 37) {
+    next_sample = token + (uint64_t)(half ? survey.end_ms : survey.split_ms) * 1000;
     return;
-  next_sample = now + 6500 + (now ^ (attempts * 2654435761u)) % 4501;
+  }
+  next_sample = now + 6500 + (now ^ (scan.attempts * 2654435761u)) % 4501;
   if (!routed) {
     if (nrfx_ppi_channel_alloc(&survey_route) != NRFX_SUCCESS)
       return;
@@ -1368,12 +1376,12 @@ static void survey_poll(uint64_t now) {
   }
   /* Rotate only after a completed measurement. A repeating collision
    * must not starve the same subset of frequencies on every pass. */
-  survey_channel = (received * 13u) % 37;
-  ++attempts;
+  survey_channel = next;
+  ++scan.attempts;
   pending = r2_gm7_energy_request(survey_channel, survey_route);
   if (!pending) {
     next_sample = now;
-    ++survey_skipped;
+    ++scan.skipped;
   }
   survey_report(ms);
 }
@@ -1789,6 +1797,12 @@ static void cycle(struct k_work *work) {
           (owner.initial_due ||
            gm7_owner_takeover_at(&owner, nominal, nominal + 4000, b.hf))) {
         bool ready = true;
+#ifdef R2_GM7_SURVEY
+        /* Only defer a new cold reservation. Never delay a handoff or
+         * modify source admission, scheduling or an existing train. */
+        if (owner.initial_due && survey.token && !owner.armed)
+          ready = false;
+#endif
         if (owner.armed) {
           ready = takeover_preparing && r2_radio_service_closed() &&
                   r2_radio_service_handoff_ready(owner.scope.active,
@@ -1802,7 +1816,7 @@ static void cycle(struct k_work *work) {
             ++owner.missed_bounds;
             owner.reason = GM7_R_MISSED_BOUND;
           }
-          if (ready && !promoted_valid) {
+          if (ready && !promoted_valid && gm7_can_promote_pps(&source)) {
             uint64_t raw_pps = map.last_edge;
             struct r2_capture current;
             bool inherited = r2_capture_now(&current) &&
@@ -1959,7 +1973,11 @@ int r2_service_configure(const struct r2_identity *id,
   int rc = bt_id_create(&address, NULL);
   if (rc < 0)
     return rc;
+#ifdef R2_COMMON_IMAGE
+  memcpy(name, r2_runtime.name, sizeof name);
+#else
   snprintf(name, sizeof name, "Clock-%016llx", (unsigned long long)identity);
+#endif
   struct r2_enrollment path = {.group = group,
                                .count = 2,
                                .map_bound_us = roster.map_bound_us,
@@ -2612,7 +2630,7 @@ static int follow_causal_append(char *out,size_t capacity,int start,
  bool hf_known=pt_known&&d->paired&&d->query_epoch==d->counter_epoch;
  if(start<=0||(size_t)start>=capacity)return -ENOSPC;
  int n=start-1;
- int extra=snprintf(out+n,capacity-(size_t)n,
+ int extra=r2_console_snprintf(out+n,capacity-(size_t)n,gm_causal,
   ",\"causal\":{\"query_kernel_us\":%llu,\"query_hf_tick\":%llu,\"query_hf_epoch\":%llu,\"capture_available\":%s,"
   "\"physical_until_hf_tick\":%llu,\"data_until_hf_tick\":%llu,\"hf_bounds_known\":%s,"
   "\"pt_scope_until_kernel_us\":%llu,\"current_grant_until_kernel_us\":%llu,\"effective_until_kernel_us\":%llu,"
@@ -2662,9 +2680,9 @@ int r2_gm7_diagnostic_format(char *out, size_t capacity, unsigned page,
       r2_radio_service_gm7_follow_diagnostic(&d,kernel_now());
       (void)k_mutex_unlock(&lock);
     }else d.refusals=R2_FOLLOW_UNSUPPORTED;
-    int n=snprintf(out,capacity,
-      "{\"schema\":7,\"protocol\":\"" GM7_DIAG_PROTOCOL "\",\"source\":\"%s\",\"boot\":\"%016llx\",\"page\":9,\"metric\":\"GM7_FOLLOWER_ESTIMATOR\",\"authority\":false,\"scope_current\":%s,\"root\":\"%016llx\",\"root_boot\":\"%016llx\",\"timing_epoch\":%u,\"train\":%u,\"capture_gen\":%u,\"counter_epoch\":%llu,\"sampled_us\":%llu,\"source_until_us\":%llu,\"last_correction_tick\":%llu,\"fit_count\":%u,\"fit_span_us\":%u,\"observations\":%u,\"resets\":%u,\"saturated\":%u,\"arithmetic_faults\":%u,\"unavailable\":%u,\"fit_rate\":%d,\"quality_bins\":%u,\"state_flags\":%u,\"scope_resets\":%u,\"scope_reset_bits\":%u,\"receiver_stops\":%u,\"receiver_stop_pc\":%u}",
-      source,(unsigned long long)physical_boot, r2_json_bool(d.current),
+    int n=r2_console_snprintf(out,capacity,gm_follow,
+      "{\"schema\":7,\"protocol\":\"%s\",\"source\":\"%s\",\"boot\":\"%016llx\",\"page\":9,\"metric\":\"GM7_FOLLOWER_ESTIMATOR\",\"authority\":false,\"scope_current\":%s,\"root\":\"%016llx\",\"root_boot\":\"%016llx\",\"timing_epoch\":%u,\"train\":%u,\"capture_gen\":%u,\"counter_epoch\":%llu,\"sampled_us\":%llu,\"source_until_us\":%llu,\"last_correction_tick\":%llu,\"fit_count\":%u,\"fit_span_us\":%u,\"observations\":%u,\"resets\":%u,\"saturated\":%u,\"arithmetic_faults\":%u,\"unavailable\":%u,\"fit_rate\":%d,\"quality_bins\":%u,\"state_flags\":%u,\"scope_resets\":%u,\"scope_reset_bits\":%u,\"receiver_stops\":%u,\"receiver_stop_pc\":%u}",
+      GM7_DIAG_PROTOCOL,source,(unsigned long long)physical_boot, r2_json_bool(d.current),
       (unsigned long long)d.scope.root_identity,(unsigned long long)d.scope.boot,
       d.scope.source_epoch,d.train,d.capture_gen,(unsigned long long)d.counter_epoch,
       (unsigned long long)d.sampled,(unsigned long long)d.until,(unsigned long long)d.last_correction,
@@ -2683,9 +2701,9 @@ int r2_gm7_diagnostic_format(char *out, size_t capacity, unsigned page,
     bool valid = runtime_gm && peer_display[i].valid &&
                  kernel_now() < peer_display[i].report.until;
     const struct gm7_reported_role *r = &peer_display[i].report;
-    int n = snprintf(
-        out, capacity,
-        "{\"schema\":7,\"protocol\":\"" GM7_DIAG_PROTOCOL "\",\"source\":\"%s\",\"boot\":"
+    int n = r2_console_snprintf(
+        out, capacity, gm_peer,
+        "{\"schema\":7,\"protocol\":\"%s\",\"source\":\"%s\",\"boot\":"
         "\"%016llx\",\"page\":%u,\"available\":%"
         "s,\"peer\":\"%016llx\",\"peer_boot\":\"%016llx\",\"sender_sampled_"
         "mono_us\":%llu,\"expires_kernel_us\":%llu,\"mesh_current\":%s,"
@@ -2694,7 +2712,7 @@ int r2_gm7_diagnostic_format(char *out, size_t capacity, unsigned page,
         "\"heard\":%s,\"control_fresh\":%s,\"independent_eligible_claim\":%s,"
         "\"timing_descriptor_matches\":%s,\"kind\":%u,\"admission_rc\":%d,"
         "\"authority\":false}",
-        source, (unsigned long long)physical_boot, page,
+        GM7_DIAG_PROTOCOL, source, (unsigned long long)physical_boot, page,
         r2_json_bool(valid),
         (unsigned long long)(valid ? peer_display[i].identity : 0),
         (unsigned long long)(valid ? peer_display[i].boot : 0),
@@ -2727,9 +2745,9 @@ int r2_gm7_diagnostic_format(char *out, size_t capacity, unsigned page,
       "DEPARTED","LEADER_CHANGED"};
   const char *hot_cause=diagnostic.hot_change_reason<sizeof hot_causes/sizeof hot_causes[0]?
       hot_causes[diagnostic.hot_change_reason]:"UNKNOWN";
-  int n = snprintf(
-      out, capacity,
-      "{\"schema\":7,\"protocol\":\"" GM7_DIAG_PROTOCOL "\",\"source\":\"%s\",\"boot\":"
+  int n = r2_console_snprintf(
+      out, capacity, gm_status,
+      "{\"schema\":7,\"protocol\":\"%s\",\"source\":\"%s\",\"boot\":"
       "\"%016llx\",\"page\":0,\"available\":%s,"
       "\"startup_pending\":%s,\"startup_error\":%d,\"birth_utc_us\":%llu,"
       "\"founder\":\"%"
@@ -2754,7 +2772,7 @@ int r2_gm7_diagnostic_format(char *out, size_t capacity, unsigned page,
       "\"pt_stopped\":%s,\"pt_managed\":%s,"
       "\"pt_binding_matches\":%s,\"snapshot_witness\":{\"version\":1,\"enabled\":%s,\"armed\":%s,\"prior_crash_blocked\":%s,\"current\":%s,\"boot\":\"%016llx\",\"sequence\":%u,\"stage\":%u,\"capture_epoch_low32\":%u,\"pending_crc32\":\"%08x\"},\"absolute_utc_error_us\":null,\"rf_timing_"
       "qualified\":false}",
-      source, (unsigned long long)physical_boot,
+      GM7_DIAG_PROTOCOL, source, (unsigned long long)physical_boot,
       r2_json_bool(configured && runtime_gm),
       r2_json_bool(startup_pending), startup_error,
       (unsigned long long)(runtime_gm ? diagnostic.birth : 0),

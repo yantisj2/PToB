@@ -3,6 +3,7 @@
 Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 """
 import argparse
+import pack_time_zone
 from bisect import bisect_right
 import hashlib
 import json
@@ -15,6 +16,7 @@ APP=Path(__file__).resolve().parents[1]
 REPO=APP.parents[1]
 p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);a=p.parse_args()
 out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
+packed=pack_time_zone.generate()
 manifest=json.loads((APP/'data/manifest.json').read_text())
 header=(APP/'data/time_zone_data.h').read_bytes()
 assert hashlib.sha256(header).hexdigest()==manifest['header_sha256']
@@ -46,5 +48,5 @@ command=[cc,'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-fsanitize=addres
  str(APP/'tests/auto_time_zone_test.c'),'-o',str(out/'test')]
 with (out/'compile.log').open('w')as log:subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=45)
 with (out/'run.log').open('w')as log:subprocess.run([str(out/'test'),str(oracle),str(geography)],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=45)
-(out/'receipt.json').write_text(json.dumps(dict(status='PASS',command=command,image_sha256=manifest['image_sha256'],hardware=False),indent=2)+'\n')
+(out/'receipt.json').write_text(json.dumps(dict(status='PASS',command=command,image_sha256=packed['database_sha256'],canonical_sha256=manifest['image_sha256'],hardware=False),indent=2)+'\n')
 print((out/'run.log').read_text().strip())

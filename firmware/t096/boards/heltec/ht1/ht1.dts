@@ -57,7 +57,10 @@
       label = "resident_mbr_s140"; read-only; reg = <0x0 0x26000>;
     };
     code_partition: partition@26000 {
-      label = "v12_application"; reg = <0x26000 0xbf000>;
+      label = "v12_application"; reg = <0x26000 0xb1000>;
+    };
+    ht1_preferences: partition@e4000 {
+      label = "ht1_preferences"; reg = <0xe4000 0x1000>;
     };
     journal_partition: partition@e5000 {
       label = "reserved_above_application"; read-only; reg = <0xe5000 0x8000>;

@@ -15,6 +15,9 @@ void r2_platform_start(void);
 int r2_platform_close(void);
 void r2_platform_snapshot(struct r2_platform *out);
 void r2_console_start(void);
+#ifdef R2_COMMON_IMAGE
+void r2_setup_console_start(void);
+#endif
 bool r2_console_get(struct r2_command *out);
 int r2_console_reply(const char *bytes, size_t size, uint64_t expiry);
 /* Optional diagnostics: nonblocking, DTR-only, empty queue; never a reply. */

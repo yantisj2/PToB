@@ -8,7 +8,7 @@
 #define RC_STREAM_RETAIN_S 1800u
 #define RC_STREAM_ADMISSION_US UINT64_C(60000000)
 /* A relay may first return PENDING while its demanded train starts. Retained
- * control limits can delay working admission. Keep180s for
+ * two-starts/minute control limits can delay working admission. Keep180s for
  * admission, then300s acquisition; first PA establishment starts that stage.
  * Repeated PENDING/renewals never move either original deadline. */
 #define RC_STREAM_RELAY_ADMISSION_US UINT64_C(180000000)
@@ -40,15 +40,35 @@ struct rc_stream_history {
   bool clock_seen;
 };
 struct rc_stream_sample {
+#if defined(R2_HT1) && defined(R2_RC_PROFILE)
+  /* One second plus at most one eligible poll. Reuse the high words
+   * of the microsecond counters for the preceding eight samples. */
+  uint32_t owned, usable;
+  uint8_t earlier[RC_STREAM_WINDOW];
+#else
   uint64_t owned, usable;
+#endif
   uint8_t window[RC_STREAM_WINDOW], count, cursor;
   uint16_t total;
   bool previous, known;
   bool unstable;
+#if defined(R2_HT1) && defined(R2_RC_PROFILE)
+  uint8_t earlier_count:4, deep:1, tracking:1;
+#endif
+#ifdef R2_MHAT
+  bool qualified;
+#endif
 };
 /* A rolling sample can veto service. It never grants clock authority. */
 static inline bool rc_stream_settled(const struct rc_stream_sample *s) {
+#ifdef R2_MHAT
+  return s->count == RC_STREAM_WINDOW && s->qualified;
+#elif defined(R2_HT1) && defined(R2_RC_PROFILE)
+  return s->count == RC_STREAM_WINDOW &&
+      (s->total >= RC_STREAM_WINDOW * 90u || (s->deep && s->tracking));
+#else
   return s->count == RC_STREAM_WINDOW && s->total >= RC_STREAM_WINDOW * 90u;
+#endif
 }
 _Static_assert(sizeof(struct rc_stream_row) == 32, "Fixed stream history row");
 _Static_assert(sizeof(struct rc_stream_history) +
@@ -166,7 +186,7 @@ static inline int rc_stream_score(struct rc_stream_history *h, uint64_t id,
   int usable=r?((int)r->usable-750)*uw/1000:0;
   unsigned age=r?(uint32_t)(now/1000000-r->failed_at):0;
   int failure_weight = 64;
-#if defined(R2_HT1) || defined(R2_RC_PROFILE)
+#ifdef R2_HT1
   /* The cooldown already blocks a failed relay. After it expires, each
    * failure still costs 8 dB of RSSI score, so fresh signal can outweigh
    * old failures when the receiver moves back into range. */
@@ -197,6 +217,12 @@ static inline bool rc_stream_proven(struct rc_stream_history *h, uint64_t id,
  * this window. Local pauses provide no loss evidence and restart the window. */
 static inline void rc_stream_window(struct rc_stream_sample *s, unsigned good) {
   unsigned value = good / 10;
+#if defined(R2_HT1) && defined(R2_RC_PROFILE)
+  if (s->deep && s->count == RC_STREAM_WINDOW) {
+    s->earlier[s->cursor] = s->window[s->cursor];
+    if (s->earlier_count < RC_STREAM_WINDOW) ++s->earlier_count;
+  }
+#endif
   if (s->count == RC_STREAM_WINDOW)
     s->total -= s->window[s->cursor];
   else
@@ -209,6 +235,26 @@ static inline void rc_stream_window(struct rc_stream_sample *s, unsigned good) {
       s->unstable = true;
     else if (s->total >= RC_STREAM_WINDOW * 90u)
       s->unstable = false;
+#if defined(R2_HT1) && defined(R2_RC_PROFILE)
+    /* Only an already qualified RC3 stream may use 16 complete seconds
+     * at 90%. Preserve the short-window instability veto. This never
+     * extends any map, source permission or authentication deadline. */
+    unsigned total = s->total;
+    if (s->deep && s->tracking && s->earlier_count == RC_STREAM_WINDOW)
+      for (unsigned i=0; i<RC_STREAM_WINDOW; ++i) total += s->earlier[i];
+    s->tracking = s->deep && !s->unstable &&
+        (s->total >= RC_STREAM_WINDOW * 90u || total >= 2 * RC_STREAM_WINDOW * 90u);
+#endif
+#ifdef R2_MHAT
+    /* Qualify on sustained usability with a steady finish. Once running,
+     * use the relay's degraded threshold to avoid chattering. This latch
+     * belongs only to this listening window. All clock fences still apply. */
+    if (s->unstable)
+      s->qualified = false;
+    else if (s->total >= RC_STREAM_WINDOW * 90u && value >= 90u &&
+             s->window[(s->cursor + RC_STREAM_WINDOW - 2) % RC_STREAM_WINDOW] >= 90u)
+      s->qualified = true;
+#endif
   }
 }
 static inline void rc_stream_observe(struct rc_stream_history *h,
@@ -225,6 +271,13 @@ static inline void rc_stream_observe(struct rc_stream_history *h,
     *s = (struct rc_stream_sample){0};
     q->listened = q->in_sample = 0;
   }
+#if defined(R2_HT1) && defined(R2_RC_PROFILE)
+  if (s->owned > R2_LINK_SAMPLE_US || s->usable > s->owned) {
+    *s = (struct rc_stream_sample){0};
+    q->listened = q->in_sample = 0;
+    eligible = false;
+  }
+#endif
   if (eligible && s->known) {
     s->owned += elapsed;
     if (s->previous && usable)
@@ -243,7 +296,7 @@ static inline void rc_stream_observe(struct rc_stream_history *h,
         rc_stream_ewma(&r->delivery, &r->delivery_samples, (unsigned)delivery);
       }
       if (s->owned == listened) {
-        unsigned good = (unsigned)(s->usable * 1000 / listened);
+        unsigned good = (unsigned)((uint64_t)s->usable * 1000 / listened);
         rc_stream_window(s, good);
         if (r) rc_stream_ewma(&r->usable, &r->usable_samples, good);
         /* Audible but unusable packets cannot erase a failed-stream penalty. */

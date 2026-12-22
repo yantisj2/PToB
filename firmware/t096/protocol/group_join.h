@@ -2,7 +2,6 @@
 #pragma once
 #include "group_auth.h"
 #include "time_zone.h"
-#define R2_GROUP_JOIN_LEGACY_BYTES 164u
 #if defined(R2_TZ_WIRE) && !defined(R2_JOIN_CODEC_IMPLEMENTATION)
 #define R2_GROUP_JOIN_BYTES 168u
 #else

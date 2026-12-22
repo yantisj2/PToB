@@ -7,6 +7,8 @@ from collections import Counter
 import itertools
 import json
 import math
+import struct
+import zlib
 
 WIDTH, HEIGHT = 160, 64
 MATERIALS = ('LAND', 'WOOD', 'WOOD_EDGE', 'WATER', 'SHORE', 'BEACH', 'ROAD_EDGE', 'ROAD', 'LOCAL_ROAD')
@@ -94,7 +96,7 @@ def pack_rows(pixels):
     return packed
 
 
-def header(asset_bytes, *, sample=False):
+def _decode(asset_bytes, sample):
     source = 'PToB fictional preview' if sample else 'OpenStreetMap'
     asset = json.loads(asset_bytes)
     if not isinstance(asset, dict) or asset.get('schema') not in (1, 2) or asset.get('source') != source:
@@ -126,6 +128,26 @@ def header(asset_bytes, *, sample=False):
             raise ValueError('Map run crosses a row boundary')
     if x or rows != HEIGHT:
         raise ValueError('Map must contain exactly 160 × 64 pixels')
+    return lat, lon, lat_span, lon_span, height_millimiles, legacy, runs, pixels
+
+
+def chart_payload(asset_bytes, device, generation, enrollment, *, sample=False):
+    """Build an HT1 chart body. Firmware programs the separate commit word."""
+    lat, lon, dy, dx, height, _, _, pixels = _decode(asset_bytes, sample)
+    runs = bytes(pack_rows(pixels))
+    if len(runs) > 4032:
+        raise ValueError('Compressed chart exceeds one HT1 bank')
+    if not all(type(x) is int and 0 < x < 2**64 for x in (device, generation, enrollment)):
+        raise ValueError('Invalid device or chart generation')
+    body = struct.pack('<8sIQQQiiIII', b'PTOBCH01', len(runs), generation, device,
+                       enrollment, lat, lon, dy, dx, height)
+    body = (body + runs).ljust(4088, b'\xff')
+    return body + struct.pack('<I', zlib.crc32(body))
+
+
+def header(asset_bytes, *, sample=False):
+    lat, lon, lat_span, lon_span, height_millimiles, legacy, runs, pixels = _decode(asset_bytes, sample)
+    bits = 3 if legacy else 4
     parameters = dict(WIDTH=WIDTH, HEIGHT=HEIGHT, LAT_E7=lat, LON_E7=lon,
                       LAT_SPAN_E7=lat_span, LON_SPAN_E7=lon_span)
     if not legacy:

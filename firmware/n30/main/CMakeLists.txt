@@ -185,3 +185,7 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_PASSIVE_SLOW=1 R2_LO
 
 # N30-only receiver build: preserve all shared G1 source behavior and guards.
 set_source_files_properties("${w12}/main/native_g1.cpp" PROPERTIES COMPILE_OPTIONS "-Os")
+
+if(PTOB_ESP_P1)
+  include("${CMAKE_CURRENT_LIST_DIR}/../../common/provisioning/esp/common.cmake")
+endif()

@@ -21,13 +21,54 @@ static void saver_sample(struct r2_ui_model *m,uint64_t now,bool timing){
  r2_ui_publish(m);
 }
 
+#ifdef R2_HT1
+static void timer_menu(void){
+ struct r2_ui_model sample={.profile_supported=true,.ble_rx_supported=true};
+ struct r2_ui_menu m={0};
+ struct r2_ui_button_state b={0};
+ uint64_t t=100;
+ #define PRESS(down,ms) r2_ui_menu_step(&m,&b,down,false,r2_ui_menu_controls(&sample,&m),t+=(ms))
+ assert(PRESS(true,1)==R2_MENU_NONE&&PRESS(false,2999)==R2_MENU_PAGE);
+ assert(PRESS(true,1)==R2_MENU_NONE&&PRESS(true,3000)==R2_MENU_OPEN);
+ assert(PRESS(true,2000)==R2_MENU_NONE&&PRESS(false,60)==R2_MENU_NONE);
+ while(m.item!=R2_MENU_SETTINGS){
+  assert(PRESS(true,1)==R2_MENU_NONE&&PRESS(false,1499)==R2_MENU_NEXT);
+  assert(t<20000);
+ }
+ assert(PRESS(true,1)==R2_MENU_NONE&&PRESS(false,1500)==R2_MENU_BACK&&m.settings==HT1_SETTINGS);
+ const unsigned ms[]={30000,120000,300000,900000,1800000};
+ assert(!ht1_elapsed(&m,HT1_SAVER,R2_UI_IDLE_MS-1)&&ht1_elapsed(&m,HT1_SAVER,R2_UI_IDLE_MS));
+ assert(!ht1_elapsed(&m,HT1_OFF,R2_UI_SAVER_DURATION_MS-1)&&ht1_elapsed(&m,HT1_OFF,R2_UI_SAVER_DURATION_MS));
+ while(m.item!=HT1_SET_SAVER)assert(PRESS(true,1)==R2_MENU_NONE&&PRESS(false,120)==R2_MENU_NEXT);
+ for(unsigned page=HT1_SAVER;page<=HT1_OFF;page++){
+  for(unsigned i=0;i<=HT1_BACK;i++){
+   unsigned last=ht1_choice(&m,page);
+   assert(PRESS(true,1)==R2_MENU_NONE&&PRESS(false,1500)==R2_MENU_BACK);
+   assert(m.settings==page&&m.item==last);
+   for(unsigned j=0;m.item!=i;j++){
+    assert(j<HT1_CHOICES&&PRESS(true,1)==R2_MENU_NONE&&PRESS(false,120)==R2_MENU_NEXT);
+   }
+   assert(PRESS(true,1)==R2_MENU_NONE&&PRESS(false,1500)==R2_MENU_BACK);
+   assert(m.settings==HT1_SETTINGS&&m.item==HT1_SET_SAVER+page-HT1_SAVER);
+   assert(ht1_choice(&m,page)==(i==HT1_BACK?last:i));
+   if(i<HT1_NEVER)assert(!ht1_elapsed(&m,page,ms[i]-1)&&ht1_elapsed(&m,page,ms[i]));
+   else assert(!ht1_elapsed(&m,page,UINT64_MAX));
+  }
+  assert(PRESS(true,1)==R2_MENU_NONE&&PRESS(false,120)==R2_MENU_NEXT);
+ }
+ assert(PRESS(true,1)==R2_MENU_NONE&&PRESS(false,1500)==R2_MENU_BACK&&m.item==R2_MENU_SETTINGS);
+ assert(PRESS(false,5000)==R2_MENU_CLOSE);
+ #undef PRESS
+ puts("PASS HT1 hold thresholds, settings navigation, both deadlines, Never and Back");
+}
+#endif
 static void saver_outage(void){
 #ifndef R2_HT1
  _Static_assert(R2_UI_IDLE_MS==600000,"T096 saver entry");
 #elif defined(R2_HT1_SAVER_TRIAL)
  _Static_assert(R2_UI_IDLE_MS==120000&&R2_UI_SAVER_DURATION_MS==300000,"Field trial timers");
 #else
- _Static_assert(R2_UI_IDLE_MS==600000&&R2_UI_SAVER_DURATION_MS==1800000,"Normal HT1 timers");
+ _Static_assert(R2_UI_IDLE_MS==300000&&R2_UI_SAVER_DURATION_MS==900000,"Normal HT1 timers");
 #endif
  reset();
  struct r2_ui_model sample=model;
@@ -75,6 +116,18 @@ static void saver_outage(void){
 #endif
  assert(!r2_ui_page(1)&&!status.screen_off&&!status.screensaver);
 #ifdef R2_HT1
+ timer_menu();
+ status.menu.choice[0]=HT1_NEVER+1;
+ status.menu.choice[1]=1;
+ input_idle_since=deadline+300;
+ saver_sample(&sample,deadline+30299,true);
+ assert(!status.screensaver&&!status.screen_off);
+ saver_sample(&sample,deadline+30300,true);
+ assert(status.screen_off&&status.screensaver);
+ assert(!r2_ui_page(1));
+ status.menu.choice[1]=HT1_NEVER+1;
+ saver_sample(&sample,deadline+2000000,true);
+ assert(!status.screen_off);
  puts("PASS HT1 saver sleep, continuous 250 ms outage and manual wake");
 #else
  puts("PASS T096 always visible past 24 hours, 250 ms outage across wrap and manual wake");

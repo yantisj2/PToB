@@ -7,9 +7,17 @@
 int main(){using namespace watch;View v;assert(valid(v.settings));v.touch(200,460,1);assert(v.screen==Screen::Launcher);v.touch(100,250,2);assert(v.screen==Screen::Settings);v.touch(100,150,3);assert(v.settings.brightness==50&&v.dirty);v.touch(100,220,4);assert(v.settings.timeout_s==60);v.tick(1200000004);assert(v.asleep);v.touch(100,150,1200000005);assert(!v.asleep&&v.settings.brightness==50);v.touch(20,35,1200000006);assert(v.screen==Screen::Launcher);v.touch(100,150,1200000007);assert(v.screen==Screen::Faces);v.touch(100,160,1200000008);assert(v.screen==Screen::Face&&v.settings.face==0);
  v.asleep=false;v.screen=Screen::Settings;v.dirty=false;v.touch(100,300,10);assert(v.radio_request==1&&!v.dirty);v.radio_request=0;v.touch(100,380,11);assert(v.radio_request==2&&!v.dirty);v.radio_request=0;v.asleep=true;v.touch(100,300,12);assert(!v.asleep&&v.radio_request==0);
  v.screen=Screen::Face;
- Settings legacy;legacy.version=2;legacy.face=1;legacy.brightness=70;legacy.timeout_s=180;
- assert(migrate(legacy)&&valid(legacy)&&legacy.timeout_s==30&&legacy.face==1&&legacy.brightness==70);
- assert(!migrate(legacy));
+ const Settings preferred{SettingsVersion,1,70,90};
+ assert(load_settings(preferred).face==1&&load_settings(preferred).brightness==70&&load_settings(preferred).timeout_s==90);
+ auto check_defaults=[](Settings stored){
+  auto current=load_settings(stored);
+  assert(valid(current)&&current.face==0&&current.brightness==40&&current.timeout_s==30);
+ };
+ for(unsigned version=0;version<256;++version)
+  if(version!=SettingsVersion)check_defaults({uint8_t(version),1,70,90});
+ check_defaults({SettingsVersion,FaceCount,70,90});
+ check_defaults({SettingsVersion,1,9,90});
+ check_defaults({SettingsVersion,1,70,180});
  assert(!std::strcmp(zone_name(2,-360),"CST")&&!std::strcmp(zone_name(2,-300),"CDT"));
  char label[32];hold_text(label,sizeof label,58300000);assert(!std::strcmp(label,"58 s"));
  hold_text(label,sizeof label,999999);assert(!std::strcmp(label,"999 ms"));

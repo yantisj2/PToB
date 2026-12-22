@@ -9,7 +9,7 @@ enum { RC_TRIAL_275, RC_TRIAL_300, RC_TRIAL_COUNT };
 /* Page 30e keeps the alternate endpoint for a paired comparison. */
 static inline uint32_t rc_control_limit(unsigned i, uint32_t live_limit) {
   if (i == RC_TRIAL_275) return 275000u;
-  return live_limit == RC5_LOCK_US ? RC1_HT1_LOCK_US : RC5_LOCK_US;
+  return live_limit == RC5_LOCK_US ? 300000u : RC5_LOCK_US;
 }
 struct rc_age_stats {
   uint32_t version, live_limit, shadow_limit, samples;

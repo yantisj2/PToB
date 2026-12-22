@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the portable JOIN5/GR3 receiver and render W12 states without hardware."""
+"""Verify the portable direct and relay receiver and render W12 states without hardware."""
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 import argparse
 import hashlib
@@ -38,6 +38,19 @@ def fixture(path):
     address = bytearray(sign(b'PTOBG1K1', identity * 2)[:6])
     address[-1] |= 0xc0
     locator = b'\x18\xffG1\x01' + context[1:] + identity
+    # Standalone SID 13 report. The existing capability authenticates M1's
+    # candidate mesh through its MAC context, independently of the C decoder.
+    cap = bytearray(148)
+    cap[:11] = bytes([147, 255, 255, 255, 82, 81, 8, 1, 5, 0, 1])
+    for at, n, v in [(12, 4, epoch), (16, 8, 2), (24, 8, 8), (32, 8, 11), (40, 4, 1),
+                     (44, 8, root), (52, 8, 9), (60, 4, 3), (64, 4, 1),
+                     (72, 8, 2), (80, 8, 8), (88, 4, 3), (92, 4, 1),
+                     (96, 1, 1), (97, 1, 1), (131, 1, 128)]:
+        cap[at:at+n] = v.to_bytes(n, 'little')
+    cap[132:] = sign(b'PTOBTZC8', cap[:132])
+    service = bytes.fromhex('02010611070700bc51e2d4388c944ac47638e5f648')
+    m1 = bytes([13, 255, 255, 255, 77, 49]) + mesh.to_bytes(8, 'little')
+    relay = service + bytes([149, 255]) + cap + m1
     frame = bytearray(190)
     frame[:8] = b'\xbd\xff\xff\xffGR\x03\x01'
     for offset, n, value in [(8, 2, 50), (10, 4, epoch), (14, 8, root),
@@ -82,7 +95,8 @@ def fixture(path):
                ('ACCEPT', join(4)), ('OLD_ACCEPT', join(4, nonce=31)),
                ('EXPIRING_ACCEPT', join(4, remaining=80_000))]
     rows = [f'#define TEST_EPOCH {epoch}u', f'#define TEST_MESH {mesh}ULL', f'#define TEST_ROOT {root}u']
-    for name, value in [('TEST_KEY', key), ('ADDRESS', address), ('LOCATOR', locator), ('FRAME', frame), *records]:
+    for name, value in [('TEST_KEY', key), ('ADDRESS', address), ('LOCATOR', locator), ('FRAME', frame),
+                        ('RELAY_AD', relay), *records]:
         rows.append(f'static const uint8_t {name}[] = {array(value)};')
     rows.append('static const struct { size_t len; uint8_t input[195], mac[32]; } MACS[] = {')
     rows.extend(f'{{{len(body)}, {array(body)}, {array(mac)}}},' for body, mac in checks)
@@ -94,6 +108,8 @@ def main():
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--sanitize', action='store_true')
     parser.add_argument('--verify-images', action='store_true')
+    parser.add_argument('--tinycrypt', type=Path, help='TinyCrypt lib directory for public T096 interoperability')
+    parser.add_argument('--soak-hours', type=int, choices=range(73), default=0, metavar='0..72')
     args = parser.parse_args()
     os.umask(0o077)
     args.out.mkdir(parents=True)
@@ -106,12 +122,52 @@ def main():
     sources = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
                for p in sorted(ROOT.rglob('*')) if p.is_file() and '__pycache__' not in p.parts}
     fixture(out / 'fixture.h')
+    policy = out / 'age-policy'
+    subprocess.run([*cc, *flags, '-I', RX, RX / 'tracking.c', LESSON / 'validation/age_policy.c', '-o', policy], check=True)
+    subprocess.run([policy], check=True)
+    port = ROOT / '01_wireless_softpll/ports/esp32s3'
+    fake = out / 'owner-includes'
+    for name in ('esp_timer.h', 'esp_random.h', 'host/ble_gap.h', 'host/ble_hs.h', 'host/util/util.h',
+                 'nimble/nimble_port.h', 'sdkconfig.h', 'freertos/FreeRTOS.h', 'freertos/task.h'):
+        (fake / name).parent.mkdir(parents=True, exist_ok=True)
+        (fake / name).touch()
+    owner = out / 'host-owner'
+    subprocess.run([*cc, *flags, *includes, '-I', fake, '-I', port, port / 'radio_math.c',
+                    RX / 'direct_wire.c', RX / 'relay_wire.c', LESSON / 'tests/host_owner.c', '-o', owner], check=True)
+    for mode in ('auto', 'relay-only'):
+        subprocess.run([owner, mode], check=True)
     for rate in (20000000, 80000000):
         exe = out / f'receiver-{rate}'
         subprocess.run([*cc, *flags, *includes, f'-DREF_CLOCK_HZ={rate}', RX / 'direct_wire.c',
-                        RX / 'receiver_clock.c', CLOCK / 'ref_clock.c', LESSON / 'tests/receiver.c',
+                        RX / 'receiver_clock.c', RX / 'relay_wire.c', RX / 'tracking.c', CLOCK / 'ref_clock.c', LESSON / 'tests/receiver.c',
                         '-o', exe], check=True)
         subprocess.run([exe], check=True)
+        clock_units = [RX / 'receiver_clock.c', RX / 'tracking.c', CLOCK / 'ref_clock.c']
+        soak = out / f'continuity-{rate}'
+        subprocess.run([*cc, *flags, *includes, '-O2', f'-DREF_CLOCK_HZ={rate}', '-DPTOB_TIER=1',
+                        *clock_units, LESSON / 'tests/continuity.c', '-o', soak], check=True)
+        subprocess.run([soak, str(args.soak_hours)], check=True)
+        if args.tinycrypt:
+            tiny = args.tinycrypt.resolve()
+            target = ROOT.parents[1] / 't096'
+            proto = target / 'protocol'
+            # Exercise the actual Zephyr advertisement assembly with a memory sink.
+            publisher = target / 'src/rc_dynamic_transport.inc'
+            transport = publisher.read_bytes()
+            sources['interop/' + publisher.name] = hashlib.sha256(transport).hexdigest()
+            start = transport.index(b'static void slot_hint_update(void) {')
+            end = transport.index(b'static void lt_init(void)', start)
+            (out / 'publisher.inc').write_bytes(transport[start:end])
+            interop = out / f'relay-interop-{rate}'
+            external = [proto / 'rc_dynamic.c', proto / 'group_auth.c', target / 'src/rc_boundary.c',
+                        *(tiny / 'source' / f'{name}.c' for name in ('hmac','sha256','utils'))]
+            for unit in external:
+                sources['interop/' + unit.name] = hashlib.sha256(unit.read_bytes()).hexdigest()
+            subprocess.run([*cc, *flags, '-Wno-pedantic', *includes, f'-DREF_CLOCK_HZ={rate}',
+                            '-I', tiny / 'include', '-I', target / 'include', '-I', proto,
+                            *clock_units, RX / 'direct_wire.c', RX / 'relay_wire.c',
+                            LESSON / 'validation/relay_interop.c', *external, '-o', interop], check=True)
+            subprocess.run([interop], check=True)
     exe = out / 'preview'
     subprocess.run([*cc, *flags, *includes, UI / 'ref_display.c', LESSON / 'main/screen.c',
                     LESSON / 'tests/preview.c', '-o', exe], check=True)
@@ -133,7 +189,8 @@ def main():
                  for p in sorted(out.rglob('*')) if p.is_file()}
     (out / 'receipt.json').write_text(json.dumps({
         'schema': 1, 'lesson': 2, 'status': 'HOST_CHECKS_PASSED',
-        'hardware_access': False, 'sources': sources, 'artifacts': artifacts,
+        'hardware_access': False, 't096_codec': bool(args.tinycrypt),
+        'simulated_hours_per_route': args.soak_hours, 'counter_hz': [20000000, 80000000], 'sources': sources, 'artifacts': artifacts,
         'illustrative_frames': len(frames), 'published_images_verified': args.verify_images,
     }, indent=2, sort_keys=True) + '\n')
     print(f'Rendered {len(frames)} W12 states in {out}')

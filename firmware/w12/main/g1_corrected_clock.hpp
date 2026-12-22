@@ -26,6 +26,36 @@ extern "C" {
 #include "r2/r2-g1/relay_codec.h"
 }
 namespace v12 {
+#if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_ESP_P1) && defined(PTOB_W12_RC1_CORRECTION_AGE)))
+#if defined(PTOB_N30)
+// The trained clock can bridge a missed correction without restarting a
+// second acquisition timer. Only a fresh mapped original can change this
+// ceiling. Inherited age, signed permission and the lease still apply.
+struct Rc1RelayContinuity {
+  static constexpr uint64_t AcquisitionUs=300000, TrackingUs=500000;
+  bool trained_map=false;
+  void mapped(uint64_t age,bool trained){trained_map=trained&&age<TrackingUs;}
+  uint64_t limit()const{return trained_map?TrackingUs:AcquisitionUs;}
+};
+#else
+// Only a fresh mapped correction can establish or extend this streak.
+// The caller still clips every deadline to the signed grant and lease.
+struct Rc1RelayContinuity {
+  static constexpr uint64_t AcquisitionUs=300000, TrackingUs=375000, SettleUs=8000000;
+  uint64_t since=0;
+  bool settled=false;
+  void mapped(uint64_t now,uint64_t previous_until,uint64_t age,bool trained){
+    if(!trained||!now||age>=limit()||now>=previous_until||now<since){
+      *this={};
+      if(!trained||!now||age>=AcquisitionUs)return;
+    }
+    if(!since)since=now;
+    settled=now-since>=SettleUs;
+  }
+  uint64_t limit()const{return settled?TrackingUs:AcquisitionUs;}
+};
+#endif
+#endif
 // V14 functional leaf map. Exact captured publication + a later signed
 // correction is distinct from the calibrated precision servo. The descriptor
 // event/channel candidates are checked against the authenticated tuple; their
@@ -52,6 +82,9 @@ class G1CorrectedClock {
   // while preserving the existing total2KiB added-RAM budget.
   static constexpr unsigned Pending=8;
   static constexpr uint64_t Rc7ModelAgeUs=1500000;
+#if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_ESP_P1) && defined(PTOB_W12_RC1_CORRECTION_AGE)))
+  Rc1RelayContinuity relay_continuity_{};
+#endif
   Original originals_[Pending]{};Correction corrections_[Pending]{};
   // Mutually exclusive authenticated owners: directGR3 stores its remote
   // capture epoch here; admittedRC7 stores last_parent_ns - source.issued.
@@ -313,6 +346,9 @@ class G1CorrectedClock {
   }
  public:
   void clear(){
+#if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_ESP_P1) && defined(PTOB_W12_RC1_CORRECTION_AGE)))
+    relay_continuity_={};
+#endif
 #if defined(PTOB_N30) || defined(PTOB_W12_FINE_CLOCK)
     acceleration_at_=0;acceleration_rate_=0;acceleration_ready_=false;
 #endif
@@ -323,14 +359,20 @@ class G1CorrectedClock {
   void hold(){pending_clear();} // No permission/history renewal.
   uint32_t accepted()const{return accepted_;}uint32_t refused()const{return refused_;}
   uint64_t until()const{return until_;}
+#ifdef PTOB_TWATCH
+  uint32_t watch_generation()const{return quality_generation_==UINT32_MAX?0:quality_generation_;}
+#endif
   uint64_t mapped_hold_until()const{return mapped_hold_until_us_;}
 #if defined(PTOB_W12_RC1_CORRECTION_AGE) || (defined(PTOB_N30) && !defined(PTOB_TWATCH))
   uint64_t qualified_until(const Rc7Client& client)const{
     if(!client.receiver.clock.bound||client.receiver.path.depth!=1)return until_;
     // The map deadline already includes the original's inherited age and
     // elapsed RX time. Admission and permission-only tuples never re-age it.
-    constexpr uint64_t Rc1QualificationAgeUs=300000;
-    constexpr auto difference=Rc7ModelAgeUs-Rc1QualificationAgeUs;
+#if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_ESP_P1) && defined(PTOB_W12_RC1_CORRECTION_AGE)))
+    const auto difference=Rc7ModelAgeUs-relay_continuity_.limit();
+#else
+    constexpr auto difference=Rc7ModelAgeUs-300000;
+#endif
     if(mapped_hold_until_us_<=difference)return 0;
     return std::min({until_,mapped_hold_until_us_-difference,client.lease_until,scope_.deadline()});
   }
@@ -602,7 +644,7 @@ class G1CorrectedClock {
   struct Rc7Update {Rc7Kind kind=Rc7Kind::Refused;uint64_t tuple_original20=0,
     mapped_original20=0,map_tick20=0,mapped_hold_until_us=0,permission_until_us=0;
     uint32_t tuple_age_us=0;};
-#if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_W12_FINE_CLOCK) && defined(PTOB_W12_BLE_RECOVERY)))
+#if defined(PTOB_N30) || (defined(PTOB_W12_FINE_CLOCK) && defined(PTOB_W12_BLE_RECOVERY))
   void freeze_rc7_prediction(const periodic_rx::Stamp& stamp,uint32_t publication,
                              uint64_t available20,uint64_t now,const G1Anchor& anchor){
     if(!Rc7Client::captured(stamp,available20)||stamp.epoch!=local_epoch_||
@@ -668,7 +710,7 @@ class G1CorrectedClock {
     const auto guard=anchor.guard(now)*1000;
     const uint64_t age=uint64_t(r.age_us)+(elapsed+999)/1000;
     uint64_t age_limit=Rc7ModelAgeUs;
-#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+#ifdef PTOB_N30
     if(path.depth>RC7_LEGACY_DEPTH)age_limit=750000;
 #endif
     if(permission<=elapsed||permission-elapsed<=stamp.map_enclosure_ns||
@@ -679,7 +721,7 @@ class G1CorrectedClock {
     Original original{stamp.tick20,r.origin.issued,r.origin.expires,r.origin.frame,r.origin.utc_offset,
       r.publication,stamp.map_enclosure_ns,stamp.epoch,r.event,r.channel,true};
     bool mapped=stamp.tick20>clock_.tick;
-#if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_W12_FINE_CLOCK) && defined(PTOB_W12_BLE_RECOVERY)))
+#if defined(PTOB_N30) || (defined(PTOB_W12_FINE_CLOCK) && defined(PTOB_W12_BLE_RECOVERY))
     const auto& saved=originals_[stamp.sequence%Pending];
     if(!mapped&&client.utc_known&&mapped_hold_until_us_>now&&available20>=clock_.tick&&
        !saved.used&&saved.local==stamp.tick20&&saved.publication==r.publication&&
@@ -704,6 +746,16 @@ class G1CorrectedClock {
       // Establish this once from that mapped original's actual elapsed RX
       // age plus its inherited age. Later PermissionOnly originals never
       // replace or extend this immutable map-hold deadline.
+#if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_ESP_P1) && defined(PTOB_W12_RC1_CORRECTION_AGE)))
+      if(path.depth==1)
+#if defined(PTOB_N30)
+        relay_continuity_.mapped(age,local_epoch_==stamp.epoch&&frequency_trained(available20));
+#else
+        relay_continuity_.mapped(now,qualified_until(client),age,
+                                 local_epoch_==stamp.epoch&&frequency_trained(available20));
+#endif
+      else relay_continuity_={};
+#endif
       mapped_original20_=stamp.tick20;mapped_hold_until_us_=now+age_left;inc(accepted_);
     }
     // PermissionOnly reaches no fitter/finalize/quality/forecast operation.

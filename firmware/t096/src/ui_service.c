@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "ui.h"
+#ifdef R2_COMMON_IMAGE
+#include "mesh_boot.h"
+#endif
 #ifdef R2_TIMING_CHECKPOINT
 #include "timing_checkpoint.h"
 #endif
@@ -21,7 +24,11 @@
 #define R2_LOCK_UNIT 12u
 #include "health_lock.h"
 #if defined(CONFIG_ARM) && defined(R2_GM7_NATIVE) && defined(R2_LORA) && defined(R2_TZ_WIRE)
+#ifdef R2_HT1
+_Static_assert(sizeof(struct r2_ui_status)==264,"HT1 preferences snapshot");
+#else
 _Static_assert(sizeof(struct r2_ui_status)==248,"logical status uses existing padding");
+#endif
 _Static_assert(offsetof(struct r2_ui_status,logic_flags)==55,"logical flags padding");
 _Static_assert(offsetof(struct r2_ui_status,logic_age_ms)==212,"logical age padding");
 #endif
@@ -49,7 +56,7 @@ static bool read_boundary(void *,unsigned,bool);
  * thread contention; display I/O and sleeping remain outside this mutex. */
 /* Main is the sole raw/debounce/menu sampler. Only the tiny idle/stable
  * view is shared with the opportunistic renderer, under the same short mutex.
- * While the HT1 saver is visible, the idle stamp marks entry into the saver. */
+ * HT1 keeps the last input timestamp through saver entry. */
 static atomic_t input_ready,input_error;
 static uint64_t input_due,input_changed,input_last_poll,input_idle_since,input_virtual_until;
 #ifdef R2_UI_SAVER_POWER
@@ -338,6 +345,10 @@ unsigned r2_ui_take_lora_toggle(void){return (unsigned)atomic_set(&lora_toggle,0
 #endif
 static bool started;
 static uint8_t framebuffer[R2_UI_FRAME_BYTES];
+#ifdef R2_COMMON_IMAGE
+/* Exclusive boot owner. The UI thread never starts during provisioning. */
+uint8_t *r2_setup_buffer(void) { return framebuffer; }
+#endif
 static struct r2_shadow_session shadow_session;
 static struct rc_shadow_population shadow_scope;
 #ifdef R2_UI_CRITICAL
@@ -345,12 +356,13 @@ static struct {
  struct r2_ui_shadow_window published;
  uint32_t start_sequence,context,hint,control;
 } ui_shadow_observer;
-/* Sole main clock-query consumer; reused between sequential serializers. No
- * renderer/IRQ/provider can enter this scratch or retain a pointer into it. */
-static union {
+/* The clock reply runs on main outside reply_body. Reuse one bounded
+ * frame for both snapshots. No pointer escapes either serializer. */
+union ui_query_data {
  struct r2_ui_critical_status critical;
  struct {struct r2_shadow_session_view view;struct r2_ui_shadow_window window;} shadow;
-} ui_query_scratch;
+};
+_Static_assert(sizeof(union ui_query_data)<=312,"Clock query snapshot budget");
 #endif
 /* Caller holds ui_lock; no additional collection or serialization work. */
 static void shadow_publish_locked(const struct r2_shadow_session_view *v){
@@ -459,17 +471,22 @@ void r2_ui_publish_owned(const struct r2_ui_model *m,uint64_t emitter,const stru
 #ifdef R2_UI_CRITICAL
   /* Wake before urgent tiles observe this publication. The background
    * worker may be busy draining urgent jobs or finishing an old strip. */
+#ifdef R2_HT1
+  /* Both deadlines start at the last input, even when the saver is disabled.
+   * Reuse saver wake and loss handling for direct panel sleep. */
+  if(!status.screen_off&&!status.menu.open&&!input_stable&&status.page!=R2_UI_SHADOW_PAGE&&
+     now>=input_idle_since&&ht1_elapsed(&status.menu,HT1_OFF,now-input_idle_since)&&
+     r2_ui_saver_allowed(&next,now)){
+   control_change();status.screensaver=status.screen_off=true;
+  }
+#endif
   if(status.screensaver){
 #ifdef R2_UI_SAVER_POWER
    bool allowed=r2_ui_saver_allowed(&next,now);
    if(!allowed&&!status.saver_loss_pending)saver_loss_since=(uint32_t)now;
    status.saver_loss_pending=!allowed;
    bool lost=!allowed&&(uint32_t)now-saver_loss_since>=R2_UI_SAVER_OUTAGE_MS;
-#ifdef R2_UI_SAVER_DURATION_MS
-   if(allowed&&!status.screen_off&&now>=input_idle_since&&now-input_idle_since>=R2_UI_SAVER_DURATION_MS){
-    control_change();status.screen_off=true;
-   }
-#endif
+
 #else
    bool lost=!r2_ui_saver_allowed(&next,now)||
      revision!=model_context||projection_hint!=model_hint||next.role!=model.role||
@@ -595,6 +612,25 @@ bool r2_ui_shadow_requested(void){
  ui_drop(key);return requested;
 }
 bool r2_ui_rf_requested(void){unsigned key=ui_take();bool requested=status.page==1&&status.ready&&!status.help&&!status.stopped&&!status.screensaver&&!status.menu.open;ui_drop(key);return requested;}
+#ifdef CONFIG_BOARD_HT1
+bool ht1_boot_mode(bool fallback){
+ /* Called once during service configuration, before input or UI startup. */
+ ht1_preferences_load(status.menu.choice);
+ ht1_publish_settings(status.menu.choice);
+ return status.menu.choice[HT1_ROLE]?status.menu.choice[HT1_ROLE]==2:fallback;
+}
+unsigned ht1_setting(unsigned field){
+ unsigned key=ui_take(),value=status.menu.choice[field];
+ ui_drop(key);return value;
+}
+void ht1_save_setting(unsigned field,unsigned mode){
+ unsigned key=ui_take();
+ if(status.menu.choice[field]!=mode||status.menu.save==2){
+  status.menu.choice[field]=mode;status.menu.save=1;
+ }
+ ui_drop(key);
+}
+#endif
 bool r2_ui_take_profile_toggle(void){return atomic_cas(&profile_toggle,1,0);}
 void r2_ui_profile_flash(bool rc){unsigned key=ui_take();control_change();status.profile_target_rc=rc;status.profile_flash_until=k_uptime_get()+4000;ui_drop(key);}
 /* Keep raw-record scratch out of the simultaneous raster/SPI stack chain. */
@@ -759,7 +795,7 @@ void __attribute__((noinline)) r2_ui_input_tick(uint64_t now){
   (status.menu.ble<<18)|(status.menu.lora<<19);
  int prior_stable=input_stable;
   unsigned inject=(unsigned)atomic_get(&press_request);
-  if(inject&&atomic_cas(&press_request,(int)inject,0))input_virtual_until=now+(inject==1?120:R2_UI_MENU_HOLD_MS+200);
+  if(inject&&atomic_cas(&press_request,(int)inject,0))input_virtual_until=now+(inject==1?120:(status.menu.open?R2_UI_MENU_HOLD_MS:R2_UI_MENU_OPEN_MS)+200);
   if(now<input_virtual_until)button=1;
   if(button!=input_last){input_last=button;input_changed=now;}
 #if defined(R2_DC_PROFILE) || defined(R2_PC_PROFILE)
@@ -779,6 +815,9 @@ void __attribute__((noinline)) r2_ui_input_tick(uint64_t now){
   if(now-input_changed>=50)input_stable=input_last;
 
   enum r2_ui_menu_action action=r2_ui_menu_sample_help(&status.menu,&input_button,button!=0,input_stable!=0,status.screensaver,r2_ui_menu_controls(&model,&status.menu),status.page==1&&!status.help,input_changed,now);
+#ifdef CONFIG_BOARD_HT1
+  if(action==R2_MENU_BACK)ht1_publish_settings(status.menu.choice);
+#endif
   status.button_down=input_stable!=0;
   if(input_stable){status.screensaver=false;input_idle_since=now;
 #ifdef R2_UI_SAVER_POWER
@@ -984,7 +1023,7 @@ static void worker(void *a,void *b,void *c)
   if((unsigned)atomic_get(&model_interval)!=interval)atomic_set(&model_interval,(int)interval);
    bool page_changed=s.page!=observed_page;
   if(page_changed){observed_page=s.page;atomic_set(&model_requested,1);}
-  bool saver=!s.menu.open&&!stable&&!wake_press&&now>=idle_since&&now-idle_since>=R2_UI_IDLE_MS&&r2_ui_saver_allowed(&m,now);
+  bool saver=!s.menu.open&&s.page!=R2_UI_SHADOW_PAGE&&!stable&&!wake_press&&now>=idle_since&&now-idle_since>=R2_UI_IDLE_MS&&r2_ui_saver_allowed(&m,now);
   uint64_t period=saver&&now>=saver_since?(now-saver_since)/R2_UI_SAVER_MOVE_MS:0;
   bool move=saver&&s.screensaver&&period!=saver_period;
   /* Existing public PRNG, outside the UI lock; no draw-time RNG or RF work. */

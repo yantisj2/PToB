@@ -9,6 +9,7 @@ from uf2 import verify
 from ble_channels import channel_map
 from tz_compile_mode import require_tz_compile_mode
 import ht1_inputs
+from fixed500 import event_delay_ns
 import ht1_map_asset
 
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -103,13 +104,24 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
     expected={('ui_service.c',n):4 for n in scalar_names}
     expected.update({('ui_service.c','ui_partial_state'):None,
                      ('ui_service.c','ui_shadow_observer'):64,
-                     ('ui_service.c','ui_query_scratch'):None,
                      ('ui_render.c','ui_raster'):32,
                      ('display.c','ui_region_budget_mode'):1})
+    if 'union ui_query_data {' in service_source:
+        # The only caller is the clock reply on main. Require a bounded,
+        # static GCC frame and reject any retained writable scratch below.
+        usage = out/'target/CMakeFiles/app.dir/src/ui_service.c.su'
+        require(usage.is_file(), 'Missing clock query stack usage')
+        frames = re.findall(r':r2_ui_critical_append\s+(\d+)\s+static$',
+                            usage.read_text(), re.MULTILINE)
+        require(len(frames)==1 and int(frames[0])<=512, 'Clock query frame exceeds 512 bytes')
+    else:
+        expected[('ui_service.c','ui_query_scratch')]=None
     if passive:expected[('ui_service.c','ui_rf_optional_cache')]=48
+    if ht1 and 'bool ht1_portrait;' in (out/'source/src/ui_render.c').read_text():
+        expected[('ui_render.c','ht1_portrait')]=1
     ht1_hold_bytes=0
     if ht1 and 'void r2_ui_ht1_rf_scope(' in (out/'source/src/ui_ht1.inc').read_text():
-        # Dedicated landscape-only value retention. The common UI budget,
+        # Dedicated HT1 value retention. The common UI budget,
         # owner stacks, framebuffer and absolute free-RAM floor still apply.
         ht1_hold_bytes=80
         expected[('ui_render.c','ht1_rf_hold')]=ht1_hold_bytes
@@ -124,6 +136,11 @@ def ui_partial_accounting(out,enabled,objects,passive,compact_shadow=False,compa
                 require(allocation['bytes']==40 and actual==dict(allocation,bytes=56),
                         'Shadow population key must grow by exactly16B')
                 added[unit+':'+name]=dict(actual,bytes=16,actual_bytes=56,baseline_bytes=40)
+            elif unit=='ui_service.c' and name=='status' and ht1 and 'HT1 preferences snapshot' in service_source:
+                require(allocation['bytes']==248 and actual==dict(allocation,bytes=264),
+                        'HT1 settings add exactly 16 bytes to status')
+                added[unit+':'+name]=dict(actual,bytes=16,actual_bytes=264,baseline_bytes=248)
+                expected[(unit,name)]=16
             elif unit=='ui_service.c' and name=='shadow_session' and compact_shadow:
                 require(allocation['bytes']==4272 and actual==dict(allocation,bytes=3616),
                         'Compact shadow session must save exactly656B')
@@ -158,16 +175,51 @@ def inspect(out,allow_development=False):
     dc=r['profile']=='DC'
     pc=r['profile']=='PC'
     gm7=r.get('gm7_native',False)
+    require(gm7 is (not (dc or pc)), 'Mesh profiles require GM7')
     slow=r.get('lora_passive_slow',False)
     passive=r.get('lora_passive_fast',False) or slow
     require(type(passive) is bool and (not passive or gm7 and not(dc or pc)), 'Invalid passive variant')
+    ht1 = r['artifact_class'] == 'PTOB_HT1_GMRC'
+    chart = r.get('flash_layout') == 'HT1_CHART_TEST'
+    require(not chart or (ht1 and r.get('common_image') and allow_development and
+            r['status']=='DEVELOPMENT_NOT_FLASHABLE'), 'USB chart prototype is for offline sizing only')
     executable_end=0xd7000 if passive else 0xdf000
     require(type(gm7) is bool and not (gm7 and (dc or pc)),'Invalid GM7 profile selection')
-    ht1 = r['artifact_class'] == 'PTOB_HT1_GMRC'
+    fit = r.get('provisioning_fit', False)
+    common = r.get('common_image', False)
+    require(type(common) is bool and (r['profile']=='MESH') == common, 'Invalid common profile')
+    if common:
+        require(not fit and gm7 and slow and
+                ((r['status']=='BUILD_COMPLETE_PHYSICAL_UNKNOWN' and r['source_dirty'] is False)
+                 or (allow_development and r['status']=='DEVELOPMENT_NOT_FLASHABLE'))
+                and r.get('runtime_modes')==['GM','RC'] and r.get('enrollment_mode')=='RUNTIME_STORAGE_V1'
+                and r.get('storage_access')=='USB_SETUP_V1' and r.get('lora_fixed500_experiment')
+                and r['fixed500_experiment']['event_delay_ns']==event_delay_ns('ht1' if ht1 else 't096')
+                and r['lora_boot_rx'] and not r['lora_boot_tx'] and r.get('rc1_preferred')==ht1
+                and r['lora_transmitter_factory']=='0'*16 and not r.get('timing_checkpoint')
+                and r.get('flash_layout')==('HT1_CHART_TEST' if chart else 'HT1_COMBINED' if ht1 else 'T096_SPLIT'),
+                'Invalid common mesh settings')
+        require(not any((out/name).exists() for name in ('device.json','registry.json','registry_generator.py'))
+                and r['device_config_sha256'] is None and r['registry_sha256'] is None
+                and (out/'target/ptob_registry.h').read_text().strip()=='#include "mesh_boot.h"'
+                and '#define PTOB_DEVICE_ID r2_runtime_silicon()' in (out/'target/ptob_device.h').read_text()
+                and re.fullmatch(r'/\* Runtime-only enrollment[.] No embedded group[.] \*/\n(?:/\* time-zone-config-sha256: [0-9a-f]{64} \*/\n)?',
+                                 (out/'r2_enrollment.h').read_text()), 'Unexpected common build input')
+        if not ht1 or chart:
+            executable_end = 0xd5000
+    if fit:
+        require(fit is True and gm7 and allow_development and
+                r['status']=='DEVELOPMENT_NOT_FLASHABLE' and
+                (not ht1 or r['enrollment_mode']==ht1_inputs.FIXTURE_MODE),
+                'Provisioning fit is an offline test only')
+        if not ht1:
+            executable_end = 0xd5000
     proximity = ht1 and (out/'source/src/ui_ht1_proximity.inc').is_file()
     proximity_bytes = 32 if proximity else 0
     minimap = r.get('ht1_minimap_sha256')
-    minimap_bytes = 24 if minimap else 0
+    # The GNSS instrument consumes the local position even without a chart.
+    position = bool(minimap) or ht1 and (out/'source/src/ui_ht1_instrument.inc').is_file()
+    minimap_bytes = 24 if position else 0
     if minimap:
         require(ht1 and sha(out/'ht1_minimap.json')==minimap,'HT1 map asset receipt mismatch')
         require((out/'target/ht1_map_data.h').read_text()==ht1_map_asset.header((out/'ht1_minimap.json').read_bytes()),
@@ -175,13 +227,13 @@ def inspect(out,allow_development=False):
         require(f'/* ht1-minimap-sha256: {minimap} */' in (out/'r2_enrollment.h').read_text(),
                 'HT1 map asset must be bound to the build')
     if ht1:
-        require(gm7 and r['profile'] in ('GM','RC') and r['status']=='DEVELOPMENT_NOT_FLASHABLE' and
-                r.get('board')=='ht1' and r.get('enrollment_mode') in (ht1_inputs.FIXTURE_MODE, ht1_inputs.BOUND_MODE),
+        require(gm7 and r['profile'] in ('GM','RC','MESH') and (common or r['status']=='DEVELOPMENT_NOT_FLASHABLE') and
+                r.get('board')=='ht1' and (common or r.get('enrollment_mode') in (ht1_inputs.FIXTURE_MODE, ht1_inputs.BOUND_MODE)),
                 'Unknown HT1 profile')
     else:
         require(r['artifact_class']==('PTOB_T096_DC1' if dc else 'PTOB_T096_PC1' if pc else 'PTOB_T096_RC7'),
                 'Unknown T096 profile')
-        require(r['profile'] in ('GM','RC','DC','PC'),'Unknown T096 boot role')
+        require(r['profile'] in ('GM','RC','DC','PC','MESH'),'Unknown T096 boot role')
     require(r['usb_source_stream'] is True,'Standard USB source stream missing')
     require(r['status']=='BUILD_COMPLETE_PHYSICAL_UNKNOWN' or allow_development and r['status']=='DEVELOPMENT_NOT_FLASHABLE','Unreviewable build')
     require(not r['source_dirty'] or allow_development,'Dirty source')
@@ -192,6 +244,9 @@ def inspect(out,allow_development=False):
     require(version is not None and version[1]==r['version'],'Receipt/application version mismatch')
     require(hashlib.sha256(json.dumps(r['sources'],sort_keys=True,separators=(',',':')).encode()).hexdigest()==r['source_sha256'],'Source binding')
     binary=(out/'target/zephyr/zephyr.bin').read_bytes()
+    if chart:
+        require(executable_end-0x26000-len(binary) >= 4096,
+                'HT1 USB chart requires a full application page free before the chart banks')
     if ht1:
         require(r.get('application')=='target/zephyr/zephyr.bin' and not list(out.glob('*.uf2')) and
                 0 < len(binary) <= executable_end-0x26000 and r.get('lora_boot_rx') and slow,
@@ -200,19 +255,27 @@ def inspect(out,allow_development=False):
         require(0x20002000 <= initial_sp <= 0x20040000 and reset_vector & 1 and
                 0x26000 <= (reset_vector & ~1) < 0x26000+len(binary), 'HT1 application vector table')
         header = (out/'target/ptob_device.h').read_text().splitlines()
-        device = json.loads((out/'device.json').read_text())
-        identity, label = device['device_id'], device['label']
-        fixture = r['enrollment_mode'] == ht1_inputs.FIXTURE_MODE
-        require((identity == ht1_inputs.OFFLINE_ID) == fixture and (not fixture or label == ht1_inputs.LABEL) and
-                device == ht1_inputs.device_config(identity, label) and
-                f'#define PTOB_DEVICE_ID "{identity}"' in header and
-                f'#define PTOB_DEVICE_OFFLINE {int(fixture)}' in header and
-                f'#define PTOB_DEVICE_LABEL "{label}"' in header,
-                'HT1 compiled identity differs from the review mode or device receipt')
-        entries = json.loads((out/'registry.json').read_text())['devices']
-        entry = entries.get(identity, {})
-        require((entry.get('target'), entry.get('alias')) == ('ht1', label) and
-                (ht1_inputs.OFFLINE_ID in entries) == fixture, 'HT1 registry identity mismatch')
+        if 'ht1_compass_offset' in r or any('HT1_MAG_OFFSET_' in line for line in header):
+            offsets = r.get('ht1_compass_offset')
+            require(isinstance(offsets,list) and len(offsets)==3 and
+                    all(type(v) is int and abs(v)<=32767 for v in offsets) and
+                    [line for line in header if 'HT1_MAG_OFFSET_' in line] ==
+                    [f'#define HT1_MAG_OFFSET_{axis} ({v})' for axis,v in zip('XYZ',offsets)],
+                    'HT1 magnetic offsets differ from receipt')
+        if not common:
+            device = json.loads((out/'device.json').read_text())
+            identity, label = device['device_id'], device['label']
+            fixture = r['enrollment_mode'] == ht1_inputs.FIXTURE_MODE
+            require((identity == ht1_inputs.OFFLINE_ID) == fixture and (not fixture or label == ht1_inputs.LABEL) and
+                    device == ht1_inputs.device_config(identity, label) and
+                    f'#define PTOB_DEVICE_ID "{identity}"' in header and
+                    f'#define PTOB_DEVICE_OFFLINE {int(fixture)}' in header and
+                    f'#define PTOB_DEVICE_LABEL "{label}"' in header,
+                    'HT1 compiled identity differs from the review mode or device receipt')
+            entries = json.loads((out/'registry.json').read_text())['devices']
+            entry = entries.get(identity, {})
+            require((entry.get('target'), entry.get('alias')) == ('ht1', label) and
+                    (ht1_inputs.OFFLINE_ID in entries) == fixture, 'HT1 registry identity mismatch')
     else:
         image=out/'t096.uf2';verify(image,0x26000)
         data=image.read_bytes();require(0x26000+len(data)//512*256<=executable_end,'UF2 enters credential reservation')
@@ -260,9 +323,11 @@ def inspect(out,allow_development=False):
                 if (symbol_owner,symbol.name) in (('lora_passive_service.c','rf_observer'),('rc_dynamic_service.c','rf_rc')):
                     rf_objects[symbol_owner+':'+symbol.name]=int(symbol['st_size'])
                 if symbol_owner=='ui_service.c' and symbol.name=='model':rf_ui_model_bytes=int(symbol['st_size'])
-            if symbol_owner in ui_partial_objects and symbol['st_info']['type']=='STT_OBJECT' and isinstance(index,int):
+            # Global objects follow the local STT_FILE groups in the linked ELF.
+            ui_owner='ui_render.c' if ht1 and symbol.name=='ht1_portrait' else symbol_owner
+            if ui_owner in ui_partial_objects and symbol['st_info']['type']=='STT_OBJECT' and isinstance(index,int):
                 section=elf.get_section(index)
-                if section['sh_flags']&1:ui_partial_objects[symbol_owner][symbol.name]=dict(bytes=int(symbol['st_size']),section=section.name,type=section['sh_type'])
+                if section['sh_flags']&1:ui_partial_objects[ui_owner][symbol.name]=dict(bytes=int(symbol['st_size']),section=section.name,type=section['sh_type'])
             if symbol_owner=='rc_dynamic_service.c' and symbol.name=='first_check_site' and isinstance(index,int):
                 section=elf.get_section(index)
                 rc_check_allocation=dict(bytes=int(symbol['st_size']),section=section.name,type=section['sh_type'])
@@ -327,7 +392,7 @@ def inspect(out,allow_development=False):
     else:require(causal_mutable_bytes==0,'Causal recorder leaked into unsupported image')
     if tuple(map(int,r['version'].split('.')))>=(0,15,290):
         require(r.get('lora_rx_gain')==('SX1262_BOOSTED_08AC_96_READBACK_DIO2_RF_SWITCH' if ht1 else 'SX1262_BOOSTED_08AC_96_READBACK_KCT8103L_RX_LNA_V1'),'LoRa boosted RX gain/LNA contract missing')
-    if gm7 and r['profile'] in ('GM','RC') and tuple(map(int,r['version'].split('.')))>=(0,15,269):
+    if gm7 and r['profile'] in ('GM','RC','MESH') and tuple(map(int,r['version'].split('.')))>=(0,15,269):
         require(1000<=holdover_mutable_bytes<=1280,'Complete local HOLD state exceeds1280B or is missing')
     if tuple(map(int,r['version'].split('.')))>=(0,15,271) and not dc:
         require(0<audit_mutable_bytes<=1108,'Shared audit capture exceeds its existing1108B mutable storage')
@@ -373,10 +438,10 @@ def inspect(out,allow_development=False):
                 require(sha(out/'target/r2_usb_cdc_recovery'/entry['leaf'])==entry['output_sha256'],'USB generated output hash')
             require('R2_USB_CDC_RECOVERY=1' in commands,'Periodic console RX readiness integration')
     if r.get('usb_source_stream') and tuple(map(int,r['version'].split('.'))) >= (0,15,353):
-        common=out/'target/r2_nrf_usbd_common.c'
+        usb_common=out/'target/r2_nrf_usbd_common.c'
         pinned=json.loads((out/'source/cmake/usb-dma-health.json').read_text())
-        require(sha(common)==pinned['fixed'],'USB common/resume generated hash')
-        require('#define NRF_USBD_COMMON_USE_WORKAROUND_FOR_ANOMALY_211 1' in common.read_text(),
+        require(sha(usb_common)==pinned['fixed'],'USB common/resume generated hash')
+        require('#define NRF_USBD_COMMON_USE_WORKAROUND_FOR_ANOMALY_211 1' in usb_common.read_text(),
                 'Nordic supported USB frame-only resume workaround disabled')
         common_commands=[c for c in json.loads(commands) if c['file'].endswith('/r2_nrf_usbd_common.c')]
         require(len(common_commands)==1,'Unique USB common compiled owner')
@@ -387,22 +452,22 @@ def inspect(out,allow_development=False):
         main_commands=[c for c in json.loads(commands) if c['file'].endswith('/src/main.c')]
         require(len(main_commands)==1 and ('R2_USB_AWAKE_CONTROL=1' in str(main_commands))==awake_control,'USB awake status compile binding')
         if awake_control:
-            require(gm7 and r['profile'] in ('GM','RC'),'USB awake control profile')
+            require(gm7 and r['profile'] in ('GM','RC','MESH'),'USB awake control profile')
             require(r.get('usb_power_policy')=='PHY_AWAKE_DIAGNOSTIC_BUS_SUSPEND_PRESERVED','USB awake control declaration')
     if r.get('rc1_preferred', False):
         rc_commands=[c for c in json.loads(commands) if c['file'].endswith('/src/rc_dynamic_service.c')]
-        require(gm7 and r['profile']=='RC' and len(rc_commands)==1 and 'R2_RC1_PREFERRED=1' in str(rc_commands),
+        require(gm7 and r['profile'] in ('RC','MESH') and len(rc_commands)==1 and 'R2_RC1_PREFERRED=1' in str(rc_commands),
                 'RC1 preference compile binding')
     else:
         require('R2_RC1_PREFERRED=1' not in commands, 'Unexpected RC1 preference')
     if gm7 and tuple(map(int,r['version'].split('.'))) >= (0,15,202):
         require_tz_compile_mode(json.loads(commands))
     ui_partial_enabled='R2_UI_PARTIAL_JOBS=1' in commands
-    ui_partial_expected=gm7 and r['profile'] in ('GM','RC') and tuple(map(int,r['version'].split('.')))>=(0,15,324)
+    ui_partial_expected=gm7 and r['profile'] in ('GM','RC','MESH') and tuple(map(int,r['version'].split('.')))>=(0,15,324)
     require(ui_partial_enabled==ui_partial_expected,'Production partial UI definition mismatch')
     compact_shadow=tuple(map(int,r['version'].split('.')))>=(0,15,366)
     ui_partial=ui_partial_accounting(out,ui_partial_enabled,ui_partial_objects,passive,compact_shadow,
-                                     tuple(map(int,r['version'].split('.')))>=(0,15,370),ht1=ht1,minimap=bool(minimap),proximity_bytes=proximity_bytes,
+                                     tuple(map(int,r['version'].split('.')))>=(0,15,370),ht1=ht1,minimap=position,proximity_bytes=proximity_bytes,
                                      saver_power='-DR2_TIMING_DIAGNOSTICS=1' in commands,
                                      always_visible=not ht1 and tuple(map(int,r['version'].split('.')))>=(0,15,469),
                                      zephyr45=tuple(map(int,r['version'].split('.')))>=(0,15,447))
@@ -421,7 +486,7 @@ def inspect(out,allow_development=False):
     # actual packet strength/activity and coarse-display/fit provenance state.
     # Count all affected linked objects (including every copied model), cap the
     # whole addition at256B, and retain the original RC8/TZ/menu/stack floors.
-    lora_display_allowance=256 if gm7 and tuple(map(int,r['version'].split('.')))>=(0,15,215) and int(r.get('lora_transmitter_factory','0'),16) else 0
+    lora_display_allowance=256 if gm7 and tuple(map(int,r['version'].split('.')))>=(0,15,215) and (common or int(r.get('lora_transmitter_factory','0'),16)) else 0
     # .215 actual GM/RC affected objects total23795B. Bound the entire new
     # half-duplex/probe/TZ/rate addition, including all copied UI snapshots.
     lora_stage2_allowance=(1536 if passive and tuple(map(int,r['version'].split('.')))>=(0,15,251) else 512) if lora_display_allowance and tuple(map(int,r['version'].split('.')))>=(0,15,216) else 0
@@ -443,7 +508,7 @@ def inspect(out,allow_development=False):
         require(tuple(map(int,r['version'].split('.')))>=(0,15,320),'Unexpected UI label cache')
         require(ui_label_cache_allocation==dict(bytes=24,section='bss',type='SHT_NOBITS'),'UI descriptive factory tags exceed24B')
         ui_label_cache_added=24
-    if gm7 and r['profile'] in ('GM','RC') and tuple(map(int,r['version'].split('.')))>=(0,15,320):
+    if gm7 and r['profile'] in ('GM','RC','MESH') and tuple(map(int,r['version'].split('.')))>=(0,15,320):
         require(ui_label_cache_added==24,'Missing independently bounded UI label keys')
     manual_role_added=0
     if passive and tuple(map(int,r['version'].split('.')))>=(0,15,347):
@@ -480,6 +545,13 @@ def inspect(out,allow_development=False):
             image=section.data()[begin:begin+symbol['size']]
             require(len(image)==symbol['size'],'Truncated linked TZ image')
         require(hashlib.sha256(image).hexdigest()==r.get('time_zone',{}).get('database_sha256'),'Linked TZ image identity mismatch')
+        if (out/'source/data/packed.json').exists():
+            packed = json.loads((out/'source/data/packed.json').read_text())
+            require(packed['image_bytes']==len(image) and
+                    packed['header_sha256']==sha(out/'source/data/time_zone_packed.h') and
+                    packed['manifest_sha256']==sha(out/'source/data/manifest.json') and
+                    all(r['time_zone'].get(k)==v for k,v in packed.items()),
+                    'Packed TZ source or receipt mismatch')
         # .205 same normal configuration leaves4372B. Charge at most256B for
         # the complete auto feature, including position, queue and snapshots.
         require(0x20040000-ram_end+menu_allowance+lora_display_allowance+lora_stage2_allowance+rf_added+manual_role_added+rx_recovery_added+proximity_bytes>=4372-256,'Automatic TZ exceeds256B added static state')
@@ -502,7 +574,7 @@ def inspect(out,allow_development=False):
             require('# CONFIG_FPU is not set' in config,'Crash capture requires FPU disabled')
         if tuple(map(int,r['version'].split('.'))) >= (0,15,175):
             require('CONFIG_EXTRA_EXCEPTION_INFO=y' in config,'Missing GM7 integer fault capture')
-    for line in [('CONFIG_ROM_END_OFFSET=0' if passive else 'CONFIG_ROM_END_OFFSET=0x6000'),'CONFIG_FLASH=y','CONFIG_USB_DEVICE_STACK=y','CONFIG_WATCHDOG=y']:
+    for line in [('CONFIG_ROM_END_OFFSET=0' if passive or fit else 'CONFIG_ROM_END_OFFSET=0x6000'),'CONFIG_FLASH=y','CONFIG_USB_DEVICE_STACK=y','CONFIG_WATCHDOG=y']:
         require(line in config,'Required configuration: '+line)
     if gm7 and tuple(map(int,r['version'].split('.'))) >= (0,15,188):
         require(sum(q['file'].endswith('/src/gm7_snapshot_witness.S')for q in json.loads(commands))==1,'Missing/duplicate snapshot witness translation unit')
@@ -670,8 +742,37 @@ def inspect(out,allow_development=False):
     else:
         require(r.get('gm7_controller') is None and r.get('flash_thread_guard') is None and '/gm7_controller/' not in commands and '/gm7_flash/' not in commands,'GM7 backend leaked into separate image')
     dts=(out/'target/zephyr/zephyr.dts').read_text()
+    require(('/shared_provisioning/store.c' in commands) == (fit or common), 'Unexpected storage code membership')
+    require(('R2_COMMON_IMAGE=1' in commands)==common, 'Common build flag mismatch')
+    require(('R2_USB_MINIMAP=1' in commands)==chart, 'Unexpected chart writer')
+    if chart:
+        require('R2_HT1_MINIMAP=1' in commands and not minimap and
+                re.search(r'ptob_map: partition@d5000\s*\{[^}]*reg\s*=\s*<\s*0xd5000\s+0x2000\s*>',dts),
+                'Missing chart renderer or banks')
+    if common:
+        for label in (['ptob_enrollment'] if ht1 and not chart else ['ptob_enrollment','ptob_map']):
+            node=re.search(label+r': partition@[a-f0-9]+\s*\{([^}]*)\}',dts)
+            require(node and 'read-only;' not in node[1], 'Invalid setup partition')
+        setup=(out/'source/src/provision.c').read_text()
+        require(setup.count('flash_erase(')==setup.count('flash_write(')==1 and
+                'address(s,k,bank,&base) && !flash_erase(nv,base,PS_PAGE)' in setup and
+                'address(s,k,bank,&base) && !flash_write(nv,base+off,buf,n)' in setup and
+                '!nrf_flash_sync_is_required()' in setup, 'Unreviewed setup write bounds')
+        require({'ps_boot','ps_alias'} <= linked_names and {'ps_replace','ps_reconcile','ps_candidate'} <= linked_names
+                and '/src/provision.c' in commands and 'CONFIG_FLASH_PAGE_LAYOUT=y' in config,
+                'Common storage reader or writer mismatch')
+    if fit:
+        require({'ps_offset','ps_replace','ps_reconcile','ps_lookup','ps_scan'} <= linked_names,
+                'Storage link test lost required code')
+    if fit or common:
+        require('CONFIG_FLASH_LOAD_SIZE='+('0xb1000' if ht1 and not chart else '0xaf000') in config.splitlines(),
+                'Incorrect provisioning linker envelope')
+        for start, size in [(0xdf000,0x2000),(0xd7000,0x8000),
+                            (0xe4000,0x1000) if ht1 else (0xd5000,0x2000)]:
+            require(re.search(r'partition@%x\s*\{[^}]*reg\s*=\s*<\s*0x%x\s+0x%x\s*>' %
+                              (start,start,size), dts), 'Missing storage boundary '+hex(start))
     require(('R2_HT1=1' in commands)==ht1,'HT1 application definition mismatch')
-    require(('R2_HT1_MINIMAP=1' in commands)==bool(minimap),'HT1 minimap compile membership mismatch')
+    require(('R2_HT1_MINIMAP=1' in commands)==bool(minimap or chart),'HT1 minimap compile membership mismatch')
     if ht1:
         require('CONFIG_BOARD_HT1=y' in config and 'heltec,mesh-node-t1' in dts and
                 'CONFIG_USB_DEVICE_PRODUCT="PToB HT1 GM/RC Development"' in config,
@@ -724,11 +825,12 @@ def inspect(out,allow_development=False):
     private_sha=sha(out/'r2_enrollment.h')
     transmitter=r.get('lora_transmitter_factory','0000000000000000')
     require(isinstance(transmitter,str) and re.fullmatch('[0-9a-f]{16}',transmitter),'Invalid LoRa binding')
-    if int(transmitter,16):
+    if common or int(transmitter,16):
         require(not dc and not pc,'LoRa binding outside ordinary GM/RC')
-        entry=json.loads((out/'registry.json').read_text())['devices'].get(transmitter)
-        require(entry is not None and entry['target'] in (('ht1','t096') if ht1 else ('t096',)),
-                'LoRa TX factory missing board metadata')
+        if not common:
+            entry=json.loads((out/'registry.json').read_text())['devices'].get(transmitter)
+            require(entry is not None and entry['target'] in (('ht1','t096') if ht1 else ('t096',)),
+                    'LoRa TX factory missing board metadata')
         macro='#define R2_LORA_TRANSMITTER_FACTORY UINT64_C(0x'+transmitter+')'
         require(macro in (out/'target/build_identity.h').read_text(),'LoRa private binding mismatch')
         require('/src/lora_hw.c' in commands and 'R2_LORA=1' in commands,'Missing LoRa owner')
@@ -741,7 +843,8 @@ def inspect(out,allow_development=False):
         # .180-.186 GM have a separately verified512B retained crash record and
         #896B ISR allocation; neither changes the RC8 budget or absolute floor.
         require(0x20040000-ram_end+crash_allowance+hot_allowance+tz_allowance+auto_tz_allowance+menu_allowance+lora_display_allowance+lora_stage2_allowance+rf_added+manual_role_added+rx_recovery_added>=8740-4096,'RC8 exceeds4096B incremental static budget')
-        private_sha=hashlib.sha256((private_sha+':lora-tx:'+transmitter).encode()).hexdigest()
+        if not common:
+            private_sha=hashlib.sha256((private_sha+':lora-tx:'+transmitter).encode()).hexdigest()
     if dc or pc:
         with (out/'target/zephyr/zephyr.elf').open('rb') as f:
             names={s.name for s in ELFFile(f).get_section_by_name('.symtab').iter_symbols()}
@@ -788,12 +891,25 @@ def inspect(out,allow_development=False):
                         'Timing write must use the synchronized driver and never erase')
                 timing_checkpoint=dict(start_address='0xe3000',bytes=4096,slots=64,automatic_erase=False,
                                        owner='timing_checkpoint.c',driver='RADIO_SYNC_TICKER')
-            # These owners may only read/program their independent diagnostic pages.
+            preferences=ht1 and 'src/ht1_preferences.c' in r['sources']
+            require(('/src/ht1_preferences.c' in commands)==preferences,'HT1 preferences membership')
+            if preferences:
+                source=(out/'source/src/ht1_preferences.c').read_text()
+                require('CONFIG_SOC_FLASH_NRF_RADIO_SYNC_TICKER=y' in config and
+                        re.search(r'partition@e4000\s*\{[^}]*reg\s*=\s*<\s*0xe4000\s+0x1000\s*>',dts),
+                        'HT1 dedicated preferences page and synchronized driver')
+                require('||!nrf_flash_sync_is_required()' in source and 'flash_erase(' not in source and
+                        source.count('flash_write(')==1 and 'DT_REG_ADDR(TIMER_PAGE)+4*slot,&value,4' in source,
+                        'HT1 preferences require one synchronized word and no erase')
+            # Restrict each NV owner to its own partition.
             owner_undefined=subprocess.check_output([nm,'-A','-u',str(archive)],text=True)
             for row in owner_undefined.splitlines():
                 hit=re.search(r'\b(?:z_impl_|z_vrfy_)?((?:flash_(?:read|write|erase)|nvs_(?:read|write|delete)|settings_(?:load|save|delete)))\b',row)
                 if hit:
                     known='fault_boot.c.obj' in row or checkpoint and 'timing_checkpoint.c.obj' in row
+                    known=known or preferences and 'ht1_preferences.c.obj' in row and hit[1]=='flash_write'
+                    if common and 'provision.c.obj' in row and hit[1] in ('flash_write','flash_erase'):
+                        continue
                     require(known and hit[1] in ('flash_read','flash_write'),'Unapproved NV owner/call: '+row)
             require('flash_erase(' not in (Path(__file__).resolve().parents[1]/'src/fault_boot.c').read_text() and
                     'flash_write(' not in (Path(__file__).resolve().parents[1]/'src/fault_store.c').read_text(),'Boot-only no-erase boundary')
@@ -873,7 +989,7 @@ def inspect(out,allow_development=False):
     boot_rx=r.get('lora_boot_rx',False)
     require(('R2_LORA_BOOT_RX=1' in commands)==boot_rx,'LoRa boot RX definition binding')
     if boot_rx:
-        require(slow and not r.get('lora_bw_experiment') and not r.get('lora_tx_diagnostic') and r['profile'] in ('GM','RC'),'LoRa boot RX profile')
+        require(slow and not r.get('lora_bw_experiment') and not r.get('lora_tx_diagnostic') and r['profile'] in ('GM','RC','MESH'),'LoRa boot RX profile')
         private_sha=hashlib.sha256((private_sha+':lora-boot-rx:1').encode()).hexdigest()
     boot_tx=r.get('lora_boot_tx',False)
     require(('R2_LORA_BOOT_TX=1' in commands)==boot_tx,'LoRa boot TX definition binding')
@@ -901,7 +1017,11 @@ def inspect(out,allow_development=False):
         require(not overrides,'Unexpected BLE host classification')
     binding=hashlib.sha256((r['source_sha256']+':'+private_sha+':'+sha(out/'target/zephyr/.config')).encode()).hexdigest()
     require(binding==r['watchdog_binding_sha256'],'Watchdog binding')
-    return {'timing_checkpoint':timing_checkpoint,'rx_recovery_added_bytes':rx_recovery_added,
+    return {'setup_storage':dict(protocol=4, phase='BEFORE_SERVICE', enrollment=[0xdf000,0xe1000],
+                                  name_map=None if ht1 else [0xd5000,0xd7000],
+                                  chart_banks=[0xd5000,0xd7000] if chart else None,
+                                  automatic_erase=False,owner='provision.c') if common else None,
+            'timing_checkpoint':timing_checkpoint,'rx_recovery_added_bytes':rx_recovery_added,
             'ht1_proximity_mutable_bytes':proximity_bytes,
             'lora_manual_role_added_bytes':manual_role_added,'lora_manual_role_allocations':manual_role_objects,'ui_partial':ui_partial,'ui_partial_build_definition':('R2_UI_PARTIAL_JOBS=1' if ui_partial_enabled else None),'ui_label_cache_mutable_bytes':ui_label_cache_added,'ui_label_cache_allocation':ui_label_cache_allocation,'ui_label_cache_budget_bytes':24 if ui_label_cache_added else 0,'fault_durable_NV_boundary':boot_fault_store,'boot_fault_store':boot_fault_store,'fault_only_retention':fault_retention,'rf_presentation_mutable_bytes':rf_added,'rf_presentation_mutable_budget_bytes':192 if rf_enabled else 0,'rf_presentation_owner_allocations':rf_objects,'rf_presentation_UI_copy_bytes':rf_ui_added,'rf_presentation_UI_model_bytes':rf_ui_model_bytes,'lora_stage2_total_including_rf_bytes':lora_stage2_total,'ble_causal_mutable_bytes':causal_mutable_bytes,'ble_causal_added_mutable_bytes':causal_added,'ble_causal_budget_bytes':1024 if causal_expected else 0,'lab_audit_mutable_bytes':lab_audit_bytes,'lab_audit_added_mutable_bytes':lab_audit_added,'lab_audit_increment_budget_bytes':lab_audit_allowance,'lora_enhanced_added_mutable_bytes':lora_enhanced_added,'lora_enhanced_mutable_budget_bytes':lora_enhanced_allowance,'audit_mutable_bytes':audit_mutable_bytes,'audit_mutable_budget_bytes':1108,'holdover_mutable_bytes':holdover_mutable_bytes,'holdover_mutable_budget_bytes':1280,'status':'PASS','flash_load_end':flash_end,'ram_allocated_end':ram_end,'static_unallocated_bytes':0x20040000-ram_end,'crash_diagnostic_static_allowance_bytes':crash_allowance,'rc8_incremental_static_budget_bytes':4096,'hot_diagnostic_static_budget_bytes':hot_allowance,'tz_static_budget_bytes':tz_allowance,'auto_tz_static_budget_bytes':auto_tz_allowance,'menu_static_budget_bytes':menu_allowance,'ui_mutable_symbol_bytes':ui_mutable_bytes,'lora_stage2_static_budget_bytes':lora_stage2_allowance,'lora_stage2_added_mutable_bytes':lora_stage2_added,'lora_display_static_budget_bytes':lora_display_allowance,'lora_display_added_mutable_bytes':lora_display_added,'lora_display_mutable_by_unit':lora_display_mutable,'lora_passive_fast':r.get('lora_passive_fast',False),'lora_passive_slow':slow,'executable_end_exclusive':executable_end,'hardware':'NOT_TESTED','deployment_authorized':False}
 

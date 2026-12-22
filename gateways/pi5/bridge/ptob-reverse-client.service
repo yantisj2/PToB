@@ -1,0 +1,21 @@
+# Copyright 2026 Jonathan Yantis. MIT.
+[Unit]
+Description=GPS reference to GPIO16 PHC only
+Conflicts=ptob-phc2sys.service ptob-ptp4l.service
+Requires=ptob-bridge-prepare.service
+Wants=ptob-bridge-mode.service
+After=ptob-phc2sys.service ptob-ptp4l.service ptob-bridge-prepare.service network.target
+
+[Service]
+ExecStart=/usr/sbin/ptp4l -H -f /run/ptob-reverse/client.conf -i eth0 --utc_offset 37 -m -q
+Restart=on-failure
+RestartSec=3s
+CPUAffinity=0 1 2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/run
+
+[Install]
+WantedBy=multi-user.target

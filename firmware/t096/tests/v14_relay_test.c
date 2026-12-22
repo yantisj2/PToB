@@ -12,8 +12,11 @@ int main(void){
  struct r2_relay_packet q;
  for(unsigned client=0;client<5;client++)assert(!r2_group_relay_decode3(&q,wire,sizeof wire,&g,ids));
  assert(q.origin.created_ns==p.origin.created_ns&&q.origin.hold_horizon_us==10000000&&q.origin.hold_budget_ns==1000);
- assert(r2_group_relay_decode2(&q,wire,sizeof wire,&g,ids));
- assert(r2_group_relay_decode(&q,wire,sizeof wire,&g,ids));
+ for(unsigned version=1;version<3;version++){
+  memcpy(bad,wire,sizeof bad);bad[6]=version;
+  assert(!r2_group_mac(bad+174,&g,"PTOBG3R3",bad,174));
+  assert(r2_group_relay_decode3(&q,bad,sizeof bad,&g,ids));
+ }
  for(unsigned i=0;i<sizeof wire;i++){memcpy(bad,wire,sizeof bad);bad[i]^=1;assert(r2_group_relay_decode3(&q,bad,sizeof bad,&g,ids));}
  /* Updating only the outer MAC cannot widen the signed root horizon.
   * Shared-PSK holders can also forge root signatures; this is not key isolation. */

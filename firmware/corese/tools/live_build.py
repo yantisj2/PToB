@@ -7,6 +7,9 @@ from pathlib import Path
 from prepare_runtime import prepare
 from precision_runtime import precision
 APP=Path(__file__).resolve().parents[1];REPO=APP.parents[1]
+RECEIVER_REF='27d8d92051a0562852fa62822bb8e50cd4c9c799'
+VERSION='0.1.36'
+GM_POLICY='AUTHENTICATED_STANDBY_SHORTER_PATH_V1'
 SHARED_REF='699f100c4e01db563f8e4b0a9f8d01d15e8600a4'
 RECOVERY_REF='6ac2721becf37b3c5d22919eea9e25e24a4054cf'
 RECOVERY_POLICY='AUTO_RC9_PASSIVE_NORMAL_RETRY_V1'
@@ -44,7 +47,22 @@ def freeze_shared(root,with_precision=True):
   p=root/n
   if p.is_dir():shutil.rmtree(p)
   elif p.exists():p.unlink()
- data=subprocess.check_output(['git','-C',str(REPO),'archive',SHARED_REF,*SHARED_PATHS])
+ paths = ['firmware/w12/main', 'firmware/w12/legacy']
+ if with_precision:
+  archive_shared(root, SHARED_REF, [p for p in SHARED_PATHS if p not in paths])
+  for p in paths:
+   shutil.rmtree(root/p, ignore_errors=True)
+  receiver_helpers = ['firmware/n30/main/'+name for name in (
+   'adv_data_retry.hpp','ble_acquisition_recovery.hpp','fine_backend_api.hpp','signal_strength.hpp')]
+  archive_shared(root, RECEIVER_REF, [*paths, *receiver_helpers, 'firmware/twatch/main/roaming_clock.hpp'])
+  precision(root)
+ else:
+  archive_shared(root, SHARED_REF, SHARED_PATHS)
+  legacy_recovery(root)
+ return {str(p.relative_to(root)):sha(p) for p in sorted(root.rglob('*')) if p.is_file()}
+
+def archive_shared(root, ref, paths):
+ data=subprocess.check_output(['git','-C',str(REPO),'archive',ref,*paths])
  with tarfile.open(fileobj=io.BytesIO(data)) as archive:
   for item in archive:
    name=Path(item.name)
@@ -53,6 +71,8 @@ def freeze_shared(root,with_precision=True):
    if item.isdir():p.mkdir(parents=True,exist_ok=True)
    elif item.isfile():p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(archive.extractfile(item).read())
    else:raise ValueError('Unexpected source archive member')
+
+def legacy_recovery(root):
  # Backport only the reviewed AUTO recovery change to this tested baseline.
  # No other target's calibration or clock-coordinate changes transfer here.
  patch=APP/'tools/auto_rc9_recovery.patch'
@@ -67,12 +87,16 @@ def freeze_shared(root,with_precision=True):
  if set(re.findall(r'^diff --git a/(\S+) b/\1$',patch.read_text(),re.M))!=expected:raise ValueError('Leader patch target scope changed')
  subprocess.run([*args,'--check',str(patch)],check=True,cwd=REPO)
  subprocess.run([*args,str(patch)],check=True,cwd=REPO)
- if with_precision:precision(root)
- return {str(p.relative_to(root)):sha(p) for p in sorted(root.rglob('*')) if p.is_file()}
 
 def inspect(out):
  out=Path(out);r=json.loads((out/'receipt.json').read_text());
- if r.get('kind')!='CORESE_LIVE_CLIENT' or r.get('version') not in ('0.1.1','0.1.2','0.1.3','0.1.4','0.1.5','0.1.6','0.1.7','0.1.8','0.1.9','0.1.10','0.1.11','0.1.12','0.1.13','0.1.14','0.1.15','0.1.16','0.1.17','0.1.18','0.1.19','0.1.20','0.1.21','0.1.22','0.1.23','0.1.24','0.1.25','0.1.26','0.1.27','0.1.28','0.1.29','0.1.30','0.1.31','0.1.32','0.1.33','0.1.34','0.1.35'):raise ValueError('Wrong client artifact class/version')
+ if r.get('kind')!='CORESE_LIVE_CLIENT' or r.get('version') not in ('0.1.1','0.1.2','0.1.3','0.1.4','0.1.5','0.1.6','0.1.7','0.1.8','0.1.9','0.1.10','0.1.11','0.1.12','0.1.13','0.1.14','0.1.15','0.1.16','0.1.17','0.1.18','0.1.19','0.1.20','0.1.21','0.1.22','0.1.23','0.1.24','0.1.25','0.1.26','0.1.27','0.1.28','0.1.29','0.1.30','0.1.31','0.1.32','0.1.33','0.1.34','0.1.35',VERSION):raise ValueError('Wrong client artifact class/version')
+ if r['version']==VERSION:
+  if (r.get('receiver_source_git_ref')!=RECEIVER_REF or r.get('shared_source_git_ref')!=SHARED_REF or
+      r.get('gm_preference_policy')!=GM_POLICY or r.get('rc7_max_depth')!=4 or
+      r.get('precision_source_selection')!=json.loads((out/'source/firmware/corese/tools/precision_sources.json').read_text()) or
+      r.get('gm7_codec_provenance')!=verify_gm7(out/'source')):
+   raise ValueError('Receiver policy or provenance mismatch')
  target=out/'target';i=json.loads((target/'v12_build_identity.json').read_text())
  for n,h in r['sources'].items():
   if sha(out/'source'/n)!=h:raise ValueError('Retained source mismatch: '+n)
@@ -119,6 +143,8 @@ def inspect(out):
   for flag in ('-DPTOB_CORESE=1','-DPTOB_RC9=1','-DPTOB_GNSS_DISABLED=1','-DV12_LORA_FORCED_OFF=1'):
    if flag not in cmd:raise ValueError('Compile scope missing: '+flag)
   if '-DV12_R2_RC7_TX_ESTIMATE_LAB=1' in cmd or row['file'].endswith('/gnss_pps.cpp'):raise ValueError('Upstream serving/GNSS driver forbidden')
+  if r['version']==VERSION and any(flag not in cmd for flag in ('-DPTOB_GM_SUCCESSOR=1','-DR2_TZ_WIRE=1')):
+   raise ValueError('Receiver compile scope missing')
  if sha(out/r['application'])!=r['application_sha256']:raise ValueError('Image identity mismatch')
  # IDF's BT component requires esp_wifi, whose hidden Kconfig defaults to y.
  # Verify the linked executable has no Wi-Fi initialization/start entry points.
@@ -159,11 +185,11 @@ def main():
  (local/'r2-enrollment.h').write_text('/* CoreSE source:'+digest+' */\nstatic const r2_group_enrollment provision={{{'+','.join(map(str,key))+'},UINT64_C(0x'+e['group_id']+'),'+str(e['key_epoch'])+'},UINT64_C(0x'+d['device_id']+'),'+json.dumps(d['label'])+',40000};\n')
  prepare(out/'runtime',out/'source');commit=subprocess.check_output(['git','-C',str(REPO),'rev-parse','HEAD'],text=True).strip()
  dirty=bool(subprocess.check_output(['git','-C',str(REPO),'status','--porcelain']))
- r={'schema':1,'kind':'CORESE_LIVE_CLIENT','version':'0.1.35','gm7_diagnostic_protocol':'GM7_IMPLEMENTATION4_TZ_SID14_RECEIVE_ONLY','shadow_policy':'BLE_RATE_ONLY_FROZEN_120S_UNCENSORED_ROLLING128_PREFIX_Q99_1US_V3','time_zone_contract':'TIME_ZONE_V1_GM4_JOIN5_RC8','mesh_discovery_policy':'VOLATILE_RADIO_GROUP_NO_ID_ALLOWLIST_FRESH_JOIN_V1','pa_termination_policy':'SDK_HCI_ACK_EXACT_OWNER_V1','status':'INCOMPLETE','public_commit':commit,'shared_source_git_ref':SHARED_REF,'diagnostic_scan_policy':'UTC_GM7_ROLE_FIRST_14_28MS_PA25_V5','hot_display_policy':'ACTIVE_NOMINATION_CURRENT_INDEPENDENT_SELF_REPORT_TTL_V2','retained_display_policy':'LAST_PHYSICAL_DELIVERY_500MS_NO_PRECISION_V1','shared_source_leader_recovery':{'commit':LEADER_REF,'policy':LEADER_POLICY,'patch_sha256':sha(APP/'tools/leader_recovery.patch')},'shared_source_recovery':{'commit':RECOVERY_REF,'policy':RECOVERY_POLICY,'patch_sha256':sha(APP/'tools/auto_rc9_recovery.patch')},'source_dirty':dirty,'sources':snapshot,'source_sha256':digest,'dependencies':pins,'device_id':d['device_id'],'factory_mac':d['factory_mac'],'relay':False,'fine_gpio':[6,7],'calibration':'NONE','precision':'UNQUALIFIED','hardware_access':False,'installed':False}
+ r={'schema':1,'kind':'CORESE_LIVE_CLIENT','version':VERSION,'gm7_diagnostic_protocol':'GM7_IMPLEMENTATION4_TZ_SID14_RECEIVE_ONLY','shadow_policy':'BLE_RATE_ONLY_FROZEN_120S_UNCENSORED_ROLLING128_PREFIX_Q99_1US_V3','time_zone_contract':'TIME_ZONE_V1_GM4_JOIN5_RC8','mesh_discovery_policy':'VOLATILE_RADIO_GROUP_NO_ID_ALLOWLIST_FRESH_JOIN_V1','pa_termination_policy':'SDK_HCI_ACK_EXACT_OWNER_V1','status':'INCOMPLETE','public_commit':commit,'shared_source_git_ref':SHARED_REF,'diagnostic_scan_policy':'UTC_GM7_ROLE_FIRST_14_28MS_PA25_V5','hot_display_policy':'ACTIVE_NOMINATION_CURRENT_INDEPENDENT_SELF_REPORT_TTL_V2','retained_display_policy':'LAST_PHYSICAL_DELIVERY_500MS_NO_PRECISION_V1','receiver_source_git_ref':RECEIVER_REF,'rc7_max_depth':4,'source_dirty':dirty,'sources':snapshot,'source_sha256':digest,'dependencies':pins,'device_id':d['device_id'],'factory_mac':d['factory_mac'],'relay':False,'fine_gpio':[6,7],'calibration':'NONE','precision':'UNQUALIFIED','hardware_access':False,'installed':False}
  r['watch_faces_policy']='FOUR_FACES_OBS_FIX_PPS_SCOPE_EXPIRY_V1'
  r['ambient_light_policy']='LTR553_RAW_1X100MS_BRIGHT_FLOOR150_PMIC_READBACK_V2'
  r['display_readout_policy']='SCOPE_FENCED_LAST_READOUT_500MS_V1'
- r['gm_preference_policy']='RECOVERY10S_PRECISION_TRIAL180S_V1'
+ r['gm_preference_policy']=GM_POLICY
  r['gm7_codec_provenance']=gm7_provenance
  r['precision_source_selection']=json.loads((APP/'tools/precision_sources.json').read_text())
  dump(out/'receipt.json',r);target=out/'target';env=os.environ.copy();env.update(IDF_PATH=str(sdk),IDF_COMPONENT_MANAGER='0',PYTHONPYCACHEPREFIX=str(out/'pycache'),IDF_CCACHE_ENABLE='0')

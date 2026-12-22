@@ -44,6 +44,8 @@ class PPS:
     def __init__(self):
         self.seq = self.stamp = self.at = None
         self.latest = dict(present=False, sequence=None, fresh=False, age_s=None)
+        self.gap_count = self.sequence_breaks = 0
+        self.last_gap = None
 
     def poll(self, now=None):
         now = time.monotonic() if now is None else now
@@ -59,6 +61,17 @@ class PPS:
                 interval = tick-self.stamp if consecutive else None
                 regular = consecutive and 500_000_000 < interval < 1_500_000_000
                 observed_interval = now-self.at if self.at is not None and consecutive else None
+                # Distinguish a gap in consecutive kernel assertions from
+                # missing collector samples. Keep the last incident visible
+                # after recovery. Ignore the cached startup timestamp.
+                if self.at is not None:
+                    if not consecutive:
+                        self.sequence_breaks += 1
+                    elif interval >= 1_500_000_000 and observed_interval >= 1.5:
+                        self.gap_count += 1
+                        self.last_gap = dict(sequence=seq, assert_utc=stamp, interval_ns=interval,
+                                             observed_interval_s=observed_interval,
+                                             approx_missing=max(1, (interval+500_000_000)//1_000_000_000-1))
                 # A cached assert is not a newly observed edge. Wait for the
                 # sequence to advance after startup; a recently stopped PPS
                 # must not become fresh merely because the collector restarts.
@@ -78,7 +91,8 @@ class PPS:
             self.latest.update(present=False, error=str(e))
         age = None if self.at is None else now-self.at
         # A 1 Hz source must not appear continuously live through 2–3 s gaps.
-        return dict(self.latest, age_s=age, fresh=self.latest['present'] and age is not None and 0 <= age < 1.5)
+        return dict(self.latest, age_s=age, fresh=self.latest['present'] and age is not None and 0 <= age < 1.5,
+                    gap_count=self.gap_count, last_gap=self.last_gap, sequence_breaks=self.sequence_breaks)
 
 
 def observe(previous, health_due):
@@ -117,7 +131,7 @@ def receiver_view(record, binding):
                'authenticated', 'rejected', 'following', 'clock_valid', 'pps_emitted',
                'pps_rejected', 'pps_armed', 'offer_valid', 'cycles', 'active',
                'transport', 'acquisition', 'admission', 'connection', 'radio', 'capture_error', 'uart_error',
-               'mesh', 'path', 'fit', 'pps_plan', 'timing_event', 'clock_source', 'discovery')
+               'mesh', 'path', 'fit', 'pps_plan', 'pps_trace', 'pps_loss', 'age_policy', 'timing_event', 'clock_source', 'discovery')
     return {k: record[k] for k in allowed if k in record}
 
 
@@ -126,6 +140,8 @@ class Receiver:
         self.binding, self.fd, self.buffer = binding, None, b''
         self.last, self.at, self.error = None, None, 'Waiting for HAT UART telemetry'
         self.events, self.boot = [], None
+        self.generation = time.monotonic_ns()
+        self.sequence, self.receipts = 0, []
 
     def poll(self):
         try:
@@ -144,6 +160,7 @@ class Receiver:
                 self.buffer = (self.buffer + data)[-16384:]
                 while b'\n' in self.buffer:
                     raw, self.buffer = self.buffer.split(b'\n', 1)
+                    self.sequence += 1
                     try:
                         self.last = receiver_view(json.loads(raw), self.binding)
                         self.at, self.error = time.monotonic(), None
@@ -154,8 +171,13 @@ class Receiver:
                                 event.get('source') == self.last['source'] and
                                 not any(e['sequence'] == event['sequence'] for e in self.events)):
                             self.events = (self.events + [event])[-128:]
-                    except (ValueError, TypeError, KeyError):
+                    except (ValueError, TypeError, KeyError, AttributeError):
                         self.error = 'Invalid or unbound HAT telemetry discarded'
+                    # A bounded, identity-filtered record even when two reports
+                    # land in one poll. Never copy rejected bytes to the feed.
+                    receipt = dict(sequence=self.sequence, received_s=time.clock_gettime(time.CLOCK_BOOTTIME),
+                                   data=None if self.error else self.last, error=self.error)
+                    self.receipts = (self.receipts + [receipt])[-8:]
         except OSError as e:
             self.error = 'HAT UART unavailable: ' + str(e)
             if self.fd is not None:
@@ -246,6 +268,28 @@ def atomic_json(path, value):
     tmp.replace(path)
 
 
+class GuardFeed:
+    """Publish UART changes independently of the dashboard and disk history."""
+    def __init__(self, path):
+        self.path, self.last = path, None
+        self.tracker = SourceTracker()
+
+    def publish(self, reader, receiver, pps, observed, chrony, rows, track, ethernet):
+        key = (reader.sequence, receiver['error'], pps['sequence'], pps['fresh'],
+               pps['present'], chrony)
+        if key == self.last:
+            return
+        utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        status = dict(observed_boottime_s=observed, chrony_boottime_s=chrony,
+                      uart_generation=reader.generation, uart_sequence=reader.sequence,
+                      receipts=reader.receipts, pps=pps, tracking=track, ethernet_link=ethernet,
+                      receiver={k:v for k,v in receiver.items() if k != 'events'},
+                      chain=chain_state(receiver, pps, rows),
+                      source_status=self.tracker.update(receiver, utc))
+        atomic_json(self.path, status)
+        self.last = key
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--config', type=Path, default=Path('/etc/ptob/pi5/receiver.json'))
@@ -255,6 +299,8 @@ def main():
     args.state.parent.mkdir(parents=True, exist_ok=True)
     binding = json.loads(args.config.read_text())
     receiver = Receiver(binding)
+    feed = GuardFeed(args.state.with_name('guard.json'))
+    chrony, rows, track, ethernet = None, [], {}, None
     from history import sample
     pps_reader = PPS()
     history = History(args.history)
@@ -269,10 +315,13 @@ def main():
     pending, observations, next_sample, health_at = None, {}, 0, 0
     while not stopping:
         r = receiver.poll()
+        observed = time.clock_gettime(time.CLOCK_BOOTTIME)
         now = time.monotonic()
         pps = pps_reader.poll(now)
         if pending is not None and pending.done():
             observations, elapsed = pending.result()
+            chrony = query_started
+            track = tracking(observations['tracking']['text']) if observations['tracking']['ok'] else {}
             pending = None
             rows = sources(observations['sources']['text']) if observations['sources']['ok'] else []
             try:
@@ -294,10 +343,15 @@ def main():
                     cached['wire_checks'] = json.loads(checks.read_text())
                 except (ValueError, OSError):
                     pass
+        else:
+            cached = None
+        feed.publish(receiver, r, pps, observed, chrony, rows, track, ethernet)
+        if cached is not None:
             history.add(sample(cached, elapsed))
             atomic_json(args.state, cached)
         if pending is None and now >= next_sample:
             health_due = now >= health_at
+            query_started = time.clock_gettime(time.CLOCK_BOOTTIME)
             pending = worker.submit(observe, observations, health_due)
             if health_due: health_at = now + 15
             # Anchor the cadence. Adding one second to each delayed wakeup

@@ -2,7 +2,7 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-This guide describes a small experimental deployment: two T096 grandmasters,
+This guide describes a small experimental deployment: two GNSS grandmasters,
 optional RC receivers/relays, and a T096 USB source feeding a macOS client.
 It is a source-build preview, not a public installation acceptance record.
 Read each target's build and hardware boundaries before installing anything.
@@ -10,9 +10,9 @@ Read each target's build and hardware boundaries before installing anything.
 ## 1. Choose the roles
 
 ```text
-Independent source A -> T096 GM A --+
+Independent source A -> GNSS GM A --+
                                   +-> RC receivers -> optional RC relay -> receivers
-Independent source B -> T096 GM B --+
+Independent source B -> GNSS GM B --+
                                   +-> T096 USB source -> macOS client -> chrony
 ```
 
@@ -24,11 +24,12 @@ failover quality, continuity or UTC accuracy by their mere presence.
 
 | Component | Configuration | Important boundary |
 | --- | --- | --- |
-| GM A and GM B | Two T096 builds, each `--profile GM`, distinct actual device IDs | Each needs a supported, valid upstream reference; selecting GM does not create one |
-| T096 receiver/relay | `--profile RC` | USB streaming is part of the default RC7 application, not a third profile |
+| nRF52840 GM | [T096](t096/build.md) or [HT1](ht1/build.md) with `boot_mode = "GM"` on a common image | Use a distinct identity and valid GNSS reference for each GM |
+| ESP32-S3 GM | [HV4](hv4/build.md) with L76K, `--profile GM --estimated-relay --fine-clock --experimental-primary` | Requires BLE100 and verified PPS. Without the primary option GM is an observer. TX uncertainty remains unknown |
+| T096 receiver/relay | Common image, default RC mode | USB streaming is part of the default RC7 application, not a third profile |
 | W12 receiver | `--profile RC --listening-percent 100` (or 50 for client-only use) | Optional `--estimated-relay` is experimental and has unknown TX uncertainty |
 | SS3 receiver/relay | Selected RC target | Experimental estimated-TX relay; no GM implementation |
-| N30 offline target | RC; names N3-1 and N3-2 | [Preparation/onboarding](n30/build.md); hardware bring-up pending |
+| N30 receiver | RC only | [Build and configuration](n30/build.md) |
 | macOS client | USB source and client bridge | Host clock, chrony's user-space clock and independent UTC truth are distinct |
 
 Use the [T096](../firmware/t096/README.md), [W12](../firmware/w12/README.md),
@@ -53,20 +54,19 @@ require fresh authenticated admission after a context change.
 
 Copy [the example registry](../registry/example.json) into your local inputs,
 replace synthetic IDs with verified hardware IDs, and give each device a useful
-alias. Supply the same `--registry` file to the target builders. Record both GMs,
+alias. Use the same map for provisioning or device-bound builds. Record both GMs,
 all RCs and any known client identity in that one map. The map is display metadata;
 adding a row grants neither membership nor source authority. A 64-bit wire ID is
 not a 128-bit UUID; see [identity rules](security/identity-and-names.md).
 
 Do not put a real PSK, generated enrollment header or enrolled binary in a commit,
-issue or release asset. Current firmware requires rebuilding for enrollment/map
-changes; the proposed mutable provisioning store is not available yet.
+issue or release asset. For common images, follow [installation and configuration](firmware-setup.md)
+to update stored enrollment and names. Device-bound builds need rebuilding.
 
 ## 3. Build and validate each device separately
 
-Acquire the pinned public dependencies using the target guide. Build GM A and
-GM B into different fresh output directories with their own device configuration;
-build the receiving T096 with RC as its default. Use the same group and registry.
+Acquire the pinned public dependencies using the target guide. Build one common image per supported board and configure each unit separately.
+For device-bound builds, use a fresh directory per device. Use the same group and registry.
 Run the target's host checks and inspect its source/configuration/image receipt.
 A deployment candidate requires a clean source commit. Diagnostic development
 builds are explicitly not installation candidates.

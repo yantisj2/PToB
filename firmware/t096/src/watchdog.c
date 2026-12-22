@@ -162,7 +162,7 @@ static void observe_hardware_reset(const struct r2_identity *id)
 }
 const volatile uint32_t *r2_watchdog_pending_record(void)
 {
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_COMMON_IMAGE)
  /* Keep routine USB observations in RAM, including any retained during an
   * upgrade. Genuine USB watchdog faults carry WD_MAGIC and remain eligible. */
  if(previous[0]==R2_USB_OBSERVATION_MAGIC)return NULL;
@@ -199,8 +199,8 @@ static const char *previous_reason_name(void)
  default:return previous[4]>=WD_FATAL&&previous[4]<WD_UF2?"CPU_FATAL":"UNKNOWN";
  }
 }
-static bool updater_bound(const struct r2_identity *id){
- return uf2_intent.magic==WD_MAGIC&&uf2_intent.checksum==uf2_crc()&&
+static bool updater_bound(const struct r2_identity *id,uint32_t magic){
+ return uf2_intent.magic==magic&&uf2_intent.checksum==uf2_crc()&&
  !memcmp((const void *)uf2_intent.binding,R2_WATCHDOG_BINDING,64)&&
  !memcmp((const void *)uf2_intent.silicon,id->silicon,16);
 }
@@ -368,7 +368,7 @@ int r2_watchdog_boot(const struct r2_identity *id)
 {
  if(!id||id->result)return -EACCES;
  physical_boot=id->boot;memcpy(silicon,id->silicon,16);
- bool updater=(id->reset_cause&RESET_WATCHDOG)&&updater_bound(id);
+ bool updater=(id->reset_cause&RESET_WATCHDOG)&&updater_bound(id,WD_MAGIC);
  uint64_t prior=(uint64_t)r2_watchdog_capsule[2]|((uint64_t)r2_watchdog_capsule[3]<<32);
  bool immediate=id->reset_cause==RESET_WATCHDOG&&prior&&prior!=id->boot&&watchdog_bound(id);
  unsigned immediate_reason=immediate?r2_watchdog_capsule[4]:0;
@@ -432,7 +432,7 @@ int r2_watchdog_boot(const struct r2_identity *id)
  k_thread_name_set(&watchdog_thread,"r2_watchdog");return 0;
 }
 unsigned r2_watchdog_reset_kind(void){return reset_kind;}
-int r2_watchdog_bootloader(uint64_t original_deadline_ms)
+static int maintenance_reset(uint64_t original_deadline_ms,uint32_t magic)
 {
  if(parent_channel<0)return 0;
  uint64_t now=k_uptime_get();
@@ -443,10 +443,29 @@ int r2_watchdog_bootloader(uint64_t original_deadline_ms)
  if(now>=original_deadline_ms||original_deadline_ms-now<250u)return -ETIMEDOUT;
  uf2_intent.magic=0;memcpy((void *)uf2_intent.binding,R2_WATCHDOG_BINDING,64);
  memcpy((void *)uf2_intent.silicon,silicon,16);uf2_intent.checksum=uf2_crc();
- __DMB();uf2_intent.magic=WD_MAGIC;__DSB();atomic_set(&reset_reason,WD_UF2);
+ __DMB();uf2_intent.magic=magic;__DSB();atomic_set(&reset_reason,WD_UF2);
  /* No flash or USB here. The independent peripheral performs a true reset. */
  for(;;)k_sleep(K_MSEC(WD_POLL_MS));
 }
+int r2_watchdog_bootloader(uint64_t deadline)
+{
+ return maintenance_reset(deadline,WD_MAGIC);
+}
+#ifdef R2_COMMON_IMAGE
+/* Use the same drained, one-shot watchdog handoff. Consume before key loading.
+ * An invalid or stale request never diverts a normal boot into setup. */
+int r2_watchdog_setup(uint64_t deadline)
+{
+ return parent_channel<0 ? -EACCES : maintenance_reset(deadline,~WD_MAGIC);
+}
+bool r2_watchdog_take_setup(const struct r2_identity *id)
+{
+ if(uf2_intent.magic!=~WD_MAGIC)return false;
+ bool valid=!id->result && (id->reset_cause&RESET_WATCHDOG) && updater_bound(id,~WD_MAGIC);
+ uf2_intent.magic=0;
+ return valid && !hwinfo_clear_reset_cause();
+}
+#endif
 void r2_watchdog_console(char *line,size_t capacity)
 {
  static bool reported;

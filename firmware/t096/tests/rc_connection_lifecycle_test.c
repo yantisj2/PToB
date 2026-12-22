@@ -95,14 +95,15 @@ static void queue_connected(unsigned slot){pool[slot].refs=1;pool[slot].active=t
 static void balanced(void){assert(!lt_events.count&&!lt_adv);for(unsigned i=0;i<CONFIG_BT_MAX_CONN;++i)assert(!pool[i].refs&&!pool[i].active&&!pool[i].initiating&&!lt_retired[i].conn);assert(lt_reset());}
 int main(void){
  const uint64_t second=16000000;
- uint64_t starts[3]={0,100*second,120*second};
- assert(!rc_admission_start_allowed(&starts[1],132*second));
- assert(!rc_admission_relay_start_allowed(starts,132*second-1));
- assert(rc_admission_relay_start_allowed(starts,132*second));
- starts[0]=starts[1];starts[1]=starts[2];starts[2]=132*second;
- assert(!rc_admission_relay_start_allowed(starts,160*second-1));
- assert(rc_admission_relay_start_allowed(starts,160*second));
- assert(!rc_admission_relay_start_allowed(starts,131*second));
+ uint64_t starts[2]={100*second,120*second};
+ assert(!rc_admission_start_allowed(starts,130*second));
+ assert(!rc_admission_cold_reserve(starts,0,130*second-1));
+ assert(rc_admission_cold_reserve(starts,0,130*second));
+ assert(!rc_admission_cold_reserve(starts,130*second,190*second-1));
+ starts[0]=starts[1];starts[1]=130*second;
+ assert(!rc_admission_start_allowed(starts,178*second));
+ assert(rc_admission_cold_reserve(starts,130*second,190*second));
+ assert(!rc_admission_cold_reserve(starts,130*second,129*second));
  /* A value handle belongs to one ACL. Reconnection must rediscover it, while
   * retaining the original transaction budget and callback ownership. */
  seed();pool[0]=(struct bt_conn){.refs=1,.active=true};lt_conn=&pool[0];

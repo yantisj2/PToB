@@ -8,12 +8,15 @@
 #include "rc_dynamic.h"
 #include "rc_transport_hold.h"
 #include "rc_recovery_shadow.h"
+static struct rc_pa_recovery pa_recovery;
 static uint64_t parent_count0_at;
 static struct rc_stream_sample stream_sample = {
  .count=RC_STREAM_WINDOW,.total=RC_STREAM_WINDOW*90u
 };
 #define RC_FIELD_HOLD_TICKS UINT64_C(8000000)
 #define BT_DATA_MANUFACTURER_DATA 255
+static bool running,phase_admitted;
+static uint64_t phase_rx;
 static bool transmitter=true,parent_known=true,parent_synced=true,holdover_expired;
 static struct rc5_rate_fit fit={.valid=true};
 static struct rc5_clock local_clock;
@@ -158,6 +161,37 @@ int main(void){
  assert(!rc7_receive(&child,&p,until,22,2,until)&&child.clock.accepted==2);
  struct rc7_path other=publication_path;++other.node[1].train;
  assert(rc7_decode(&p,wire,sizeof wire,&other,&group));
+ // A proven TX can ride through a sync report within the original age.
+ running=phase_admitted=timing.reference.valid=true;
+ phase_rx=discipline_at-100;
+ assert(pa_time_at(fake_tick,fake_tick,true)&&pa_recovery.active);
+ parent_synced=false;stream_sample=(struct rc_stream_sample){0};
+ assert(!precision_synced_at(fake_tick)&&publish()&&decode().count==1);
+ fake_tick=discipline_at+4000000;
+ assert(publish()&&!decode().count&&!pa_recovery.active);
+ parent_synced=true;
+ for(unsigned i=1;i<=2;++i){
+  fake_tick+=1000000;map_at(fake_tick,1800000000+i*62500000);
+  phase_rx=discipline_at-100;
+  assert(!pa_time_at(fake_tick,0,false));
+  assert(!pa_time_at(fake_tick,discipline_at,false));
+  assert(pa_recovery.fresh==i);
+  ++fake_tick;
+  assert(pa_time_at(fake_tick,fake_tick,false)==(i==2));
+ }
+ assert(publish()&&decode().count==1&&!precision_synced_at(fake_tick));
+ parent_count0_at=fake_tick;assert(!pa_time_at(fake_tick,0,false));
+ parent_count0_at=0;assert(!pa_time_at(fake_tick,fake_tick,false));
+ parent_count0_at=UINT64_MAX;assert(!pa_time_at(fake_tick,0,false)&&!pa_recovery.original);
+ parent_count0_at=0;assert(!pa_time_at(fake_tick,fake_tick,true));
+ struct rc_pa_recovery warm={0};
+ assert(rc_pa_allowed(&warm,10,10,8,9,20,30,true,true,10,true));
+ rc_pa_gap(&warm,8);
+ assert(!rc_pa_allowed(&warm,20,20,18,19,40,50,true,false,20,false)&&!warm.original);
+ assert(rc_pa_allowed(&warm,10,10,8,9,40,20,true,true,10,true));
+ assert(!rc_pa_allowed(&warm,20,20,18,19,40,50,true,false,20,false)&&!warm.original);
+ running=false;
+ puts("PASS established PA sync loss, strict clients, exact age, two fresh pairs and TX, count0 and expiry fences");
  // Preparation must correspond to a controller-accepted upload for this train.
  sent_count=0;
  assert(prepare_start()&&decode().train==train);

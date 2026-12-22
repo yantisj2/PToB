@@ -464,10 +464,17 @@ void r2_lora_request(bool on){
  }else{atomic_or(&flags,DISPLAY_CLEAR);atomic_and(&flags,~(REQUESTED|OPERATOR_REARM));if(!atomic_get(&closed))stop_now();}
  k_wakeup(&worker_thread);
 }
+#ifdef CONFIG_BOARD_HT1
+#include "ui_menu.h"
+#endif
 int r2_lora_mode_request(bool tx){
 #if defined(R2_LORA_PASSIVE_SLOW) && !defined(R2_LORA_BW_EXPERIMENT)
  if(tx&&(atomic_get(&flags)&PROFILE_RC))return -EACCES;
  if(atomic_get(&faulted)||atomic_get(&mode_request))return -EBUSY;
+#ifdef CONFIG_BOARD_HT1
+ bool off=tx==transmitter&&(atomic_get(&flags)&REQUESTED);
+ ht1_save_setting(HT1_RADIO,off?HT1_RADIO_OFF:tx?HT1_TX:HT1_RX);
+#endif
  if(tx==transmitter){r2_lora_toggle();return 0;}
  atomic_set(&mode_request,tx?2:1);
  r2_lora_request(false);
@@ -2034,7 +2041,11 @@ static void __attribute__((noinline)) service_step(void){
  }atomic_and(&flags,~DISPLAY_CLEAR);f=atomic_get(&flags);}
  k_spinlock_key_t key=k_spin_lock(&lock);uint64_t until=lab_until;k_spin_unlock(&lock,key);
  if((f&REQUESTED)&&now>=until){r2_lora_request(false);f=atomic_get(&flags);}
- bool desired=!atomic_get(&faulted)&&(f&ALLOWED)&&(f&REQUESTED)&&group&&factory&&transmitter_factory&&(
+ bool desired=!atomic_get(&faulted)&&(f&ALLOWED)&&(f&REQUESTED)&&group&&factory&&
+#ifndef R2_COMMON_IMAGE
+ transmitter_factory&&
+#endif
+ (
 #ifdef R2_LORA_PASSIVE_SLOW
  !transmitter||(!(f&PROFILE_RC)&&(f&SOURCE_PRESENT))
 #elif defined(R2_LORA_TX_DIAGNOSTIC)
@@ -2196,7 +2207,14 @@ void r2_lora_init(uint64_t f,uint64_t boot,uint64_t tx,const struct r2_group_con
  source_tz.value=r2_tz_unknown();owner.boot_ms=(uint32_t)((mono()+999)/1000);if(!owner.boot_ms)owner.boot_ms=1;
  owner.quiet_until_us=mono()+REBOOT_CONTROL_GUARD_US;
 #if defined(R2_LORA_PASSIVE_SLOW) && !defined(R2_LORA_BW_EXPERIMENT)
- atomic_set(&flags,REQUESTED);lab_until=UINT64_MAX;
+#ifdef CONFIG_BOARD_HT1
+ unsigned preference=ht1_setting(HT1_RADIO);
+ transmitter=preference==HT1_TX&&f&&boot&&tx&&g&&g->id;
+ atomic_set(&flags,preference==HT1_RADIO_OFF?0:REQUESTED);
+#else
+ atomic_set(&flags,REQUESTED);
+#endif
+ lab_until=UINT64_MAX;
 #else
  atomic_set(&flags,0);
 #endif
@@ -2343,38 +2361,37 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #define TJ(kind,key,member) R2_JSON_FIELD(kind,key,6,struct diagnostic_json_timings,member)
 #define TA(n,key,member) R2_JSON_ARRAY(R2_J_U64_ARRAY,n,key,6,struct diagnostic_json_timings,member)
  static const struct r2_json_field first[]={
-  R2_JSON_RAW(BW_EXPERIMENT_JSON "\"diag\":1,\"tx_diagnostic\":" DIAGNOSTIC_JSON),R2_JSON_LITERAL("profile",LP_PROFILE_NAME),
-  XJ(R2_J_I32,"result",result),XJ(R2_J_HEX64,"boot",boot),XJ(R2_J_U64,"at_us",sampled),
-  XJ(R2_J_BOOL,"transmitter",tx),XJ(R2_J_BOOL,"requested",requested),XJ(R2_J_BOOL,"active",active),
-  XJ(R2_J_BOOL,"fault",fault),XJ(R2_J_BOOL,"inhibited",inhibited),DJ(R2_J_I32,"error",error),XJ(R2_J_U32,"tx_gate",tx_gate),
-  XJ(R2_J_BOOL,"train_active",train_active),DJ(R2_J_U64,"last_pair_us",last_us),XJ(R2_J_U64,"pair_age_ms",pair_age),
-  XJ(R2_J_U32,"restart_hold_ms",hold_ms),XJ(R2_J_U32,"source_withdraw_pc",source_pc),
-  {"source_event_counts",0,3,R2_J_U32_ARRAY|(4<<4)},XJ(R2_J_STRING,"source_gate",source_gate),
+  XJ(R2_J_I32,R2_KEY(result),result),XJ(R2_J_HEX64,R2_KEY(boot),boot),XJ(R2_J_U64,R2_KEY(at_us),sampled),
+  XJ(R2_J_BOOL,R2_KEY(transmitter),tx),XJ(R2_J_BOOL,R2_KEY(requested),requested),XJ(R2_J_BOOL,R2_KEY(active),active),
+  XJ(R2_J_BOOL,R2_KEY(fault),fault),XJ(R2_J_BOOL,R2_KEY(inhibited),inhibited),DJ(R2_J_I32,R2_KEY(error),error),XJ(R2_J_U32,R2_KEY(tx_gate),tx_gate),
+  XJ(R2_J_BOOL,R2_KEY(train_active),train_active),DJ(R2_J_U64,R2_KEY(last_pair_us),last_us),XJ(R2_J_U64,R2_KEY(pair_age_ms),pair_age),
+  XJ(R2_J_U32,R2_KEY(restart_hold_ms),hold_ms),XJ(R2_J_U32,R2_KEY(source_withdraw_pc),source_pc),
+  {R2_KEY(source_event_counts),0,3,R2_J_U32_ARRAY|(4<<4)},XJ(R2_J_STRING,R2_KEY(source_gate),source_gate),
 #ifdef R2_LORA_FIXED500_EXPERIMENT
-  XJ(R2_J_U32,"ble_holdovers",ble_holdovers),
+  XJ(R2_J_U32,R2_KEY(ble_holdovers),ble_holdovers),
 #endif
-  DJ(R2_J_HEX64,"emitter",emitter),DJ(R2_J_HEX64,"emitter_boot",boot),DJ(R2_J_U32,"stream",stream),DJ(R2_J_U32,"source_epoch",source_epoch),
-  XJ(R2_J_U64,"capture_epoch",capture_epoch),DJ(R2_J_U32,"serial",serial),DJ(R2_J_U32,"cursor",cursor),
-  XJ(R2_J_U64,"event_mono_us",event_us),XJ(R2_J_U64,"event_tick",event_tick),XJ(R2_J_U64,"event_ns",event_ns),
-  XJ(R2_J_U64,"physical_until_us",physical_until),XJ(R2_J_U64,"meta_until_us",meta_until),
-  XJ(R2_J_BOOL,"trained",trained),XJ(R2_J_BOOL,"time_valid",time_valid),XA(R2_J_U32_ARRAY,2,"link_fit",link_fit)
+  DJ(R2_J_HEX64,R2_KEY(emitter),emitter),DJ(R2_J_HEX64,R2_KEY(emitter_boot),boot),DJ(R2_J_U32,R2_KEY(stream),stream),DJ(R2_J_U32,R2_KEY(source_epoch),source_epoch),
+  XJ(R2_J_U64,R2_KEY(capture_epoch),capture_epoch),DJ(R2_J_U32,R2_KEY(serial),serial),DJ(R2_J_U32,R2_KEY(cursor),cursor),
+  XJ(R2_J_U64,R2_KEY(event_mono_us),event_us),XJ(R2_J_U64,R2_KEY(event_tick),event_tick),XJ(R2_J_U64,R2_KEY(event_ns),event_ns),
+  XJ(R2_J_U64,R2_KEY(physical_until_us),physical_until),XJ(R2_J_U64,R2_KEY(meta_until_us),meta_until),
+  XJ(R2_J_BOOL,R2_KEY(trained),trained),XJ(R2_J_BOOL,R2_KEY(time_valid),time_valid),XA(R2_J_U32_ARRAY,2,R2_KEY(link_fit),link_fit)
  };
  static const struct r2_json_field second[]={
-  R2_JSON_ARRAY(R2_J_U32_ARRAY,4,"sent",0,struct lp_diagnostics,sent),XA(R2_J_U32_ARRAY,4,"received",received),
-  DJ(R2_J_U32,"late",late),DJ(R2_J_U32,"refused",refused),DJ(R2_J_U32,"bad",bad),DJ(R2_J_U32,"missing_map",missing_map),
-  DJ(R2_J_U32,"storage_fail",storage_fail),XJ(R2_J_U32,"retries",retries),XJ(R2_J_U32,"owed",owed),
-  XJ(R2_J_U64,"charged_us",charged),XJ(R2_J_U32,"pending",pending),XJ(R2_J_U32,"fh_disabled",fh_disabled),
-  XA(R2_J_U32_ARRAY,5,"hw_errors",hw_errors),XJ(R2_J_BOOL,"display_available",display_available),
-  XJ(R2_J_BOOL,"display_held",display_held),XJ(R2_J_BOOL,"display_acquiring",display_acquiring),
-  VJ(R2_J_U64,"display_utc_us",utc_us),VJ(R2_J_U64,"display_sampled_us",sampled_us),XJ(R2_J_U32,"display_ref_age_ms",reference_age),
-  TA(2,"prediction_window_us",prediction_window),TA(4,"schedule_window_us",schedule_window)
+  R2_JSON_ARRAY(R2_J_U32_ARRAY,4,R2_KEY(sent),0,struct lp_diagnostics,sent),XA(R2_J_U32_ARRAY,4,R2_KEY(received),received),
+  DJ(R2_J_U32,R2_KEY(late),late),DJ(R2_J_U32,R2_KEY(refused),refused),DJ(R2_J_U32,R2_KEY(bad),bad),DJ(R2_J_U32,R2_KEY(missing_map),missing_map),
+  DJ(R2_J_U32,R2_KEY(storage_fail),storage_fail),XJ(R2_J_U32,R2_KEY(retries),retries),XJ(R2_J_U32,R2_KEY(owed),owed),
+  XJ(R2_J_U64,R2_KEY(charged_us),charged),XJ(R2_J_U32,R2_KEY(pending),pending),XJ(R2_J_U32,R2_KEY(fh_disabled),fh_disabled),
+  XA(R2_J_U32_ARRAY,5,R2_KEY(hw_errors),hw_errors),XJ(R2_J_BOOL,R2_KEY(display_available),display_available),
+  XJ(R2_J_BOOL,R2_KEY(display_held),display_held),XJ(R2_J_BOOL,R2_KEY(display_acquiring),display_acquiring),
+  VJ(R2_J_U64,R2_KEY(display_utc_us),utc_us),VJ(R2_J_U64,R2_KEY(display_sampled_us),sampled_us),XJ(R2_J_U32,R2_KEY(display_ref_age_ms),reference_age),
+  TA(2,R2_KEY(prediction_window_us),prediction_window),TA(4,R2_KEY(schedule_window_us),schedule_window)
  };
  static const struct r2_json_field last[]={
-  {"sync_map",0,4,R2_J_U32_ARRAY|(4<<4)},{"source_read",0,5,R2_J_U32_ARRAY|(4<<4)},
-  XJ(R2_J_U32,"manual_jobs",manual_jobs),XJ(R2_J_BOOL,"manual_active",manual_active),
-  XJ(R2_J_U32,"manual_serial",manual_serial),XJ(R2_J_U32,"manual_stream",manual_stream),XA(R2_J_I32_ARRAY,3,"scheduler_priority",priorities),
-  TJ(R2_J_U64,"beat_us",beat),TJ(R2_J_U64,"meta_us",meta),TJ(R2_J_U64,"hold_us",hold),
-  TJ(R2_J_U64,"lease_us",lease),TJ(R2_J_U64,"cadence_bound_us",cadence),R2_JSON_LITERAL("utc_accuracy","UNQUALIFIED")
+  {R2_KEY(sync_map),0,4,R2_J_U32_ARRAY|(4<<4)},{R2_KEY(source_read),0,5,R2_J_U32_ARRAY|(4<<4)},
+  XJ(R2_J_U32,R2_KEY(manual_jobs),manual_jobs),XJ(R2_J_BOOL,R2_KEY(manual_active),manual_active),
+  XJ(R2_J_U32,R2_KEY(manual_serial),manual_serial),XJ(R2_J_U32,R2_KEY(manual_stream),manual_stream),XA(R2_J_I32_ARRAY,3,R2_KEY(scheduler_priority),priorities),
+  TJ(R2_J_U64,R2_KEY(beat_us),beat),TJ(R2_J_U64,R2_KEY(meta_us),meta),TJ(R2_J_U64,R2_KEY(hold_us),hold),
+  TJ(R2_J_U64,R2_KEY(lease_us),lease),TJ(R2_J_U64,R2_KEY(cadence_bound_us),cadence)
  };
 #undef DJ
 #undef VJ
@@ -2383,7 +2400,8 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #undef TJ
 #undef TA
  const void *bases[]={&d,&v,&x,events,sync_stats,reads,&timing};struct r2_json j;r2_json_init(&j,out,capacity);
- r2_json_text(&j,"{");r2_json_fields(&j,first,sizeof first/sizeof first[0],bases,7);
+ r2_json_text(&j,"{" BW_EXPERIMENT_JSON "\"diag\":1,\"tx_diagnostic\":" DIAGNOSTIC_JSON ",\"profile\":\"" LP_PROFILE_NAME "\",");
+ r2_json_fields(&j,first,sizeof first/sizeof first[0],bases,7);
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  r2_json_format(&j,",\"sync_rx_done_ticks\":%u,\"sync_signal\":[%s,%d,%d],\"adaptive_hold_selected\":%s",
   d.sync_witness.done_ticks,r2_json_bool(d.sync_witness.signal_valid),d.sync_witness.rssi_half_dbm,
@@ -2399,7 +2417,7 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
   RX_WATCH_ARGS tx?0:d.accepted,tx?0:d.rejected,tx?0:d.missing);
  r2_json_fields(&j,second,sizeof second/sizeof second[0],bases,7);
  json_tx_due(&j,due);
- r2_json_fields(&j,last,sizeof last/sizeof last[0],bases,7);r2_json_text(&j,"}");return r2_json_result(&j);
+ r2_json_fields(&j,last,sizeof last/sizeof last[0],bases,7);r2_json_text(&j,",\"utc_accuracy\":\"UNQUALIFIED\"}");return r2_json_result(&j);
 }
 
 int r2_lora_json(char *out,size_t capacity,int result){
@@ -2458,35 +2476,42 @@ until=lab_until;
   {LP_SYNC_OFFSET_US,LP_FRAME_END_US,LP_RX_TUNE_LEAD_US,LP_CONTROL_RETIRE_US}
  };
  static const struct r2_json_field timing_fields[]={
-  R2_JSON_ARRAY(R2_J_U64_ARRAY,8,"rf_window_us",0,struct general_json_timings,rf),
-  R2_JSON_ARRAY(R2_J_U64_ARRAY,2,"prediction_window_us",0,struct general_json_timings,prediction),
-  R2_JSON_ARRAY(R2_J_U64_ARRAY,4,"schedule_window_us",0,struct general_json_timings,schedule)
+  R2_JSON_ARRAY(R2_J_U64_ARRAY,8,R2_KEY(rf_window_us),0,struct general_json_timings,rf),
+  R2_JSON_ARRAY(R2_J_U64_ARRAY,2,R2_KEY(prediction_window_us),0,struct general_json_timings,prediction),
+  R2_JSON_ARRAY(R2_J_U64_ARRAY,4,R2_KEY(schedule_window_us),0,struct general_json_timings,schedule)
  };
  static const struct r2_json_field counts[]={
-  {"sync_map",0,1,R2_J_U32_ARRAY|(4<<4)},{"source_read",0,2,R2_J_U32_ARRAY|(4<<4)}
+  {R2_KEY(sync_map),0,1,R2_J_U32_ARRAY|(4<<4)},{R2_KEY(source_read),0,2,R2_J_U32_ARRAY|(4<<4)}
  };
- static const struct r2_json_field fault[]={ {"fault_words",0,3,R2_J_U32_ARRAY} };
+ static const struct r2_json_field fault[]={ {R2_KEY(fault_words),0,3,R2_J_U32_ARRAY} };
  const void *bases[]={&timing,sync_stats,reads,fault_words};
  struct r2_json j;r2_json_init(&j,out,capacity);
- r2_json_format(&j,
- "{" BW_EXPERIMENT_JSON "\"passive\":3,\"runtime_state\":\"RAM_ONLY\",\"tx_diagnostic\":" DIAGNOSTIC_JSON ",\"diagnostic_arm_us\":%llu,\"diagnostic_charge_us\":%u,\"profile\":\"%s\",\"cap_us\":%llu,\"result\":%d,"
+ int prefix=r2_console_snprintf(out,capacity,lora_status,
+ "{%s\"passive\":3,\"runtime_state\":\"RAM_ONLY\",\"tx_diagnostic\":%s,\"diagnostic_arm_us\":%llu,\"diagnostic_charge_us\":%u,\"profile\":\"%s\",\"cap_us\":%llu,\"result\":%d,"
  "\"boot\":\"%016llx\",\"configured_tx\":\"%016llx\",\"transmitter\":%s,\"requested\":%s,\"active\":%s,\"closed\":%s,\"fault\":%s,"
  "\"lab_until_us\":%llu,\"quiet_until_us\":%llu,\"stack_unused\":%u,\"error\":%d,"
  "\"emitter\":\"%016llx\",\"emitter_boot\":\"%016llx\",\"stream\":%u,\"source_epoch\":%u,\"root_boot\":\"%016llx\",\"seed\":%u,\"cursor\":%u,\"serial\":%u,"
  "\"event_tick\":%llu,\"event_ns\":%llu,\"capture_epoch\":%llu,\"event_mono_us\":%llu,\"physical_until_us\":%llu,\"meta_until_us\":%llu,"
- "\"trained\":%s,\"link_fit\":[%u,%u],\"rate_ppb\":%d,\"pair_prediction\":[%s,%d,%s]," RX_WATCH_JSON "\"accepted\":%u,\"rejected\":%u,\"missing\":%u,"
+ "\"trained\":%s,\"link_fit\":[%u,%u],\"rate_ppb\":%d,\"pair_prediction\":[%s,%d,%s],",
+ BW_EXPERIMENT_JSON,DIAGNOSTIC_JSON,(unsigned long long)PASSIVE_DIAGNOSTIC_ARM_US,PASSIVE_DIAGNOSTIC_CHARGE_US,LP_PROFILE_NAME,(unsigned long long)LP_CAP_US,result,(unsigned long long)physical_boot,(unsigned long long)transmitter_factory, r2_json_bool(transmitter), r2_json_bool(v.requested), r2_json_bool(v.active), r2_json_bool(atomic_get(&closed)), r2_json_bool(atomic_get(&faulted)),
+ (unsigned long long)until,(unsigned long long)owner.quiet_until_us,stack_unused(),d.error,
+ (unsigned long long)d.emitter,(unsigned long long)d.boot,d.stream,d.source_epoch,(unsigned long long)(transmitter?d.tx_root_boot:d.root_boot),d.seed,d.cursor,d.serial,
+ (unsigned long long)(transmitter?0:d.last_tick),(unsigned long long)(transmitter?0:d.last_ns),(unsigned long long)(transmitter?0:d.epoch),(unsigned long long)(transmitter?0:d.last_us),(unsigned long long)(transmitter?0:d.physical_until),(unsigned long long)(transmitter?0:d.meta_until),
+ r2_json_bool(d.trained),(unsigned)d.raw_samples,d.raw_rms,transmitter?0:d.rate,
+ r2_json_bool(!transmitter&&(d.pair_prediction_flags&1)),!transmitter&&(d.pair_prediction_flags&1)?d.pair_prediction_error_ns:0, r2_json_bool(!transmitter&&(d.pair_prediction_flags&3)==3));
+ if(prefix<0)return prefix;
+ j.used=(size_t)prefix;
+ r2_json_format(&j,RX_WATCH_JSON "\"accepted\":%u,", RX_WATCH_ARGS d.accepted);
+ if(j.error)return j.error;
+ size_t left=j.used<capacity?capacity-j.used:0;
+ int tail=r2_console_snprintf(left?out+j.used:NULL,left,lora_counts,
+ "\"rejected\":%u,\"missing\":%u,"
  "\"choice\":%u,\"state\":%u,\"time_valid\":%s,\"assurance\":\"FRESHNESS_UNKNOWN\",\"rc7_authority\":false,\"utc_accuracy\":\"UNQUALIFIED\","
  "\"charged_us\":%llu,\"next_slot_us\":%llu,\"pending\":%u,\"fh_disabled\":%u,\"store_sequence\":%u,\"storage_fail\":%u,\"storage_max_us\":%u,"
  "\"refused\":%u,\"late\":%u,\"missing_map\":%u,\"bad\":%u,\"sent\":[%u,%u,%u,%u],\"received\":[%u,%u,%u,%u],"
  "\"at_us\":%llu,\"tx_admission_us\":[%u,%d,%u,%u],\"tx_attempt\":[%u,%u,%u,%u,%u,%d,%d,%u,%u,%u,%u,%u],"
  "\"tx_source_max_us\":[%u,%u],\"tx_reject\":[%u,%u,%llu,%llu,%llu,%u,%u,%u,%u,%u,%u,%u,%u],\"no_rf_refunds\":%u,\"store_timing\":[%u,%u,%u,%u,%u],\"audit\":[",
- (unsigned long long)PASSIVE_DIAGNOSTIC_ARM_US,PASSIVE_DIAGNOSTIC_CHARGE_US,LP_PROFILE_NAME,(unsigned long long)LP_CAP_US,result,(unsigned long long)physical_boot,(unsigned long long)transmitter_factory, r2_json_bool(transmitter), r2_json_bool(v.requested), r2_json_bool(v.active), r2_json_bool(atomic_get(&closed)), r2_json_bool(atomic_get(&faulted)),
- (unsigned long long)until,(unsigned long long)owner.quiet_until_us,stack_unused(),d.error,
- (unsigned long long)d.emitter,(unsigned long long)d.boot,d.stream,d.source_epoch,(unsigned long long)(transmitter?d.tx_root_boot:d.root_boot),d.seed,d.cursor,d.serial,
- (unsigned long long)(transmitter?0:d.last_tick),(unsigned long long)(transmitter?0:d.last_ns),(unsigned long long)(transmitter?0:d.epoch),(unsigned long long)(transmitter?0:d.last_us),(unsigned long long)(transmitter?0:d.physical_until),(unsigned long long)(transmitter?0:d.meta_until),
- r2_json_bool(d.trained),(unsigned)d.raw_samples,d.raw_rms,transmitter?0:d.rate,
- r2_json_bool(!transmitter&&(d.pair_prediction_flags&1)),!transmitter&&(d.pair_prediction_flags&1)?d.pair_prediction_error_ns:0, r2_json_bool(!transmitter&&(d.pair_prediction_flags&3)==3),
- RX_WATCH_ARGS d.accepted,d.rejected,d.missing,v.choice,v.state, r2_json_bool(v.time_valid),
+ d.rejected,d.missing,v.choice,v.state, r2_json_bool(v.time_valid),
  (unsigned long long)(transmitter?d.charged:0),(unsigned long long)(transmitter?d.next_slot:0),d.pending,d.fh_disabled,d.store_sequence,d.storage_fail,transmitter?d.storage_max_us:0,d.refused,d.late,d.missing_map,d.bad,
  d.sent[0],d.sent[1],d.sent[2],d.sent[3],transmitter?0:d.received[0],transmitter?0:d.received[1],transmitter?0:d.received[2],transmitter?0:d.received[3],
  (unsigned long long)sampled,transmitter?d.reserve_lead_us:0,transmitter?d.launch_late_us:0,transmitter?d.source_room_us:0,transmitter?d.source_phase_us:0,
@@ -2494,6 +2519,8 @@ until=lab_until;
  attempt.source_room_us,attempt.source_phase_us,attempt.prepare_max_us,attempt.commit_max_us,attempt.source_revision,
  transmitter?d.max_source_room_us:0,transmitter?d.max_source_phase_us:0,rejected.reason,rejected.point,(unsigned long long)rejected.at_us,(unsigned long long)rejected.until_tick,(unsigned long long)rejected.finish_us,
  rejected.available_us,rejected.required_us,rejected.finish_room_us,rejected.source_count,rejected.finish_count,rejected.generation,rejected.no_rf?1:0,d.reject_phase_us,d.no_rf_refunds,store.sequence,store.phase,store.body_us,store.verify_us,store.commit_us);
+ if(tail<0)return tail;
+ j.used+=(size_t)tail;
  for(unsigned i=0;i<4;i++){
   const struct lp_audit *a=&audit[i];
   r2_json_format(&j,"%s[%llu,%llu,%llu,%llu,%u,%u,%u,%u]",i?",":"",

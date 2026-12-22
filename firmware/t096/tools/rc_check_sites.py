@@ -104,10 +104,19 @@ def preprocess_command(entry, app):
     return result+['-E', '-P', '-o', '-']
 
 
+def map_identity(build, receipt):
+    if receipt.get('common_image') is True:
+        assert receipt['profile'] == 'MESH' and receipt['enrollment_mode'] == 'RUNTIME_STORAGE_V1'
+        assert not (build/'device.json').exists()
+        return None  # Source location only. A fault still needs independent device provenance.
+    assert receipt['profile'] in ('GM', 'RC')
+    return json.loads((build/'device.json').read_text())['device_id']
+
+
 def generate(build):
     build = Path(build).resolve()
     receipt = json.loads((build/'receipt.json').read_text())
-    assert receipt['gm7_native'] and receipt['profile'] in ('GM', 'RC')
+    assert receipt['gm7_native'] and receipt['profile'] in ('GM', 'RC', 'MESH')
     inputs = {f: sha(build/'source'/f) for f in FILES}
     assert all(receipt['sources'][f] == digest for f, digest in inputs.items())
     entries = json.loads((build/'target/compile_commands.json').read_text())
@@ -122,7 +131,7 @@ def generate(build):
     return dict(schema=1, kind='RC_FIRST_CHECK_SOURCE_MAP',
                 source_sha256=receipt['source_sha256'], child_commit=receipt['child_commit'],
                 watchdog_binding_sha256=receipt['watchdog_binding_sha256'],
-                silicon=json.loads((build/'device.json').read_text())['device_id'],
+                silicon=map_identity(build, receipt),
                 input_sha256=inputs, compiler_command_sha256=hashlib.sha256(
                     json.dumps(command, separators=(',', ':')).encode()).hexdigest(),
                 encoding=ENCODING, sites=sites, count=len(sites), hardware=False,
@@ -144,7 +153,7 @@ def resolve(build, binding, site, *, allow_development=False):
         assert mapped['source_sha256'] == receipt['source_sha256']
         assert mapped['child_commit'] == receipt['child_commit']
         assert mapped['watchdog_binding_sha256'] == binding
-        assert mapped['silicon'] == json.loads((build/'device.json').read_text())['device_id']
+        assert mapped['silicon'] == map_identity(build, receipt)
         assert mapped['encoding'] == ENCODING
         assert set(mapped['input_sha256']) == set(FILES)
         for f, digest in mapped['input_sha256'].items():

@@ -10,9 +10,13 @@ For profile choices and controls, see the [T096 README](../../firmware/t096/READ
 Release-by-release implementation and validation notes are in the
 [T096 changelog](../../firmware/t096/CHANGELOG.md).
 
-The common mesh image has two profiles: **GM** and **RC**. USB timing is compiled
-by default; the RC backend publishes its accepted BLE source, while the normal
-GM backend does not publish a USB source map. The separate flash-only
+For a single Fixed500 image with **GM** and **RC** as runtime modes,
+use the [common image and node configuration guide](../../firmware/common/provisioning/README.md#one-image-per-nordic-board).
+The common build reads enrollment at boot. See the [USB setup and first
+test procedure](../../tools/ptobctl/README.md) for offline checks and hardware gates.
+The device-bound commands below retain their explicit boot defaults.
+USB timing is compiled by default. The RC backend publishes its accepted
+BLE source. The normal GM backend does not publish a USB source map. The separate flash-only
 [DC image](direct-connect.md) serves GNSS over USB with Bluetooth disabled and no
 group enrollment. Use the [GM7 implementation guide](gm7-implementation.md) for current
 GM7 scope and compatibility and the [macOS guide](../../clients/macos/README.md) for USB consumers.
@@ -96,9 +100,7 @@ artifacts/deps/venv/bin/python firmware/t096/tools/build.py \
 
 Normal GM/RC builds select GM7 for the GM backend. Normal RC GATT, UCS1,
 RC9 and relay services remain supported in the same image. `--gm7` is an
-optional explicit spelling of that default. `--legacy-gm-regression` selects
-the historical GM5/6 backend for regression builds only; runtime never falls
-back to it. DC and PC exclude GM7 and reject either GM selector. See the
+optional explicit spelling of that default. DC and PC exclude GM7 and reject the GM selector. See the
 [GM7 implementation guide](gm7-implementation.md) for frozen contracts and
 current validation limits.
 
@@ -111,6 +113,30 @@ relay's recent locator. Relay acquisition and brief outages retain their
 existing retry windows. The handoff waits for existing control work to finish and requires
 fresh direct admission. The option lives in the build receipt and uses the same
 enrollment and admission checks.
+
+### Recovery after a GM change
+
+The T096 and HT1 receivers share a faster recovery path in automatic
+selection. After a previously usable path has been unusable for at least
+1.5 seconds, a fresh signed ROLE from a different root or publication boot
+can trigger a direct admission attempt. This requires a matching recent
+locator at −70 dBm or stronger, an available failover reserve, no active
+cooldown in the stream history, and a hop policy that allows direct service.
+A forced parent still takes precedence.
+
+When a previously admitted receiver has lost both periodic advertising
+sync and its binding, it uses the relay acquisition scan windows to connect
+to a direct GM. It listens for 24–32 units every 40–64 units, where each
+unit is 625 µs. This preserves noncontinuous scanning and the existing
+connection deadline. Initial discovery and bound GM renewals are unchanged.
+
+An authenticated first ACCEPT can arrive with too little source lifetime to
+cover the measured round trip, source bound and drift allowance. The receiver
+rejects it. A subsequent signed ROLE from the same publication can schedule
+a fresh exchange after 400 ms and before six seconds. The rolling start
+budget and the single extra start per minute still apply. Neither a ROLE
+nor a failed ACCEPT grants time. Client timing requires new admission and
+valid physical corrections.
 
 The normal image now selects the breaking [coarse TZ wire](../../protocol/time-zone-v1/README.md):
 GM revision 4, JOIN revision 5, and RC control/capability revision 8. GM and RC
@@ -147,7 +173,7 @@ local commit and separate review. Do not upload GM/RC output directories: their
 headers, ELF, BIN and UF2 contain your group key. DC contains no group key, but
 its exact device binding and local package remain private validation material.
 Checksums establish identity, not secrecy
-or authenticity. Runtime P1 provisioning is not yet implemented.
+or authenticity. The bound build has no USB provisioning endpoint.
 
 Use `--registry artifacts/local/registry.json` to compile your deployment’s shared
 [name map](../../registry/README.md). The default is the synthetic public example.
@@ -206,9 +232,11 @@ META processing allows its787,456us full RF airtime plus the original1s worker
 budget from HeaderValid; this does not move the capture or extend that lease.
 The lab selected-BLE LoRa copy adds a fixed5s margin to original expiry;
 duplicate publications cannot renew it and upstream BLE leases are unchanged.
-The endpoint correction defaults to zero. For a separately authorized calibrated
-experiment, `--lora-fixed500-event-delay-ns INTEGER` freezes a signed prior within
-one second in the build receipt and watchdog binding. It adjusts authenticated
+Every T096 Fixed500 build defaults to **+102,931,911 ns** in both GM and RC.
+Leave the correction out of node configuration. For a device-bound calibration
+build, `--lora-fixed500-event-delay-ns INTEGER` overrides the board default.
+An explicit `0` disables it for measurement. The signed correction must be
+within one second and is recorded in the build receipt and watchdog binding. It adjusts authenticated
 FOLLOW UTC before the receiver fit and delivered map; positive values advance
 TX UTC to RX HeaderValid time. Independent PPS never trains the live clock.
 Calibration is specific to its measured endpoint/path/configuration and does
@@ -372,6 +400,49 @@ periodic sync still follows the peer's map. Check the observed TX channels
 before interpreting the results. Omit the option for normal operation.
 The receipt, watchdog binding and retention group include any override.
 
+Without an override, a cold GM surveys local energy before creating a
+periodic train. It prioritizes channels missing samples or phase coverage
+at 100 ms and 102.4 ms. The second half revisits channels covered in
+the first half. A new sample on a channel missed in the first half
+cannot establish persistent interference. After coverage, extra samples
+are balanced up to 48 per eligible channel per half. Each half runs for
+30 seconds and extends in one-second steps up to 120 seconds, aiming
+for 32 readings and phase coverage on all 37 channels in each half.
+Only channels with at least 12 readings and seven of eight phase
+bins at both periods in both halves can be excluded. Initial local GM
+transmission waits for this survey (up to four minutes, overlapping GNSS
+acquisition). Source admission still applies independently. A standby
+can inherit the active leader's map without waiting for a local survey.
+
+The selector ranks persistent activity by the lower busy fraction of the
+two halves. A single channel needs at least 12.5% in both halves. For a
+pair of adjacent frequencies, each needs at least 8% and four busy readings
+per half. Groups of three or more need at least 6% per channel in each
+half. Both group rules require at least 24 samples per channel per half.
+
+To detect wider interference with quiet gaps, the selector also ranks
+up to two nonoverlapping groups of eight consecutive data channels.
+These groups cannot cross advertising channel 38. Each half needs phase
+coverage and at least 24 samples on every channel in the group, with
+at least two busy readings on each of three or more distinct channels.
+The lower of the two group busy fractions sets the minimum score for
+each member, including any quiet gaps.
+The selector keeps at least 21 data channels and requires a five percentage
+point difference from the quietest covered channel.
+
+In the common T096 and HT1 images, a new relay train uses the controller
+channel map observed with the latest accepted parent correction. The map
+must contain at least 21 data channels and no reserved bits. Otherwise
+the controller keeps its default for the new train. This metadata cannot
+authorize a parent. A withdrawal or train change discards it. The override
+covers only periodic allocation and leaves existing trains and global
+Bluetooth classification alone. Check each transmitting hop separately.
+
+An energy survey at the GM can miss interference at a receiver. Compare
+receiver `diag 0300` through `diag 0309` deltas on a stable path with
+the GM's sampled `radio-audit` transmissions before choosing a test map.
+Avoid treating a local test map as a deployment default.
+
 ## Optional controller diagnostics
 
 Add `--controller-diagnostics` to a normal GM/RC build for unsolicited timing
@@ -414,19 +485,7 @@ python3 -m unittest discover -s firmware/t096/tests -p 'test_console*.py' -v
 
 Use a recent LLVM clang (the cutover checks use the installed Homebrew LLVM);
 Apple's system clang sanitizer runtime is not the validated runner. The host
-runner selects Homebrew LLVM when available. Some focused runners use
-`clang` from the shell path. To run these on macOS with Homebrew LLVM 22,
-set the compiler explicitly in the test shell.
-
-```sh
-export PATH="$(brew --prefix llvm)/bin:$PATH"
-export CC=clang CXX=clang++
-mkdir -p artifacts
-python3 firmware/t096/tools/rc_selection_tests.py --out artifacts/selection-01
-python3 firmware/t096/tools/rc_source_wait_tests.py --deps artifacts/deps --out artifacts/source-wait-01
-python3 firmware/t096/tools/rc_relay_admission_tests.py --deps artifacts/deps --ht1 --out artifacts/ht1-admission-01
-```
-
+runner selects Homebrew LLVM when available; use `CC` to select another compiler.
 Keep each output directory fresh. Focused runners and their invocation examples
 are retained with the relevant [release notes](../../firmware/t096/CHANGELOG.md)
 and [diagnostic schemas](diagnostics.md).

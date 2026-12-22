@@ -1,0 +1,52 @@
+"""Offline review of a single ESP partition-table sector. No port access.
+Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
+"""
+import hashlib
+import struct
+
+ENTRY = struct.Struct('<HBBII16sI')
+SECTOR = 4096
+BLANK = b'\xff' * SECTOR
+LAYOUTS = {
+    'n30': [
+        ('nvs', 1, 2, 0x9000, 0x5000),
+        ('otadata', 1, 0, 0xe000, 0x2000),
+        ('app0', 0, 16, 0x10000, 0x330000),
+        ('app1', 0, 17, 0x340000, 0x330000),
+        ('spiffs', 1, 130, 0x670000, 0x180000),
+        ('coredump', 1, 3, 0x7f0000, 0x10000),
+    ],
+    'w12': [
+        ('nvs', 1, 2, 0x9000, 0x6000),
+        ('phy_init', 1, 1, 0xf000, 0x1000),
+        ('factory', 0, 0, 0x10000, 0x100000),
+    ],
+}
+
+
+def encode(rows):
+    entries = b''.join(ENTRY.pack(0x50aa, kind, sub, start, size, name.encode('ascii'), 0)
+                       for name, kind, sub, start, size in rows)
+    checksum = b'\xeb\xeb' + b'\xff' * 14 + hashlib.md5(entries).digest()
+    return (entries + checksum).ljust(SECTOR, b'\xff')
+
+
+def configuration_start(board):
+    return {'n30': 0x33a000, 'w12': 0x400000}[board]
+
+
+def review(board, original, candidate, reserved):
+    """Require exact factory geometry, padding and flags. Caller verifies active slot."""
+    rows = LAYOUTS[board].copy()
+    if original != encode(rows):
+        raise ValueError('Unexpected factory partition table')
+    if reserved != BLANK * 6:
+        raise ValueError('Configuration region is occupied or unreadable')
+    offset = configuration_start(board)
+    if board == 'n30':
+        rows[2] = (*rows[2][:4], offset - 0x10000)
+    rows.insert(3, ('ptob_cfg', 1, 0x40, offset, 6 * SECTOR))
+    sector = encode(rows)
+    if candidate != sector[:0xc00]:
+        raise ValueError('Candidate changes protected layout')
+    return sector

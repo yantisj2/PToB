@@ -4,7 +4,7 @@
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "n30_display.hpp"
+#include "watch_display.hpp"
 namespace n30 {
 int power_wake_init(){return watchboard::init()?ESP_OK:ESP_FAIL;}
 int power_off(){

@@ -94,6 +94,7 @@ BUILD_ASSERT(DT_SAME_NODE(DT_GPIO_CTLR(HT1_LED_NODE,gpios),DT_NODELABEL(gpio0)))
 BUILD_ASSERT(DT_GPIO_FLAGS(HT1_LED_NODE,gpios)==GPIO_ACTIVE_LOW);
 BUILD_ASSERT(!DT_NODE_HAS_STATUS(DT_NODELABEL(timer2),okay));
 BUILD_ASSERT(EVENT_TIMER_ID!=2);
+static uint32_t led_pps_event;
 static uint8_t led_channel=UINT8_MAX,led_start,led_end,led_mode;
 
 static void pps_led_attach(uint32_t event)
@@ -115,7 +116,7 @@ static void pps_led_attach(uint32_t event)
   (void)nrfx_ppi_channel_fork_assign(start,nrf_timer_task_address_get(NRF_TIMER2,NRF_TIMER_TASK_START));
   (void)nrfx_ppi_channel_assign(end,nrf_timer_event_address_get(NRF_TIMER2,NRF_TIMER_EVENT_COMPARE0),
        nrf_gpiote_task_address_get(NRF_GPIOTE,nrf_gpiote_set_task_get(output)));
-  led_start=start;led_end=end;led_channel=output;
+  led_pps_event=event;led_start=start;led_end=end;led_channel=output;
   return;
 release_start:
   (void)nrfx_ppi_channel_free(start);
@@ -135,7 +136,35 @@ void r2_capture_pps_led(bool pulse,bool solid)
   nrf_timer_task_trigger(NRF_TIMER2,NRF_TIMER_TASK_STOP);
   nrf_timer_task_trigger(NRF_TIMER2,NRF_TIMER_TASK_CLEAR);
   nrf_gpiote_task_trigger(NRF_GPIOTE,mode==2?nrf_gpiote_clr_task_get(led_channel):nrf_gpiote_set_task_get(led_channel));
-  if(mode==1)nrf_ppi_channels_enable(NRF_PPI,mask);
+  if(mode==1){
+    nrf_timer_cc_set(NRF_TIMER2,NRF_TIMER_CC_CHANNEL0,125000);
+    (void)nrfx_ppi_channel_assign(led_start,led_pps_event,nrf_gpiote_task_address_get(NRF_GPIOTE,nrf_gpiote_clr_task_get(led_channel)));
+    (void)nrfx_ppi_channel_fork_assign(led_start,nrf_timer_task_address_get(NRF_TIMER2,NRF_TIMER_TASK_START));
+    nrf_ppi_channels_enable(NRF_PPI,mask);
+  }
+}
+
+/* TIMER2 is private to the lamp. Reuse the same two PPI channels for
+ * compare-to-clear and compare-to-set, with no CPU wake at the boundary. */
+void ht1_led_schedule(struct r2_capture at,uint32_t delay_us){
+  r2_capture_pps_led(false,false);
+  if(!delay_us||led_channel==UINT8_MAX)return;
+  (void)nrfx_ppi_channel_fork_assign(led_start,0);
+  (void)nrfx_ppi_channel_assign(led_start,nrf_timer_event_address_get(NRF_TIMER2,NRF_TIMER_EVENT_COMPARE1),
+       nrf_gpiote_task_address_get(NRF_GPIOTE,nrf_gpiote_clr_task_get(led_channel)));
+  k_spinlock_key_t key=k_spin_lock(&lock);
+  if(atomic_get(&accepting)&&at.epoch==epoch){
+    uint32_t age=(nrfx_timer_capture(&timer,NRF_TIMER_CC_CHANNEL2)-(uint32_t)at.tick)/16;
+    if(age<delay_us){
+      uint32_t start=delay_us-age;
+      nrf_timer_cc_set(NRF_TIMER2,NRF_TIMER_CC_CHANNEL1,start);
+      nrf_timer_cc_set(NRF_TIMER2,NRF_TIMER_CC_CHANNEL0,start+125000);
+      led_mode=3;
+      nrf_ppi_channels_enable(NRF_PPI,BIT(led_start)|BIT(led_end));
+      nrf_timer_task_trigger(NRF_TIMER2,NRF_TIMER_TASK_START);
+    }
+  }
+  k_spin_unlock(&lock,key);
 }
 
 bool r2_capture_pps_led_active(void)

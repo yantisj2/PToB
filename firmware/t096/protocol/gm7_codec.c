@@ -4,17 +4,35 @@
 #include <errno.h>
 #include <string.h>
 #include <tinycrypt/hmac.h>
-static uint64_t get(const uint8_t *p, unsigned n) {
+#include "wire_bytes.h"
+static inline __attribute__((always_inline)) uint64_t get(const uint8_t *p, unsigned n) {
+  if (n == 1)
+    return *p;
+  if (n == 2)
+    return __builtin_bswap16(r2_load_le(p, 2));
+  if (n == 4)
+    return __builtin_bswap32(r2_load_le(p, 4));
+  if (n == 8)
+    return __builtin_bswap64(r2_load_le(p, 8));
   uint64_t v = 0;
   while (n--)
     v = (v << 8) | *p++;
   return v;
 }
-static void put(uint8_t *p, uint64_t v, unsigned n) {
-  while (n) {
-    p[--n] = (uint8_t)v;
-    v >>= 8;
-  }
+static inline __attribute__((always_inline)) void put(uint8_t *p, uint64_t v, unsigned n) {
+  if (n == 1)
+    *p = (uint8_t)v;
+  else if (n == 2)
+    r2_store_le(p, __builtin_bswap16(v), 2);
+  else if (n == 4)
+    r2_store_le(p, __builtin_bswap32(v), 4);
+  else if (n == 8)
+    r2_store_le(p, __builtin_bswap64(v), 8);
+  else
+    while (n) {
+      p[--n] = (uint8_t)v;
+      v >>= 8;
+    }
 }
 bool gm7_utc_valid(uint64_t v) { return v >= GM7_UTC_MIN && v < GM7_UTC_MAX; }
 size_t gm7_wire_size(uint8_t k) {

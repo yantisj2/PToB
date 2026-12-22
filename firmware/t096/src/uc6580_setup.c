@@ -151,3 +151,63 @@ void uc6580_setup_observe(struct uc6580_setup *s, int64_t at, const char *line) 
     s->next_at = at;
   }
 }
+
+/* UFirebird II §3.3.19. Mask 1 changes only the navigation model. Never
+ * save, restart, change static hold speed, or re-run the PPS setup sequence.
+ * A SET acknowledgement is not a model readback. */
+enum { D_IDLE, D_QUERY, D_SETTLE, D_READBACK };
+static void dynamic_retry(struct uc6580_dynamic *d,int64_t now)
+{
+  if(d->failures<UINT8_MAX)d->failures++;
+  d->phase=D_IDLE;
+  d->due=now+10000000;
+}
+
+size_t uc6580_dynamic_next(struct uc6580_dynamic *d,int64_t now,bool stationary,char *out,size_t size)
+{
+  unsigned want=stationary?UC_STATIC:UC_PORTABLE;
+  bool changed=d->wanted!=want;
+  d->wanted=want;
+  /* A move during a pending Static verification takes priority. A lost
+   * reply does not establish that a previous write had no effect. */
+  bool withdraw=changed&&!stationary&&d->static_possible;
+  if(!withdraw&&now<d->due&&!(changed&&d->phase==D_IDLE))return 0;
+  if(!withdraw&&(d->phase==D_QUERY||d->phase==D_READBACK)){
+    d->observed=UC_MODEL_UNKNOWN;
+    dynamic_retry(d,now);
+    return 0;
+  }
+  bool write=withdraw||(d->phase==D_IDLE&&
+      ((d->observed&&d->observed!=want)||(!stationary&&d->static_possible)));
+  const char *command=write?(stationary?"$CFGDYN,1,1,0\r\n":"$CFGDYN,1,0,0\r\n"):"$CFGDYN\r\n";
+  size_t n=strlen(command);
+  if(n>=size){dynamic_retry(d,now);return 0;}
+  memcpy(out,command,n+1);
+  if(write){
+    if(stationary)d->static_possible=true;
+    d->observed=UC_MODEL_UNKNOWN;
+    d->phase=D_SETTLE;
+    d->due=now+150000;
+  }else{
+    d->phase=d->phase==D_SETTLE?D_READBACK:D_QUERY;
+    d->due=now+1000000;
+  }
+  return n;
+}
+
+void uc6580_dynamic_observe(struct uc6580_dynamic *d,int64_t at,const char *line)
+{
+  long v[3];
+  if((d->phase!=D_QUERY&&d->phase!=D_READBACK)||at<d->due-1000000||at>=d->due||
+     strncmp(line,"$CFGDYN,",8)||!numbers(line,v,3)||v[0]<0||v[0]>3||
+     v[1]<0||v[1]>1||v[2]<0||v[2]>51500)return;
+  d->threshold=(uint16_t)v[2];
+  d->observed=v[1]?UC_STATIC:UC_PORTABLE;
+  d->static_possible=d->observed==UC_STATIC;
+  if(d->phase==D_READBACK&&d->observed!=d->wanted){
+    dynamic_retry(d,at);
+    return;
+  }
+  d->phase=D_IDLE;
+  d->due=at+(d->observed==d->wanted?60000000:0);
+}

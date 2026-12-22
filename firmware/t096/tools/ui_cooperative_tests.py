@@ -9,7 +9,7 @@ o=a.out.resolve();o.mkdir(parents=True,exist_ok=False)
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 files=[APP/x for x in ['src/ui_render.c','legacy_ui/draw.inc','include/ui.h','tests/ui_cooperative_test.c','tools/ui_cooperative_tests.py']]
 files+=[APP/x for x in ['src/time_zone_database.c','include/time_zone_config.h',
- 'include/time_zone_selector.h','protocol/time_zone.h','data/time_zone_data.h','legacy_ui/legacy.h']]
+ 'include/time_zone_selector.h','protocol/time_zone.h','data/time_zone_packed.h','legacy_ui/legacy.h']]
 before={str(p.relative_to(APP)):sha(p)for p in files}
 old=(a.baseline_app/'src/ui_render.c').read_text()+'\n'+(a.baseline_app/'legacy_ui/draw.inc').read_text()+'\n'+(a.baseline_app/'src/time_zone_database.c').read_text()
 names=sorted(set(re.findall(r'(?m)^(?!static\b)[^#\n;{}]*\b((?:r2_|ui_)\w+)\([^;{}]*\)\s*\{',old)))

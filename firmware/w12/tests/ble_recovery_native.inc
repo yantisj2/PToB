@@ -54,6 +54,27 @@ void startup_unusable_case(){
  assert(v12::peer.connecting&&v12::peer.identity==777&&connected==2&&!v12::following(fake_now));
  std::puts("PASS actual authenticated NO_SOURCE first JOIN leaves fresh alternate immediately selectable; no inherited clock or authority");
 }
+void explicit_rebind_admission_case(){
+ fake_now=100000000;
+ auto& policy=v12::admission_policy;
+ policy.started(fake_now-10000000);policy.started(fake_now-1000000);policy.acquired();
+ policy.failed(fake_now,0);
+ const auto oldest=policy.starts[0],latest=policy.starts[1],backoff=policy.retry_at;
+ assert(!policy.allowed(fake_now));
+ assert(v12::r2_set_relay_only(true));
+ assert(v12::parent_diagnostic.pending()&&policy.warm&&policy.retry_at==backoff);
+ step();
+ const auto first=v12::parent_diagnostic.completed_us;
+ assert(!v12::fault&&v12::parent_diagnostic.state==3&&v12::exclude_direct_gm);
+ assert(policy.allowed(first)&&policy.starts[0]==oldest&&policy.starts[1]==latest);
+ assert(!v12::anchor.source&&!v12::rc_bound()&&!v12::following(first));
+
+ assert(v12::r2_set_relay_only(false));step();
+ assert(!v12::fault&&v12::parent_diagnostic.state==3&&!v12::exclude_direct_gm);
+ assert(!policy.allowed(first+4999999)&&policy.allowed(first+5000000));
+ assert(policy.starts[0]==oldest&&policy.starts[1]==latest);
+ std::puts("PASS explicit upstream changes retire the old warm cooldown after drain and preserve bounded recovery");
+}
 void acquisition_case(const std::string& which){
  constexpr uint64_t start=100000000,T=v12::BleAcquisitionPolicy::StallUs;
  fake_now=start;
@@ -196,6 +217,30 @@ void sync_loss_race_case(const std::string& which){
   assert(!v12::fault&&!v12::synced&&v12::sync_handle==v12::None&&v12::scan);
  }
 }
+void cold_relay_setup_case(){
+ const uint64_t start=fake_now,relay=777;
+ v12::parent_selection.target(relay,true);
+ v12::connect(locator(relay,-40),relay,fake_now,true);
+ const auto deadline=v12::peer.attempt_until;
+ assert(v12::peer.connecting&&!v12::peer.warm_renewal&&deadline==start+v12::Rc7Client::ColdConnectUs);
+ fake_now=deadline-250000;
+ ble_gap_event event{};event.type=BLE_GAP_EVENT_CONNECT;event.connect.conn_handle=25;
+ v12::gap(&event,conn_arg);
+ assert(!v12::peer.dead&&v12::peer.exchange.until==fake_now+v12::Rc7Client::ExchangeUs);
+ rc7_control cap{};cap.type=RC7_CAPABILITY;cap.sender=relay;cap.sender_boot=55;cap.next_challenge=99;
+ v12::Incoming row{};row.incarnation=v12::peer.incarnation;row.length=RC_DYNAMIC_CONTROL_BYTES;
+ fake_now=deadline+100000;row.at=fake_now;v12::peer.stage=2;
+ assert(!rc7_control_encode(row.bytes,&cap,&v12::provision.group)&&v12::incoming.push(row));
+ v12::receive_join(fake_now);
+ assert(v12::peer.stage==5&&v12::rc_client.request.target==relay);
+ v12::peer.stage=6;assert(v12::incoming.push(row));
+ v12::receive_join(fake_now);
+ assert(!v12::peer.dead&&v12::peer.read_at==fake_now+50000);
+ ++cap.next_challenge;
+ assert(!rc7_control_encode(row.bytes,&cap,&v12::provision.group)&&v12::incoming.push(row));
+ v12::receive_join(fake_now);
+ assert(v12::peer.dead&&!v12::rc_client.receiver.clock.bound);
+}
 void warm_relay_timing_case(const std::string& which){
  const uint64_t start=fake_now,relay=777;
  const uint64_t lease=start+(which=="warm-relay-lease-limit"?4500000:20000000);
@@ -298,9 +343,11 @@ int main(int argc,char** argv){
   assert(p.itvl_min==20&&p.itvl_max==20&&p.scan_itvl==67&&p.scan_window==8);
   assert(v12::connect_parameter_refusal(BLE_HS_HCI_ERR(0x3b),p));
   ++p.scan_window;assert(!v12::connect_parameter_refusal(BLE_HS_HCI_ERR(0x3b),p));
- }else if(which.starts_with("warm-relay-"))warm_relay_timing_case(which);
+ }else if(which=="cold-relay-setup")cold_relay_setup_case();
  else if(which.starts_with("cold-relay-"))cold_relay_timing_case(which);
+ else if(which.starts_with("warm-relay-"))warm_relay_timing_case(which);
  else if(which=="permission-gap-parent")permission_gap_case();
+ else if(which=="explicit-rebind-admission")explicit_rebind_admission_case();
  else if(which.starts_with("sync-loss-"))sync_loss_race_case(which);
  else if(which=="startup-unusable")startup_unusable_case();
  else if(which.starts_with("startup-slow"))startup_slow_case(which);

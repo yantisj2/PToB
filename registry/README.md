@@ -2,10 +2,17 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-[example.json](example.json) is the shared schema-1 example for T096, W12, SS3
-and macOS, plus the offline N30 target. Every ID is synthetic. Keep a real deployment registry in an ignored
+[example.json](example.json) shows schema 1 with T096, W12, SS3, M-HAT and macOS entries.
+The same schema supports N30, HT1 and HV4. Every ID is synthetic. Keep a real deployment registry in an ignored
 local file, then give the same file to each target's tooling. T096, W12 and SS3 consume it through their `build.py --registry` argument. The
 macOS client uses `sh clients/macos/build.sh --registry FILE` from the root. No live discovery or credentials are stored here.
+
+Heltec WiFi LoRa 32 V4 uses target `hv4` for both base and GNSS assemblies.
+Add only verified factory identities. See [HV4 setup](../docs/hv4/build.md).
+
+M-HAT entries use target `mhat` with the verified 64-bit factory device ID.
+Use a display alias such as `MH-1`. The Particle serial is a separate identity.
+The alias does not change GM priority.
 
 The `devices` object maps each nonzero 16-digit lowercase device ID to `alias`
 and `target`. Optional `uuid` is a separately assigned canonical 128-bit UUID;

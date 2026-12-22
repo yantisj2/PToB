@@ -253,11 +253,11 @@ bool r2_relay_precision_root(struct r2_relay_precision *s,struct r2_capture now,
   /* A tighter deadline does not change any physical capture. Re-sign the
    * restriction, retaining creation/frame/UTC and eligible correction tuples. */
   s->origin.expires_ns=expires;
-  if(s->group.id?(s->v14?r2_group_origin_sign3(s->proof,&s->origin,&s->group,s->identities):r2_group_origin_sign(s->proof,&s->origin,&s->group,s->identities)):r2_relay_origin_sign(s->proof,&s->origin,keys))return reject(s);
+  if(s->group.id?r2_group_origin_sign3(s->proof,&s->origin,&s->group,s->identities):r2_relay_origin_sign(s->proof,&s->origin,keys))return reject(s);
  }else if(!s->origin_valid||s->origin.frame_ns!=s->frame_ns||ns<s->origin.created_ns||
     ns>=s->origin.expires_ns||(s->origin.expires_ns-ns<=500000000&&expires>s->origin.expires_ns)||expires<s->origin.expires_ns){
   s->origin=(struct r2_relay_origin){s->root,s->relay,s->boot,source_epoch,ns,expires,s->frame_ns,utc-(int64_t)ns,s->hold_horizon_us,s->hold_budget_ns};
-  if(s->group.id?(s->v14?r2_group_origin_sign3(s->proof,&s->origin,&s->group,s->identities):r2_group_origin_sign(s->proof,&s->origin,&s->group,s->identities)):r2_relay_origin_sign(s->proof,&s->origin,keys))return reject(s);
+  if(s->group.id?r2_group_origin_sign3(s->proof,&s->origin,&s->group,s->identities):r2_relay_origin_sign(s->proof,&s->origin,keys))return reject(s);
   s->origin_valid=true;memset(s->sent,0,sizeof s->sent);s->sent_count=0;
  }
  s->revision=revision;s->bound=r2_hold_error(&s->hold_bound,0,0);

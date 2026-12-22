@@ -1,5 +1,7 @@
 # PToB — Precision Time over BLE
 
+[Install and configure the firmware](docs/firmware-setup.md)
+
 PToB synchronizes device clocks over a Bluetooth Low Energy (BLE) mesh,
 with **62.5 ns RMS relative phase error** measured across two hops in a
 [hardware evaluation](https://ptob.dev/research/#t096-relay). Relays preserve the
@@ -9,12 +11,12 @@ or clock estimate expires.
 This repository contains mesh firmware, a USB timing client for macOS, draft
 papers and selected measurement data.
 
-[ptob.dev](https://ptob.dev) · [Research papers](https://ptob.dev/research/) ·
-[Hardware guide](https://ptob.dev/hardware/) · [Packet explorer](https://ptob.dev/packet-explorer/)
-
 **Latest research** · [When Is a BLE Timing Correction Too Late?](papers/ble-correction-age/when-is-a-ble-timing-correction-too-late.pdf)
 examines how to schedule follow-ups for quartz clocks on lossy links.
 [Review the measurements and reproduce the analysis](papers/ble-correction-age/README.md).
+
+[ptob.dev](https://ptob.dev) · [Research papers](https://ptob.dev/research/) ·
+[Hardware guide](https://ptob.dev/hardware/) · [Packet explorer](https://ptob.dev/packet-explorer/)
 
 **Start with the main paper: [PToB Viability: Rooted BLE Timing Meshes for
 Heterogeneous Edge Networks](https://ptob.dev/research/ble-timing-mesh-viability/)** — research
@@ -45,13 +47,21 @@ Start with the target matching your hardware:
 | --- | --- | --- |
 | Heltec T096 | GM/RC mesh clock or separate DC GNSS/USB image | [T096 README](firmware/t096/README.md) |
 | Heltec Mesh Node T1 | PToB Time Card with GNSS grandmaster, BLE relay and landscape display | [Time Card README](firmware/ht1/README.md) |
+| Heltec WiFi LoRa 32 V4 | Landscape BLE receiver with optional SX1262 reception, L76K Shadow PPS, experimental relay and beta GNSS GM7 primary | [HV4 README](firmware/hv4/README.md) |
 | Meshnology W12 | Receiver; optional experimental relay with estimated transmit timing | [W12 README](firmware/w12/README.md) |
 | M5Stack StickS3 (SS3) | Receiver and experimental relay with estimated transmit timing | [SS3 README](firmware/ss3/README.md) |
 | Meshnology N30 | BLE RC with passive LoRa timing fallback and portrait OLED | [N30 README](firmware/n30/README.md) |
 | M5Stack CoreS3-SE | Precision diagnostics instrument: receiver quality, mesh lineage and GM reference status | [CoreS3-SE README](firmware/corese/README.md) |
 | LILYGO T-Watch Ultra | Digital, Instrument, Solar and Shadow PPS faces; BLE/LoRa timing and USB recovery | [T-Watch README](firmware/twatch/README.md) |
 | macOS | USB time client and chrony bridge | [macOS README](clients/macos/README.md) |
-| Raspberry Pi 5 + M-HAT | Experimental BLE → PPS → chrony → NTP/PTP gateway; private diagnostics | [Pi 5 README](gateways/pi5/README.md) · [setup](docs/pi5/setup.md) · [monitor](gateways/pi5/dashboard/README.md) |
+| Raspberry Pi 5 + M-HAT | Experimental BLE → PPS → chrony → NTP/PTP gateway and [GPS-fed GM mode](docs/pi5/reverse.md) | [Pi 5 README](gateways/pi5/README.md) · [setup](docs/pi5/setup.md) · [monitor](gateways/pi5/dashboard/README.md) |
+| Raspberry Pi 5 + Hacker Gadgets GPS HAT | Standalone GPS PPS/chrony reference and Ethernet PTP bench preparation | [Image build and setup](gateways/pi5/gnss/README.md) |
+
+**GM7 is in beta on T096, HT1 and HV4.** Qualified nRF52840 sources take priority over ESP32-S3. The [Heltec V4 primary option](docs/hv4/build.md)
+uses local GNSS and PPS for election, HOT standby and BLE time service.
+Its BLE transmit timestamp is estimated. The [HT1 shadow measurements](evidence/hv4/2026-12-16/README.md)
+report relative receiver phase with incomplete coverage. See [HV4 diagnostics](docs/hv4/diagnostics.md)
+for source continuity and fault records.
 
 For T096 GMs, follow the **[current GM7 guide](docs/t096/gm7-implementation.md)**
 for ACTIVE/HOT/COLD behavior and compatibility. T096 supports
@@ -80,13 +90,13 @@ describes the proposed future storage/API; it is not implemented firmware.
 
 ## See the clocks
 
-[<img src="docs/ht1/images/grandmaster.png" width="320" alt="PToB Time Card in Grandmaster mode">](firmware/ht1/README.md)
-
-[PToB Time Card · HT1](firmware/ht1/README.md)
+| [HT1 · nRF52840 grandmaster](firmware/ht1/README.md) | [HV4 · ESP32-S3 grandmaster](firmware/hv4/README.md) |
+| :---: | :---: |
+| [<img src="docs/ht1/images/grandmaster.png" width="320" alt="HT1 Time Card in GM mode">](firmware/ht1/README.md) | [<img src="docs/hv4/gm-active.png" width="320" alt="HV4 active GNSS grandmaster on the 128 × 64 OLED">](firmware/hv4/README.md) |
 
 | T096 · relay clock | W12 · relay clock | StickS3 · network health | N30 · BLE + LoRa clock | T-Watch · Shadow PPS |
 | :---: | :---: | :---: | :---: | :---: |
-| [<img src="docs/images/t096-rc-preview.png" width="120" alt="T096 preview with digital time, analog dial and BLE source status">](firmware/t096/README.md) | [<img src="docs/images/w12-clock-preview.png" width="120" alt="W12 portrait OLED showing the relay clock and packet activity">](firmware/w12/README.md) | [<img src="docs/images/ss3-health-preview.png" width="135" alt="StickS3 preview with network delivery, signal and source health">](firmware/ss3/README.md) | [<img src="docs/images/n30-clock-preview.png" width="96" alt="N30 portrait OLED clock dashboard with UTC, analog dial and BLE source">](firmware/n30/README.md) | [<img src="docs/twatch/images/shadow.png" width="123" alt="T-Watch Shadow preview with satellite reception, PPS and signed mean and P99 error">](firmware/twatch/README.md#shadow-pps) |
+| [<img src="docs/images/t096-rc-preview.png" width="120" alt="T096 preview with digital time, analog dial and BLE source status">](firmware/t096/README.md) | [<img src="docs/images/w12-portrait.png" width="192" alt="W12 portrait clock, precision, LoRa and menu screens">](firmware/w12/README.md) | [<img src="docs/images/ss3-health-preview.png" width="135" alt="StickS3 preview with network delivery, signal and source health">](firmware/ss3/README.md) | [<img src="docs/images/n30-clock-preview.png" width="96" alt="N30 portrait OLED clock dashboard with UTC, analog dial and BLE source">](firmware/n30/README.md) | [<img src="docs/twatch/images/shadow.png" width="123" alt="T-Watch Shadow preview with satellite reception, PPS and signed mean and P99 error">](firmware/twatch/README.md#shadow-pps) |
 
 Firmware-rendered previews with illustrative values, not live measurements.
 Select a screen to open its target guide.

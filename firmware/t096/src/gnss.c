@@ -36,11 +36,20 @@ static const struct gpio_dt_spec pps=GPIO_DT_SPEC_GET(DT_NODELABEL(pps),gpios);
 #ifdef R2_HT1
 #include "uc6580_setup.h"
 static struct uc6580_setup setup;
+static struct uc6580_dynamic dynamic;
+static int64_t motion_poll_at,setup_tx_at;
 static bool setup_tx;
 #endif
 static struct gpio_callback edge_callback;
 static uint8_t rx[2][128];
 static atomic_t used[2],disabled=1,stop_requested,error,initializing;
+#ifdef CONFIG_BOARD_HT1
+/* The radio capture domain stays up during a receiver-only drain. */
+static atomic_t parked;
+#define RX_PAUSED (atomic_get(&parked)||atomic_get(&stop_requested))
+#else
+#define RX_PAUSED atomic_get(&stop_requested)
+#endif
 #ifdef R2_GM7_NATIVE
 static atomic_t rx_recovering,rx_stopped_ms;
 static int64_t rx_rearm_window;
@@ -80,7 +89,7 @@ static int aid_format(uint64_t utc){
 void r2_gnss_aid(uint64_t utc,uint64_t at,bool valid,bool local_fix){
  int64_t now=r2_time_now_us();
 #ifdef R2_HT1
- if(setup.step!=UC6580_DONE)return;
+ if(setup.step!=UC6580_DONE||dynamic.phase)return;
 #endif
 #ifdef R2_DC_PROFILE
  if(atomic_get(&bridge_state))return;
@@ -90,7 +99,7 @@ void r2_gnss_aid(uint64_t utc,uint64_t at,bool valid,bool local_fix){
 #ifdef R2_GM7_NATIVE
     atomic_get(&rx_recovering)||
 #endif
-    atomic_get(&stop_requested)||atomic_get(&error)||atomic_get(&aid_tx_state)||
+    RX_PAUSED||atomic_get(&error)||atomic_get(&aid_tx_state)||
     (aid_status.attempts&&(now<aid_at||now-aid_at<60000000)))return;
  utc+=(uint64_t)now-at;int n=aid_format(utc);if(!n)return;
 #ifdef R2_HT1
@@ -124,8 +133,8 @@ static void observe_sample(const uint8_t *data,size_t size,int64_t received)
 
 const char *r2_gnss_sample(unsigned kind,uint32_t *received_ms)
 {
- if(setup.step!=UC6580_DONE||atomic_get(&aid_tx_state)||aid_status.ack==1||
-    atomic_get(&disabled)||atomic_get(&stop_requested)||atomic_get(&error))return NULL;
+ if(setup.step!=UC6580_DONE||dynamic.phase||atomic_get(&aid_tx_state)||aid_status.ack==1||
+    atomic_get(&disabled)||RX_PAUSED||atomic_get(&error))return NULL;
  if(sample_kind!=kind){sample_kind=(uint8_t)kind;sample_ready=false;aid_reply_len=0;}
  if(!sample_ready)return NULL;
  *received_ms=sample_at_ms;sample_ready=false;aid_reply_len=0;
@@ -136,7 +145,7 @@ const char *r2_gnss_sample(unsigned kind,uint32_t *received_ms)
  * adapter writes UART; a checksum-valid response within2s belongs to its aid. */
 void r2_gnss_observe(const uint8_t *bytes,size_t size,int64_t received){
 #ifdef R2_HT1
- bool configuring=setup.step!=UC6580_DONE;
+ bool configuring=setup.step!=UC6580_DONE||dynamic.phase;
  if(!configuring&&sample_kind){if(!sample_ready)observe_sample(bytes,size,received);return;}
 #else
  const bool configuring=false;
@@ -147,7 +156,10 @@ void r2_gnss_observe(const uint8_t *bytes,size_t size,int64_t received){
   else if(ch=='\r'||ch=='\n'){
    aid_reply[aid_reply_len]=0;
 #ifdef R2_HT1
-   if(configuring)uc6580_setup_observe(&setup,received,aid_reply);
+   if(configuring){
+     if(setup.step!=UC6580_DONE)uc6580_setup_observe(&setup,received,aid_reply);
+     else uc6580_dynamic_observe(&dynamic,received,aid_reply);
+   }
    else
 #endif
    if(!strcmp(aid_reply,"$OK*04"))aid_status.ack=2;
@@ -165,6 +177,11 @@ void r2_gnss_setup_status(unsigned out[5])
   out[0]=setup.step;out[1]=setup.verified;out[2]=setup.failed;
   out[3]=setup.systems;out[4]=setup.pps_flag;
 }
+void r2_gnss_model_status(unsigned out[4])
+{
+  out[0]=dynamic.wanted;out[1]=dynamic.observed;
+  out[2]=dynamic.threshold;out[3]=dynamic.failures;
+}
 bool r2_gnss_positioned_pps(void)
 {
   return (setup.verified&(1u<<UC6580_PPS))&&setup.pps_flag==1;
@@ -175,10 +192,19 @@ static void setup_poll(int64_t now)
 #ifdef R2_GM7_NATIVE
      atomic_get(&rx_recovering)||
 #endif
-     atomic_get(&stop_requested)||atomic_get(&error)||atomic_get(&aid_tx_state))return;
-  size_t size=uc6580_setup_next(&setup,now,(char *)aid_tx,sizeof aid_tx);
+     RX_PAUSED||atomic_get(&error)||atomic_get(&aid_tx_state))return;
+  size_t size;
+  if(setup.step==UC6580_DONE){
+    if(now<motion_poll_at||aid_status.ack==1)return;
+    motion_poll_at=now+50000;
+    struct ht1_motion v=ht1_motion_snapshot();
+    bool stationary=ht1_motion_fresh(&v,(uint32_t)k_uptime_get())&&
+                    v.activity==HT1_STILL&&v.quiet_s>=90;
+    size=uc6580_dynamic_next(&dynamic,now,stationary,(char *)aid_tx,sizeof aid_tx);
+    if(size){sample_kind=UC6580_SAMPLE_NONE;sample_ready=false;aid_reply_len=0;}
+  }else size=uc6580_setup_next(&setup,now,(char *)aid_tx,sizeof aid_tx);
   if(!size)return;
-  aid_size=size;aid_at=now;aid_abort_sent=false;setup_tx=true;
+  aid_size=size;setup_tx_at=now;aid_abort_sent=false;setup_tx=true;
   atomic_set(&aid_tx_state,1);
   if(uart_tx(uart,aid_tx,aid_size,100000)){
     setup_tx=false;
@@ -198,7 +224,7 @@ static void fail(int rc)
 }
 static void edge(const struct device *dev,struct gpio_callback *cb,uint32_t pins)
 {
-  if(!atomic_get(&stop_requested)&&(pins&BIT(pps.pin))){
+  if(!RX_PAUSED&&(pins&BIT(pps.pin))){
     int64_t now=r2_time_now_us();struct r2_capture capture;
     if(r2_capture_pps(&capture,now)){
       if(r2_shadow_enabled())r2_shadow_edge(capture,now);
@@ -221,7 +247,7 @@ static void uart_event(const struct device *dev,struct uart_event *event,void *u
     atomic_set(&aid_tx_state,event->type==UART_TX_DONE&&event->data.tx.len==aid_size?2:3);
     break;
   case UART_RX_RDY:
-    if(atomic_get(&stop_requested)
+    if(RX_PAUSED
 #ifdef R2_GM7_NATIVE
        ||atomic_get(&rx_recovering)
 #endif
@@ -238,7 +264,7 @@ static void uart_event(const struct device *dev,struct uart_event *event,void *u
 #endif
     break;
   case UART_RX_BUF_REQUEST:
-    if(atomic_get(&stop_requested)
+    if(RX_PAUSED
 #ifdef R2_GM7_NATIVE
        ||atomic_get(&rx_recovering)
 #endif
@@ -254,8 +280,11 @@ static void uart_event(const struct device *dev,struct uart_event *event,void *u
     else fail(-EFAULT);
     break;
   case UART_RX_STOPPED:
+#ifdef CONFIG_BOARD_HT1
+    if(atomic_get(&parked))break;
+#endif
 #ifdef R2_GM7_NATIVE
-    if(!atomic_get(&stop_requested)&&!atomic_get(&initializing)&&
+    if(!RX_PAUSED&&!atomic_get(&initializing)&&
        (event->data.rx_stop.reason&(UART_ERROR_OVERRUN|UART_ERROR_PARITY|UART_ERROR_FRAMING|UART_BREAK))){
       /* The pinned driver stops RX after this callback. Invalidate local UTC
        * immediately and leave the independent PPS/BLE counter running. */
@@ -269,7 +298,7 @@ static void uart_event(const struct device *dev,struct uart_event *event,void *u
     fail(-EIO);break;
   case UART_RX_DISABLED:
     atomic_set(&disabled,1);
-    if(!atomic_get(&stop_requested)
+    if(!RX_PAUSED
 #ifdef R2_GM7_NATIVE
        &&!atomic_get(&rx_recovering)
 #endif
@@ -293,7 +322,11 @@ static void aid_poll(int64_t now){
 #endif
   atomic_clear(&aid_tx_state);state=0;
  }
- if(state==1&&(atomic_get(&stop_requested)||now<aid_at||now-aid_at>=100000)&&!aid_abort_sent){
+ int64_t tx_at=aid_at;
+#ifdef R2_HT1
+ if(setup_tx)tx_at=setup_tx_at;
+#endif
+ if(state==1&&(RX_PAUSED||now<tx_at||now-tx_at>=100000)&&!aid_abort_sent){
   aid_abort_sent=true;aid_abort_at=now;int rc=uart_tx_abort(uart);
   /* DONE may win the abort race. Never free an unreturned DMA buffer. */
   if(rc&&atomic_get(&aid_tx_state)==1)fail(rc);
@@ -358,7 +391,7 @@ static int start_rx(void)
 #ifdef R2_GM7_NATIVE
 static void recover_rx(void)
 {
-  if(!atomic_get(&rx_recovering)||atomic_get(&stop_requested)||atomic_get(&error))return;
+  if(!atomic_get(&rx_recovering)||RX_PAUSED||atomic_get(&error))return;
   uint32_t stopped=(uint32_t)atomic_get(&rx_stopped_ms);
   int64_t now=r2_time_now_us();
   if((uint32_t)(now/1000)-stopped>=100){fail(-ETIMEDOUT);return;}
@@ -391,6 +424,21 @@ static void initialize_uart(void *a,void *b,void *c)
 }
 void r2_gnss_poll(int64_t now)
 {
+#ifdef CONFIG_BOARD_HT1
+  if(!atomic_get(&stop_requested)&&!atomic_get(&initializing)){
+    if(ht1_runtime()&HT1_RUNTIME_GPS_OFF){
+      atomic_set(&parked,1);
+      powering=false;
+      atomic_clear(&rx_recovering);
+    }else if(atomic_get(&parked)&&closed&&!atomic_get(&error)){
+      /* A previous RX_DISABLED and both DMA releases precede rail restore. */
+      setup=(struct uc6580_setup){0};dynamic=(struct uc6580_dynamic){0};
+      aid_reply_len=0;sample_ready=false;aid_status.ack=0;
+      closed=stop_sent=false;powering=true;power_ready=now+10000;
+      atomic_clear(&parked);
+    }
+  }
+#endif
   aid_poll(now);
 #ifdef R2_HT1
   setup_poll(now);
@@ -404,7 +452,7 @@ void r2_gnss_poll(int64_t now)
   recover_rx();
 #endif
   if(atomic_get(&error)&&!atomic_get(&stop_requested))r2_gnss_stop();
-  if(atomic_get(&stop_requested)) {
+  if(RX_PAUSED) {
     if(atomic_get(&initializing))return; /* no rail/DMA changes during device_init */
     if(uart_ready&&!atomic_get(&disabled)&&!stop_sent) {
       stop_sent=true;int rc=uart_rx_disable(uart);if(rc)fail(rc);
@@ -422,6 +470,9 @@ void r2_gnss_poll(int64_t now)
 #ifdef R2_HT1
   /* Heltec specifies one second before issuing commands to the receiver. */
   setup.next_at=now+1000000;
+#ifdef CONFIG_BOARD_HT1
+  if(uart_ready){fail(start_rx());return;}
+#endif
 #endif
   startup_deadline=now+500000;atomic_set(&initializing,1);
   k_thread_create(&gnss_thread,gnss_stack,K_THREAD_STACK_SIZEOF(gnss_stack),initialize_uart,

@@ -23,7 +23,7 @@ They are framebuffer captures, not photographs or calibrated accuracy results.
 | --- | --- |
 | Board | M5Stack CoreS3-SE K128-SE; ESP32-S3, **16 MiB flash**, **8 MiB quad PSRAM**. |
 | Display | **320 × 240** landscape ILI9342C color LCD with FT6336U touch; instrument, time register, Reference Watch and Epoch Counter faces. |
-| Timing inputs | Authenticated G1/RC7 BLE reception; separate RC9 functional UTC reception with unknown precision bounds. |
+| Timing inputs | Authenticated G1/RC7 BLE reception from a GM or RC1 through RC4. Separate RC9 functional UTC reception with unknown precision bounds. |
 | Fine counter | **80 MHz**, **12.5 ns ticks**, delivered on a **50 ns grid**. Fixed GPIO6/7 route; both pads must be free on a bare board. |
 | Mesh diagnostics | Passive GM7 ANN, STATUS, ROLE, GNSS and WITHDRAW reception; legacy GS/GD reports remain readable. |
 | Holdover diagnostics | BLE-trained frozen shadow clocks; sampled P95/P99/MAX error and P99 sub-1 µs hold duration. Shadow trials do not steer delivered time. |
@@ -101,10 +101,8 @@ absolute UTC or physical PPS accuracy. Gaps between BLE witnesses remain
 unmeasured. RC9 can provide functional UTC, but cannot populate local fine RMS,
 relative offset or precision lock.
 
-The pinned CoreSE RC9 client accepts TIME v1. Current W12/N30 passive-LoRa
-publishers send TIME v2, which this client rejects without supplying time.
-Use normal BLE reception or a compatible TIME v1 publisher; updating W12/N30
-does not update the CoreSE receiver. See the [RC9 contract](../w12/main/rc9/README.md).
+The RC9 receiver accepts authenticated TIME v1 and passive TIME v2 from a
+compatible publisher. See the [RC9 contract](../w12/main/rc9/README.md).
 
 Reference values describe the reporting GM. HDOP is satellite geometry, not
 timing accuracy; legacy reports without HDOP leave it unknown. `VAR NONE` means
@@ -125,10 +123,13 @@ grace; changed scope, fault and RC9 remove cached fine statistics. Clock numeral
 keep the last physical-delivery deadline and original time-zone expiry. Neither
 history, shadow trials nor a display refresh extends timing permission.
 
-Automatic selection gives a previously authenticated GM10s to reappear before
-relay fallback and180s to establish sustained precision. Discovery still requires
-a fresh locator and authenticated admission; source loss withdraws live timing
-immediately.
+BLE100 AUTO stays with a healthy direct GM. While following a relay, CoreSE
+surveys the GM first and samples up to three alternate RC1/RC2 relays while the
+current stream supplies time. Strong reception means sustained, advancing
+authenticated timing reports and corrections. A successful survey of the GM or
+a shorter route still requires fresh admission and a current physical timing
+model before it can supply live time. RC3 and RC4 are eligible through normal
+discovery and admission. A brief delivery gap can trigger an earlier survey.
 
 ## Development and limits
 

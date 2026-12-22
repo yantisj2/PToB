@@ -12,15 +12,26 @@ enum r2_json_type {
  R2_J_U32_ARRAY,R2_J_I32_ARRAY,R2_J_U64_ARRAY,R2_J_U16,R2_J_U8
 };
 /* Array count occupies the high nibble: zero means16 for array types.
- * Other types use only the low nibble. Native32-bit descriptor is8 bytes. */
+ * Other types use only the low nibble. Native32-bit descriptor is8 bytes without the dictionary. */
+#ifdef R2_COMPACT_CONSOLE_FORMATS
+#include "ht1_console_formats_data.h"
+/* The key is an offset into the generated, read-only dictionary. */
+struct r2_json_field {unsigned key:11,offset:10,base:3,type_count:8;};
+_Static_assert(sizeof(struct r2_json_field)==4,"Compact JSON descriptor");
+#define R2_KEY(name) R2_KEY_##name
+#define R2_FIELD_OFFSET(t,m) (offsetof(t,m)+0*sizeof(char[offsetof(t,m)<1024?1:-1]))
+#else
+#define R2_KEY(name) #name
+#define R2_FIELD_OFFSET(t,m) offsetof(t,m)
 struct r2_json_field {const char *key;uint16_t offset;uint8_t base,type_count;};
 #if UINTPTR_MAX==UINT32_MAX
 _Static_assert(sizeof(struct r2_json_field)==8,"Bounded JSON native descriptor");
 #endif
+#endif
 #define R2_JSON_FIELD(kind,key_,base_,type_,member_) \
- {key_,offsetof(type_,member_),base_,kind}
+ {key_,R2_FIELD_OFFSET(type_,member_),base_,kind}
 #define R2_JSON_ARRAY(kind,n,key_,base_,type_,member_) \
- {key_,offsetof(type_,member_),base_,(kind)|(((n)&15)<<4)}
+ {key_,R2_FIELD_OFFSET(type_,member_),base_,(kind)|(((n)&15)<<4)}
 #define R2_JSON_RAW(text_) {text_,0,0,R2_J_RAW}
 #define R2_JSON_LITERAL(key_,text_) {key_ "\0" text_,0,0,R2_J_LITERAL_STRING}
 void r2_json_init(struct r2_json *,char *,size_t);

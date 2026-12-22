@@ -1,5 +1,7 @@
 # N30 · BLE clock with LoRa fallback
 
+[Install and configure the firmware](../../docs/firmware-setup.md)
+
 PToB firmware for the **Meshnology N30 / Heltec WiFi LoRa32 V3**: receive
 mesh time, view a portrait clock and compare BLE with an independent passive
 LoRa timing input. N30 supports **RC (receiver/relay clock)** only. It has no
@@ -61,15 +63,14 @@ scope. Permission-only gaps below **1.5 s** pause the dwell; longer gaps or
 quality/context changes reset it. Expired or unqualified LoRa yields to fresh
 qualified BLE. Each input keeps its own model and original timing permissions.
 
-Behind one admitted RC7 relay, corrected BLE time qualifies while the last
-mapped correction is less than **300 ms** old, including inherited age. A
-fresh match can restore qualification within the signed source and admission
-deadlines. Functional FOLLOW can continue through a correction-age gap.
-
-When acting as an optional BLE100 relay, N30 can keep an existing admission
-exchange open through a short upstream gap on the same authenticated path.
-It can report capabilities or a pending reply without timing. A ready reply
-requires current timing permission. The original session expiry still applies.
+Behind one admitted RC7 relay, an untrained clock requires a mapped
+correction younger than **300 ms**. A fresh correction mapped with a
+trained clock in the same capture epoch can remain eligible up to a strict
+**500 ms** age limit. Both limits include inherited age and elapsed time
+since reception. Only a newly mapped correction can set the limit. Permission
+messages alone cannot refresh the map. Relative quality, signed source,
+replay and admission checks still apply. Functional FOLLOW can outlast
+qualification.
 
 An authenticated direct-GM follow-up can finish a pair using a saved receive
 timestamp from the same radio session. The original capture and both signed

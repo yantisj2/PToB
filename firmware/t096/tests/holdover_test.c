@@ -36,7 +36,33 @@ static void frequency(int32_t truth,uint64_t offset){
  assert(!r2_hold_observe(&s,s.last_tick+R2_CAPTURE_HZ,s.origin_ns,s.last_available+R2_CAPTURE_HZ,37));
  printf("frequency truth=%d offset=%llu rates=%d/%d guards=%u/%u RAM=%zu\n",truth,(unsigned long long)offset,s.short_fit.rate,s.long_fit.rate,s.short_fit.guard,s.long_fit.guard,sizeof s);
 }
+static void fractional_handover(void){
+ struct rc5_map m={.anchor_ns=100},next;
+ uint64_t ns,elapsed;uint8_t frac;
+ /* Each tick is exactly 62.5 ns. Repeated handover must not lose half a tick. */
+ for(unsigned i=1;i<=256;i++){
+  assert(r2_hold_freeze(&m,i,0,&next));
+  assert(next.anchor_ns==100+i*125/2&&next.anchor_frac==(i%2)*128);
+  m=next;
+ }
+ for(int sign=-1;sign<=1;sign+=2){
+  m=(struct rc5_map){.anchor_ns=100,.phase_ns=sign,.phase_frac=sign*128};
+  assert(r2_hold_freeze(&m,8000000,0,&next));
+  assert(next.phase_ns==0&&next.phase_frac==sign*192);
+  assert(rc5_map_parts(&next,24000000,&ns,&elapsed,&frac));
+  assert(ns==(uint64_t)(1500000100+(sign>0?1:-2))&&frac==128);
+  m=(struct rc5_map){.ppb=sign*300000};
+  assert(rc5_map_parts(&m,1234567,&ns,&elapsed,&frac));
+  long double ideal=1234567*62.5L*1000000000/(1000000000+m.ppb);
+  long double error=ideal-ns-frac/256.0L;
+  assert(error>=0&&error<1.0L/256);
+ }
+ m=(struct rc5_map){.anchor_ns=UINT64_MAX-62,.anchor_frac=128};
+ assert(!rc5_map_parts(&m,1,&ns,&elapsed,&frac));
+ assert(!rc5_map_parts(&m,UINT64_MAX,&ns,&elapsed,&frac));
+}
 int main(void){
+ fractional_handover();
  frequency(0,0);frequency(12345,0);frequency(-12345,0);frequency(299000,UINT64_C(4300000000));
  frequency(-299000,UINT64_C(4300000000));
  struct r2_hold_rate cadence={0};unsigned admitted=0;

@@ -1,0 +1,2 @@
+# Copyright (c) 2026 Jonathan Yantis. MIT.
+SUBSYSTEM=="pps", KERNEL=="pps[0-9]*", ATTR{name}=="ptob-gnss-pps.*", GROUP="_chrony", MODE="0660", SYMLINK+="pps-gnss", TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/dev/pps-gnss"

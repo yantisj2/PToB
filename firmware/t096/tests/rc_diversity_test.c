@@ -92,15 +92,40 @@ static void limits(void) {
  assert(rc_control_limit(RC_TRIAL_300,300000)==250000);
  assert(rc_control_limit(RC_TRIAL_300,250000)==300000);
 #if defined(R2_HT1) && defined(R2_RC_PROFILE)
- assert(rc5_lock_limit(&s)==300000);
+ assert(rc5_lock_limit(&s)==500000);
+#else
+ assert(rc5_lock_limit(&s)==250000);
+#endif
+#if defined(R2_RC_PROFILE)
  struct rc5_clock c={.count=1,.head=1};
  c.map[0]=(struct rc5_map){.anchor_ns=1000000000,.effective=16,.anchor_tick=16,
                            .age_us=200000,.continuous=true};
  struct rc5_stamp st;
- assert(rc5_clock_capture(&c,&s,16+99999*16,&st)&&st.age_us==299999&&st.state==RC5_LOCKED);
- assert(rc5_clock_capture(&c,&s,16+100000*16,&st)&&st.age_us==300000&&st.state==RC5_HELD);
-#else
+#ifdef R2_HT1
+ for (unsigned settled=0; settled<2; ++settled) {
+  s.continuity=settled;
+  assert(rc5_clock_capture(&c,&s,16+299999*16,&st)&&st.age_us==499999&&st.state==RC5_LOCKED);
+  assert(rc5_clock_capture(&c,&s,16+300000*16,&st)&&st.age_us==500000&&st.state==RC5_HELD);
+  s.self=3;s.routes.count=4;
+  s.routes.node[2].depth=2;s.routes.node[2].transmitter=true;
+  s.routes.node[3].parent=2;
+  assert(rc5_clock_capture(&c,&s,16+424999*16,&st)&&st.age_us==624999&&st.state==RC5_LOCKED);
+  assert(rc5_clock_capture(&c,&s,16+425000*16,&st)&&st.age_us==625000&&st.state==RC5_HELD);
+  s.routes.node[2].transmitter=false;
+  assert(rc5_lock_limit(&s)==(settled?375000:250000));
+  s.self=2;s.routes.count=3;
+ }
+ s.self=1;s.routes.count=2;s.continuity=false;
  assert(rc5_lock_limit(&s)==250000);
+#else
+ assert(rc5_clock_capture(&c,&s,16+50000*16,&st)&&st.state==RC5_HELD);
+#endif
+ s.continuity=true;
+ assert(rc5_lock_limit(&s)==375000);
+ assert(rc5_clock_capture(&c,&s,16+174999*16,&st)&&st.age_us==374999&&st.state==RC5_LOCKED);
+ assert(rc5_clock_capture(&c,&s,16+175000*16,&st)&&st.age_us==375000&&st.state==RC5_HELD);
+ s.bound=false;assert(rc5_lock_limit(&s)==250000);
+ s.continuity=false;
 #endif
  s.bound=false;assert(rc5_lock_limit(&s)==250000);
  s.bound=true;s.self=1;assert(rc5_lock_limit(&s)==250000);

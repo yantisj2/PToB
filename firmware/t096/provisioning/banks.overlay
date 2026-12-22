@@ -1,0 +1,4 @@
+/* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
+&flash0 { partitions {
+ ptob_enrollment: partition@df000 {label = "ptob_enrollment"; reg = <0xdf000 0x2000>; read-only;};
+}; };

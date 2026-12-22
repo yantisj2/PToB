@@ -1,11 +1,15 @@
 /* Copyright(c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT.
  * Included by the sole UI owner; static/nonreentrant, no IRQ/timer owner. */
 #include "console_formats.h"
+#ifdef CONFIG_BOARD_HT1
+#include "ht1_motion.h"
+#endif
 #ifdef R2_HT1
 #include "ui_ht1_layout.h"
-#define UI_BAND_ROWS HT1_BAND_ROWS
-#define UI_LAMP_AXIS lamp_x
-#define UI_LAMP_POSITION(s) ht1_pulse_x((s).screensaver,(s).screensaver_position)
+#define UI_BAND_ROWS (ht1_portrait?16u:HT1_BAND_ROWS)
+/* Track the saver slot, since movement is vertical in portrait. */
+#define UI_LAMP_AXIS lamp_slot
+#define UI_LAMP_POSITION(s) ((s).screensaver?1u+(s).screensaver_position:0u)
 #else
 #define UI_BAND_ROWS 16u
 #define UI_LAMP_AXIS lamp_y
@@ -210,17 +214,17 @@ static bool ui_json_array(struct r2_json *j,const char *key,const uint32_t *a,un
  --j->used;r2_json_u32_array(j,a,count);
  return !j->error&&j->used<j->capacity;
 }
-static bool shadow_append(struct r2_json *j){
+static bool shadow_append(struct r2_json *j,union ui_query_data *query){
  unsigned key=ui_take();
- ui_query_scratch.shadow.view=status.shadow;
- ui_query_scratch.shadow.window=ui_shadow_observer.published;
+ query->shadow.view=status.shadow;
+ query->shadow.window=ui_shadow_observer.published;
  bool current=ui_shadow_observer.published.context==(uint32_t)atomic_get(&context_revision)&&
   ui_shadow_observer.published.hint==(uint32_t)atomic_get(&source_hint)&&
   ui_shadow_observer.published.control==control_serial&&shadow_page(&model,status.page)&&
   !status.help&&!status.stopped&&status.ready;
  ui_drop(key);
- const struct r2_shadow_session_view *v=&ui_query_scratch.shadow.view;
- const struct r2_ui_shadow_window *w=&ui_query_scratch.shadow.window;
+ const struct r2_shadow_session_view *v=&query->shadow.view;
+ const struct r2_ui_shadow_window *w=&query->shadow.window;
  if(!ui_json_add(j,",\"shadow_pps\":{\"v\":1")||
     !ui_json_array(j,",\"window\":[",&w->session,7)||
     !ui_json_array(j,",\"counts\":[",&v->session,13))return false;
@@ -232,7 +236,8 @@ static bool shadow_append(struct r2_json *j){
  return n>=0&&(size_t)n<j->capacity-j->used;
 }
 bool r2_ui_critical_append(char *json,size_t capacity){
- struct r2_ui_critical_status *v=&ui_query_scratch.critical;r2_ui_critical_snapshot(v);
+ union ui_query_data query;
+ struct r2_ui_critical_status *v=&query.critical;r2_ui_critical_snapshot(v);
  size_t n=0;while(n<capacity&&json[n])++n;
  if(!n||n==capacity||json[n-1]!='}')return false;
  struct r2_json j={.out=json,.capacity=capacity,.used=n-1};json[j.used]=0;
@@ -256,7 +261,7 @@ bool r2_ui_critical_append(char *json,size_t capacity){
    (unsigned long long)v->digital_render_ms,(unsigned long long)v->digital_submit_ms,
    (unsigned long long)v->digital_retire_ms,v->digital_valid);
  if(r<0||(size_t)r>=j.capacity-j.used)return false;
- j.used+=(size_t)r-1;json[j.used]=0;return shadow_append(&j);
+ j.used+=(size_t)r-1;json[j.used]=0;return shadow_append(&j,&query);
 }
 
 struct ui_job {
@@ -420,24 +425,26 @@ static int draw_band(struct ui_job *j,unsigned y,bool final){
 #ifdef R2_HT1
  unsigned height=UI_BAND_ROWS;
  if(j->tile==R2_UI_TILE_LOSS){
-  unsigned x=j->s->screensaver?ht1_saver_x(j->s->screensaver_position):83;
-  return region_piece(j,x,y,74,height,final);
+  unsigned x=j->s->screensaver?ht1_saver_x(j->s->screensaver_position):ht1_portrait?3:83;
+  unsigned top=ht1_dial_top(j->s->screensaver,j->s->screensaver_position);
+  unsigned lo=y>top?y:top,hi=y+height<top+HT1_DIAL_H?y+height:top+HT1_DIAL_H;
+  return region_piece(j,x,lo,74,hi-lo,final);
  }
  bool clock=!j->s->help&&!j->s->menu.open&&!j->s->screensaver&&j->s->page==0;
  if(clock&&y>=HT1_TIME_Y&&y<HT1_TIME_Y+HT1_TIME_H)
-  return region_piece(j,HT1_TIME_W,y,R2_UI_WIDTH-HT1_TIME_W,height,final);
+  return region_piece(j,HT1_TIME_W,y,HT1_WIDTH-HT1_TIME_W,height,final);
  if(j->s->screensaver){
-  unsigned x=ht1_pulse_x(true,j->s->screensaver_position),top=HT1_SAVER_PULSE_Y;
+  unsigned x=ht1_pulse_x(true,j->s->screensaver_position),top=ht1_pulse_y(true,j->s->screensaver_position);
   if(y<top+9&&y+height>top){
    unsigned lo=y>top?y:top,hi=y+height<top+9?y+height:top+9;
-   int rc=region_piece(j,0,y,R2_UI_WIDTH,lo-y,false);
+   int rc=region_piece(j,0,y,HT1_WIDTH,lo-y,false);
    if(!rc)rc=region_piece(j,0,lo,x,hi-lo,false);
-   if(!rc)rc=region_piece(j,x+9,lo,R2_UI_WIDTH-x-9,hi-lo,final&&hi==y+height);
-   if(!rc)rc=region_piece(j,0,hi,R2_UI_WIDTH,y+height-hi,final);
+   if(!rc)rc=region_piece(j,x+9,lo,HT1_WIDTH-x-9,hi-lo,final&&hi==y+height);
+   if(!rc)rc=region_piece(j,0,hi,HT1_WIDTH,y+height-hi,final);
    return rc;
   }
  }
- return region_piece(j,0,y,R2_UI_WIDTH,height,final);
+ return region_piece(j,0,y,HT1_WIDTH,height,final);
 #else
  if(!j->s->help&&!j->s->menu.open&&!j->s->screensaver&&j->s->page==0&&y>=16&&y<48)return 0;
  if(j->s->screensaver){
@@ -531,6 +538,9 @@ static void worker(void *a,void *b,void *c){
  atomic_set(&input_ready,atomic_get(&stop_requested)?0:1);
 #ifdef R2_HT1
  struct r2_ht1_peers peers={0};
+#ifdef CONFIG_BOARD_HT1
+ bool flipped=false,chart_drawn=false;
+#endif
 #endif
  while(!atomic_get(&stop_requested)){
   /* Urgent arbitration contains only the already bounded try-copy/scalars.
@@ -548,14 +558,26 @@ static void worker(void *a,void *b,void *c){
   struct ui_job job={.m=&m,.s=&s,.background=false};
    if(!job_copy(&job,true)){atomic_set(&ui_worker_phase,UI_READY);k_sleep(K_MSEC(1));continue;}
   uint64_t now=k_uptime_get();
-  if(job.control!=observed_control){observed_control=job.control;due=now;}
+  if(job.control!=observed_control){
+#ifdef CONFIG_BOARD_HT1
+   chart_drawn=false;
+#endif
+   observed_control=job.control;due=now;
+  }
 #ifdef R2_UI_SAVER_DURATION_MS
   if(s.screen_off||atomic_get(&panel_dark)){
    if(s.screen_off!=!!atomic_get(&panel_dark)&&worker_priority(9)){
     /* Panel power changes and wake initialization always run at base 9. */
     atomic_set(&ui_worker_phase,UI_UNSAFE);
     if(job_current(&job)){
+#ifdef CONFIG_BOARD_HT1
+     chart_drawn=false;
+     ht1_motion_tick((uint32_t)now,!s.poweroff,false);
+#endif
      int result=s.screen_off?r2_display_off():r2_display_init();
+#ifdef CONFIG_BOARD_HT1
+     if(!result&&!s.screen_off&&(flipped||ht1_portrait))result=ht1_display_flip(flipped,ht1_portrait);
+#endif
      if(!result&&!s.screen_off)result=r2_display_brightness(100);
      key=ui_take();status.error=result;
      if(!result){
@@ -566,6 +588,12 @@ static void worker(void *a,void *b,void *c){
      ui_drop(key);
     }
    }else if(s.screen_off&&optional_enter()){
+#ifdef CONFIG_BOARD_HT1
+    /* The sensor supply is independent of VEXT. Reuse this worker's
+     * existing idle poll without lighting the panel or sampling heading. */
+    ht1_motion_tick((uint32_t)now,!s.poweroff,false);
+    if(!optional_enter())continue;
+#endif
 #ifdef R2_TIMING_CHECKPOINT
     r2_timing_checkpoint_poll((uint32_t)now);
     if(!optional_enter())continue;
@@ -595,13 +623,15 @@ static void worker(void *a,void *b,void *c){
      if(!ui_partial_state.loss.remaining||!same_tags(ui_partial_state.loss.tags,&job)){
       save_tags(ui_partial_state.loss.tags,&job);ui_partial_state.loss.remaining=1023;
 #ifdef R2_HT1
-      ui_partial_state.loss.remaining&=~((1u<<(HT1_DIAL_Y/UI_BAND_ROWS))-1u);
+      unsigned top=ht1_dial_top(s.screensaver,s.screensaver_position);
+      ui_partial_state.loss.remaining=(1u<<((top+HT1_DIAL_H+UI_BAND_ROWS-1)/UI_BAND_ROWS))-
+                                       (1u<<(top/UI_BAND_ROWS));
 #else
       if(!s.screensaver)ui_partial_state.loss.remaining&=~6u;
 #endif
      }
 #ifdef R2_HT1
-     unsigned heading=24/UI_BAND_ROWS;
+     unsigned heading=(ht1_dial_top(s.screensaver,s.screensaver_position)+8)/UI_BAND_ROWS;
 #else
      unsigned heading=(s.screensaver?r2_ui_saver_top(s.screensaver_position)+23:62)/UI_BAND_ROWS;
 #endif
@@ -614,10 +644,9 @@ static void worker(void *a,void *b,void *c){
      if(job.tile==R2_UI_TILE_TIME)
       result=region_piece(&job,0,HT1_TIME_Y,HT1_TIME_W,HT1_TIME_H,true);
      else {
-      unsigned x=job.tile==R2_UI_TILE_CLEAR?ui_partial_state.UI_LAMP_AXIS:UI_LAMP_POSITION(s);
-      /* Old coordinates identify their original display population on a move. */
-      bool saver=job.tile==R2_UI_TILE_CLEAR?x!=HT1_PULSE_X:s.screensaver;
-      result=region_piece(&job,x,ht1_pulse_y(saver),9,9,true);
+      unsigned slot=job.tile==R2_UI_TILE_CLEAR?ui_partial_state.UI_LAMP_AXIS:UI_LAMP_POSITION(s);
+      unsigned pos=slot?slot-1:0;
+      result=region_piece(&job,ht1_pulse_x(slot!=0,pos),ht1_pulse_y(slot!=0,pos),9,9,true);
      }
 #else
      unsigned y=job.tile==R2_UI_TILE_CLEAR?ui_partial_state.UI_LAMP_AXIS:
@@ -636,6 +665,49 @@ static void worker(void *a,void *b,void *c){
   if(!optional_enter())continue;
 #endif
 #ifdef CONFIG_BOARD_HT1
+  if(s.menu.save==1){
+   /* The worker snapshot is immutable. Do not hold the UI lock over flash. */
+   bool ok=ht1_preferences_save(s.menu.choice);
+   key=ui_take();
+   if(!memcmp(status.menu.choice,s.menu.choice,HT1_PREFS)){
+    status.menu.save=ok?0:2;
+    control_change();
+   }
+   ui_drop(key);
+   continue;
+  }
+  /* Only a completed chart or instrument frame can start measurements. Withdraw eligibility
+   * immediately on a change, before rendering its replacement. */
+  if(!ht1_compass_page(&m,&s,now))chart_drawn=false;
+  ht1_motion_tick((uint32_t)now,!s.poweroff,chart_drawn);
+  if(!optional_enter())continue;
+  struct ht1_motion motion=ht1_motion_snapshot();
+  if(flipped!=motion.flipped||ht1_portrait!=motion.portrait){
+   rc=ht1_display_flip(motion.flipped,motion.portrait);
+   if(rc){draw_failed=true;continue;}
+   flipped=motion.flipped;
+   ht1_portrait=motion.portrait;
+   chart_drawn=false;
+   key=ui_take();
+   if(ui_partial_state.visible)request_tile(ui_partial_state.time_visible?UI_TIME:UI_PULSE);
+   ui_drop(key);
+   /* No old partial frame may complete in the new coordinate system. */
+   ui_partial_state.background.remaining=ui_partial_state.loss.remaining=0;
+   due=now;
+  }
+  bool recent=ht1_motion_fresh(&motion,(uint32_t)now);
+  s.heading=recent?motion.heading:0;
+  s.activity=recent?motion.activity:HT1_NO_IMU;
+  m.imu_quiet_s=recent?motion.quiet_s:0;
+  int sign=motion.flipped?-1:1;
+  int right=sign*motion.accel[1]*100/16384,top=-sign*motion.accel[0]*100/16384;
+  int face=motion.accel[2]*100/16384,g2=right*right+top*top+face*face;
+  if(ht1_portrait){int old=right;right=-top;top=old;}
+  bool gravity=recent&&g2>=85*85&&g2<=115*115;
+  s.right=gravity?right:0;
+  s.top=gravity?top:0;
+  s.face=gravity?face:0;
+  if(!optional_enter())continue;
   s.battery_level=r2_ht1_battery_tick((uint32_t)now);
   if(!optional_enter())continue;
 #endif
@@ -659,11 +731,15 @@ static void worker(void *a,void *b,void *c){
    if(s.screensaver&&!allowed){
     atomic_set(&ui_worker_phase,UI_READY);k_sleep(K_MSEC(1));continue;
    }
-   bool enter=!s.screensaver&&allowed&&!s.menu.open&&!job.stable&&!job.wake_press&&
+   bool enter=!s.screensaver&&s.page!=R2_UI_SHADOW_PAGE&&allowed&&!s.menu.open&&!job.stable&&!job.wake_press&&
 #if defined(R2_TIMING_DIAGNOSTICS) && !defined(R2_HT1)
     s.page!=R2_UI_SYSTEM_PAGE&&
 #endif
+#ifdef R2_HT1
+    now>=idle&&ht1_elapsed(&s.menu,HT1_SAVER,now-idle);
+#else
     now>=idle&&now-idle>=R2_UI_IDLE_MS;
+#endif
    uint64_t period=s.screensaver?(now-saver_since)/R2_UI_SAVER_MOVE_MS:0;
    bool move=s.screensaver&&period!=saver_period;
    if(enter||move){
@@ -673,7 +749,7 @@ static void worker(void *a,void *b,void *c){
      control_change();status.screensaver=true;
      if(enter){
       saver_since=now;saver_period=0;status.screensaver_position=0;
-#ifdef R2_UI_SAVER_POWER
+#if defined(R2_UI_SAVER_POWER) && !defined(R2_HT1)
       input_idle_since=now;
 #endif
      }
@@ -718,6 +794,10 @@ static void worker(void *a,void *b,void *c){
     ui_partial_state.background.page=s.page;ui_partial_state.background.position=s.screensaver_position;
     ui_partial_state.background.temperature_qc=m.temperature_qc;
     ui_partial_state.background.control_flags=s.screensaver|(s.menu.open?2u:0u)|(m.temperature_valid?4u:0u)|(s.help?8u:0u);
+#ifdef CONFIG_BOARD_HT1
+    if(ht1_compass_page(&m,&s,now))ui_partial_state.background.control_flags|=16u;
+    else chart_drawn=false;
+#endif
     bool fresh=now>=m.sampled_ms&&now-m.sampled_ms<=2500&&(!m.ble_time_selected||r2_ui_ble_current(&m,now));
     int64_t utc=0;bool coarse=false,time=r2_ui_display_time(&m,now,&utc,&coarse);
     bool grace=r2_ui_sync_display_time(&s.sync_display,&m,now,&utc);if(grace){time=coarse=true;}
@@ -733,7 +813,8 @@ static void worker(void *a,void *b,void *c){
 #endif
     ui_partial_state.background.remaining=1023;ui_partial_state.background.face=0;
 #ifdef R2_HT1
-    unsigned top=HT1_DIAL_Y;
+    if(ht1_portrait&&!s.help&&!s.menu.open&&!s.screensaver&&s.page==0)ui_partial_state.background.remaining&=~6u;
+    unsigned top=ht1_dial_top(s.screensaver,s.screensaver_position);
 #else
     if(!s.help&&!s.menu.open&&!s.screensaver&&s.page==0)ui_partial_state.background.remaining&=~6u;
     unsigned top=s.screensaver?r2_ui_saver_top(s.screensaver_position)+15:54;
@@ -753,7 +834,13 @@ static void worker(void *a,void *b,void *c){
     if(!urgent()&&worker_priority(9)&&!result&&job_current(&job)){
      ui_partial_state.background.remaining&=~(1u<<band);ui_partial_state.background.face&=~(1u<<band);
      background_face(&job,end);
-     if(!ui_partial_state.background.remaining){background_complete(&job,end);due=s.page==1&&!s.screensaver?job.render_ms+R2_UI_RF_INTERVAL_MS:end+250;}
+     if(!ui_partial_state.background.remaining){
+      background_complete(&job,end);
+#ifdef CONFIG_BOARD_HT1
+      chart_drawn=(ui_partial_state.background.control_flags&16u)&&job_current(&job);
+#endif
+      due=s.page==1&&!s.screensaver?job.render_ms+R2_UI_RF_INTERVAL_MS:end+250;
+     }
     }
     continue;
   }
@@ -762,6 +849,7 @@ static void worker(void *a,void *b,void *c){
  atomic_set(&input_ready,0);
  (void)worker_priority(9);atomic_set(&ui_worker_phase,UI_UNSAFE);
 #ifdef CONFIG_BOARD_HT1
+ ht1_motion_tick(0,false,false);
  r2_ht1_battery_stop();
 #endif
  r2_shadow_session_stop(&shadow_session,k_uptime_get());

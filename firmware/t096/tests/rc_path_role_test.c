@@ -8,6 +8,8 @@
 #include "rc_phase_policy.h"
 #include "rc_slots.h"
 #include "rc_stream_quality.h"
+#include "rc_transport_hold.h"
+static struct rc_pa_recovery pa_recovery;
 static struct rc_stream_sample stream_sample;
 #define RC_FIELD_HOLD_TICKS UINT64_C(8000000)
 static bool transmitter=true,running,phase_admitted,start_prepared,slot_selected,holdover_expired,fit_rms_valid;
@@ -15,6 +17,7 @@ static uint64_t self_identity=3001,local_boot=31,restart_at,discipline_at,phase_
 static uint32_t capture_epoch=4,train=1,sent_count;
 static uint8_t retained_slot,current_proof[16];
 static struct rc5_routes routes;
+static struct rc5_state timing;
 static struct rc5_rate_fit fit;
 static struct rc5_clock local_clock;
 static struct rc5_origin current_origin;
@@ -64,8 +67,10 @@ int main(void){
  /* Same-path admission renewal while a deep relay is on air. A retained
   * slot from a previous topology is legal here but differs from the active one. */
  retained_slot=2;running=true;slot_selected=true;phase_admitted=true;
+ timing.continuity=true;
  const uint32_t previous_train=train;
  assert(layout_path(&terminal));
+ assert(timing.continuity);
  assert(routes.node[node].slot==1&&slot_target_ns==15625000&&running&&
         phase_admitted&&train==previous_train&&slot_selected);
  slot_selected=false;slot_state.scanning=true;
@@ -74,7 +79,7 @@ int main(void){
  stream_sample.count = RC_STREAM_WINDOW;
  stream_sample.total = RC_STREAM_WINDOW * 100u;
  assert(layout_path(&rc3)&&make_publication_path()&&publication_path.depth==4&&local_clock.hold_ticks==12000000);
- assert(!rc_stream_settled(&stream_sample));
+ assert(!rc_stream_settled(&stream_sample)&&!timing.continuity);
  struct rc7_path rc4=publication_path;reset();self_identity=5001;
  assert(layout_path(&rc4)&&!routes.node[node].transmitter&&!make_publication_path()&&local_clock.hold_ticks==12000000);
  reset();transmitter=false;terminal=parent(1,1);

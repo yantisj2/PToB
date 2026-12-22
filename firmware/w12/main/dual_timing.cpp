@@ -96,8 +96,24 @@ void dual_timing_diag(v12::ConsoleFrame& frame,uint64_t tick){
 }
 
 #if W12_GNSS_VERIFIED_INPUTS
+#ifdef PTOB_HV4
+// A single prior-model residual, independent of the front clock and BLE stats.
+static struct {
+ uint64_t tick, capture, emitter, root, pair;
+ uint32_t epoch;
+ int32_t phase;
+} hv4_last;
+int32_t hv4_lora_phase(const w12_lora_view& v,uint64_t tick,uint32_t epoch){
+ if(!hv4_last.tick||tick<hv4_last.tick||tick-hv4_last.tick>=30000000||
+    epoch!=hv4_last.epoch||v.capture_epoch!=hv4_last.capture||v.emitter!=hv4_last.emitter||
+    v.root!=hv4_last.root||v.edge_tick!=hv4_last.pair||!v.model_valid)return INT32_MIN;
+ return hv4_last.phase;
+}
+#endif
 void dual_timing_pps(const gnss_pps::Observation& edge,const v12::G1GpsShadow::Score& ble,uint32_t epoch,uint32_t second){
+#ifndef PTOB_HV4
  if(!v12::log_status().capture_active)return;
+#endif
  const auto tick=edge.tick;
  const auto& l=tick>latest.active?latest:previous;
  const auto guard=(uint64_t(edge.map_bracket_ns)+149)/50;
@@ -107,6 +123,15 @@ void dual_timing_pps(const gnss_pps::Observation& edge,const v12::G1GpsShadow::S
   (tick>=latest.lo||latest.lo-tick<=guard)&&latest.active;
  const bool mapped=edge.mapped&&edge.map_bracket_ns!=UINT32_MAX;
  const auto ns=mapped&&!race&&tick>l.active&&tick-l.active>guard&&l.until>tick&&l.until-tick>guard?l.at(tick):0;
+#ifdef PTOB_HV4
+ hv4_last={};
+ if(ns&&ble.row.reference&&ble.row.reason!=v12::G1GpsShadow::Duplicate){
+  int64_t phase=int64_t(ns%1000000000);
+  if(phase>=500000000)phase-=1000000000;
+  hv4_last={tick,l.epoch,l.emitter,l.root,l.id,epoch,int32_t(phase)};
+ }
+ if(!v12::log_status().capture_active)return;
+#endif
  const auto& c=clock.segment(tick);
  std::printf("W12_DUAL_PPS n=%" PRIu32 " tick=%" PRIu64 " raw=%" PRIu64 " map=%u ref=%u epoch=%" PRIu32 " rmc=%" PRIu32
   " ble=%" PRIu64 " why=%u br=%016" PRIx64 " bs=%" PRIu32 " lora=%" PRIu64 " pair=%" PRIu64 " cap=%" PRIu64

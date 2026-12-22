@@ -22,7 +22,8 @@ def install(params):
     if not str(node).endswith('/rp1/serial@30000'):
         raise ValueError('Header UART identity mismatch; enable uart0-pi5 without ctsrts')
     files = params['files']
-    expected = {'collector.py', 'history.py', 'server.py', 'static/index.html', 'static/app.js', 'static/charts.js', 'static/style.css'}
+    expected = {'collector.py', 'history.py', 'server.py', 'static/index.html', 'static/diagnostics.html',
+                'static/bridge.js','static/bridge.html','static/bridge.css','static/comparison.js', 'static/app.js', 'static/charts.js', 'static/style.css'}
     if set(files) != expected:
         raise ValueError('unexpected dashboard file set')
     root = Path('/opt/ptob/pi5/dashboard')

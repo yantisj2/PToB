@@ -34,8 +34,10 @@ It is explicitly **USB_OBSERVATION**, not proof of a stall or its cause: a
 legitimate host suspend can produce it. Existing watchdog context takes priority,
 including a nonterminal NO_SYNC request, which stops later USB observations.
 
-After a reset, valid retained observations can be appended by the startup-only
-journal writer below. There is no runtime flash write, automatic erase or new
+Common T096 and HT1 images keep routine USB observations in retained RAM
+so maintenance restarts do not consume diagnostic slots. Genuine USB watchdog
+faults remain eligible for the flash journal. Earlier device-bound T096 images
+can append a retained observation through the startup-only journal writer. There is no runtime flash write, automatic erase or new
 reset trigger. Power loss, bootloader RAM changes or a different image layout
 before that startup commit can lose the observation. A normal same-image restart gives retained
 bytes a chance to reach the journal before a later power cycle or update.
@@ -277,7 +279,7 @@ A map expiry or pairing gap counts under Input. These observations describe
 where delivery stopped. They can occur with periodic BLE sync still active.
 
 The framed `events` reply appends the `timing` array. Schema 1 reports the same
-ordered values as the [HT1 timing summary](../ht1/build.md#system-timing-events).
+ordered values as the [HT1 timing summary](../ht1/build.md#stability-timing-events).
 Kind 42 gives the new parent in `peer`, the previous factory ID as low and high
 words in `a` and `b`, and prior usable timing in `detail`.
 
@@ -742,28 +744,18 @@ their sessions and explicit validity/withdrawal reporting.
 
 The current RC7 codec defines the 144-byte authenticated capability projection
 and a 360-second maximum lease. The discovery interval is local owner policy.
-T096 begins relay renewal after 180 seconds and direct-GM renewal after 240 seconds.
-An established client can start three relay exchanges in a rolling minute, spaced
-by at least 12 seconds. Relay renewal failure waits 8–16 seconds, subject to the
-start gate and remaining original context. Direct-GM control can start twice
-in a rolling minute with at least 20 seconds between starts and a 20–40-second
-warm retry interval. Negotiation still uses the authenticated source proof, the
-original context deadline and the existing held-map limits. Production renewal
-tests exercise failed two-second transactions, cancellation, backoff and the
-start limiter against that original deadline. `rc_renewal_tests.py --legacy-gm-renewal`
+T096 begins relay renewal after 180 seconds and direct-GM renewal after 240 seconds
+to leave time for failed exchanges under the rolling two-starts-per-minute
+budget and unchanged 20–40-second warm backoff. Starting at 300 seconds could consume
+the entire remaining minute after two failures. Earlier renewal does not extend
+the original context, the 500ms held-map limit, or source/proof validity; it cannot
+repair an unavailable GM source. Production renewal tests exercise failed two-second
+transactions, cancellation, minimum/maximum backoff and the actual start limiter
+against the unchanged context deadline. `rc_renewal_tests.py --legacy-gm-renewal`
 is an expected-failure control restoring the old schedule.
-An RC relay that leaves automatic selection after an unsuccessful association
-can be considered again after 5, 10 or at most 20 seconds of per-relay cooldown.
-Fresh locators and the separate start gate still apply. Received corrections and
-the existing quality windows determine whether the newly authenticated route
-becomes usable.
-After a relay has supplied physical corrections, repeated PA misses can trigger
-fresh authentication. The control owner gets the gap between bounded PA attempts
-when its retry is due. An authenticated path change stops new PA attempts under
-the old grant until the new path is admitted.
 From0.15.101 a repeated same-parent correction-loss poll preserves an already
-pending attempt, batch retry or prepared start jitter. The 10-second recovery
-poll leaves that retry scheduled. Authenticated changed
+pending attempt, batch retry or prepared start jitter. It no longer resets the
+20–40-second warm retry via the10-second recovery poll. Authenticated changed
 scope can still request an immediate challenge, with the same original
 transaction, authentication and rolling-start limits. The combined relay
 regression executes the production recovery/retry functions with recorded
@@ -974,8 +966,20 @@ old delivery confidence; a group/enrollment change clears advisory history.
 
 RC7 capability and UCS1 discovery require synchronized reception, an
 authenticated live context and source, and a continuous PLL fit with less
-than 250 ms of cumulative correction age. Eight one-second samples must
-average at least 90% usable time. A valid held map can still drive the display.
+than 250 ms of cumulative correction age to acquire service. HT1 behind
+one admitted relay uses 300 ms. Eight complete one-second samples must
+average at least 90% usable time. A settled dynamic receiver can continue
+tracking below 375 ms of cumulative age. Expiry, withdrawal or loss of
+tracking requires normal acquisition again. A valid held map can still
+drive the display without qualifying service.
+The common T096 and HT1 images add 10,563 ns at each BLE receive hop.
+This includes the original 10,543 ns empirical correction and a provisional
+20 ns trim. The trim applies once to the delivered map. Raw capture ticks
+and the local GNSS witness remain independent. Compare signed `phase_ns`
+at matched PPS edges. A constant phase offset in ns differs from a rate
+error in ppb. A shadow record with unknown pulse association can show
+relative phase but cannot establish absolute UTC accuracy.
+
 Check `precision.locked` and `rc-parent.transport[9]` bit 3 for service
 eligibility. A running train (bit 4) can carry zero corrections during
 recovery. A transport counter alone cannot establish current service.
@@ -1193,10 +1197,10 @@ do not compare a warmed population with an unqualified cold-start population
 without identifying that difference. A first-sample maximum alone does not
 establish a measurement fault or GNSS sawtooth error.
 
-From 0.15.94, explicitly selecting shadow page 6 wakes the display and excludes
-that page from the normal five-minute screensaver. The measurement session ends
-when the page is left or its existing scope/reference conditions stop it. The
-change does not keep a map, source or timing output valid. Collect raw signed
+Selecting Shadow PPS (USB page 04 on T096 or 03 on HT1) wakes the display
+and prevents idle dimming, the screensaver and automatic panel sleep while
+the page is selected. Measurement still requires an eligible source and PPS.
+Keeping the screen awake does not extend map, source or output validity. Collect raw signed
 `shadow` records and their sequence/counter, map, parent/root and reference
 metadata; the displayed mean is phase, not a rate measurement. Unknown PPS/UTC
 association and uncalibrated RF timestamp origins remain explicit. Displayed
@@ -1252,10 +1256,8 @@ a withdrawn map, expired BLE time, stopped BLE or stale UI input shows `--`.
 This is a relative receiver-fit diagnostic, not calibrated UTC/output accuracy.
 The old `CORRECTION` label and its age-display path are removed from Precision.
 
-The five-minute screensaver is available on every page when the existing
-clock/source eligibility checks pass. A selected Precision/Shadow PPS observer
-continues behind the saver, retaining its session and independent-GNSS fence.
-Navigating to another page wakes that page and restarts its idle interval.
+Precision keeps its normal saver policy even when it shares the Shadow PPS
+observer in RC mode. Navigating to another page restarts the idle interval.
 
 Active-GM `BEAT RMS` requires the existing live, authorized timing snapshot,
 fresh GM source and valid observed transmit-beat RMS. Its sample count is the

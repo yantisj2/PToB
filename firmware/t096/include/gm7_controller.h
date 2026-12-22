@@ -15,6 +15,8 @@ bool r2_gm7_energy_request(unsigned channel, unsigned ppi);
 int r2_gm7_energy_collect(bool cancel, uint64_t *sample_us);
 void r2_gm7_train_map(const uint8_t map[5]);
 void r2_gm7_train_begin(bool enabled);
+/* Borrow the RC owner's map only until set_param returns. NULL releases it. */
+void r2_gm7_relay_begin(const uint8_t *channels);
 uint8_t r2_gm7_train_channels(uint8_t *map, uint8_t original);
 #endif
 bool r2_gm7_controller_idle(void);

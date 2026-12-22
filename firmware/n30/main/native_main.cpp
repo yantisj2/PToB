@@ -840,6 +840,9 @@ extern "C" bool clock_reference_tx_bt_bracket(uint64_t* before,uint64_t* after,a
     n30_fine_backend_tx_bracket(before,after,&time->half_slots,&time->half_us,read_tx_ble_clock);
 }
 extern "C" void app_main(){
+#ifdef PTOB_ESP_P1
+  if(!ptob_boot(V12_BUILD_ID))return;
+#endif
   uint8_t factory[6]{};esp_read_mac(factory,ESP_MAC_EFUSE_FACTORY);
   std::snprintf(factory_text,sizeof(factory_text),"%02x:%02x:%02x:%02x:%02x:%02x",
     factory[0],factory[1],factory[2],factory[3],factory[4],factory[5]);

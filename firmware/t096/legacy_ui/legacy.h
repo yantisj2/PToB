@@ -9,8 +9,9 @@ enum {UI_LORA_SYNC_NONE,UI_LORA_SYNC_META,UI_LORA_SYNC_PAIR,UI_LORA_SYNC_TRAIN,
 
 #ifdef R2_HT1
 #include "ui_framebuffer.h"
-#define UI_WIDTH R2_UI_WIDTH
-#define UI_HEIGHT R2_UI_HEIGHT
+#include "ui_ht1_layout.h"
+#define UI_WIDTH HT1_WIDTH
+#define UI_HEIGHT HT1_HEIGHT
 #else
 #define UI_WIDTH 80u
 #define UI_HEIGHT 160u

@@ -65,6 +65,84 @@ int main(void) {
   observe(&s, 34, 32, 2);
   assert(gm7_survey_finish(&s, 7, true, 60000, map));
   assert(map[1] == 255 && map[3] == 0x8f && map[4] == 31);
+  /* A narrow pair can be below the single-channel cutoff. */
+  for (unsigned ch = 0; ch < 36; ++ch) {
+    gm7_survey_begin(&s, 7);
+    for (unsigned i = 0; i < 37; ++i)
+      observe(&s, i, 48, i == ch || i == ch + 1 ? 4 : 0);
+    memcpy(map, existing, 5);
+    assert(gm7_survey_finish(&s, 7, true, 60000, map) == (ch != 10));
+    if (ch == 10) {
+      assert(!memcmp(map, existing, 5));
+      continue;
+    }
+    for (unsigned i = 0; i < 37; ++i)
+      assert(!!(map[i / 8] & (1u << (i % 8))) == (i != ch && i != ch + 1));
+  }
+  gm7_survey_begin(&s, 7);
+  observe(&s, 0, 48, 0);
+  observe(&s, 20, 48, 4);
+  observe(&s, 21, 48, 3);
+  /* A fourth hit in only one half is insufficient. */
+  gm7_survey_observe(&s, 7, 1000000, 21, true);
+  assert(!gm7_survey_finish(&s, 7, true, 60000, map));
+
+  gm7_survey_begin(&s, 7);
+  for (unsigned ch = 0; ch < 37; ++ch)
+    observe(&s, ch, 48, 0);
+  assert(gm7_survey_next(&s, 0, 0, 37) == 37);
+  s.phase[0][1][21] = 1;
+  s.phase[0][0][34] = 1;
+  s.heard[0][8] = 12;
+  assert(gm7_survey_next(&s, 0, 8, 35) == 21);
+  assert(gm7_survey_next(&s, 0, 34, 35) == 34);
+  assert(gm7_survey_next(&s, 1, 8, 37) == 37);
+  assert(gm7_survey_next(&s, 0, 37, 37) == 37);
+  assert(gm7_survey_next(&s, 2, 0, 37) == 37);
+  /* A first half with only a partial sweep cannot end early. */
+  gm7_survey_begin(&s,7);
+  for (unsigned i=0; i<37; ++i)
+    observe(&s,i,32,0);
+  s.phase[0][0][28]=1;
+  gm7_survey_extend(&s,30000);
+  assert(!s.second && s.split_ms==31000);
+  s.phase[0][0][28]=255;
+  s.phase[1][1][27]=1;
+  gm7_survey_extend(&s,31000);
+  assert(s.second && s.end_ms==61000);
+  gm7_survey_extend(&s,61000);
+  assert(s.end_ms==62000);
+  assert(gm7_survey_next(&s,1,28,36)==27);
+  gm7_survey_begin(&s,7);
+  for (unsigned i=0;i<37;++i)
+    observe(&s,i,40,i==14||i==17||i==21 ? 8 : 0);
+  assert(gm7_survey_finish(&s,7,true,60000,map));
+  for (unsigned i=0;i<37;++i)
+    assert(!!(map[i/8] & (1u<<(i%8))) == (i<14 || i>21));
+  gm7_survey_begin(&s,7);
+  for (unsigned i=0;i<37;++i)
+    observe(&s,i,40,i==14||i==17||i==21 ? 8 : 0);
+  s.phase[1][0][16]=1;
+  assert(!gm7_band_rate(&s,14));
+  s.phase[1][0][16]=255;
+  s.busy[1][21]=0;
+  assert(!gm7_band_rate(&s,14));
+  /* A broad group cannot bridge the advertising frequency. */
+  gm7_survey_begin(&s,7);
+  for (unsigned i=0;i<37;++i)
+    observe(&s,i,40,i==7||i==10||i==14 ? 4 : 0);
+  assert(!gm7_band_rate(&s,7));
+  assert(!gm7_survey_finish(&s,7,true,60000,map));
+  /* Repeated energy on both edges, including the last legal window. */
+  gm7_survey_begin(&s,7);
+  for (unsigned i=0;i<37;++i)
+    observe(&s,i,40,i==0||i==3||i==7||i==29||i==33||i==36 ? 8 : 0);
+  assert(gm7_survey_finish(&s,7,true,60000,map));
+  for (unsigned i=0;i<37;++i)
+    assert(!!(map[i/8] & (1u<<(i%8))) == (i>=8 && i<29));
+  for (unsigned i = 0; i < 256; ++i)
+    assert(gm7_phase_complete(i) == (__builtin_popcount(i) >= 7));
+
   for (unsigned period=100000; period<=102400; period+=2400) {
     gm7_survey_begin(&s,7);
     for (unsigned i=0;i<50;++i)
@@ -72,8 +150,9 @@ int main(void) {
     assert(!gm7_survey_covered(&s,0,1));
     gm7_survey_extend(&s,30000);
     assert(s.split_ms==31000 && s.end_ms==61000);
-    gm7_survey_extend(&s,90000);
-    assert(s.end_ms<=180000);
+    for (unsigned ms=31000;ms<=241000;ms+=1000)
+      gm7_survey_extend(&s,ms);
+    assert(s.split_ms==120000 && s.end_ms==240000);
   }
   gm7_survey_begin(&s, 9);
   for (unsigned j = 0; j < 2; ++j)

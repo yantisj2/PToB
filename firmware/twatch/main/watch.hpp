@@ -14,13 +14,11 @@ constexpr int Width=410,Height=502;
 enum class Screen:uint8_t {Face,Launcher,Settings,Faces,Battery,Timing,Sources};
 enum class RadioState:uint8_t {Off,On,Changing,Fault};
 enum class Source:uint8_t {None,BLE,LOR,RC1,RC2,RC9};
-struct Settings {uint8_t version=3,face=0,brightness=40,timeout_s=30;};
+constexpr uint8_t SettingsVersion=4;
+struct Settings {uint8_t version=SettingsVersion,face=0,brightness=40,timeout_s=30;};
 constexpr uint8_t FaceCount=4;
-inline bool valid(const Settings& s){return s.version==3&&s.face<FaceCount&&s.brightness>=10&&s.brightness<=100&&(s.timeout_s==15||s.timeout_s==30||s.timeout_s==60||s.timeout_s==90);}
-inline bool migrate(Settings& s){
- if((s.version==1||s.version==2)&&s.face<=1&&s.brightness>=10&&s.brightness<=100){s.version=3;s.timeout_s=30;return true;}
- return false;
-}
+inline bool valid(const Settings& s){return s.version==SettingsVersion&&s.face<FaceCount&&s.brightness>=10&&s.brightness<=100&&(s.timeout_s==15||s.timeout_s==30||s.timeout_s==60||s.timeout_s==90);}
+inline Settings load_settings(const Settings& saved){return valid(saved)?saved:Settings{};}
 void display_control(v12::ConsoleFrame&);
 bool display_sleep_request();
 bool display_select_face(unsigned); // Authenticated UI mailbox, implemented by the native display owner.

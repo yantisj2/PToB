@@ -73,7 +73,9 @@ int main(int argc, char **argv) {
   r2_radio_service_source(&(struct r2_source_clock){0}, false, 0);
   follower();
   precision_poll(fake_time, &running);
-  drive_stream(900);
+  /* The serving margin puts physical expiry first at sample 900. Four
+   * more samples move the physical deadline past the same signed grant. */
+  drive_stream(mode == 12 ? 900 : 904);
   uint64_t utc;
   assert(r2_radio_service_client_clock(&utc, fake_time));
   struct r2_ble_causal_meta before, after;
@@ -92,15 +94,15 @@ int main(int argc, char **argv) {
     fake_mutex_unlocked = new_control_scope;
     precision_step(fake_time);
     r2_ble_causal_snapshot(1, &latest, NULL, &after);
-    assert(r2_radio_service_client_clock(&utc, fake_time) && after.losses == before.losses);
-    assert(latest.flags & R2_BLE_AVAILABLE);
-    assert(latest.flags & R2_BLE_BOUND);
-    assert(!(latest.flags & R2_BLE_SCOPE_EQUAL));
-    assert(latest.source == 8 && latest.header_source == 8 && latest.grant_source == 9 &&
+    /* Same root and boot do not authorize publication across a CONTROL
+     * revision. Invalidate the cached header and require a fresh sample. */
+    assert(!r2_radio_service_client_clock(&utc, fake_time) && after.losses == before.losses + 1);
+    assert(!(latest.flags & (R2_BLE_AVAILABLE | R2_BLE_BOUND | R2_BLE_SCOPE_EQUAL | R2_BLE_HEADER_KNOWN)));
+    assert(!pt_output.view.authorized && !pt_output.view.map_valid && !pt_output.view.locked);
+    assert(latest.source == 8 && !latest.header_source && latest.grant_source == 9 &&
            latest.train == 9 && latest.grant_train == 10);
     assert(!memcmp(&original.servo, &precision.servo, sizeof original.servo));
-    puts("PASS actual CONTROL/PT in-flight fullscope difference retained as descriptive; original "
-         "identity_follow clock contract unchanged, no false LOSS");
+    puts("PASS in-flight CONTROL revision fences the former source and train");
     return 0;
   }
   if (mode == 9) {
@@ -180,6 +182,17 @@ int main(int argc, char **argv) {
            !memcmp(&original, &precision, sizeof original));
     puts("PASS real still-readable CONTROL retirement captures known "
          "ownerreason/generation/callerPC without estimator mutation");
+    return 0;
+  }
+  if (mode == 12) {
+    assert(pt_output.capture_until < pt_output.gm7.data_until);
+    advance(pt_output.capture_until + 1);
+    precision_step(fake_time);
+    r2_ble_causal_snapshot(0, &onset, NULL, &after);
+    assert(!r2_radio_service_client_clock(&utc, fake_time) && after.losses == before.losses + 1);
+    assert(R2_BLE_PRIMARY(onset) == R2_BLE_P_PHYSICAL &&
+           onset.tick >= onset.physical_until && onset.tick < onset.data_until);
+    puts("PASS physical expiry fences a still-valid signed grant");
     return 0;
   }
   assert(pt_output.gm7.data_until < pt_output.capture_until);
@@ -280,7 +293,7 @@ int main(int argc, char **argv) {
   r2_ble_causal_snapshot(0, NULL, NULL, &after);
   assert(!memcmp(&counters, &after, sizeof after) && !memcmp(&model, &precision, sizeof model) &&
          !memcmp(&input, &pt_input, sizeof input) && !memcmp(&output, &pt_output, sizeof output));
-  puts("PASS actual fixedsource900MAC PT loss observed without queries; same-snapshot "
+  puts("PASS actual fixedsource904MAC PT loss observed without queries; same-snapshot "
        "dataexpiry/raworigin/physicalbounds, repeat/cascade/onset, actual freshMAC recovery, "
        "readonlyhistory no model/permission mutations");
   return 0;

@@ -84,6 +84,35 @@ void r2_time_start(void)
 void r2_time_service(void)
 {
   int64_t now=r2_time_now_us();
+#ifdef CONFIG_BOARD_HT1
+  if(started&&!clock_state.stopped){
+    bool enabled=!(ht1_runtime()&HT1_RUNTIME_GPS_OFF);
+    if(accepting!=enabled){
+      k_spinlock_key_t key=k_spin_lock(&lock);
+      accepting=enabled;head=tail=count=0;pending=R2_INPUT_OK;
+      if(!enabled){
+        /* Fence the old epoch, including holdover, partial NMEA, position
+         * and queued PPS. Preserve the independent radio HF counter. */
+        r2_clock_source_fence(&clock_state);
+        clock_state.run_rmc=clock_state.run_pair=clock_state.fit_count=clock_state.used=0;
+        clock_state.pps_established=clock_state.mapped=clock_state.paired_once=false;
+        clock_state.line_drop=clock_state.view.rate_valid=false;
+        clock_state.last_good=clock_state.last_rmc=clock_state.last_pair_edge=-1;
+        clock_state.last_pps=clock_state.last_gga=clock_state.last_rx=-1;
+        clock_state.rate_remainder=clock_state.slew_remainder=clock_state.phase=0;
+        clock_state.view.rate_ppb=clock_state.gsa_dimension=clock_state.view.gsv_group_sats=0;
+        clock_state.view.gsv_peak_dbhz=UINT8_MAX;
+        clock_state.position.valid=false;
+        r2_clock_advance(&clock_state,now);
+        tz_selector=(struct r2_tz_selector){0};
+        r2_pps_precision_init(&precision);last_capture=0;
+        r2_source_clock_invalidate(&source);
+        shadow_edge=(struct r2_capture){0};source_pps=(struct r2_source_pps_view){0};
+      }
+      k_spin_unlock(&lock,key);
+    }
+  }
+#endif
   if(started)r2_gnss_poll(now);
   for(unsigned i=0;i<8;i++) {
     struct input event;bool have=false;
@@ -206,7 +235,11 @@ void r2_time_service(void)
 #ifdef R2_HT1
   bool pulse=last_capture>0&&clock_state.view.pps_present&&!clock_state.fatal&&
     (clock_state.view.fix_active||clock_state.view.state==R2_TIME_PPS_HOLD);
+#ifdef CONFIG_BOARD_HT1
+  if(!(ht1_runtime()&HT1_RUNTIME_SYNC))r2_capture_pps_led(pulse,false);
+#else
   r2_capture_pps_led(pulse,!pulse&&r2_ui_screen_dark());
+#endif
 #endif
 }
 void r2_time_stop(void)

@@ -74,6 +74,11 @@ locations. In this sample, 56 resolve to the expected public ID, 62 are ambiguou
 zero return a wrong ID and zero are unsupported. The list includes unresolved
 split regions and small countries.
 
+The firmware consumes a separate [TZ04 derivative](../../firmware/t096/data/README.md).
+After updating the canonical inputs, regenerate it with
+`python3 -B firmware/t096/tools/pack_time_zone.py --write`. Omit `--write`
+to check the existing derivative without editing it.
+
 ## Terms and provenance
 
 `sources.lock.json` records exact URLs, sizes, hashes and validity bounds.

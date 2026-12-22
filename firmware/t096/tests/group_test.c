@@ -28,9 +28,9 @@ static void radio(void){
  for(unsigned i=0;i<158;i++){ad[i]^=1;assert(r2_group_precision_decode(&q,ad,158,&g,b));ad[i]^=1;}
  struct r2_relay_packet r={.origin={.root=0,.relay=1,.boot=9,.source_epoch=1,.created_ns=1000000000,.expires_ns=2000000000,.frame_ns=1000000000},
   .route={.transmitter=1,.parent=0,.depth=1,.slot=1,.boot=10,.train=1,.publication=1,.capture_epoch=1,.map_generation=1,.bound_ns=UINT32_MAX}},s;
- uint8_t proof[32];assert(!r2_group_origin_sign(proof,&r.origin,&g,a));assert(!r2_group_relay_encode(ad,&r,proof,&g,a));
- assert(!r2_group_relay_decode(&s,ad,190,&g,b));assert(s.origin.root==1&&s.origin.relay==2&&s.route.transmitter==2&&s.route.parent==1&&s.route.bound_ns==UINT32_MAX);
- for(unsigned i=0;i<190;i++){ad[i]^=1;assert(r2_group_relay_decode(&s,ad,190,&g,b));ad[i]^=1;}
+ uint8_t proof[32];assert(!r2_group_origin_sign3(proof,&r.origin,&g,a));assert(!r2_group_relay_encode3(ad,&r,proof,&g,a));
+ assert(!r2_group_relay_decode3(&s,ad,190,&g,b));assert(s.origin.root==1&&s.origin.relay==2&&s.route.transmitter==2&&s.route.parent==1&&s.route.bound_ns==UINT32_MAX);
+ for(unsigned i=0;i<190;i++){ad[i]^=1;assert(r2_group_relay_decode3(&s,ad,190,&g,b));ad[i]^=1;}
  puts("PASS group PA: stable-ID remap, immutable root and hop MACs, every-byte corruption, 158/190-byte size");
 }
 /* Population is not a recipient list: five independent listeners decode the
@@ -55,18 +55,20 @@ static void generic_origin(void){
  const uint64_t root_only[4]={111,0,0,0},path[4]={111,99999,77777,0};
  struct r2_relay_packet p={.origin={.root=0,.relay=1,.boot=9,.source_epoch=1,.created_ns=1000000000,.expires_ns=2000000000,.frame_ns=1000000000},
  .route={.transmitter=0,.parent=0,.depth=0,.boot=9,.train=1,.publication=1,.capture_epoch=1,.map_generation=1,.bound_ns=UINT32_MAX}},got;
- uint8_t proof[32],wire[190];assert(!r2_group_origin_sign2(proof,&p.origin,&g,root_only));
- assert(!r2_group_relay_encode2(wire,&p,proof,&g,root_only));
- assert(!r2_group_get(wire+22,8));assert(!r2_group_relay_decode2(&got,wire,190,&g,path));
- assert(r2_group_relay_decode(&got,wire,190,&g,path));
+ uint8_t proof[32],wire[190];assert(!r2_group_origin_sign3(proof,&p.origin,&g,root_only));
+ assert(!r2_group_relay_encode3(wire,&p,proof,&g,root_only));
+ assert(!r2_group_get(wire+22,8));assert(!r2_group_relay_decode3(&got,wire,190,&g,path));
  p.route.transmitter=1;p.route.depth=1;p.route.slot=1;p.route.boot=87;
  /* The same root proof authorizes no named relay: an unlisted local path
   * forwards source provenance under its separate route MAC. */
- assert(!r2_group_relay_encode2(wire,&p,proof,&g,path));
- assert(!r2_group_relay_decode2(&got,wire,190,&g,path));
- for(unsigned i=0;i<190;i++){wire[i]^=1;assert(r2_group_relay_decode2(&got,wire,190,&g,path));wire[i]^=1;}
- assert(!r2_group_origin_sign(proof,&p.origin,&g,path));assert(!r2_group_relay_encode(wire,&p,proof,&g,path));
- assert(r2_group_relay_decode2(&got,wire,190,&g,path));
- puts("PASS GRv2 generic origin, unlisted relay, strict version/domain separation, every-byte corruption");
+ assert(!r2_group_relay_encode3(wire,&p,proof,&g,path));
+ assert(!r2_group_relay_decode3(&got,wire,190,&g,path));
+ for(unsigned i=0;i<190;i++){wire[i]^=1;assert(r2_group_relay_decode3(&got,wire,190,&g,path));wire[i]^=1;}
+ for(unsigned version=1;version<3;version++){
+  wire[6]=version;
+  assert(!r2_group_mac(wire+174,&g,"PTOBG3R3",wire,174));
+  assert(r2_group_relay_decode3(&got,wire,190,&g,path));
+ }
+ puts("PASS GRv3 generic origin, unlisted relay, strict version/domain separation, every-byte corruption");
 }
 int main(void){control();radio();passive_population();generic_origin();assert(r2_group_name("Room 1",6));assert(r2_group_name("\xc3\xa9",2));assert(!r2_group_name("\xc0\x80",2));assert(!r2_group_name("bad\n",4));assert(!r2_group_name("\xe2\x80\xae",3));puts("PASS bounded UTF-8 name validation");}

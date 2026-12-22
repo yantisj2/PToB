@@ -24,6 +24,7 @@ int r2_capture_stop(void);
 int r2_capture_error(void);
 #ifdef R2_HT1
 void r2_capture_pps_led(bool pulse,bool solid);
+void ht1_led_schedule(struct r2_capture at,uint32_t delay_us);
 bool r2_capture_pps_led_active(void);
 bool r2_capture_pps_led_available(void);
 #endif

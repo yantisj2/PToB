@@ -19,6 +19,14 @@ Insufficient, stale or rejected fits
 retain the fast rate. Fits refresh at most once per second outside interrupts,
 spinlocks and formatting. Integer arithmetic uses checked, centered coordinates.
 
+The fast clock and local HOLD map retain anchor and slew fractions in units
+of 1/256 ns across handovers. Projection applies the rate to the full 62.5 ns
+tick interval before exporting integer nanoseconds. The holdover status field
+`map_q8` gives the unsigned anchor fraction and signed residual phase fraction
+in that order. The onboard comparison trials still start at integer anchors
+with integer phase. Replay uses the field to select fractional projection
+and preserves the original arithmetic for older captures.
+
 The local map preserves the previously delivered time and slews phase toward
 the fresh clock. A discrepancy above1ms reacquires explicitly. During loss it
 freezes frequency and residual phase, expiring120s after its last model update.

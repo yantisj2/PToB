@@ -2,6 +2,7 @@
  * HMAC-SHA256 from pinned TinyCrypt. Canonical LE context and 128-bit
  * truncation. Bounded worker-only operations. No provisioning, logging or heap
  * allocation. */
+#define R2_GROUP_AUTH_IMPLEMENTATION
 #include "group_auth.h"
 #include <errno.h>
 #include <string.h>

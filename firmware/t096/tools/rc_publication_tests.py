@@ -5,7 +5,7 @@ from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);p.add_argument('--omit-immediate-publication',action='store_true',help='Negative fixture reproducing former loop-end-only policy');a=p.parse_args()
 app=Path(__file__).resolve().parents[1];out=a.out.resolve();out.mkdir(exist_ok=False);src=app/'src/rc_dynamic_service.c';text=src.read_text()
 def function(name,typ='void'):
- start=text.index('static '+typ+' '+name+'(');end=text.index('{',start)+1;depth=1
+ start=text.rindex('static '+typ+' '+name+'(');end=text.index('{',start)+1;depth=1
  while depth:depth+=(text[end]=='{')-(text[end]=='}');end+=1
  return text[start:end]
 bodies='\n'.join(function(n,t) for n,t in [('delivery_snapshot','void'),('delivery_source_poll','void'),('locked_until','uint64_t'),('clock_offer','struct r2_uc_clock'),('usb_offer_now','void'),('discipline_commit','void')])

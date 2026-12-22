@@ -18,8 +18,10 @@ sys.path.insert(0, str(REPO/'registry'))
 sys.path.insert(0, str(APP/'tools'))
 from registry import load as load_registry, header as registry_header
 import ht1_inputs
+from fixed500 import event_delay_ns
 from ble_channels import channel_map
 import ht1_map_asset
+import pack_time_zone
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -74,11 +76,12 @@ def time_zone_config(mode, zone, offset, gm7):
         raise ValueError('Manual zone ID is absent from the selected database')
     return dict(mode=mode,mode_number={'manual-offset':0,'manual-zone':1,'auto':2}[mode],
                 id=zone or 2,offset_min=offset if offset is not None else -300,
-                database_sha256=manifest['image_sha256'],database_version=manifest['sources']['tzdb'])
+                database_version=manifest['sources']['tzdb'], **pack_time_zone.generate())
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', choices=['t096', 'ht1'], default='t096')
+    parser.add_argument('--ht1-compass-offset', type=int, nargs=3)
     parser.add_argument('--ht1-minimap', type=Path, help='Offline HT1 map asset')
     parser.add_argument('--ble-tx-dbm', type=int, choices=(0, 4, 8),
                         help='Optional controller TX setting in dBm for BLE link tests')
@@ -90,11 +93,11 @@ def main():
     parser.add_argument('--deps', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--enrollment', type=Path)
-    parser.add_argument('--device-config', type=Path, required=True)
-    parser.add_argument('--profile', choices=['GM', 'RC', 'DC', 'PC'], required=True)
+    parser.add_argument('--device-config', type=Path)
+    parser.add_argument('--profile', choices=['GM', 'RC', 'DC', 'PC'])
     parser.add_argument('--prefer-rc1', action='store_true', help='Prefer locally discovered RC1 when choosing among relay parents')
     parser.add_argument('--pc-parent', help='Exact direct-GM identity, or auto for authenticated direct-GM discovery')
-    parser.add_argument('--registry', type=Path, default=REPO/'registry/example.json')
+    parser.add_argument('--registry', type=Path)
     parser.add_argument('--lora-boot-tx', action='store_true', help='Explicit GM passive-slow local TX boot default; preserves mesh priority and source admission')
     parser.add_argument('--lora-boot-rx', action='store_true', help='Boot passive slow in RX even on designated TX; manual TX remains available')
     parser.add_argument('--lora-transmitter-factory', help='Explicit normal-image sole LoRa TX factory ID; absent disables LoRa')
@@ -102,19 +105,45 @@ def main():
     parser.add_argument('--lora-tx-diagnostic', action='store_true', help='Finite default-off non-timing PHY TX test; requires GM passive-fast and own exact factory')
     parser.add_argument('--lora-bw-experiment', action='store_true', help='Finite default-off SF7 bandwidth ABBA characterization; select one passive schedule')
     parser.add_argument('--lora-fixed500-experiment', action='store_true', help='Matched fixed922.4MHz SF11/CR4/8 P30/M300 experiment')
-    parser.add_argument('--lora-fixed500-event-delay-ns', type=int, help='Frozen prior correction applied to fixed500 RX model input; no live PPS feedback')
+    parser.add_argument('--lora-fixed500-event-delay-ns', type=int, help='Override board Fixed500 RX correction for calibration (0 disables)')
     parser.add_argument('--lora-passive-slow', action='store_true', help='Production30/120/300 schedule; normal GM/RC boot with RX on')
     parser.add_argument('--lora-backup-transmitter-factory', help='Explicit first own-GNSS backup emitter')
     parser.add_argument('--controller-diagnostics', action='store_true', help='Opt-in normal GM/RC prepare FIFO diagnostic canary')
     parser.add_argument('--usb-awake-control', action='store_true', help='Diagnostic normal GM/RC image: keep USB PHY awake while still reporting bus suspend')
     parser.add_argument('--development', action='store_true')
     parser.add_argument('--gm7', action='store_true', help='Explicit normal GM7 selection (already the GM/RC default)')
-    parser.add_argument('--legacy-gm-regression', action='store_true', help='Historical GM5/6 regression image only; never an automatic fallback')
+
     parser.add_argument('--tz-mode', choices=['auto','manual-zone','manual-offset'], help='Normal GM mode; default auto from own GNSS')
     parser.add_argument('--tz-id', type=int, help='Explicit public zone ID for a manual mode')
     parser.add_argument('--tz-offset-min', type=int, help='Manual effective minutes east of UTC')
+    parser.add_argument('--provisioning-fit', action='store_true',
+                        help='Offline GM/RC link test only, no storage driver or hardware approval')
+    parser.add_argument('--common-image', action='store_true',
+                        help='Fixed500 GM/RC image using runtime enrollment only')
+    parser.add_argument('--usb-minimap', action='store_true', help='HT1 offline two-bank sizing prototype')
     args = parser.parse_args()
+    if args.usb_minimap and not (args.common_image and args.development and args.target == 'ht1'):
+        parser.error('--usb-minimap requires HT1 --common-image --development')
+    common = args.common_image
+    if common:
+        allowed = {'--usb-minimap','--target','--deps','--out','--common-image','--development'}
+        if any(a.split('=',1)[0] not in allowed for a in sys.argv[1:] if a.startswith('-')):
+            parser.error('Common images reject all per-unit, profile and experimental options')
+        # Both owners, including the RC receive refinement, in the same binary.
+        args.profile = 'MESH'
+        args.lora_passive_slow = args.lora_boot_rx = args.lora_fixed500_experiment = True
+        args.prefer_rc1 = args.target == 'ht1'
+    else:
+        if not args.device_config or not args.profile:
+            parser.error('Bound builds require --device-config and --profile')
+        if args.registry is None:
+            args.registry = REPO/'registry/example.json'
+    if args.provisioning_fit and (not args.development or args.profile not in ('GM','RC')
+                                  or args.timing_checkpoint):
+        parser.error('Provisioning fit requires --development and normal GM7 GM/RC')
     ht1 = args.target == 'ht1'
+    if args.ht1_compass_offset and (not ht1 or any(abs(v)>32767 for v in args.ht1_compass_offset)):
+        parser.error('Compass offsets require HT1 and three signed sensor counts in -32767..32767')
     if args.ht1_saver_trial and not ht1:
         parser.error('The screensaver trial requires the HT1 target')
     if args.timing_checkpoint and (ht1 or args.profile not in ('GM', 'RC') or not args.lora_passive_slow):
@@ -128,10 +157,9 @@ def main():
             map_header = ht1_map_asset.header(map_asset)
         except (OSError, ValueError, TypeError) as error:
             parser.error(str(error))
-    if ht1 and (not args.development or args.profile not in ('GM', 'RC') or
+    if ht1 and not common and (not args.development or args.profile not in ('GM', 'RC') or
                 not args.lora_passive_slow or not args.lora_boot_rx or
-                args.lora_bw_experiment or (args.lora_fixed500_experiment and args.profile != 'RC') or
-                args.legacy_gm_regression):
+                args.lora_bw_experiment or (args.lora_fixed500_experiment and args.profile != 'RC')):
         parser.error('HT1 requires a GM/RC development build with LoRa RX boot; Fixed500 requires RC')
     os.umask(0o077)
     deps, out = args.deps.resolve(), args.out.resolve()
@@ -144,7 +172,7 @@ def main():
         parser.error('Select one passive schedule')
     if args.lora_backup_transmitter_factory and not args.lora_passive_slow:
         parser.error('Backup binding requires production slow')
-    if (args.lora_passive_fast or args.lora_passive_slow) and (args.profile not in ('GM','RC') or not args.lora_transmitter_factory or args.legacy_gm_regression):
+    if (args.lora_passive_fast or args.lora_passive_slow) and (args.profile not in ('GM','RC','MESH') or (not common and not args.lora_transmitter_factory)):
         parser.error('Passive fast requires normal GM/RC and an exact transmitter binding')
     if args.lora_tx_diagnostic and (not args.lora_passive_fast or args.lora_passive_slow or args.profile!='GM'):
         parser.error('Diagnostic TX requires GM passive-fast only')
@@ -152,17 +180,22 @@ def main():
         parser.error('Bandwidth experiment requires one passive schedule without diagnostic TX')
     if args.lora_fixed500_experiment and (not args.lora_passive_slow or args.lora_passive_fast or args.lora_bw_experiment or args.lora_tx_diagnostic):
         parser.error('Fixed500 requires slow normal GM/RC without another experiment')
-    if args.lora_fixed500_event_delay_ns is None:
-        args.lora_fixed500_event_delay_ns = ht1_inputs.fixed500_delay_ns() if ht1 and args.lora_fixed500_experiment else 0
+    if args.lora_fixed500_experiment:
+        try:
+            args.lora_fixed500_event_delay_ns = event_delay_ns(args.target, args.lora_fixed500_event_delay_ns)
+        except ValueError as error:
+            parser.error(str(error))
+    elif args.lora_fixed500_event_delay_ns is None:
+        args.lora_fixed500_event_delay_ns = 0
     if abs(args.lora_fixed500_event_delay_ns)>1000000000 or (args.lora_fixed500_event_delay_ns and not args.lora_fixed500_experiment):
         parser.error('Event correction requires fixed500 and magnitude at most one second')
     if args.controller_diagnostics and args.profile not in ('GM','RC'):
         parser.error('Controller diagnostics require normal GM/RC')
     dc = args.profile == 'DC'
     pc = args.profile == 'PC'
-    if (args.gm7 and args.legacy_gm_regression) or ((dc or pc) and (args.gm7 or args.legacy_gm_regression)):
-        parser.error('GM backend selectors apply only to normal GM/RC and are mutually exclusive')
-    args.gm7 = not (dc or pc or args.legacy_gm_regression)
+    if (dc or pc) and args.gm7:
+        parser.error('GM7 applies only to normal GM/RC builds')
+    args.gm7 = not (dc or pc)
     if args.ble_tx_dbm is not None and not args.gm7:
         parser.error('BLE transmit power requires a normal GM/RC image')
     if args.rc_diversity and (args.profile != 'RC' or not args.gm7):
@@ -171,7 +204,7 @@ def main():
         parser.error('BLE channel classification requires a normal GM/RC image')
     if args.usb_awake_control and not args.gm7:
         parser.error('USB awake control requires a normal GM/RC image')
-    if args.prefer_rc1 and (args.profile != 'RC' or not args.gm7):
+    if args.prefer_rc1 and (args.profile not in ('RC','MESH') or not args.gm7):
         parser.error('RC1 preference requires a normal RC boot image')
     if args.lora_boot_tx and (args.lora_boot_rx or not args.lora_passive_slow or args.profile!='GM' or not args.gm7 or args.lora_bw_experiment or args.lora_tx_diagnostic):
         parser.error('TX boot override requires ordinary passive slow GM without RX override')
@@ -187,7 +220,7 @@ def main():
         parser.error('--pc-parent is only valid for PC')
     if dc and args.enrollment:
         parser.error('DC has no group enrollment; omit --enrollment')
-    if not dc and not args.enrollment:
+    if not common and not dc and not args.enrollment:
         parser.error('GM/RC/PC require --enrollment')
     local_inputs = [args.enrollment, args.device_config] + ([args.registry] if ht1 else [])
     for path in [p for p in local_inputs if p]:
@@ -206,34 +239,44 @@ def main():
             raise ValueError('SDK archive hash mismatch')
     if (sdk/'sdk_version').read_text().strip() != lock['sdk']['release']:
         raise ValueError('SDK version mismatch')
-    enrollment = json.loads(args.enrollment.read_text()) if not dc else None
-    device = json.loads(args.device_config.read_text())
-    registry = load_registry(args.registry)
-    if args.lora_boot_rx and (not args.lora_passive_slow or args.profile not in ('GM','RC') or args.lora_bw_experiment or args.lora_tx_diagnostic):
+    enrollment = json.loads(args.enrollment.read_text()) if not (dc or common) else None
+    device = None if common else json.loads(args.device_config.read_text())
+    registry = None if common else load_registry(args.registry)
+    if args.lora_boot_rx and (not args.lora_passive_slow or args.profile not in ('GM','RC','MESH') or args.lora_bw_experiment or args.lora_tx_diagnostic):
         raise ValueError('RX boot override requires ordinary passive slow GM/RC')
     transmitter = lora_binding(args.lora_transmitter_factory, args.profile, registry, args.target)
     backup = lora_binding(args.lora_backup_transmitter_factory, args.profile, registry)
     if int(backup,16):raise ValueError('RAM profile has one designated emitter; automatic backup TX disabled')
     if int(backup,16) and backup==transmitter:
         parser.error('Primary and backup factories must differ')
-    if not dc:
-        key = bytes.fromhex(enrollment['psk'])
-        group = enrollment['group_id']; epoch = enrollment['key_epoch']
-        if not (len(key)==32 and any(key) and re.fullmatch('[0-9a-f]{16}',group)
-                and int(group,16) and type(epoch) is int and 0 < epoch < 2**32):
-            raise ValueError('Invalid local group enrollment')
-    identity,label,battery = device['device_id'],device['label'],device['battery']
-    if args.lora_tx_diagnostic and identity!=transmitter:
-        parser.error('Diagnostic TX requires the exact own factory binding')
-    if pc and args.pc_parent==identity:
-        parser.error('PC parent must differ from the device identity')
-    if not (re.fullmatch('[0-9a-f]{16}',identity) and int(identity,16) and
-            re.fullmatch('[A-Za-z0-9_-]{5}',label) and type(battery) is int and battery in (-1,0,1)
-            and device['board']==(ht1_inputs.BOARD if ht1 else 'heltec_t096_ht_n5262g')):
-        raise ValueError('Invalid explicit supported board/device configuration')
-    ht1_mode = ht1_inputs.enrollment_mode(device, enrollment, registry, transmitter) if ht1 else None
+    if common:
+        ht1_mode = 'RUNTIME_STORAGE_V1'
+    else:
+        if not dc:
+            key = bytes.fromhex(enrollment['psk'])
+            group = enrollment['group_id']; epoch = enrollment['key_epoch']
+            if not (len(key)==32 and any(key) and re.fullmatch('[0-9a-f]{16}',group)
+                    and int(group,16) and type(epoch) is int and 0 < epoch < 2**32):
+                raise ValueError('Invalid local group enrollment')
+        identity,label,battery = device['device_id'],device['label'],device['battery']
+        if args.lora_tx_diagnostic and identity!=transmitter:
+            parser.error('Diagnostic TX requires the exact own factory binding')
+        if pc and args.pc_parent==identity:
+            parser.error('PC parent must differ from the device identity')
+        if not (re.fullmatch('[0-9a-f]{16}',identity) and int(identity,16) and
+                re.fullmatch('[A-Za-z0-9_-]{5}',label) and type(battery) is int and battery in (-1,0,1)
+                and device['board']==(ht1_inputs.BOARD if ht1 else 'heltec_t096_ht_n5262g')):
+            raise ValueError('Invalid explicit supported board/device configuration')
+        ht1_mode = ht1_inputs.enrollment_mode(device, enrollment, registry, transmitter) if ht1 else None
     out.mkdir(parents=True); (out/'target').mkdir()
-    source = {str(p.relative_to(APP)):sha(p) for p in source_files()}
+    def source_inputs():
+        paths = {str(p.relative_to(APP)): p for p in source_files()}
+        if args.provisioning_fit or common:
+            for name in ('store.c', 'store.h', 'runtime.h'):
+                paths['shared_provisioning/'+name] = APP.parent/'common/provisioning'/name
+        return paths
+    inputs = source_inputs()
+    source = {name: sha(p) for name, p in inputs.items()}
     source_hash = hashlib.sha256(json.dumps(source,sort_keys=True,separators=(',',':')).encode()).hexdigest()
     version=re.search(r'^project\(ptob_t096 VERSION ([0-9]+\.[0-9]+\.[0-9]+)\)',
                       (APP/'CMakeLists.txt').read_text(),re.M)
@@ -241,12 +284,12 @@ def main():
     receipt = {'schema':1,'artifact_class':'PTOB_HT1_GMRC' if ht1 else 'PTOB_T096_DC1' if dc else 'PTOB_T096_PC1' if pc else 'PTOB_T096_RC7','version':version[1],
                'status':'INCOMPLETE','public_commit':git(REPO,'rev-parse','HEAD'),
                'child_commit':git(REPO,'rev-parse','HEAD'),'source_dirty':dirty,'sources':source,'source_sha256':source_hash,
-               'profile':args.profile,'gm7_native':args.gm7,'legacy_gm_regression':args.legacy_gm_regression,'controller_diagnostics':args.controller_diagnostics,'usb_source_stream':True,'dependencies':lock,
+               'profile':args.profile,'gm7_native':args.gm7,'controller_diagnostics':args.controller_diagnostics,'usb_source_stream':True,'dependencies':lock,
                'installed':False,'precision':'UNQUALIFIED','hardware_tests':[],
                'enrollment_mode':'NONE_DC_LOCAL_GNSS' if dc else 'LOCAL_BUILD_TIME_P1_NOT_IMPLEMENTED',
-               'registry_sha256':sha(args.registry),
+               'registry_sha256':None if common else sha(args.registry),
                'registry_generator_sha256':sha(REPO/'registry/registry.py'),
-               'device_config_sha256':sha(args.device_config),
+               'device_config_sha256':None if common else sha(args.device_config),
                'lora_transmitter_factory':transmitter,'lora_boot_rx':args.lora_boot_rx,'lora_boot_tx':args.lora_boot_tx,
                'lora_backup_transmitter_factory':backup,'lora_passive_slow':args.lora_passive_slow,
                'lora_tx_diagnostic':args.lora_tx_diagnostic,
@@ -258,7 +301,8 @@ def main():
     if ht1:
         receipt.update(application='target/zephyr/zephyr.bin', board='ht1',
                        enrollment_mode=ht1_mode, flash_layout='PENDING_DELIVERED_BOARD',
-                       ht1_saver_trial=args.ht1_saver_trial)
+                       ht1_saver_trial=args.ht1_saver_trial,
+                       ht1_compass_offset=args.ht1_compass_offset or [0,0,0])
     if map_asset is not None:
         receipt['ht1_minimap_sha256'] = hashlib.sha256(map_asset).hexdigest()
         (out/'ht1_minimap.json').write_bytes(map_asset)
@@ -269,6 +313,14 @@ def main():
         receipt['ble_channel_map'] = args.ble_channel_map
     if args.ble_tx_dbm is not None:
         receipt['ble_tx_dbm'] = args.ble_tx_dbm
+    if args.provisioning_fit:
+        if ht1 and ht1_mode != ht1_inputs.FIXTURE_MODE:
+            parser.error('HT1 provisioning fit accepts synthetic fixtures only')
+        receipt['provisioning_fit'] = True
+    if common:
+        receipt.update(common_image=True, runtime_modes=['GM','RC'],
+                       enrollment_mode='RUNTIME_STORAGE_V1', storage_access='USB_SETUP_V1',
+                       flash_layout='HT1_CHART_TEST' if args.usb_minimap else 'HT1_COMBINED' if ht1 else 'T096_SPLIT')
     receipt['timing_checkpoint'] = args.timing_checkpoint
     if args.rc_diversity:
         receipt['rc_diversity'] = True
@@ -328,13 +380,17 @@ def main():
             'generator_sha256':sha(APP/'tools/controller_prepare_context.py')}}
     write(out/'receipt.json',receipt)
     for name in source:
-        dst=out/'source'/name;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(APP/name,dst)
-    (out/'target/ptob_registry.h').write_text(registry_header(registry))
-    shutil.copyfile(args.registry,out/'registry.json')
-    shutil.copyfile(args.device_config,out/'device.json')
-    shutil.copyfile(REPO/'registry/registry.py',out/'registry_generator.py')
+        dst=out/'source'/name;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(inputs[name],dst)
+    if not common:
+        (out/'target/ptob_registry.h').write_text(registry_header(registry))
+        shutil.copyfile(args.registry,out/'registry.json')
+        shutil.copyfile(args.device_config,out/'device.json')
+        shutil.copyfile(REPO/'registry/registry.py',out/'registry_generator.py')
     secret=out/'r2_enrollment.h'
-    if dc:
+    if common:
+        secret.write_text('/* Runtime-only enrollment. No embedded group. */\n')
+        (out/'target/ptob_registry.h').write_text('#include "mesh_boot.h"\n')
+    elif dc:
         # Identity binding, not a credential. No group key is read or generated.
         secret.write_text('/* DC: no group enrollment. device-config-sha256: '+sha(args.device_config)+' */\n')
         receipt.update(ble_enabled=False,profile_toggleable=False,relay_hops=0,
@@ -359,9 +415,16 @@ def main():
     if map_asset is not None:
         with secret.open('a') as stream:
             stream.write(f"/* ht1-minimap-sha256: {receipt['ht1_minimap_sha256']} */\n")
-    (out/'target/ptob_device.h').write_text('#define PTOB_DEVICE_ID "'+identity+'"\n'
-        '#define PTOB_DEVICE_LABEL "'+label+'"\n#define PTOB_DEVICE_BATTERY '+str(battery)+'\n'+
-        (f'#define PTOB_DEVICE_OFFLINE {int(ht1_mode == ht1_inputs.FIXTURE_MODE)}\n' if ht1 else ''))
+    if common:
+        (out/'target/ptob_device.h').write_text('#include "mesh_boot.h"\n#define PTOB_DEVICE_ID r2_runtime_silicon()\n#define PTOB_DEVICE_OFFLINE 0\n')
+    else:
+        (out/'target/ptob_device.h').write_text('#define PTOB_DEVICE_ID "'+identity+'"\n'
+            '#define PTOB_DEVICE_LABEL "'+label+'"\n#define PTOB_DEVICE_BATTERY '+str(battery)+'\n'+
+            (f'#define PTOB_DEVICE_OFFLINE {int(ht1_mode == ht1_inputs.FIXTURE_MODE)}\n' if ht1 else ''))
+    if ht1:
+        with (out/'target/ptob_device.h').open('a') as stream:
+            for axis, value in zip('XYZ', receipt['ht1_compass_offset']):
+                stream.write(f'#define HT1_MAG_OFFSET_{axis} ({value})\n')
     env=os.environ.copy()
     for name in ['CFLAGS','CXXFLAGS','CPPFLAGS','LDFLAGS','ZEPHYR_EXTRA_MODULES','EXTRA_CONF_FILE','DTC_OVERLAY_FILE']:
         env.pop(name,None)
@@ -375,7 +438,6 @@ def main():
              '-DUSER_CACHE_DIR='+str(out/'cache'),'-DCMAKE_EXPORT_COMPILE_COMMANDS=ON','-DR2_ENROLLMENT_HEADER='+str(secret),
              '-DR2_SOURCE_SHA='+source_hash,'-DR2_CHILD_COMMIT='+receipt['public_commit'],
              '-DR2_GM7_NATIVE='+('ON' if args.gm7 else 'OFF'),
-             '-DR2_LEGACY_GM_REGRESSION='+('ON' if args.legacy_gm_regression else 'OFF'),
              '-DR2_CONTROLLER_DIAGNOSTICS='+('ON' if args.controller_diagnostics else 'OFF'),
              '-DR2_USB_AWAKE_CONTROL='+('ON' if args.usb_awake_control else 'OFF'),
              '-DR2_RC_DIVERSITY='+('ON' if args.rc_diversity else 'OFF'),
@@ -388,7 +450,7 @@ def main():
              *(['-DR2_HT1_SAVER_TRIAL=ON'] if args.ht1_saver_trial else []),
              *(['-DR2_TIMING_CHECKPOINT=ON','-DEXTRA_DTC_OVERLAY_FILE='+str(APP/'timing_checkpoint.overlay')]
                if args.timing_checkpoint else []),
-             '-DR2_IMAGE_PROFILE='+args.profile,
+             '-DR2_IMAGE_PROFILE='+receipt['profile'],
              '-DR2_LORA_PASSIVE_FAST='+('ON' if args.lora_passive_fast else 'OFF'),
              '-DR2_LORA_TX_DIAGNOSTIC='+('ON' if args.lora_tx_diagnostic else 'OFF'),
              '-DR2_LORA_BW_EXPERIMENT='+('ON' if args.lora_bw_experiment else 'OFF'),
@@ -404,10 +466,26 @@ def main():
              '-DZEPHYR_MODULES='+';'.join(str(deps/p['path']) for p in lock['modules']),
              *(['-DR2_DC_PROFILE=ON','-DCONF_FILE='+str(APP/'dc.conf'),'-DDTC_OVERLAY_FILE='+str(APP/'dc.overlay')] if dc else
                [*(['-DR2_PC_PROFILE=ON'] if pc else ['-DDTC_OVERLAY_FILE='+str(APP/('lora_passive.overlay' if (args.lora_passive_fast or args.lora_passive_slow) else 'lora.overlay'))]),*(['-DR2_PC_AUTO_PARENT=ON'] if pc_auto else []),'-DEXTRA_CONF_FILE='+';'.join(str(APP/p) for p in ['rc_dynamic.conf','rc_unicast.conf','watchdog.conf','rc_hf_synth.conf']+([] if pc else ['lora.conf']+(['lora_passive.conf'] if (args.lora_passive_fast or args.lora_passive_slow) else [])+(['boards/heltec/ht1/usb.conf'] if ht1 else [])))])]
+    if common:
+        command.append('-DR2_COMMON_IMAGE=ON')
+    if args.usb_minimap:
+        command.append('-DR2_USB_MINIMAP=ON')
+    if args.provisioning_fit or common:
+        overlays = [APP/'provisioning/banks.overlay']
+        if not ht1 or args.usb_minimap:
+            overlays.append(APP/'provisioning/fit.overlay')
+            index = next(i for i,arg in enumerate(command) if arg.startswith('-DEXTRA_CONF_FILE='))
+            command[index] += ';'+str(APP/'provisioning/fit.conf')
+        if common:
+            overlays.append(APP/'provisioning/write.overlay')
+            if not ht1 or args.usb_minimap:
+                overlays.append(APP/'provisioning/map_write.overlay')
+        command.extend(['-DR2_PROVISIONING_FIT='+('OFF' if common else 'ON'),
+                        '-DEXTRA_DTC_OVERLAY_FILE='+';'.join(map(str,overlays))])
     try:
         run(command,'configure.log');run(['ninja','-C',str(out/'target')],'build.log')
         check_deps()
-        if source != {str(p.relative_to(APP)):sha(p) for p in source_files()}:
+        if source != {name:sha(p) for name,p in source_inputs().items()}:
             raise ValueError('Source changed during build')
         target=out/'target/zephyr'
         private_hash=private_binding(sha(secret),transmitter)
@@ -462,7 +540,7 @@ def main():
                 if not (out/name).is_file():
                     raise ValueError('Missing native inspection input: '+name)
                 receipt['artifacts'][name]=sha(out/name)
-        receipt['status']='DEVELOPMENT_NOT_FLASHABLE' if dirty or ht1 else 'BUILD_COMPLETE_PHYSICAL_UNKNOWN'
+        receipt['status']='DEVELOPMENT_NOT_FLASHABLE' if dirty or args.provisioning_fit or (ht1 and not common) or (common and args.development) else 'BUILD_COMPLETE_PHYSICAL_UNKNOWN'
         write(out/'receipt.json',receipt)
         from inspect_build import inspect
         write(out/'inspection.json',inspect(out,allow_development=args.development))

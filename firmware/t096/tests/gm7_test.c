@@ -14,10 +14,35 @@
 #include <stdio.h>
 #include <string.h>
 #include "gm7_vectors.h"
+#include "wire_bytes.h"
+
+/* Check little-endian fields independently of the GM7 big-endian vectors.
+ * Include odd tails, every alignment, and guard bytes on both sides. */
+static void wire_fields(void) {
+  const uint64_t values[] = {0, UINT64_MAX, UINT64_C(0x80f700c3a1059b42)};
+  for (unsigned i = 0; i < sizeof values / sizeof values[0]; ++i) {
+    for (unsigned offset = 1; offset <= 8; ++offset) {
+      for (unsigned n = 0; n <= 8; ++n) {
+        uint8_t buf[17], expected[17];
+        memset(buf, 0x5a, sizeof buf);
+        memset(expected, 0x5a, sizeof expected);
+        uint64_t decoded = 0;
+        for (unsigned j = 0; j < n; ++j) {
+          expected[offset+j] = (uint8_t)(values[i] >> (8*j));
+          decoded |= (uint64_t)expected[offset+j] << (8*j);
+        }
+        r2_store_le(buf+offset, values[i], n);
+        assert(!memcmp(buf, expected, sizeof buf));
+        assert(r2_load_le(buf+offset, n) == decoded);
+      }
+    }
+  }
+}
 static struct r2_group_config group(void){struct r2_group_config g={.id=UINT64_C(0x0102030405060708),.epoch=1};for(unsigned i=0;i<32;i++)g.psk[i]=(uint8_t)i;return g;}
 static struct gm7_packet fixture(const char *name){struct r2_group_config g=group();struct gm7_packet p={0};for(unsigned i=0;i<sizeof fixtures/sizeof fixtures[0];i++)if(!strcmp(name,fixtures[i].name)){assert(!gm7_decode(&p,fixtures[i].wire,fixtures[i].size,&g));return p;}assert(0);return p;}
 
 static void codec(void){
+ wire_fields();
  struct r2_group_config g=group();unsigned mutated=0;
  for(unsigned i=0;i<sizeof fixtures/sizeof fixtures[0];i++){
   const struct fixture *f=&fixtures[i];struct gm7_packet p={0};uint8_t raw[GM7_MAX_BYTES],ad[GM7_MAX_AD_BYTES];

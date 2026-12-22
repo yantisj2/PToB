@@ -30,6 +30,9 @@
 #include "usb_source.h"
 #endif
 #include "ui.h"
+#ifdef CONFIG_BOARD_HT1
+#include "ht1_motion.h"
+#endif
 #ifdef R2_LORA
 #include "lora_service.h"
 #include "lora_watchdog.h"
@@ -72,6 +75,10 @@ struct trace_record { uint64_t ms; uint32_t kind; int result; };
 static struct trace_record trace[R2_TRACE_COUNT];
 static unsigned trace_count, trace_lost;
 static struct r2_identity identity;
+#ifdef R2_COMMON_IMAGE
+#include "mesh_boot.h"
+const char *r2_runtime_silicon(void) { return identity.silicon; }
+#endif
 static struct r2_maint maintenance;
 static uint32_t reply_sequence, last_request, rejected, heartbeat;
 static bool startup_decided, platform_ready, boot_timeout;
@@ -123,24 +130,24 @@ static void __attribute__((noinline)) clock_reply(const struct r2_request *r,uin
 #define QJ(kind,key,member) R2_JSON_FIELD(kind,key,2,struct r2_pps_precision_view,member)
 #define XJ(kind,key,member) R2_JSON_FIELD(kind,key,3,struct clock_json_context,member)
   static const struct r2_json_field fields[]={
-    XJ(R2_J_STRING,"source",source),R2_JSON_FIELD(R2_J_HEX64,"boot",0,struct r2_identity,boot),
-    CJ(R2_J_U32,"state",state),CJ(R2_J_BOOL,"valid",valid),
-    CJ(R2_J_I64,"utc_us",utc_us),CJ(R2_J_I64,"mono_us",mono_us),
-    CJ(R2_J_I64,"gps_age_us",gps_age_us),CJ(R2_J_I64,"pps_age_us",pps_age_us),
-    CJ(R2_J_I64,"rx_age_us",rx_age_us),CJ(R2_J_I64,"gga_age_us",gga_age_us),CJ(R2_J_U16,"gga_hdop_centi",gga_hdop_centi),
-    CJ(R2_J_I32,"input_error",input_error),CJ(R2_J_I32,"rate_ppb",rate_ppb),CJ(R2_J_I64,"phase_us",phase_us),
-    CJ(R2_J_BOOL,"rate_valid",rate_valid),CJ(R2_J_BOOL,"source_available",source_available),
-    CJ(R2_J_U32,"generation",generation),CJ(R2_J_U32,"source_epoch",source_epoch),
-    CJ(R2_J_U32,"pairs",pairs),CJ(R2_J_U32,"accepted",accepted),CJ(R2_J_U32,"rejected",rejected),
-    CJ(R2_J_U32,"faults",faults),CJ(R2_J_U32,"reason",reason),CJ(R2_J_U32,"association",association),
-    CJ(R2_J_U32,"pps_edges",pps_edges),CJ(R2_J_U32,"pps_rejected",pps_rejected),
-    CJ(R2_J_BOOL,"pps_present",pps_present),CJ(R2_J_BOOL,"fix_active",fix_active),
-    CJ(R2_J_U32,"sats_used",sats_used),CJ(R2_J_U32,"gga_count",gga_count),XJ(R2_J_U32,"queue_drops",drops),
-    QJ(R2_J_U64,"pps_capture_epoch",epoch),QJ(R2_J_I64,"pps_capture_age_us",age_us),QJ(R2_J_U32,"pps_fit_samples",samples),
-    QJ(R2_J_BOOL,"pps_rate_valid",rate_valid),QJ(R2_J_BOOL,"pps_fit_valid",fit_valid),
-    QJ(R2_J_I32,"pps_drift_ppb",drift_ppb),QJ(R2_J_I32,"pps_trim_ppb",trim_ppb),
-    QJ(R2_J_U32,"pps_fit_rms_ns",fit_rms_ns),QJ(R2_J_U32,"pps_prediction_rms_ns",prediction_rms_ns),
-    XJ(R2_J_I32,"native_capture_error",capture_error)};
+    XJ(R2_J_STRING,R2_KEY(source),source),R2_JSON_FIELD(R2_J_HEX64,R2_KEY(boot),0,struct r2_identity,boot),
+    CJ(R2_J_U32,R2_KEY(state),state),CJ(R2_J_BOOL,R2_KEY(valid),valid),
+    CJ(R2_J_I64,R2_KEY(utc_us),utc_us),CJ(R2_J_I64,R2_KEY(mono_us),mono_us),
+    CJ(R2_J_I64,R2_KEY(gps_age_us),gps_age_us),CJ(R2_J_I64,R2_KEY(pps_age_us),pps_age_us),
+    CJ(R2_J_I64,R2_KEY(rx_age_us),rx_age_us),CJ(R2_J_I64,R2_KEY(gga_age_us),gga_age_us),CJ(R2_J_U16,R2_KEY(gga_hdop_centi),gga_hdop_centi),
+    CJ(R2_J_I32,R2_KEY(input_error),input_error),CJ(R2_J_I32,R2_KEY(rate_ppb),rate_ppb),CJ(R2_J_I64,R2_KEY(phase_us),phase_us),
+    CJ(R2_J_BOOL,R2_KEY(rate_valid),rate_valid),CJ(R2_J_BOOL,R2_KEY(source_available),source_available),
+    CJ(R2_J_U32,R2_KEY(generation),generation),CJ(R2_J_U32,R2_KEY(source_epoch),source_epoch),
+    CJ(R2_J_U32,R2_KEY(pairs),pairs),CJ(R2_J_U32,R2_KEY(accepted),accepted),CJ(R2_J_U32,R2_KEY(rejected),rejected),
+    CJ(R2_J_U32,R2_KEY(faults),faults),CJ(R2_J_U32,R2_KEY(reason),reason),CJ(R2_J_U32,R2_KEY(association),association),
+    CJ(R2_J_U32,R2_KEY(pps_edges),pps_edges),CJ(R2_J_U32,R2_KEY(pps_rejected),pps_rejected),
+    CJ(R2_J_BOOL,R2_KEY(pps_present),pps_present),CJ(R2_J_BOOL,R2_KEY(fix_active),fix_active),
+    CJ(R2_J_U32,R2_KEY(sats_used),sats_used),CJ(R2_J_U32,R2_KEY(gga_count),gga_count),XJ(R2_J_U32,R2_KEY(queue_drops),drops),
+    QJ(R2_J_U64,R2_KEY(pps_capture_epoch),epoch),QJ(R2_J_I64,R2_KEY(pps_capture_age_us),age_us),QJ(R2_J_U32,R2_KEY(pps_fit_samples),samples),
+    QJ(R2_J_BOOL,R2_KEY(pps_rate_valid),rate_valid),QJ(R2_J_BOOL,R2_KEY(pps_fit_valid),fit_valid),
+    QJ(R2_J_I32,R2_KEY(pps_drift_ppb),drift_ppb),QJ(R2_J_I32,R2_KEY(pps_trim_ppb),trim_ppb),
+    QJ(R2_J_U32,R2_KEY(pps_fit_rms_ns),fit_rms_ns),QJ(R2_J_U32,R2_KEY(pps_prediction_rms_ns),prediction_rms_ns),
+    XJ(R2_J_I32,R2_KEY(native_capture_error),capture_error)};
 #undef CJ
 #undef QJ
 #undef XJ
@@ -151,14 +158,14 @@ static void __attribute__((noinline)) clock_reply(const struct r2_request *r,uin
   r2_json_format(&writer,",\"gnss_rx_rearms\":%u",r2_gnss_rx_rearms());
 #endif
 #ifdef R2_HT1
-  unsigned setup[5];r2_gnss_setup_status(setup);
+  unsigned setup[5],model[4];r2_gnss_setup_status(setup);r2_gnss_model_status(model);
   int gsv_age=t.gsv_peak_dbhz==UINT8_MAX?-1:(uint8_t)((uint8_t)(t.mono_us/1000000)-t.gsv_at_s);
   int receiver_at=r2_json_result(&writer);
   if(receiver_at<0||(size_t)receiver_at>=sizeof json)return;
   int receiver=r2_console_snprintf(json+receiver_at,sizeof json-(size_t)receiver_at,clock_receiver,
-    ",\"gnss_setup\":[%u,%u,%u],\"gnss_receiver\":[%u,%u],\"gsv\":[%d,%u,%u],"
+    ",\"gnss_setup\":[%u,%u,%u],\"gnss_receiver\":[%u,%u],\"gnss_model\":[%u,%u,%u,%u],\"gsv\":[%d,%u,%u],"
     "\"fix_dimension\":%u,\"pps_led\":%s,\"pps_hold\":%s,\"pps_led_hw\":%s",
-    setup[0],setup[1],setup[2],setup[3],setup[4],gsv_age,t.gsv_group_sats,gsv_age<0?0u:t.gsv_peak_dbhz,
+    setup[0],setup[1],setup[2],setup[3],setup[4],model[0],model[1],model[2],model[3],gsv_age,t.gsv_group_sats,gsv_age<0?0u:t.gsv_peak_dbhz,
     r2_time_gnss_dimension(),
     r2_json_bool(r2_capture_pps_led_active()),r2_json_bool(t.state==R2_TIME_PPS_HOLD),
     r2_json_bool(r2_capture_pps_led_available()));
@@ -258,45 +265,49 @@ static void __attribute__((noinline)) shadow_reply(const struct r2_request *r,ui
     struct rc_shadow_record q={0};struct rc_shadow_status st;
     struct shadow_json_values {int32_t result,correction;bool found;const char *input;} x={.result=result};
     x.found=r2_shadow_read((uint32_t)r->nonce,&q,&st);
+#ifdef R2_COMMON_IMAGE
+    x.correction=q.map.lora?0:RC_DIRECT_PPS_CORRECTION_NS;
+#else
     x.correction=q.map.lora?0:(r2_enrollment.boundary_field?rc_direct_pps_correction(r2_enrollment.boundary_profile):RC_DIRECT_PPS_CORRECTION_NS);
+#endif
     x.input=q.map.lora?"LORA":q.map.local_hold?"BLE_LOCAL_HOLD":q.map.normal?"BLE":"RC_FIELD";
 #define SQ(kind,key,member) R2_JSON_FIELD(kind,key,1,struct rc_shadow_record,member)
 #define SS(kind,key,member) R2_JSON_FIELD(kind,key,2,struct rc_shadow_status,member)
 #define SX(kind,key,member) R2_JSON_FIELD(kind,key,3,struct shadow_json_values,member)
     static const struct r2_json_field fields[]={
-      R2_JSON_RAW("\"schema\":2"),R2_JSON_LITERAL("source",R2_SOURCE_SHA),R2_JSON_LITERAL("commit",R2_CHILD_COMMIT),
-      R2_JSON_FIELD(R2_J_CHARS,"silicon",0,struct r2_identity,silicon),
-      R2_JSON_FIELD(R2_J_CHARS,"unit",0,struct r2_identity,unit),
-      R2_JSON_FIELD(R2_J_HEX64,"boot",0,struct r2_identity,boot),
-      SX(R2_J_I32,"result",result),SX(R2_J_BOOL,"found",found),SS(R2_J_BOOL,"enabled",enabled),
+      R2_JSON_FIELD(R2_J_CHARS,R2_KEY(silicon),0,struct r2_identity,silicon),
+      R2_JSON_FIELD(R2_J_CHARS,R2_KEY(unit),0,struct r2_identity,unit),
+      R2_JSON_FIELD(R2_J_HEX64,R2_KEY(boot),0,struct r2_identity,boot),
+      SX(R2_J_I32,R2_KEY(result),result),SX(R2_J_BOOL,R2_KEY(found),found),SS(R2_J_BOOL,R2_KEY(enabled),enabled),
       /* request_mask is uint8, so emit it separately below as a promoted u32. */
     };
     static const struct r2_json_field record_fields[]={
-      SS(R2_J_U32,"edges",edges),SS(R2_J_U32,"queue_drops",drops),SS(R2_J_U32,"overwritten",overwritten),
-      SS(R2_J_U32,"disabled_edges",disabled),SS(R2_J_U32,"duplicates",duplicates),
-      SS(R2_J_U64,"now_tick",now_tick),SS(R2_J_U64,"now_epoch",epoch),
-      SQ(R2_J_U32,"sequence",sequence),SQ(R2_J_U64,"edge_tick",edge.tick),SQ(R2_J_U64,"edge_epoch",edge.epoch),
-      SQ(R2_J_I64,"arrival_us",arrival_us),SQ(R2_J_U32,"reason",reason),SQ(R2_J_BOOL,"map_valid",valid),
-      SQ(R2_J_U32,"map_generation",map.map.generation),SQ(R2_J_U64,"activation_lo",map.lo),
-      SQ(R2_J_U64,"activation_tick",map.active),SQ(R2_J_U64,"discipline_tick",map.map.effective),
-      SQ(R2_J_U64,"relay_ns",relay_ns),SQ(R2_J_I64,"utc_ns",utc_ns),SQ(R2_J_I64,"phase_ns",phase_ns),SQ(R2_J_BOOL,"pll",pll),
-      SQ(R2_J_HEX64,"parent",map.parent),SQ(R2_J_HEX64,"parent_boot",map.parent_boot),
-      SQ(R2_J_HEX64,"root",map.root),SQ(R2_J_HEX64,"root_boot",map.root_boot),
-      SQ(R2_J_U32,"root_epoch",map.root_epoch),SQ(R2_J_U32,"parent_epoch",map.parent_epoch),
-      SQ(R2_J_U32,"train",map.train),SQ(R2_J_U32,"accepted",map.accepted),SQ(R2_J_U64,"root_issued_ns",map.issued),
-      SQ(R2_J_BOOL,"reference_seen",reference_seen),SQ(R2_J_U32,"association",association),
-      SQ(R2_J_BOOL,"reference_fix",reference_fix),SQ(R2_J_BOOL,"reference_pps",reference_pps),
+      SS(R2_J_U32,R2_KEY(edges),edges),SS(R2_J_U32,R2_KEY(queue_drops),drops),SS(R2_J_U32,R2_KEY(overwritten),overwritten),
+      SS(R2_J_U32,R2_KEY(disabled_edges),disabled),SS(R2_J_U32,R2_KEY(duplicates),duplicates),
+      SS(R2_J_U64,R2_KEY(now_tick),now_tick),SS(R2_J_U64,R2_KEY(now_epoch),epoch),
+      SQ(R2_J_U32,R2_KEY(sequence),sequence),SQ(R2_J_U64,R2_KEY(edge_tick),edge.tick),SQ(R2_J_U64,R2_KEY(edge_epoch),edge.epoch),
+      SQ(R2_J_I64,R2_KEY(arrival_us),arrival_us),SQ(R2_J_U32,R2_KEY(reason),reason),SQ(R2_J_BOOL,R2_KEY(map_valid),valid),
+      SQ(R2_J_U32,R2_KEY(map_generation),map.map.generation),SQ(R2_J_U64,R2_KEY(activation_lo),map.lo),
+      SQ(R2_J_U64,R2_KEY(activation_tick),map.active),SQ(R2_J_U64,R2_KEY(discipline_tick),map.map.effective),
+      SQ(R2_J_U64,R2_KEY(relay_ns),relay_ns),SQ(R2_J_I64,R2_KEY(utc_ns),utc_ns),SQ(R2_J_I64,R2_KEY(phase_ns),phase_ns),SQ(R2_J_BOOL,R2_KEY(pll),pll),
+      SQ(R2_J_HEX64,R2_KEY(parent),map.parent),SQ(R2_J_HEX64,R2_KEY(parent_boot),map.parent_boot),
+      SQ(R2_J_HEX64,R2_KEY(root),map.root),SQ(R2_J_HEX64,R2_KEY(root_boot),map.root_boot),
+      SQ(R2_J_U32,R2_KEY(root_epoch),map.root_epoch),SQ(R2_J_U32,R2_KEY(parent_epoch),map.parent_epoch),
+      SQ(R2_J_U32,R2_KEY(train),map.train),SQ(R2_J_U32,R2_KEY(accepted),map.accepted),SQ(R2_J_U64,R2_KEY(root_issued_ns),map.issued),
+      SQ(R2_J_BOOL,R2_KEY(reference_seen),reference_seen),SQ(R2_J_U32,R2_KEY(association),association),
+      SQ(R2_J_BOOL,R2_KEY(reference_fix),reference_fix),SQ(R2_J_BOOL,R2_KEY(reference_pps),reference_pps),
 #ifdef R2_HT1
-      SQ(R2_J_BOOL,"reference_hold",reference_hold),
+      SQ(R2_J_BOOL,R2_KEY(reference_hold),reference_hold),
 #endif
-      SQ(R2_J_U32,"reference_reason",reference_reason),SQ(R2_J_I64,"rmc_utc_us",rmc_utc_us),SQ(R2_J_I64,"rmc_at_us",rmc_at_us),
-      SX(R2_J_I32,"applied_phase_correction_ns",correction),SX(R2_J_STRING,"input",input),SQ(R2_J_I32,"applied_lora_delay_ns",map.lora_delay_ns)
+      SQ(R2_J_U32,R2_KEY(reference_reason),reference_reason),SQ(R2_J_I64,R2_KEY(rmc_utc_us),rmc_utc_us),SQ(R2_J_I64,R2_KEY(rmc_at_us),rmc_at_us),
+      SX(R2_J_I32,R2_KEY(applied_phase_correction_ns),correction),SX(R2_J_STRING,R2_KEY(input),input),SQ(R2_J_I32,R2_KEY(applied_lora_delay_ns),map.lora_delay_ns)
     };
 #undef SQ
 #undef SS
 #undef SX
     const void *bases[]={&identity,&q,&st,&x};struct r2_json j;r2_json_init(&j,json,sizeof json);
-    r2_json_format(&j,"{");r2_json_fields(&j,fields,sizeof fields/sizeof fields[0],bases,4);
+    r2_json_text(&j,"{\"schema\":2,\"source\":\"" R2_SOURCE_SHA "\",\"commit\":\"" R2_CHILD_COMMIT "\",");
+    r2_json_fields(&j,fields,sizeof fields/sizeof fields[0],bases,4);
     r2_json_format(&j,",\"request_mask\":%u,",st.request_mask);
     r2_json_fields(&j,record_fields,sizeof record_fields/sizeof record_fields[0],bases,4);
     r2_json_format(&j,",\"uncorrected_phase_ns\":");
@@ -328,10 +339,6 @@ static void __attribute__((noinline)) gm_reply(const struct r2_request *r,uint64
   else
 #endif
   n=r2_gm7_diagnostic_format(json,sizeof json,(unsigned)r->nonce,R2_SOURCE_SHA,identity.boot,!gm7_profile[0]&&!gm7_profile[1]);
-#elif defined(R2_GM5_NATIVE)
-  struct r2_gm5_diagnostic d={0};r2_gm_diagnostic_snapshot(&d);
-  uint32_t gm_profile[5];r2_service_profile_status(gm_profile);if(gm_profile[0]||gm_profile[1])d.state.enabled=false;
-  int n=r2_gm_diagnostic_format(json,sizeof json,&d,(unsigned)r->nonce,R2_SOURCE_SHA,identity.boot);
 #else
   int n=snprintf(json,sizeof json,"{\"schema\":1,\"source\":\"%s\",\"boot\":\"%016llx\",\"available\":false}",R2_SOURCE_SHA,(unsigned long long)identity.boot);
 #endif
@@ -353,6 +360,16 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
 #endif
     int n=r2_console_snprintf(json,sizeof json,menu,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"silicon\":\"%s\",\"unit\":\"%s\",\"result\":%d,\"open\":%s,\"item\":%u,\"lora_menu\":%s,\"ble_menu\":%s,\"idle_seconds\":%u,\"hold_percent\":%u,\"button_down\":%s,\"drawn\":%s,\"page\":%u,\"ble_rx_requested\":%s,\"ble_min_hop\":%u,\"action_result\":%d,\"action_item\":%u}",R2_SOURCE_SHA,(unsigned long long)identity.boot,identity.silicon,identity.unit,result, r2_json_bool(u.menu.open),u.menu.item, r2_json_bool(u.menu.lora),r2_json_bool(u.menu.ble),u.menu.seconds,u.menu.hold_percent, r2_json_bool(u.button_down), r2_json_bool(u.drawn_menu),u.page, r2_json_bool(rx),min_hop,u.menu_result,u.menu_result_item);
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
+#ifdef CONFIG_BOARD_HT1
+    struct ht1_motion v=ht1_motion_snapshot();
+    bool fresh=ht1_motion_fresh(&v,(uint32_t)k_uptime_get());
+    if(n<1)return;
+    int extra=r2_console_snprintf(json+n-1,sizeof json-(size_t)n+1,motion,
+        ",\"motion\":[%u,%u,%d,%d,%d,%d,%d,%d,%u,%u],\"imu_activity\":[%u,%u]}",
+        v.ms,v.flags,v.accel[0],v.accel[1],v.accel[2],v.mag[0],v.mag[1],v.mag[2],v.flipped,v.heading,
+        fresh?(unsigned)v.activity:HT1_NO_IMU,fresh?v.quiet_s:0u);
+    if(extra<0||(size_t)extra>=sizeof json-(size_t)n+1)return;
+#endif
     send_reply(r,arrival);
     return;
   }
@@ -579,16 +596,18 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
   struct r2_service_status net_status;r2_service_snapshot(&net_status);
   if(net_status.active||(net_status.closing&&!net_status.closed))rf=net_status.normal?"BLE_NORMAL":"BLE_BENCH";
 #endif
-  int n=snprintf(json,sizeof(json),
+  const char *profile_fields =
 #ifdef R2_DC_PROFILE
-    "{\"image_profile\":\"DC\",\"profile_toggleable\":false,\"relay_hops\":0,\"ble_enabled\":false,\"dc_source_active\":%s,"
-    "\"version\":\"%s\",\"source\":\"%s\",\"commit\":\"%s\",\"dirty\":%d,"
+    "{\"image_profile\":\"DC\",\"profile_toggleable\":false,\"relay_hops\":0,\"ble_enabled\":false,\"dc_source_active\":";
+  const char *dc_active = r2_dc_active() ? "true," : "false,";
 #elif defined(R2_PC_PROFILE)
-    "{\"image_profile\":\"PC\",\"profile_toggleable\":false,\"awake_only\":true,\"relay_transmit\":false,"
-    "\"version\":\"%s\",\"source\":\"%s\",\"commit\":\"%s\",\"dirty\":%d,"
+    "{\"image_profile\":\"PC\",\"profile_toggleable\":false,\"awake_only\":true,\"relay_transmit\":false,";
+  const char *dc_active = "";
 #else
-    "{\"version\":\"%s\",\"source\":\"%s\",\"commit\":\"%s\",\"dirty\":%d,"
+    "{";
+  const char *dc_active = "";
 #endif
+  const char *options =
 #ifdef R2_CONTROLLER_DIAGNOSTICS
     "\"controller_diagnostics\":true,"
 #endif
@@ -598,6 +617,9 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
 #if defined(R2_USB_AWAKE_CONTROL) && R2_USB_AWAKE_CONTROL
     "\"usb_awake_control\":true,"
 #endif
+    "";
+  int n=r2_console_snprintf(json,sizeof(json),status_reply,
+    "%s%s\"version\":\"%s\",\"source\":\"%s\",\"commit\":\"%s\",\"dirty\":%d,%s"
     "\"silicon\":\"%s\",\"unit\":\"%s\",\"boot\":\"%016llx\",\"battery\":%d,"
     "\"uptime_ms\":%llu,\"heartbeat\":%u,\"result\":%d,\"identity_rc\":%d,\"pins_rc\":%d,"
     "\"platform_ready\":%s,\"boot_timeout\":%s,\"clock\":[%d,%d,%d,%d,%llu,%llu],"
@@ -606,10 +628,7 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
     "\"ui\":[%u,%u,%u,%u,%u,%d,%u,%s,%s,%s,%u],\"ui_input\":[%llu,%u,%u,%s,%s,%s,%s],\"ui_logic\":[%u,%u],\"ui_close_result\":%d,\"display_time\":[%s,%s,%lld],\"chip_temperature_qc\":%d,\"chip_temperature_valid\":%s,"
     "\"ui_saver\":[%s,%u,%u],\"ui_saver_drawn\":[%s,%u],\"ui_lamps\":[%u,%u,%u,%u,%u,%u,%u,%u],\"profile\":[%u,%u,%u,%u,%u],"
     "\"ui_holds_since_s\":[%u,%u],\"ui_active_since_s\":%u,",
-#ifdef R2_DC_PROFILE
- r2_json_bool(r2_dc_active()),
-#endif
-    R2_VERSION,R2_SOURCE_SHA,R2_CHILD_COMMIT,R2_SOURCE_DIRTY,
+    profile_fields,dc_active,R2_VERSION,R2_SOURCE_SHA,R2_CHILD_COMMIT,R2_SOURCE_DIRTY,options,
     identity.silicon,identity.unit,(unsigned long long)identity.boot,identity.battery,
     (unsigned long long)k_uptime_get(),(unsigned)heartbeat,result,identity.result,r2_board_safe(),
  r2_json_bool(platform_ready), r2_json_bool(boot_timeout),
@@ -623,12 +642,12 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
   if(n<0 || (size_t)n>=sizeof(json)) return;
 #define SJ(kind,key,member) R2_JSON_FIELD(kind,key,0,struct r2_shadow_session_view,member)
   static const struct r2_json_field shadow_fields[]={
-    SJ(R2_J_U8,"state",state),SJ(R2_J_BOOL,"active",active),SJ(R2_J_U64,"elapsed_ms",elapsed_ms),
-    SJ(R2_J_U32,"session",session),SJ(R2_J_U32,"samples",samples),SJ(R2_J_U32,"skipped",skipped),
-    SJ(R2_J_U32,"missing",missing),SJ(R2_J_BOOL,"valid",valid),SJ(R2_J_I64,"mean_tenth_ns",mean_tenth_ns),
-    SJ(R2_J_U32,"rms_ns",rms_ns),SJ(R2_J_U32,"p95_ns",p95_ns),SJ(R2_J_U32,"p99_ns",p99_ns),
-    SJ(R2_J_U32,"max_ns",max_ns),SJ(R2_J_BOOL,"approximate",approximate),
-    R2_JSON_ARRAY(R2_J_U32_ARRAY,5,"startup",0,struct r2_shadow_session_view,warmup)};
+    SJ(R2_J_U8,R2_KEY(state),state),SJ(R2_J_BOOL,R2_KEY(active),active),SJ(R2_J_U64,R2_KEY(elapsed_ms),elapsed_ms),
+    SJ(R2_J_U32,R2_KEY(session),session),SJ(R2_J_U32,R2_KEY(samples),samples),SJ(R2_J_U32,R2_KEY(skipped),skipped),
+    SJ(R2_J_U32,R2_KEY(missing),missing),SJ(R2_J_BOOL,R2_KEY(valid),valid),SJ(R2_J_I64,R2_KEY(mean_tenth_ns),mean_tenth_ns),
+    SJ(R2_J_U32,R2_KEY(rms_ns),rms_ns),SJ(R2_J_U32,R2_KEY(p95_ns),p95_ns),SJ(R2_J_U32,R2_KEY(p99_ns),p99_ns),
+    SJ(R2_J_U32,R2_KEY(max_ns),max_ns),SJ(R2_J_BOOL,R2_KEY(approximate),approximate),
+    R2_JSON_ARRAY(R2_J_U32_ARRAY,5,R2_KEY(startup),0,struct r2_shadow_session_view,warmup)};
 #undef SJ
   const void *shadow_bases[]={&u.shadow};
   struct r2_json writer={.out=json,.capacity=sizeof json,.used=(size_t)n};
@@ -665,7 +684,7 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
   struct r2_tz_local_status tz_local;
   r2_time_tz_status(&tz_local,(uint64_t)k_uptime_get()*1000);
   size_t tz_end=used+1+(size_t)extra;
-  int detail=snprintf(json+tz_end-2,sizeof(json)-tz_end+2,
+  int detail=r2_console_snprintf(json+tz_end-2,sizeof(json)-tz_end+2,local_zone,
     ",\"mode\":%u,\"selected\":%u,\"position_age_us\":%llu,\"confirmed_age_us\":%llu,"
     "\"hold\":%s,\"reason_scope\":\"LOCAL_GNSS\",\"reason\":\"%s\",\"database\":\"%s\",\"database_until_utc\":1956528000}}",
     tz_local.mode,tz_local.selected,(unsigned long long)tz_local.position_age_us,
@@ -741,6 +760,34 @@ static void lora_ui_view(struct r2_ui_model *m){
  }
 }
 #endif
+#ifdef CONFIG_BOARD_HT1
+#include "ht1_sync_led.h"
+static void __attribute__((noinline)) sync_led(const struct r2_service_status *s,bool active){
+ static uint64_t poll_at,pulse_end,root,boot;
+ static bool via_ble;
+ if(!(ht1_runtime()&HT1_RUNTIME_SYNC)){poll_at=pulse_end=0;return;}
+ uint64_t now=r2_time_now_us();
+ if(!active){r2_capture_pps_led(false,false);poll_at=pulse_end=0;return;}
+ if(!poll_at)r2_capture_pps_led(false,false);
+ if(now<poll_at)return;
+ poll_at=now+5000;
+ struct r2_capture at;
+ struct r2_rf_clock_sample sample={0};
+ if(!r2_capture_now_at(&at,&now)){r2_capture_pps_led(false,false);pulse_end=0;return;}
+ /* Never substitute an own-GM projection for a received BLE clock. */
+ if(s->profile_rc||s->follower){
+  if(!r2_service_rf_clock_try(&sample,at,now,NULL,NULL))return;
+ }
+ bool ble=ht1_led_live(&sample,now);
+ if(!ble)r2_lora_rf_clock(&sample,at,now);
+ if(pulse_end>now&&via_ble==ble&&root==sample.root&&boot==sample.boot&&ht1_led_live(&sample,now))return;
+ via_ble=ble;root=sample.root;boot=sample.boot;
+ uint32_t delay=ht1_led_delay(&sample,now);
+ ht1_led_schedule(at,delay);
+ pulse_end=delay?now+delay+125000:0;
+}
+#endif
+
 #ifdef R2_GM7_NATIVE
 /* Mandatory presentation logic reuses the timing loop's owned snapshots.
  * No names, peer scans, calendar, RF comparison or renderer admission here. */
@@ -753,10 +800,20 @@ static void __attribute__((noinline)) gm7_ui_logic(uint64_t now,bool platform_re
 #ifdef R2_HT1
  m.gnss_dimension=local->gsa_dimension;
 #endif
-#ifdef R2_HT1_MINIMAP
+#if defined(R2_HT1) && defined(R2_TZ_AUTO)
  m.map_position=local->position;
 #endif
- memcpy(m.unit,identity.unit,sizeof m.unit);
+#ifdef R2_COMMON_IMAGE
+ /* The console unit is a USB locator. The face uses the provisioned name.
+  * The compact label has five ASCII cells. Never split a UTF-8 sequence. */
+ for(unsigned i=0;i<sizeof m.unit-1 && r2_runtime.name[i];i++){
+  unsigned char ch=r2_runtime.name[i];
+  if(ch>=127 || ch=='>')break;
+  m.unit[i]=ch;
+ }
+ if(!m.unit[0])
+#endif
+  memcpy(m.unit,identity.unit,sizeof m.unit);
  r2_time_ui_guard(&m.clock,&m.queue_drops);
  r2_time_precision_snapshot(&m.pps_precision);
  r2_service_ui_logic(&m,service);
@@ -784,8 +841,21 @@ static void __attribute__((noinline)) gm7_ui_logic(uint64_t now,bool platform_re
 int main(void)
 {
   k_thread_priority_set(k_current_get(),7);
+#ifdef R2_COMMON_IMAGE
+  r2_identify(&identity);
+  struct ps_store store;
+  enum ps_state state = r2_mesh_load(&identity,&store);
+  if (state != PS_ACTIVE) r2_setup(&identity,&store,state);
+  const struct r2_enrollment *config = r2_runtime_config();
   r2_time_init();
-  r2_identify(&identity); r2_health_init(identity.boot); event(1,identity.result);
+#else
+#ifdef R2_NATIVE_BLE
+  const struct r2_enrollment *config = &r2_enrollment;
+#endif
+  r2_time_init();
+  r2_identify(&identity);
+#endif
+  r2_health_init(identity.boot); event(1,identity.result);
 #ifdef R2_PC_PROFILE
   r2_pc_init();r2_shadow_enable(true);
 #endif
@@ -802,7 +872,10 @@ int main(void)
   int watchdog_rc=r2_watchdog_boot(&identity);
   if(watchdog_rc)identity.result=watchdog_rc;
 #ifdef R2_NATIVE_BLE
-  int enrollment_rc=r2_service_configure(&identity,&r2_enrollment);
+  int enrollment_rc=r2_service_configure(&identity,config);
+#ifdef R2_COMMON_IMAGE
+  if (enrollment_rc) r2_setup(&identity,NULL,PS_QUARANTINE);
+#endif
   event(10,enrollment_rc);
 #ifdef R2_LORA
   uint64_t lora_factory=0,lora_transmitter=(uint64_t)R2_LORA_TRANSMITTER_FACTORY;
@@ -815,7 +888,7 @@ int main(void)
 #ifdef R2_LORA
   /* Diagnostic scan scratch becomes the LoRa fault observer only after the
    * startup scan completes; the two owners must never overlap. */
-  r2_lora_init(enrollment_rc?0:lora_factory,identity.boot,lora_transmitter,&r2_enrollment.group);
+  r2_lora_init(enrollment_rc?0:lora_factory,identity.boot,lora_transmitter,&config->group);
 #endif
 #endif
   r2_platform_start();
@@ -853,6 +926,10 @@ int main(void)
 #ifdef R2_NATIVE_BLE
     struct r2_clock local_clock;r2_time_copy(&local_clock);r2_service_clock(&local_clock);
     struct r2_service_status service;r2_service_snapshot(&service);
+#ifdef CONFIG_BOARD_HT1
+    sync_led(&service,platform_ready&&normal_started&&maintenance.phase==R2_IDLE&&
+             !poweroff_requested&&!r2_ui_poweroff_requested()&&!service.profile_pending);
+#endif
     r2_timing_sample(&service,now);
     if(maintenance.phase==R2_IDLE&&!poweroff_requested&&!r2_ui_poweroff_requested())
       r2_ble_causal_poll(identity.boot,now);
@@ -926,22 +1003,40 @@ int main(void)
     r2_shadow_serving(service.serving);
     hot_report(&service,&local_clock,now);
 #if !defined(R2_BOUNDARY_FIELD) || defined(R2_SWITCHABLE_FIELD)
+#ifdef CONFIG_BOARD_HT1
+    /* Only a completed menu switch changes the user's boot preference.
+     * Host maintenance, retries and automatic election remain temporary. */
+    static unsigned char requested_mode;
+    if(requested_mode&&!service.profile_pending){
+     if(!service.error&&requested_mode==1u+service.profile_rc)ht1_save_setting(HT1_ROLE,requested_mode);
+     requested_mode=0;
+    }
+#endif
     if(r2_ui_take_profile_toggle()){
 #ifdef R2_LORA
      r2_lora_stop();
 #endif
      int profile_rc=maintenance.phase==R2_IDLE&&platform_ready?r2_service_profile(2,now):-EACCES;
+#ifdef CONFIG_BOARD_HT1
+     if(!profile_rc)requested_mode=service.profile_rc?1:2;
+#endif
      r2_ui_menu_result(R2_MENU_MODE,profile_rc);if(!profile_rc)r2_ui_profile_flash(!service.profile_rc);
     }
 #endif
 #ifdef R2_GM7_NATIVE
     if(r2_ui_take_ble_toggle()){
      int result=maintenance.phase==R2_IDLE&&platform_ready?r2_service_ble_rx(!r2_service_ble_rx_requested(),now):-EACCES;
+#ifdef CONFIG_BOARD_HT1
+     if(!result)ht1_save_setting(HT1_BLE_OFF,!r2_service_ble_rx_requested());
+#endif
      r2_ui_menu_result(R2_MENU_BLE,result);
     }
     unsigned hop_action=r2_ui_take_ble_hop();
     if(hop_action){
      int result=maintenance.phase==R2_IDLE&&platform_ready?r2_service_ble_hop(hop_action-1,now):-EACCES;
+#ifdef CONFIG_BOARD_HT1
+     if(!result)ht1_save_setting(HT1_HOP,hop_action-1);
+#endif
      r2_ui_menu_result(R2_MENU_HOP_RESULT,result);
     }
 #endif
@@ -1240,6 +1335,10 @@ int main(void)
             if(rc||!p.close_done || p.close_result || r2_ui_close_result() || r2_time_close_result() || p.clock_release<0 ||
                (uint64_t)k_uptime_get()>=maintenance.deadline) rc=-EACCES;
             else {
+#ifdef R2_COMMON_IMAGE
+              if(r.trace_page)rc=r2_watchdog_setup(maintenance.deadline);
+              else
+#endif
               rc=r2_watchdog_bootloader(maintenance.deadline);
               if(!rc)rc=r2_bootloader_request();
             }

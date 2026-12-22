@@ -160,11 +160,17 @@ static void hold_prepare(const struct rc5_reference *r){
  struct rc5_map next;
  if(!r2_hold_freeze(fast,entry.tick,chosen,&next))return;
  uint64_t previous,elapsed;
- if(hold_estimate.generation&&rc5_map_project(&hold_estimate,entry.tick,&previous,&elapsed)){
+ uint8_t previous_frac;
+ if(hold_estimate.generation&&rc5_map_parts(&hold_estimate,entry.tick,&previous,&elapsed,&previous_frac)){
   int64_t delta=next.anchor_ns>=previous?(int64_t)(next.anchor_ns-previous):-(int64_t)(previous-next.anchor_ns);
   if(r2_hold_abs(delta)<=1000000){
    int64_t phase=(int64_t)next.phase_ns+delta;
-   if(phase>=INT32_MIN&&phase<=INT32_MAX){next.anchor_ns=previous;next.phase_ns=(int32_t)phase;}
+   int32_t sub=next.phase_frac+(int)next.anchor_frac-previous_frac;
+   phase+=sub/256;
+   if(phase>=INT32_MIN&&phase<=INT32_MAX){
+    next.anchor_ns=previous;next.anchor_frac=previous_frac;
+    next.phase_ns=(int32_t)phase;next.phase_frac=sub%256;
+   }
   }
  }
  if(!hold_test_until)hold_estimate=next;
@@ -229,13 +235,14 @@ int r2_dynamic_service_holdover_json(char *out,size_t size,bool data_only){
   k_mutex_unlock(&state_lock);return n<0||(size_t)n>=size?-ENOSPC:n;
  }
  bool available=captured&&hold_view.valid&&now.epoch==hold_view.epoch&&now.tick>=hold_view.map.effective&&now.tick-hold_view.map.effective<=R2_HOLD_MAX_TICKS;
- int n=r2_console_snprintf(out,size,hold_status,"{\"schema\":2,\"policy\":\"BLE_RATE_ONLY_T096_V3\",\"now_tick\":%llu,\"available\":%s,\"selected\":%s,\"resets\":%u,\"epoch\":%u,\"pair\":[%llu,%llu,%llu],\"raw_pair\":[%llu,%llu,%llu,%u],\"channel\":%u,\"fit_at\":%llu,\"test_last\":%llu,\"rates\":[%d,%d,%d,%u,%d,%u],\"map\":[%llu,%llu,%d,%d,%u],\"trials\":[",
+ int n=r2_console_snprintf(out,size,hold_status,"{\"schema\":2,\"policy\":\"BLE_RATE_ONLY_T096_V3\",\"now_tick\":%llu,\"available\":%s,\"selected\":%s,\"resets\":%u,\"epoch\":%u,\"pair\":[%llu,%llu,%llu],\"raw_pair\":[%llu,%llu,%llu,%u],\"channel\":%u,\"fit_at\":%llu,\"test_last\":%llu,\"rates\":[%d,%d,%d,%u,%d,%u],\"map\":[%llu,%llu,%d,%d,%u],\"map_q8\":[%u,%d],\"trials\":[",
   (unsigned long long)now.tick,available?"true":"false",hold_view.selected?"true":"false",hold_view.resets,hold_view.epoch,
   (unsigned long long)hold_view.pair_tick,(unsigned long long)hold_view.pair_ns,(unsigned long long)hold_view.available,
   (unsigned long long)hold_view.raw_pair[0],(unsigned long long)hold_view.raw_pair[1],(unsigned long long)hold_view.raw_pair[2],hold_view.raw_sequence,
   hold_view.channel,(unsigned long long)hold_view.fit_at,(unsigned long long)hold_view.test_last,
   hold_view.fast,hold_view.chosen,hold_view.short_rate,hold_view.short_guard,hold_view.long_rate,hold_view.long_guard,
-  (unsigned long long)hold_view.map.anchor_tick,(unsigned long long)hold_view.map.anchor_ns,hold_view.map.ppb,hold_view.map.phase_ns,hold_view.map.generation);
+  (unsigned long long)hold_view.map.anchor_tick,(unsigned long long)hold_view.map.anchor_ns,hold_view.map.ppb,hold_view.map.phase_ns,hold_view.map.generation,
+  (unsigned)hold_view.map.anchor_frac,(int)hold_view.map.phase_frac);
  for(unsigned i=0;i<2&&n>0&&(size_t)n<size;i++){
   const uint32_t *v=hold_view.trial[i];int k=snprintf(out+n,size-(size_t)n,"%s[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u]",i?",":"",v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9]);
   if(k<0){n=-1;break;}n+=k;

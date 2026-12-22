@@ -1,3 +1,6 @@
+#ifdef R2_COMMON_IMAGE
+#include "mesh_boot.h"
+#endif
 #include "cleanup_budget.h"
 /* SPDX-License-Identifier: Apache-2.0
  * Dynamic RC7 profile. Separate reusable controller owner; no GM election.
@@ -12,6 +15,9 @@
 #include "radio_audit.h"
 #include "radio_capture.h"
 #include "rc_boundary.h"
+#ifdef R2_GM7_SURVEY
+#include "gm7_controller.h"
+#endif
 #include "rc_direct_calibration.h"
 #include "rc_dynamic.h"
 #include "rc_scan_ingress.h"
@@ -71,6 +77,7 @@ static uint64_t self_identity, forced_parent;
 static uint64_t local_boot;
 static bool stop(void);
 static struct rc_transport_hold downstream_hold;
+static struct rc_pa_recovery pa_recovery;
 static void slot_hint_update(void);
 static uint64_t last_context_progress;
 static struct r2_link_quality delivery;
@@ -162,6 +169,9 @@ static uint64_t sync_started, sync_retry_at;
 static uint32_t sync_cancels;
 static uint32_t sync_terms, sync_term_ms;
 static uint8_t sync_term_reason;
+#ifdef R2_MHAT
+static bool mhat_management_scan, mhat_scan_drain_tried;
+#endif
 static int sync_close_error;
 static struct bt_le_ext_adv *pa;
 static bt_addr_le_t parent;
@@ -255,6 +265,8 @@ void r2_dynamic_age_snapshot(uint8_t out[64], bool extended) {
 }
 #endif
 static void reset_local_fit(uint64_t hold_ticks) {
+  timing.continuity = false;
+  pa_recovery = (struct rc_pa_recovery){0};
   stream_sample = (struct rc_stream_sample){0};
   fit = (struct rc5_rate_fit){0};
   local_clock = (struct rc5_clock){.hold_ticks = hold_ticks};
@@ -367,18 +379,39 @@ static bool set_local_slot(uint8_t slot) {
   return true;
 }
 /* Idle relays do not need child demand to establish clock authority. */
-static bool precision_current_at(uint64_t tick) {
-  struct rc5_stamp st;
+static bool precision_map_at(uint64_t tick, struct rc5_stamp *stamp) {
   return !parent_count0_at &&
-      parent_known && parent_synced && fit.valid && !holdover_expired &&
+      parent_known && fit.valid && !holdover_expired &&
       timing.bound && tick<timing.context_until &&
       discipline_at && tick >= discipline_at &&
       tick-discipline_at < local_clock.hold_ticks &&
-      rc5_clock_capture(&local_clock,&timing,tick,&st) && st.state == RC5_LOCKED && st.pll_tracking &&
-      st.ns < current_origin.expires;
+      rc5_clock_capture(&local_clock,&timing,tick,stamp) && stamp->state == RC5_LOCKED && stamp->pll_tracking &&
+      stamp->ns < current_origin.expires;
+}
+static bool precision_current_at(uint64_t tick) {
+  struct rc5_stamp stamp;
+  return parent_synced && precision_map_at(tick,&stamp);
 }
 static bool precision_synced_at(uint64_t tick) {
   return rc_stream_settled(&stream_sample) && precision_current_at(tick);
+}
+/* Only the continuing PA owner may ride through lost sync. Cold starts,
+ * admission, USB and unicast still require the full receiver window. */
+static bool pa_time_at(uint64_t tick,uint64_t physical_tx,bool offered) {
+  if(!running||(!pa_recovery.original&&!physical_tx))return precision_synced_at(tick);
+  struct rc5_stamp stamp;
+  if(parent_count0_at==UINT64_MAX||!timing.bound||tick>=timing.context_until||
+     !parent_known||!timing.reference.valid){
+    pa_recovery=(struct rc_pa_recovery){0};
+    return false;
+  }
+  if(!phase_admitted||!precision_map_at(tick,&stamp)){
+    rc_pa_gap(&pa_recovery,phase_rx);
+    return false;
+  }
+  return rc_pa_allowed(&pa_recovery,tick,stamp.ns,phase_rx,discipline_at,
+      timing.context_until,current_origin.expires,parent_synced,
+      rc_stream_settled(&stream_sample),physical_tx,offered);
 }
 static bool precision_synced(void) {
   /* RX processing can install a map newer than the owner's loop-start sample.
@@ -578,6 +611,14 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
   const bool map_usable=upstream_usable;
   upstream_usable=pc_ingress_live(parent_known,parent_synced,&timing,tick);
 #endif
+#if defined(R2_HT1) && defined(R2_RC_PROFILE)
+  const bool deep = parent_relay && rc5_lock_limit(&timing) == RC_HT1_RC3_LOCK_US;
+  if (stream_sample.deep != deep) {
+    stream_sample.deep = deep;
+    stream_sample.tracking = false;
+    stream_sample.earlier_count = 0;
+  }
+#endif
   rc_stream_observe(&stream_history, &stream_sample, &delivery,
       parent_known ? routes.node[parent_index].id : 0, parent_relay,
       upstream_usable, parent_synced, now);
@@ -596,7 +637,13 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
   /* A single lock report cannot complete the trial or erase a failed source.
    * Require the same full usable-time window used for sustained recovery. */
   const bool settled = rc_stream_settled(&stream_sample);
+  /* Preserve the current projection across short follow-up gaps. A
+   * withdrawal, broken track or failed window requires strict re-entry.
+   * Neither receiving an empty packet nor polling advances map age. */
+  timing.continuity = false;
   if (upstream_usable && settled) {
+    /* Successful capture already requires a bound clock. */
+    timing.continuity = !parent_count0_at && tick < timing.context_until;
     parent_locked = true;
     if (!rc_stream_blocked(&stream_history, routes.node[parent_index].id, parent_relay, now))
       parent_failed = false;
@@ -654,7 +701,7 @@ static void parent_failure_record(uint64_t now, unsigned reason) {
   uint64_t id = routes.node[parent_index].id;
 #ifdef R2_RC_PROFILE
   if (parent_relay)
-    rc_stream_record_failure(&stream_history, id, true, now, 5u);
+    rc_stream_record_failure(&stream_history, id, true, now, parent_usable_at ? 5u : 20u);
   else
 #endif
   if (!parent_relay && (parent_admission >= 2 || parent_locked))
@@ -671,37 +718,7 @@ static bool parent_failover_start(void){
  return !forced_parent&&!exclude_direct&&parent_known&&!parent_relay&&routes.node[parent_index].id==gm_failover.id&&
    rc_gm_expedited(&gm_failover,(uint32_t)(mono_us()/1000));
 }
-static struct candidate *__attribute__((noinline)) parent_failover_candidate(uint64_t now){
- if(forced_parent||exclude_direct||parent_min_hop||
-    !rc_gm_hint_fresh(&gm_failover,(uint32_t)(now/1000))||
-    (gm_failover.flags&RC_GM_SELECTED))
-  return NULL;
- /* Keep a settled direct path through brief correction gaps. An admitted
-  * relay also owns its existing acquisition and loss-recovery allowances. */
- if(parent_known&&!parent_relay&&!parent_ineligible&&
-    (upstream_usable||(parent_locked&&parent_synced&&!relay_fallback)))
-  return NULL;
- struct candidate *c=candidate_find(gm_failover.id,false);
- if(!c||!c->serving||now-c->seen>=2000000)
-  return NULL;
- const bool keep_relay=parent_known&&parent_relay&&!relay_fallback;
- /* Weak GMs enter normal collection instead of bypassing relay search. */
- if(!keep_relay)return c->rssi>=RC_GM_ROAM_MIN_RSSI_DBM?c:NULL;
- if(gm_failover.observed_ms<RC_GM_ROAM_DWELL_MS ||
-    rc_stream_blocked(&stream_history,c->id,false,now))
-  return NULL;
- /* A persistent bad window cannot require lock as a condition of escape.
-  * The signed GM locator authorizes only a fresh admission attempt. */
- if(stream_sample.unstable && upstream_bad_since && now>=upstream_bad_since &&
-    now-upstream_bad_since>=RC_SEARCH_RELAY_MARGINAL_US)
-  return c;
- if(!parent_locked||!parent_synced||!upstream_usable||c->rssi<RC_GM_ROAM_MIN_RSSI_DBM)
-  return NULL;
- /* Compare fresh locator signal before giving up the relay's usable time. */
- const struct candidate *incumbent=candidate_find(routes.node[parent_index].id,true);
- return incumbent&&now-incumbent->seen<RC_SEARCH_LOCATOR_US&&c->rssi>=incumbent->rssi
-    ?c:NULL;
-}
+static struct candidate *parent_failover_candidate(uint64_t now);
 static bool parent_failover_waiting(void){return parent_failover_candidate(mono_us())!=NULL;}
 static void parent_failover_attempt(bool extra){
  if(parent_known&&!parent_relay&&routes.node[parent_index].id==gm_failover.id&&
@@ -808,15 +825,16 @@ static void parent_recovery_poll(uint64_t tick) {
     return;
   /* A continuing loss is the same recovery, not a fresh reason to erase its
    * jitter, failed batch or prepared start. Otherwise this 10s poll overrides
-   * the backoff and the rolling budget forces phase-aligned retries.
+   * 20..40s backoff and the rolling budget forces phase-aligned retries.
    * Retry a deferred path change even if the old stream still delivers. */
   if(lt_attempts||lt_budget_until||lt_attempt_ready)return;
   if(parent_source_wait(tick))return;
-  /* A previous physical correction allows stalled-stream recovery without PA.
-   * A cold train still gets its original PA trial after admission.
-   * Changed paths and expired authentication always need a fresh challenge. */
+  /* Missing PA establishment is not evidence that the authenticated binding
+   * failed. Let the selected train retry without interleaved GATT renewals.
+   * An expired binding or an established stream with stalled corrections does
+   * need a new challenge, as does a pending authenticated path change. */
   if (changed || !upstream_admitted(tick) ||
-      ((parent_synced || (parent_relay && timing.accepted)) && tick >= last_context_progress &&
+      (parent_synced && tick >= last_context_progress &&
        tick - last_context_progress >= UINT64_C(32000000)))
     parent_rebind_request(tick);
 }
@@ -1331,7 +1349,7 @@ static void discover(uint64_t tick) {
    * up the current parent just to wait out the control budget on another. */
   bool mobile_search = !relay_fallback && parent_mobile_search(choose_at);
   bool mobile = !direct && parent_mobile_handoff(choose_at, mobile_search) &&
-      (!startup_admitted || rc_admission_relay_start_allowed(lt_start_history, tick));
+      (!startup_admitted || rc_admission_start_allowed(lt_start_history, tick));
   if (!lt_conn && !creating &&
       (direct || !parent_known ||
        relay_fallback || mobile ||
@@ -1406,7 +1424,7 @@ static bool publish(void) {
                                   .publication = ++publication,
                                   .epoch = capture_epoch};
   memcpy(published.proof, current_proof, 16);
-  bool permitted = precision_synced_at(now.tick);
+  bool permitted = pa_time_at(now.tick,0,false);
   for (unsigned i = 0; permitted && i < sent_count; i++)
     published.correction[published.count++] = sent[i];
   uint8_t ad[190];
@@ -1430,11 +1448,11 @@ static bool prepare_start(void) {
     start_prepared = pa && publish();
   return start_prepared;
 }
-#if defined(R2_RC_PROFILE) && !defined(R2_BLE_CHANNEL_MAP)
+#if defined(R2_RC_PROFILE) && !defined(R2_BLE_CHANNEL_MAP) && !defined(R2_GM7_SURVEY)
 #include "rc_relay_channels.inc"
 #endif
 static void create(void) {
-#if defined(R2_RC_PROFILE) && !defined(R2_BLE_CHANNEL_MAP)
+#if defined(R2_RC_PROFILE) && !defined(R2_BLE_CHANNEL_MAP) && !defined(R2_GM7_SURVEY)
   rc_relay_channels();
 #endif
   struct bt_le_adv_param p = {.id = 0,
@@ -1451,7 +1469,16 @@ static void create(void) {
     check(false, "PA create");
     return;
   }
-  check(!bt_le_per_adv_set_param(pa, &periodic), "PA interval");
+#ifdef R2_GM7_SURVEY
+  /* The RC owner is serialized with GM mode and owns timing through
+   * synchronous allocation. Never change an active train or host map. */
+  r2_gm7_relay_begin(timing.parent_channels);
+#endif
+  rc = bt_le_per_adv_set_param(pa, &periodic);
+#ifdef R2_GM7_SURVEY
+  r2_gm7_relay_begin(NULL);
+#endif
+  check(!rc, "PA interval");
 }
 static bool start(uint64_t target) {
   struct r2_capture now;
@@ -1506,6 +1533,7 @@ static void start_at_phase(uint64_t deadline) {
   start_prepared = false;
 }
 static bool stop(void) {
+  pa_recovery=(struct rc_pa_recovery){0};
 #ifdef R2_RC_AGE_SHADOW
   recovery_fence();
 #endif
@@ -1530,7 +1558,7 @@ static bool advertising_withdraw(uint64_t tick) {
   struct r2_capture current;
   bool observed=r2_capture_now(&current);
   if(observed)tick=current.tick;
-  const bool timing_live=observed && precision_synced_at(tick);
+  const bool timing_live=observed && pa_time_at(tick,0,false);
   // Cleared parent/reference scope cannot retain its old train. Ordinary map,
   // source or authentication expiry leaves the reference for count0 transport
   // only; its time/READY/USB gates remain independently invalid.
@@ -1543,7 +1571,14 @@ static bool advertising_withdraw(uint64_t tick) {
     recovery_observe(current, timing_live);
 #endif
     if(!timing_live){
-      sent_count=0;usable_tx_from=tick;
+      sent_count=0;
+      /* During warm recovery the second fresh parent map leaves us waiting
+       * for a physical TX strictly after its commit. Advancing the cutoff
+       * on every poll can reject that TX before its capture is drained.
+       * Any new gap resets fresh, and pa_time_at still validates both the
+       * physical timestamp and current permission before reuse. */
+      if(!observed||pa_recovery.active||pa_recovery.fresh<2)
+        usable_tx_from=tick;
       if(published.count)publish();
     }
     return !atomic_get(&fault);
@@ -1618,17 +1653,17 @@ static struct r2_uc_clock clock_offer(uint64_t tick) {
   memcpy(offered.scope, scope, sizeof scope);
   return offered;
 }
-static void usb_offer_now(void) {
+/* Publish only an owner snapshot from a fresh physical capture. Calls
+ * during discipline commit and at loop end share the same expiry logic.
+ * Keep the implementation after the line-numbered owner checks so that
+ * target-specific diagnostics cannot shift or overflow their site IDs. */
+static void usb_offer_now(void);
+
 #ifdef R2_USB_SOURCE_STREAM
-  struct r2_capture current;
-  if(!r2_capture_now(&current)){r2_usb_source_withdraw();return;}
-  struct r2_uc_clock offered=clock_offer(current.tick);
-  r2_usb_source_publish(&offered);
-  struct r2_capture after;
-  if(r2_capture_now(&after)&&after.epoch==offered.capture_epoch)
-    delivery_source_poll(&offered,after.tick);
+static void prepare_offer(struct r2_capture activation,const struct r2_uc_clock *previous);
 #endif
-}
+/* Publish before observer work without backdating a permission or
+ * extending a lease. The owner is the sole writer of this state. */
 static void discipline_commit(uint64_t accepted_at) {
   /* Only the receiver's accepted original/follow-up association can
    * advance phase. Its admission, source freshness and replay fences
@@ -1804,10 +1839,13 @@ static void captures(struct r2_capture now) {
       bool usable = false;
       {
         struct rc5_stamp st;
-        usable = phase_admitted && precision_synced() &&
+        struct r2_capture check_at;
+        usable = phase_admitted && r2_capture_now(&check_at) &&
+                 check_at.epoch == capture_epoch && physical.tick <= check_at.tick &&
                  physical.tick >= usable_tx_from &&
                  rc5_clock_capture(&local_clock, &timing, physical.tick, &st) &&
-                 st.state == RC5_LOCKED && st.pll_tracking && st.ns < packet.origin.expires;
+                 st.state == RC5_LOCKED && st.pll_tracking && st.ns < packet.origin.expires &&
+                 pa_time_at(check_at.tick,physical.tick,packet.count!=0);
         if (usable)
           c = (struct rc5_correction){.publication = packet.publication,
                                       .event = r.event,
@@ -1894,6 +1932,9 @@ static void captures(struct r2_capture now) {
       rc_delivery_packet(&packet,&r);
       if (parent_receive_packet(&packet,physical.tick,r.event,r.channel,
                                 available.tick)) {
+#ifdef R2_GM7_SURVEY
+        memcpy(timing.parent_channels, r.chm, sizeof timing.parent_channels);
+#endif
         if (fit_parent_boot != timing.parent_boot ||
             fit_root_boot != timing.root_boot ||
             fit_parent_epoch != timing.parent_epoch ||
@@ -1931,7 +1972,7 @@ static void captures(struct r2_capture now) {
 #ifdef R2_USB_SOURCE_STREAM
         if(activation_known){
           struct r2_uc_clock previous=clock_offer(activation.tick);
-          r2_usb_source_prepare(activation.tick,activation.epoch,&previous);
+          prepare_offer(activation,&previous);
         }
         else r2_usb_source_withdraw();
 #endif
@@ -2063,6 +2104,10 @@ static void snapshot_publish(struct r2_capture now) {
   uint32_t advertising_flags=(lt_server?1u:0u)|(lt_paused?2u:0u)|
       (lt_advertising?4u:0u)|(locked?8u:0u)|
       (running?16u:0u)|(r2_uc_advertising()?32u:0u);
+#ifdef R2_MHAT
+  if (scanning)
+    advertising_flags |= mhat_management_scan ? 64u : 128u;
+#endif
   static uint32_t previous_advertising_flags=UINT32_MAX;
   if(advertising_flags!=previous_advertising_flags){
     previous_advertising_flags=advertising_flags;
@@ -2274,6 +2319,10 @@ static void pc_management_scan(bool window) {
 static inline void check_owner_closed(bool closed) {
   check(closed, "native owners drained");
 }
+static inline void poll_unicast(uint64_t tick) {
+  struct r2_uc_clock offered=clock_offer(tick);
+  check(!r2_uc_poll(&offered,offered.valid),"UCS1 advertising gate");
+}
 static void owner(void *a, void *b, void *c) {
   (void)a;
   (void)b;
@@ -2347,6 +2396,21 @@ static void owner(void *a, void *b, void *c) {
     bool window = true;
     lt_guard(now.tick, window);
     if(!publication_demand_poll(now.tick)||!advertising_withdraw(now.tick))continue;
+    bool listen = upstream_admitted(now.tick) || cold_gm_listen(now.tick);
+#ifdef R2_MHAT
+    /* The management scanner can survive loss of the periodic train.
+     * Retire it before a new create so the ordinary acquisition window
+     * below applies to both renewed sync and fresh GM discovery. Never
+     * interrupt a pending create, connection or another scanner owner. */
+    if (node && !parent_synced && scanning && mhat_management_scan && !mhat_scan_drain_tried &&
+        !sync && !creating && !lt_conn && !lt_paused && !slot_state.scanning) {
+      mhat_scan_drain_tried = true;
+      if (!bt_le_scan_stop())
+        scanning = false;
+      /* On refusal keep the owned scanner and its original duty cycle. */
+    }
+#endif
+    sync_try_start(listen && lt_live(now.tick));
 #ifdef R2_PC_PROFILE
     pc_management_scan(window);
 #else
@@ -2367,9 +2431,13 @@ static void owner(void *a, void *b, void *c) {
       struct bt_le_scan_param q = {
           .type = BT_LE_SCAN_TYPE_PASSIVE, .interval = 32, .window = parent_synced?8:16};
       int rc = bt_le_scan_start(&q, NULL);
-      if (!rc)
+      if (!rc) {
         scanning = true;
-      else if (slot_state.scanning)
+#ifdef R2_MHAT
+        mhat_management_scan = parent_synced;
+        mhat_scan_drain_tried = false;
+#endif
+      } else if (slot_state.scanning)
         slot_scan_failed = true;
       else if (rc != -EAGAIN && rc != -EBUSY)
         check(false, "scan start");
@@ -2547,16 +2615,12 @@ static void owner(void *a, void *b, void *c) {
     }
     lt_guard(now.tick, window);
     lt_poll(now.tick, window);
-    /* Give due control and its start jitter the gap between PA creates. */
-    if (!lt_attempt_ready && parent_count0_at != UINT64_MAX)
-      sync_try_start(lt_live(now.tick) && (upstream_admitted(now.tick) || cold_gm_listen(now.tick)));
 #ifdef R2_USB_SOURCE_STREAM
+    /* USB consumes the map independently of relay TX ownership. */
     usb_offer_now();
 #endif
-    if (transmitter) {
-      struct r2_uc_clock offered=clock_offer(now.tick);
-      check(!r2_uc_poll(&offered,offered.valid),"UCS1 advertising gate");
-    }
+    if (transmitter)
+      poll_unicast(now.tick);
     /* A capture that arrived during control work is already queued.
      * Drain it at loop entry without imposing another polling period. */
     if (!r2_radio_capture_pending())
@@ -2613,6 +2677,47 @@ static void owner(void *a, void *b, void *c) {
   status.closed = closed;
   status.closed_at = closed ? mono_us() : 0;
   k_mutex_unlock(&state_lock);
+}
+static struct candidate *__attribute__((noinline)) parent_failover_candidate(uint64_t now){
+ if(forced_parent||exclude_direct||parent_min_hop||
+    !rc_gm_hint_fresh(&gm_failover,(uint32_t)(now/1000))||
+    (gm_failover.flags&RC_GM_SELECTED))
+  return NULL;
+ struct candidate *c=candidate_find(gm_failover.id,false);
+ if(!c||!c->serving||now-c->seen>=2000000)
+  return NULL;
+#if defined(R2_RC_PROFILE) && !defined(R2_MHAT)
+ /* A previously timed path lost its root. Give a newly announced replacement GM
+  * a direct admission attempt before the ordinary loss timeout. */
+ if(!upstream_usable && parent_usable_at && now>=parent_usable_at &&
+    now-parent_usable_at>=1500000 && current_origin.root && current_origin.boot &&
+    (current_origin.root!=c->id || current_origin.boot!=gm_failover.boot) &&
+    c->rssi>=RC_GM_ROAM_MIN_RSSI_DBM && rc_gm_reserve_available(&gm_failover,(uint32_t)(now/1000)) &&
+    !rc_stream_blocked(&stream_history,c->id,false,now))
+  return c;
+#endif
+ /* Keep a settled direct path through brief correction gaps. An admitted
+  * relay also owns its existing acquisition and loss-recovery allowances. */
+ if(parent_known&&!parent_relay&&!parent_ineligible&&
+    (upstream_usable||(parent_locked&&parent_synced&&!relay_fallback)))
+  return NULL;
+ const bool keep_relay=parent_known&&parent_relay&&!relay_fallback;
+ /* Weak GMs enter normal collection instead of bypassing relay search. */
+ if(!keep_relay)return c->rssi>=RC_GM_ROAM_MIN_RSSI_DBM?c:NULL;
+ if(gm_failover.observed_ms<RC_GM_ROAM_DWELL_MS ||
+    rc_stream_blocked(&stream_history,c->id,false,now))
+  return NULL;
+ /* A persistent bad window cannot require lock as a condition of escape.
+  * The signed GM locator authorizes only a fresh admission attempt. */
+ if(stream_sample.unstable && upstream_bad_since && now>=upstream_bad_since &&
+    now-upstream_bad_since>=RC_SEARCH_RELAY_MARGINAL_US)
+  return c;
+ if(!parent_locked||!parent_synced||!upstream_usable||c->rssi<RC_GM_ROAM_MIN_RSSI_DBM)
+  return NULL;
+ /* Compare fresh locator signal before giving up the relay's usable time. */
+ const struct candidate *incumbent=candidate_find(routes.node[parent_index].id,true);
+ return incumbent&&now-incumbent->seen<RC_SEARCH_LOCATOR_US&&c->rssi>=incumbent->rssi
+    ?c:NULL;
 }
 /* Advisory search keeps the current trial when no alternate qualifies.
  * Each acquisition stage has its own grace before a handoff is considered. */
@@ -2694,7 +2799,7 @@ static bool cold_gm_listen(uint64_t tick) {
          gm_context.source.root == gm_context.source.sender &&
          tick >= gm_context.at_tick &&
          tick - gm_context.at_tick < RC5_CONTEXT_TICKS &&
-         !rc_admission_start_allowed(&lt_start_history[1], tick);
+         !rc_admission_start_allowed(lt_start_history, tick);
 }
 static bool __attribute__((noinline)) parent_mobile_handoff(uint64_t now, bool searching) {
   /* One stale sample closes service immediately. Keep a recently working
@@ -2797,6 +2902,9 @@ int r2_service_configure(const struct r2_identity *id,
   sync_started = sync_retry_at = 0;
   sync_cancels = 0;
   sync_terms = sync_term_ms = sync_term_reason = 0;
+#ifdef R2_MHAT
+  mhat_management_scan = mhat_scan_drain_tried = false;
+#endif
   sync_close_error = 0;
   memset(acquisition_snapshot, 0, sizeof acquisition_snapshot);
   memset(candidates, 0, sizeof candidates);
@@ -2842,7 +2950,11 @@ int r2_service_configure(const struct r2_identity *id,
                                       .group_id = group.id,
                                       .key_epoch = group.epoch,
                                       .rc_check_generation=(uint16_t)((uint32_t)atomic_get(&first_check_site)>>16)};
+#ifdef R2_COMMON_IMAGE
+  memcpy(status.name, r2_runtime.name, sizeof status.name);
+#else
   snprintf(status.name, sizeof status.name, "%s", id->unit);
+#endif
   k_mutex_unlock(&state_lock);
   return 0;
 }
@@ -3234,4 +3346,56 @@ static void delivery_snapshot(unsigned transition,uint64_t tick) {
   };
   for(unsigned i=0;i<sizeof radio/sizeof radio[0];i++)
     r2_timing_event(R2_TIMING_RC_DELIVERY,(int)transition,radio[i].peer,12+i,radio[i].a,radio[i].b);
+}
+
+#ifdef R2_MHAT
+#include "pps_loss.h"
+/* Report the same fences on the pre-commit and regular publication paths.
+ * Only the M-HAT's local pin can carry a gap or an RF quality dip. */
+static void publish_leaf(struct r2_capture current,const struct r2_uc_clock *o){
+  uint32_t gate=0;
+  if(current.epoch!=capture_epoch)gate|=MHAT_CAPTURE;
+  if(parent_ineligible||!timing.bound||current.tick>=timing.context_until||
+     timing.root_boot!=current_origin.boot||timing.root_epoch!=current_origin.epoch)
+    gate|=MHAT_CONTEXT;
+  if(!o->valid){
+    if(!rc_stream_settled(&stream_sample))gate|=MHAT_SETTLING;
+    if(!parent_known||!parent_synced||parent_count0_at)gate|=MHAT_RF;
+    if(holdover_expired||(o->estimate&&current.tick>=o->until_tick))gate|=MHAT_EXPIRED;
+    if(!fit.valid||!o->estimate||!o->map.continuous)gate|=MHAT_FIT;
+    /* Rounded age may reach HELD just before the nominal tick cutoff. */
+    struct rc5_stamp st;
+    if((!gate||gate==MHAT_SETTLING)&&rc5_clock_capture(&local_clock,&timing,current.tick,&st)&&
+       st.state==RC5_HELD&&st.pll_tracking)gate|=MHAT_EXPIRED;
+    /* A fresh local update may bypass only the rolling score. Require
+     * all instantaneous receiver fences, including the full source lease. */
+    if(gate==MHAT_SETTLING&&!precision_current_at(current.tick))gate|=MHAT_UNKNOWN;
+    if(!gate)gate=MHAT_UNKNOWN;
+  }
+  mhat_publish(o,gate,stream_sample.count,stream_sample.total,current.tick);
+}
+#endif
+#ifdef R2_USB_SOURCE_STREAM
+static void prepare_offer(struct r2_capture activation,const struct r2_uc_clock *previous){
+#ifdef R2_MHAT
+  publish_leaf(activation,previous);
+#else
+  r2_usb_source_prepare(activation.tick,activation.epoch,previous);
+#endif
+}
+#endif
+static void usb_offer_now(void) {
+#ifdef R2_USB_SOURCE_STREAM
+  struct r2_capture current;
+  if(!r2_capture_now(&current)){r2_usb_source_withdraw();return;}
+  struct r2_uc_clock offered=clock_offer(current.tick);
+#ifdef R2_MHAT
+  publish_leaf(current,&offered);
+#else
+  r2_usb_source_publish(&offered);
+#endif
+  struct r2_capture after;
+  if(r2_capture_now(&after)&&after.epoch==offered.capture_epoch)
+    delivery_source_poll(&offered,after.tick);
+#endif
 }

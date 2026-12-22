@@ -89,7 +89,7 @@ int main(void)
  /* One-shot maintenance remains separate and cannot restore operational state. */
  seed(WD_CORE_STALL);fake_ms=100;parent_channel=0;
  if(!setjmp(maintenance_exit)){(void)r2_watchdog_bootloader(1000);assert(false);}
- assert(updater_bound(&id));unsigned before=boot_requests;reboot(RESET_WATCHDOG,1235);
+ assert(updater_bound(&id,WD_MAGIC));unsigned before=boot_requests;reboot(RESET_WATCHDOG,1235);
  assert(boot_requests==before+1&&!uf2_intent.magic&&!intent&&!restart_request);
  reboot(RESET_WATCHDOG,1236);assert(boot_requests==before+1&&!previous[0]);
  puts("PASS bound watchdog prior-boot diagnostics, all reason classes, corruption/build/factory/reset negatives; policy and one-shot maintenance unchanged");

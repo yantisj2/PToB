@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0
  * ST7735 setup retained from src/display.c; public Zephyr SPI/GPIO ownership. */
 #include "ui.h"
+#ifdef R2_COMMON_IMAGE
+#include "mesh_boot.h"
+#endif
 #include <errno.h>
 #include <string.h>
 #include <zephyr/kernel.h>
@@ -19,10 +22,14 @@ static const struct gpio_dt_spec cs=PIN(tft_cs),dc=PIN(tft_dc),reset=PIN(tft_res
 static const struct pwm_dt_spec backlight=PWM_DT_SPEC_GET(DT_NODELABEL(ui_backlight));
 #ifdef R2_HT1
 static const struct gpio_dt_spec panel_power=PIN(vext_enable),button_aux=PIN(tft_button_aux);
-/* HT1 uses the same ST7735 red-tab viewport in both landscape orientations. */
-#define PANEL_X_OFFSET 0u
-#define PANEL_Y_OFFSET 24u
+#include "ui_ht1_layout.h"
+#define PANEL_X_OFFSET (ht1_portrait?24u:0u)
+#define PANEL_Y_OFFSET (ht1_portrait?0u:24u)
+#define PANEL_W HT1_WIDTH
+#define PANEL_H HT1_HEIGHT
 #else
+#define PANEL_W R2_UI_WIDTH
+#define PANEL_H R2_UI_HEIGHT
 #define PANEL_X_OFFSET 24u
 #define PANEL_Y_OFFSET 0u
 #endif
@@ -68,6 +75,19 @@ static int command_status(uint8_t value,const uint8_t *args,size_t n)
  return rc;
 }
 static bool command(uint8_t value,const uint8_t *args,size_t n){return !command_status(value,args,n);}
+#ifdef CONFIG_BOARD_HT1
+/* Only the UI worker changes scan direction, between complete SPI jobs.
+ * Portrait removes MV and moves the 24-pixel inset to the column axis. */
+int ht1_display_flip(bool flipped,bool portrait)
+{
+ uint8_t next=(portrait?0xc8:0x68)^(flipped?0xc0:0);
+#ifdef R2_UI_PARTIAL_JOBS
+ ui_region_budget_mode=false;
+#endif
+ transaction_deadline=k_uptime_get()+50;
+ return command_status(0x36,&next,1);
+}
+#endif
 int r2_display_init(void)
 {
 #ifdef R2_UI_PARTIAL_JOBS
@@ -144,8 +164,8 @@ int r2_display_frame(const uint8_t *fb)
  ui_region_budget_mode=false;
 #endif
  transaction_deadline=k_uptime_get()+250;
- const uint8_t col[]={0,PANEL_X_OFFSET,0,PANEL_X_OFFSET+R2_UI_WIDTH-1};
- const uint8_t row[]={0,PANEL_Y_OFFSET,0,PANEL_Y_OFFSET+R2_UI_HEIGHT-1};
+ const uint8_t col[]={0,PANEL_X_OFFSET,0,PANEL_X_OFFSET+PANEL_W-1};
+ const uint8_t row[]={0,PANEL_Y_OFFSET,0,PANEL_Y_OFFSET+PANEL_H-1};
  if(!command(0x2a,col,4)||!command(0x2b,row,4)||!command(0x2c,0,0))return -EIO;
  int rc=gpio_pin_set_dt(&cs,1);if(!rc)rc=gpio_pin_set_dt(&dc,1);
  /* Five32-row batches retain the exact RGB565 wire pixels without a second
@@ -163,8 +183,8 @@ int r2_display_frame(const uint8_t *fb)
 int r2_display_region(const uint8_t *fb,unsigned x,unsigned y,unsigned w,unsigned h,
  uint64_t deadline,r2_display_checkpoint_fn checkpoint,void *context)
 {
- if(!fb||!w||!h||x>=R2_UI_WIDTH||y>=R2_UI_HEIGHT||w>R2_UI_WIDTH-x||
-    h>R2_UI_HEIGHT-y||w*h>R2_UI_DMA_PIXELS||deadline>INT64_MAX)return -EINVAL;
+ if(!fb||!w||!h||x>=PANEL_W||y>=PANEL_H||w>PANEL_W-x||
+    h>PANEL_H-y||w*h>R2_UI_DMA_PIXELS||deadline>INT64_MAX)return -EINVAL;
  transaction_deadline=(int64_t)deadline;
  ui_region_budget_mode=true;
  uint8_t col[]={0,(uint8_t)(x+PANEL_X_OFFSET),0,(uint8_t)(x+w+PANEL_X_OFFSET-1)};
@@ -183,7 +203,7 @@ int r2_display_region(const uint8_t *fb,unsigned x,unsigned y,unsigned w,unsigne
  if(!rc&&checkpoint&&!checkpoint(context,R2_DISPLAY_PREPARE))rc=R2_DISPLAY_OBSOLETE;
  for(unsigned r=0;!rc&&r<h;r++){
   if(!r2_ui_expand_rgb565(frame_dma+r*w*2,sizeof frame_dma-r*w*2,
-      fb+(y+r)*R2_UI_WIDTH+x,w))rc=-EINVAL;
+      fb+(y+r)*PANEL_W+x,w))rc=-EINVAL;
   else if(checkpoint&&!checkpoint(context,R2_DISPLAY_EXPAND))rc=R2_DISPLAY_OBSOLETE;
  }
  if(!rc&&checkpoint&&!checkpoint(context,R2_DISPLAY_SUBMIT))rc=R2_DISPLAY_OBSOLETE;
@@ -203,6 +223,14 @@ int r2_display_region(const uint8_t *fb,unsigned x,unsigned y,unsigned w,unsigne
 /* Only called by the sole UI owner after spi_write returned and the public
  * driver completed/aborted its transfer. No application peripheral reset. */
 int r2_display_recover(void){return gpio_pin_set_dt(&cs,0);}
+#ifdef R2_COMMON_IMAGE
+int r2_setup_button_init(void)
+{
+ if (!gpio_is_ready_dt(&button) || gpio_pin_configure_dt(&button,GPIO_INPUT|GPIO_PULL_UP)) return -1;
+ k_msleep(5);
+ return gpio_pin_get_dt(&button);
+}
+#endif
 int r2_display_button(void){
  int primary=gpio_pin_get_dt(&button);
 #ifdef R2_HT1

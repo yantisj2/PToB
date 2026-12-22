@@ -10,7 +10,7 @@ for name in ['zephyr/kernel.h','zephyr/usb/usb_device.h','zephyr/sys/byteorder.h
              'zephyr/drivers/clock_control/nrf_clock_control.h','zephyr/sys/onoff.h']:
  f=out/name;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('/* Test boundary supplied by fake. */\n')
 source=(app/'src/rc_boundary.c').read_text()
-arithmetic=source[source.index('static bool map_value('):source.index('bool rc5_clock_discipline(')]
+arithmetic=source[source.index('bool rc5_map_parts('):source.index('bool rc5_clock_discipline(')]
 arithmetic+=source[source.index('bool rc5_map_project('):source.index('bool rc5_clock_capture(')]
 (out/'dc_projection_under_test.h').write_text(arithmetic)
 cc=os.environ.get('CC') or shutil.which('clang')

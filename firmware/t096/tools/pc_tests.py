@@ -7,7 +7,7 @@ from pathlib import Path
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--out',type=Path,required=True);p.add_argument('--legacy-pc-scan',action='store_true');a=p.parse_args()
 app=Path(__file__).resolve().parents[1];out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
 source=(app/'src/rc_boundary.c').read_text()
-arithmetic=source[source.index('static bool map_value('):source.index('bool rc5_clock_discipline(')]
+arithmetic=source[source.index('bool rc5_map_parts('):source.index('bool rc5_clock_discipline(')]
 arithmetic+=source[source.index('bool rc5_map_project('):source.index('bool rc5_clock_capture(')]
 (out/'pc_projection_under_test.h').write_text(arithmetic)
 cc=os.environ.get('CC') or '/opt/homebrew/opt/llvm/bin/clang'

@@ -68,7 +68,7 @@ int rc5_decode(struct rc5_packet *p,const uint8_t *ad,size_t n,const struct rc5_
  return packet_valid(p,r)?0:-EINVAL;
 }
 void rc5_init(struct rc5_state *s,const struct rc5_routes *r,unsigned self){memset(s,0,sizeof *s);if(rc5_routes_valid(r)&&self<r->count){s->routes=*r;s->self=self;}}
-void rc5_withdraw(struct rc5_state *s){memset(s->pending,0,sizeof s->pending);memset(&s->reference,0,sizeof s->reference);}
+void rc5_withdraw(struct rc5_state *s){memset(s->parent_channels,0,sizeof s->parent_channels);memset(s->pending,0,sizeof s->pending);memset(&s->reference,0,sizeof s->reference);}
 /* Declared conservative local oscillator envelope, separate from learned rate.
  * 100us comparison guard covers coarse per-link capture/propagation reference
  * uncertainty only. Physical use must establish this bound independently. */
@@ -114,7 +114,7 @@ bool rc5_bind(struct rc5_state *s,const struct rc5_admission *a){
  if(same&&(a->now_tick<s->admission.now_tick||a->parent_train<s->parent_train||a->parent_epoch<s->parent_epoch))return false;
  if(!same){rc5_withdraw(s);s->publication_high=0;s->event_seen=false;s->last_parent_ns=0;}
  else if(a->parent_epoch!=s->parent_epoch){rc5_withdraw(s);s->publication_high=0;s->event_seen=false;}
- else if(a->parent_train!=s->parent_train){memset(s->pending,0,sizeof s->pending);s->publication_high=0;s->event_seen=false;}
+ else if(a->parent_train!=s->parent_train){memset(s->parent_channels,0,sizeof s->parent_channels);memset(s->pending,0,sizeof s->pending);s->publication_high=0;s->event_seen=false;}
  if(a->publication_floor>s->publication_high){s->publication_high=a->publication_floor;s->event_seen=false;}
  s->parent_boot=a->parent_boot;s->root_boot=a->root_boot;s->root_epoch=a->root_epoch;s->parent_train=a->parent_train;s->parent_epoch=a->parent_epoch;
  s->admission=*a;s->valid_until=a->now_tick+ticks;s->context_until=a->now_tick+context_ticks;s->bound=true;return true;
@@ -126,7 +126,7 @@ bool rc5_receive(struct rc5_state *s,const struct rc5_packet *p,uint64_t rx,uint
    * accepted timestamp. Retain same-timebase holdover at its ORIGINAL expiry.
    * A parent capture epoch change still fences the old timing reference. */
   if(s->parent_boot!=p->boot||s->parent_epoch!=p->epoch)rc5_withdraw(s);
-  else memset(s->pending,0,sizeof s->pending);
+  else {memset(s->parent_channels,0,sizeof s->parent_channels);memset(s->pending,0,sizeof s->pending);}
   s->parent_boot=p->boot;s->parent_train=p->train;s->parent_epoch=p->epoch;s->publication_high=0;s->event_seen=false;
  }
  if((p->train==s->admission.parent_train&&p->publication<=s->admission.publication_floor)||p->publication<s->publication_high||(p->publication==s->publication_high&&s->event_seen&&(uint16_t)(event-s->event_high)>=32768)||
@@ -306,19 +306,28 @@ static uint32_t rate_growth(uint64_t elapsed,uint32_t rate){
  uint64_t result=whole*rate+(part*rate+999999999)/1000000000;
  return result>=RC5_UNKNOWN?RC5_UNKNOWN:(uint32_t)result;
 }
-static bool map_value(const struct rc5_map *m,uint64_t tick,uint64_t *ns,uint64_t *elapsed){
- if(tick<m->anchor_tick||tick-m->anchor_tick>RC5_MAP_SPAN_TICKS)return false;
- uint64_t nominal=(tick-m->anchor_tick)*125/2;
- uint64_t denominator=(uint64_t)(1000000000+(int64_t)m->ppb);
- uint64_t whole=nominal/denominator,part=(nominal%denominator)*1000000000/denominator;
- if(whole>(UINT64_MAX-part)/1000000000)return false;
- *elapsed=whole*1000000000+part;
+/* Keep fractional time at each causal handover. Export only integer ns.
+ * Divide half-ns ticks before scaling to avoid overflowing long spans. */
+bool rc5_map_parts(const struct rc5_map *m,uint64_t tick,uint64_t *ns,uint64_t *elapsed,uint8_t *frac){
+ if(!m||!ns||!elapsed||tick<m->effective||tick<m->anchor_tick||tick-m->anchor_tick>RC5_MAP_SPAN_TICKS||
+    m->ppb < -300000||m->ppb>300000)return false;
+ const uint64_t second=1000000000;
+ uint64_t half=(tick-m->anchor_tick)*125,den=2*(1000000000+(int64_t)m->ppb);
+ uint64_t whole=half/den,numer=(half%den)*second,part=numer/den;
+ if(whole>(UINT64_MAX-part)/second)return false;
+ *elapsed=whole*second+part;
  if(m->anchor_ns>UINT64_MAX-*elapsed)return false;
  *ns=m->anchor_ns+*elapsed;
- uint64_t segment=*elapsed<1000000000?*elapsed:1000000000;
- int64_t phase=(int64_t)segment*m->phase_ns/1000000000;
+ /* Split the signed slew before scaling. Even INT32_MIN fits. */
+ int64_t segment=*elapsed<second?*elapsed:second;
+ int64_t slew=segment*m->phase_ns,phase=slew/1000000000;
+ int64_t rem=(slew%1000000000)*256+segment*m->phase_frac;
+ int32_t sub=m->anchor_frac+(int32_t)(((numer%den)*256)/den)+(int32_t)(rem/1000000000);
+ int32_t carry=sub>=0?sub/256:-((-sub+255)/256);
+ phase+=carry;
  if(phase<0){if(*ns<(uint64_t)(-phase))return false;*ns-=(uint64_t)(-phase);}
  else {if(*ns>UINT64_MAX-(uint64_t)phase)return false;*ns+=(uint64_t)phase;}
+ if(frac)*frac=(uint8_t)(sub-carry*256);
  return true;
 }
 bool rc5_clock_discipline(struct rc5_clock *c,const struct rc5_state *s,const struct rc5_rate_fit *fit,const struct rc5_rate *r){
@@ -334,8 +343,12 @@ bool rc5_clock_discipline(struct rc5_clock *c,const struct rc5_state *s,const st
  struct rc5_map next={.effective=q->completed_at,.anchor_tick=q->rx,.anchor_ns=anchor,.ppb=fit->ppb,.age_us=q->age_us,.bound=q->bound,.rate_bound=r->uncertainty_ppb,.capture_bound=r->capture_ns};
  next.bound=rc5_bound_add(next.bound,r->link_bound);next.bound=rc5_bound_add(next.bound,r->bias_bound_ns);next.bound=rc5_bound_add(next.bound,r->capture_ns);
  if(c->count){uint64_t old_ns,new_ns,elapsed;const struct rc5_map *old=&c->map[(c->head+3)%4];
-  if(map_value(old,next.effective,&old_ns,&elapsed)&&map_value(&next,next.effective,&new_ns,&elapsed)){
+  uint8_t old_frac,new_frac;
+  if(rc5_map_parts(old,next.effective,&old_ns,&elapsed,&old_frac)&&rc5_map_parts(&next,next.effective,&new_ns,&elapsed,&new_frac)){
    uint64_t jump=old_ns>new_ns?old_ns-new_ns:new_ns-old_ns;
+   /* Round the bound outward, including a fractional excess at the fence. */
+   int32_t sub=(int)new_frac-old_frac;
+   if(jump<=1000&&(new_ns>old_ns?sub>0:new_ns<old_ns?sub<0:sub!=0))++jump;
    if(jump>1000){
     /* Functional reacquisition is an explicitly unqualified discontinuity.
      * Historical maps remain immutable; precision acceptance is separate. */
@@ -344,12 +357,13 @@ bool rc5_clock_discipline(struct rc5_clock *c,const struct rc5_state *s,const st
    /* Continuous handover: phase is removed over a one-second causal slew,
     * never a backward/forward timestamp step. Rate denominator is bounded. */
    int64_t phase=new_ns>=old_ns?(int64_t)(new_ns-old_ns):-(int64_t)(old_ns-new_ns);
-   int64_t slewed=(int64_t)fit->ppb-phase;
-   if(slewed< -300000||slewed>300000)return false;
+   int64_t slewed=((int64_t)fit->ppb-phase)*256-sub;
+   if(slewed< -300000*256||slewed>300000*256)return false;
    uint64_t age=(uint64_t)next.age_us+elapsed/1000+(elapsed%1000!=0);
    next.age_us=age>=UINT32_MAX?UINT32_MAX:(uint32_t)age;
    next.bound=rc5_bound_add(next.bound,rate_growth(elapsed,next.rate_bound));
    next.anchor_tick=next.effective;next.anchor_ns=old_ns;next.phase_ns=(int32_t)phase;next.continuous=true;
+   next.anchor_frac=old_frac;next.phase_frac=sub;
    next.bound=rc5_bound_add(next.bound,(uint32_t)jump);
    }
   }
@@ -359,7 +373,33 @@ bool rc5_clock_discipline(struct rc5_clock *c,const struct rc5_state *s,const st
  c->root_boot=s->root_boot;c->root_epoch=s->root_epoch;c->parent_boot=s->parent_boot;c->parent_epoch=s->parent_epoch;return true;
 }
 bool rc5_map_project(const struct rc5_map *m,uint64_t tick,uint64_t *ns,uint64_t *elapsed){
- return m&&ns&&elapsed&&tick>=m->effective&&map_value(m,tick,ns,elapsed);
+ return rc5_map_parts(m,tick,ns,elapsed,NULL);
+}
+/* Age on an admitted dynamic path includes residence
+ * upstream. Never restart the allowance at reception or a lease renewal. */
+uint32_t rc5_lock_limit(const struct rc5_state *s) {
+#if defined(R2_MHAT) && defined(R2_RC_PROFILE)
+ /* B504e is a receive-only dynamic leaf. */
+ if (s->bound && s->routes.dynamic) return RC_MHAT_LOCK_US;
+#elif defined(R2_HT1) && defined(R2_RC_PROFILE) && !defined(R2_PC_PROFILE)
+ /* Only the authenticated dynamic path determines hop count. An HT1
+  * endpoint may be a leaf, so check the transmitters on its parent path.
+  * Settling must never shorten the route's acquisition window. */
+ const struct rc5_node *n = s->routes.node;
+ if (s->bound && s->routes.dynamic && s->routes.count == s->self + 1 &&
+     (s->self == 2 || s->self == 3) && !n[1].parent && n[1].depth == 1 &&
+     n[1].transmitter && n[2].parent == 1) {
+  if (s->self == 2) return RC_HT1_RC2_LOCK_US;
+  if (n[2].depth == 2 && n[2].transmitter && n[3].parent == 2)
+   return RC_HT1_RC3_LOCK_US;
+ }
+#else
+ (void)s;
+#endif
+#if defined(R2_RC_PROFILE) && !defined(R2_MHAT) && !defined(R2_PC_PROFILE)
+ if (s->continuity && s->bound && s->routes.dynamic) return RC5_CONTINUITY_US;
+#endif
+ return RC5_LOCK_US;
 }
 bool rc5_clock_capture(const struct rc5_clock *c,const struct rc5_state *s,uint64_t tick,struct rc5_stamp *out){
  if(out)*out=(struct rc5_stamp){.bound=RC5_UNKNOWN,.state=RC5_UNAVAILABLE,.quality=RC5_UNQUALIFIED};
@@ -367,7 +407,7 @@ bool rc5_clock_capture(const struct rc5_clock *c,const struct rc5_state *s,uint6
  const struct rc5_map *m=NULL;
  for(unsigned i=0;i<c->count;i++){const struct rc5_map *q=&c->map[(c->head+3-i)%4];if(q->effective<=tick){m=q;break;}}
  if(!m||(c->hold_ticks&&tick-m->effective>=c->hold_ticks))return false;
- uint64_t ns,elapsed;if(!map_value(m,tick,&ns,&elapsed))return false;
+ uint64_t ns,elapsed;if(!rc5_map_parts(m,tick,&ns,&elapsed,NULL))return false;
  uint64_t age=(uint64_t)m->age_us+elapsed/1000+(elapsed%1000!=0);if(age>UINT32_MAX)age=UINT32_MAX;
  uint32_t bound=rc5_bound_add(m->bound,m->capture_bound);
  bound=rc5_bound_add(bound,rate_growth(elapsed,m->rate_bound));

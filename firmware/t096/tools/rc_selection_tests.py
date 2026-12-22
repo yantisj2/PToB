@@ -40,6 +40,7 @@ try:
         ('rc_startup_selection', 'rc_startup_selection', ['-DR2_RC_PROFILE=1']),
         ('rc_relay_channels', 'rc_relay_channels', ['-DR2_RC_PROFILE=1']),
         ('rc_stream_quality', 'rc_stream_quality', []),
+        ('ht1_stream_quality', 'rc_stream_quality', ['-DR2_RC_PROFILE=1','-DR2_HT1=1']),
         ('rc_mobile_selection', 'rc_mobile_selection', ['-DR2_RC_PROFILE=1']),
         ('ht1_mobile_selection', 'rc_mobile_selection', ['-DR2_RC_PROFILE=1', '-DR2_HT1=1']),
     ]:

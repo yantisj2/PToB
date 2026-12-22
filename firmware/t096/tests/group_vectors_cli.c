@@ -18,7 +18,7 @@ int main(void){
  assert(!r2_group_precision_encode(wire,&p,&g,ids));emit("direct",wire,158);
  struct r2_relay_packet r={.origin={.root=0,.relay=1,.boot=9,.source_epoch=1,.created_ns=1000000000,.expires_ns=2000000000,.frame_ns=1000000000},.route={.transmitter=1,.parent=0,.depth=1,.slot=1,.boot=10,.train=1,.publication=3,.capture_epoch=1,.map_generation=1,.bound_ns=UINT32_MAX},.count=2};
  for(unsigned i=0;i<2;i++)r.correction[i]=(struct r2_relay_correction){.publication=i+1,.event=257+i,.channel=8+i,.ticks=16000000+i*1000000,.generation=1};
- uint8_t proof[32];assert(!r2_group_origin_sign(proof,&r.origin,&g,ids));assert(!r2_group_relay_encode(wire,&r,proof,&g,ids));emit("relay",wire,190);
+ uint8_t proof[32];assert(!r2_group_origin_sign3(proof,&r.origin,&g,ids));assert(!r2_group_relay_encode3(wire,&r,proof,&g,ids));emit("relay",wire,190);
  r.origin.hold_horizon_us=5000000;r.origin.hold_budget_ns=1000;r.route.bound_ns=100;
  assert(!r2_group_origin_sign3(proof,&r.origin,&g,ids));assert(!r2_group_relay_encode3(wire,&r,proof,&g,ids));emit("v14_held_relay",wire,190);
  r.origin.hold_horizon_us=r.origin.hold_budget_ns=0;r.origin.expires_ns=2650000000;r.route.bound_ns=UINT32_MAX;

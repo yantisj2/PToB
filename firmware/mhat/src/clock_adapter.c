@@ -1,5 +1,10 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
 #include "capture.h"
+#ifdef MHAT_CONTROLLER_CHECK
+#include "gm7_clock.h"
+#include "gm7_controller.h"
+static bool native_clock;
+#endif
 #include "radio_capture.h"
 #include <errno.h>
 #include <nrfx_timer.h>
@@ -37,12 +42,29 @@ int mhat_clock_start(uint64_t incarnation) {
     last_us=k_ticks_to_us_floor64(k_uptime_ticks());running=true;
     return r2_radio_capture_enable((uint32_t)epoch,route);
 }
+#ifdef MHAT_CONTROLLER_CHECK
+int mhat_external_clock(void){
+    nrf_ppi_channel_t end;
+    int rc=mhat_clock_start(1);
+    if(rc)return rc;
+    if(nrfx_ppi_channel_alloc(&end)!=NRFX_SUCCESS||
+       nrfx_ppi_channel_assign(end,nrf_radio_event_address_get(NRF_RADIO,NRF_RADIO_EVENT_END),
+                               nrfx_timer_capture_task_address_get(&timer,5))!=NRFX_SUCCESS)return -EIO;
+    if(r2_gm7_capture_enable(1,route,end))return -EIO;
+    r2_gm7_clock_begin(1);
+    r2_gm7_clock_publish(ticks,raw,epoch,true);native_clock=true;
+    return 0;
+}
+#endif
 static bool current(struct r2_capture *out,uint64_t *mono) {
     k_spinlock_key_t key=k_spin_lock(&lock);
     int64_t at=k_ticks_to_us_floor64(k_uptime_ticks());
     uint32_t n=nrfx_timer_capture(&timer,2),delta=n-raw;
     if(!running||fault||at<last_us||at-last_us>1000000||delta>=0x80000000u)fault=-ESTALE;
     if(!fault){ticks+=delta;raw=n;last_us=at;*out=(struct r2_capture){ticks,epoch,R2_CAPTURE_NOW};if(mono)*mono=at;}
+#ifdef MHAT_CONTROLLER_CHECK
+    if(native_clock)r2_gm7_clock_publish(ticks,raw,epoch,!fault);
+#endif
     k_spin_unlock(&lock,key);return !fault;
 }
 bool r2_capture_now(struct r2_capture *out){return current(out,NULL);}

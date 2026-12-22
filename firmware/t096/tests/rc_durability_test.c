@@ -12,6 +12,7 @@
 #include "rc_transport_hold.h"
 #include "rc_admission_policy.h"
 static struct rc_transport_hold downstream_hold;
+static struct rc_pa_recovery pa_recovery;
 static struct rc_phase_retry phase_retry;
 static struct rc7_receiver receiver;
 #define timing receiver.clock

@@ -13,6 +13,7 @@ async function main(){
  if(!folder.startsWith(artifact+path.sep)||!out.startsWith(artifact+path.sep)||fs.existsSync(out))throw Error('Use a retained build and new ignored output');
  const receipt=JSON.parse(fs.readFileSync(path.join(folder,'receipt.json'))),profile=JSON.parse(fs.readFileSync(v.module));
  const binding=JSON.parse(fs.readFileSync(path.join(folder,'device.json'))),image=fs.readFileSync(path.join(folder,'mhat.bin'));
+ if(receipt.profile==='CONTROLLER_CHECK')throw Error('Offline-only controller check');
  if(receipt.status!=='BUILD_COMPLETE_PHYSICAL_UNKNOWN'||receipt.artifact_class!=='PTOB_MHAT_RC'||sha(image)!==receipt.application_sha256)throw Error('Build/receipt mismatch');
  if(profile.platform!=='b5som'||binding.particle_id!==profile.device_id||!/^[0-9a-f]{24}$/.test(profile.device_id))throw Error('Exact enrolled module required');
  for(const [name,hash] of Object.entries(receipt.artifacts)){if(sha(fs.readFileSync(path.join(folder,name)))!==hash)throw Error('Bound artifact changed: '+name);}

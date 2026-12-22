@@ -675,13 +675,22 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
      const auto epoch=v12::periodic_rx::capture_epoch,train=v12::relay_map.path.node[1].train;
      const auto demand=v12::relay_demand_until(),lost_at=fake_now;
      if(which=="hold-withdrawal"){
+       const auto path=v12::relay_map.path;
        v12::changed_scope(fake_now,v12::G1Reason::PeriodicScope,false,v12::G1ParentReason::Manual);
-       assert(!v12::relay_map.valid);
-       v12::relay_close(fake_now);
-       assert(!pa_active&&!v12::fault);
-       puts("PASS manual scope retirement withdraws authority and stops the old periodic train");return 0;
+       assert(v12::final_notice.deadline && !v12::relay_map.valid);
+       v12::relay_close(fake_now);assert(pa_active && !v12::fault && v12::final_notice.queued);
+       rc7_receiver bound{};bound.path=path;bound.clock.bound=true;bound.clock.context_until=UINT64_MAX;
+       assert(withdrawal_receive(pa_wire.data(),pa_wire.size(),&bound,1,&v12::provision.group));
+       const auto limit=v12::final_notice.deadline;
+       fake_now=limit;v12::relay_close(fake_now);
+       assert(!pa_active&&!v12::final_notice.deadline&&!v12::fault);
+       puts("PASS manual scope retirement withdrew local authority, queued authenticated terminal PA on old train, released it at original bounded notice deadline");return 0;
      }
-     if(which=="hold-drain-deadline"){server_connect();server_slow=true;}
+     if(which=="hold-drain-deadline"||which=="hold-inflight-admission"||
+        which=="hold-inflight-ready"){
+       server_connect();server_slow=true;
+     }
+     const auto session_until=v12::relay_session.until;
      if(which=="hold-queue-loss"){queue_drop_lock=true;v12::relay_data_dirty=true;}
      else fixture_parent_locked=false;
      v12::relay_poll(fake_now,false);
@@ -714,6 +723,56 @@ int main(int argc,char** argv){assert(argc==2);const std::string which=argv[1];
 #else
        assert(v12::relay_hold.deadline()==deadline);
 #endif
+     }else if(which=="hold-inflight-admission"||which=="hold-inflight-ready"){
+       assert(!v12::relay_session.terminating&&v12::relay_session.until==session_until);
+       const auto cap=server_read();
+       v12::Rc7Client child;
+       assert(child.make_request(cap,500,600,1,fake_now,false));
+       auto saw_reply=[](uint8_t stage){
+         for(const auto& row:v12::diagnostic_records)
+           if(row.kind==26&&row.bytes[1]==stage)return true;
+         return false;
+       };
+       v12::fixture_log_status.capture_active=true;
+       server_request(child.request);
+       assert(!v12::relay_session.replied&&server_read().type==RC7_CAPABILITY);
+#if defined(PTOB_W12_BLE_RECOVERY) && defined(PTOB_W12_LORA_RX)
+       const auto request_until=v12::relay_session.request_until;
+       assert(request_until==lost_at+900000&&request_until<session_until);
+#else
+       const auto request_until=session_until-200000;
+#endif
+#ifdef PTOB_W12_LORA_RX
+       v12::anchor.until=session_until;
+#endif
+       if(which=="hold-inflight-ready"){
+         fake_now+=300000;
+         recover();
+         fake_now+=40;estimate_queued=true;v12::relay_poll(fake_now,false);
+         fake_now+=100;v12::relay_poll(fake_now,false);
+         const auto ready=server_read();
+         assert(ready.type==RC7_RESPONSE&&ready.ready&&ready.nonce==child.request.nonce);
+         assert(ready.source_expires_ns==origin.expires&&v12::relay_session.until==session_until);
+         assert(saw_reply(1)&&saw_reply(2));
+         puts("PASS fresh correction replaces CAP with READY on the original authenticated ACL");
+         return 0;
+       }
+       fake_now+=250000;
+       v12::relay_poll(fake_now,false);
+       assert(server_read().type==RC7_CAPABILITY);
+       fake_now=request_until;
+       v12::relay_poll(fake_now,false);
+       const auto pending=server_read();
+       assert(pending.type==RC7_RESPONSE&&!pending.ready&&rc7_path_empty(&pending.path));
+       assert(pending.challenge==child.request.challenge&&pending.nonce==child.request.nonce);
+       assert(!pending.source_expires_ns&&!v12::relay_map.ready(fake_now*20));
+       assert(saw_reply(1)&&saw_reply(3));
+       assert(!v12::relay_session.terminating&&v12::relay_session.until==session_until);
+       v12::synced=false;
+       v12::relay_poll(fake_now,false);
+       assert(v12::relay_session.terminating&&v12::relay_session.until==session_until);
+       puts("PASS same-PA permission loss retains exact ACL, returns authenticated PENDING and closes on PA loss");
+       return 0;
      }else if(which=="hold-management"){
        v12::Rc7Client child;const auto reply=child_request(child,500,80000);
        assert(!reply.ready&&v12::relay_admissions==1&&pa_active&&!v12::relay_map.ready(fake_now*20));

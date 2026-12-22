@@ -9,13 +9,13 @@
 #include "durability.h"
 #include "gm_coordination.h"
 #include "gm_standby.h"
-#if defined(R2_GM5_NATIVE)
+#if defined(R2_GM7_NATIVE) || defined(R2_GM5_NATIVE)
 #define R2_NET_PEERS 2 /* self and one selected coordination peer */
 #else
 #define R2_NET_PEERS 4 /* Historical provisioned/field experiments. */
 #endif
 /* Retain every50ms issuance through its original250ms ACK lifetime. */
-#if defined(R2_GM5_NATIVE)
+#if defined(R2_GM7_NATIVE) || defined(R2_GM5_NATIVE)
 /* G5 SERVICE cadence500ms retains every original1s ACK record in four slots.
  * Legacy100ms SERVICE retains its original250ms window. */
 #define R2_ISSUED_RECORDS 4

@@ -343,20 +343,28 @@ static bool draw_page_dots(uint8_t *fb, unsigned page) {
 }
 
 /* Seven-segment digits make HH:MM:SS readable on one 80-pixel line. */
+/* Keep strokes in drawing order so clipping and cancellation use the
+ * same fill checkpoints as individual calls. Each icon has at most 8 strokes. */
+struct ui_stroke { uint8_t x,y,w,h; };
+static bool draw_strokes(uint8_t *fb,int x,int y,uint16_t color,
+                         const struct ui_stroke *strokes,unsigned mask) {
+    for (; mask; mask >>= 1, ++strokes) {
+        if (mask & 1u)
+            R2_UI_BOOL_CALL(fill(fb,x+strokes->x,y+strokes->y,strokes->w,strokes->h,color));
+    }
+    return true;
+}
+
 static bool digital_digit(uint8_t *fb, int x, int y, char c, uint16_t color) {
     static const uint8_t segments[10] =
         {0x3fu,0x06u,0x5bu,0x4fu,0x66u,0x6du,0x7du,0x07u,0x7fu,0x6fu};
     uint8_t mask = c >= '0' && c <= '9' ? segments[c - '0'] :
                    c == '-' ? 0x40u : 0;
-    if (mask & 0x01u) R2_UI_BOOL_CALL(fill(fb, x + 1, y, 6, 2, color));
-    if (mask & 0x02u) R2_UI_BOOL_CALL(fill(fb, x + 6, y + 2, 2, 5, color));
-    if (mask & 0x04u) R2_UI_BOOL_CALL(fill(fb, x + 6, y + 9, 2, 5, color));
-    if (mask & 0x08u) R2_UI_BOOL_CALL(fill(fb, x + 1, y + 14, 6, 2, color));
-    if (mask & 0x10u) R2_UI_BOOL_CALL(fill(fb, x, y + 9, 2, 5, color));
-    if (mask & 0x20u) R2_UI_BOOL_CALL(fill(fb, x, y + 2, 2, 5, color));
-    if (mask & 0x40u) R2_UI_BOOL_CALL(fill(fb, x + 1, y + 7, 6, 2, color));
-
- return true;
+    static const struct ui_stroke bars[] = {
+        {1,0,6,2}, {6,2,2,5}, {6,9,2,5}, {1,14,6,2},
+        {0,9,2,5}, {0,2,2,5}, {1,7,6,2}
+    };
+    return draw_strokes(fb,x,y,color,bars,mask);
 }
 
 static bool digital_time(uint8_t *fb, const ui_snapshot_t *s) {
@@ -836,11 +844,13 @@ static bool bluetooth_badge_at(uint8_t *fb, int x, int y, bool transmitting) {
     uint16_t background = transmitting ? C_BLUE : UI_COLOR(GREY);
     uint16_t symbol = transmitting ? C_WHITE : C_PANEL;
     R2_UI_BOOL_CALL(round_panel(fb, x, y, 11, 11, background, background));
-    R2_UI_BOOL_CALL(line(fb, x+5, y+1, x+5, y+8, symbol));
-    R2_UI_BOOL_CALL(line(fb, x+5, y+1, x+8, y+3, symbol));
-    R2_UI_BOOL_CALL(line(fb, x+8, y+3, x+3, y+7, symbol));
-    R2_UI_BOOL_CALL(line(fb, x+3, y+3, x+8, y+7, symbol));
-    R2_UI_BOOL_CALL(line(fb, x+8, y+7, x+5, y+9, symbol));
+    static const uint8_t symbol_lines[][4] = {
+        {5,1,5,8}, {5,1,8,3}, {8,3,3,7}, {3,3,8,7}, {8,7,5,9}
+    };
+    for (unsigned i=0; i<sizeof symbol_lines/sizeof symbol_lines[0]; ++i) {
+        const uint8_t *p=symbol_lines[i];
+        R2_UI_BOOL_CALL(line(fb,x+p[0],y+p[1],x+p[2],y+p[3],symbol));
+    }
 
  return true;
 }
@@ -880,8 +890,10 @@ static bool role_header(uint8_t *fb,const ui_snapshot_t *s){R2_UI_BOOL_CALL(role
 }
 static bool pair_lock(uint8_t *fb,int x,int y,uint16_t color) {
     /* Eight-pixel padlock beside the pair metric, without a font dependency. */
-    R2_UI_BOOL_CALL(fill(fb,x+2,y,4,1,color));R2_UI_BOOL_CALL(fill(fb,x+1,y+1,1,3,color));
-    R2_UI_BOOL_CALL(fill(fb,x+6,y+1,1,3,color));R2_UI_BOOL_CALL(fill(fb,x,y+4,8,5,color));
+    static const struct ui_stroke body[] = {
+        {2,0,4,1}, {1,1,1,3}, {6,1,1,3}, {0,4,8,5}
+    };
+    R2_UI_BOOL_CALL(draw_strokes(fb,x,y,color,body,0x0f));
     R2_UI_BOOL_CALL(fill(fb,x+3,y+5,2,2,C_PANEL));R2_UI_BOOL_CALL(pixel(fb,x+4,y+7,C_PANEL));
 
  return true;
@@ -920,7 +932,8 @@ static bool front_clock_time(uint8_t *fb,const ui_snapshot_t *s,const char *zone
  return true;
 }
 
-static bool front_clock(uint8_t *fb, const ui_snapshot_t *s,const char *zone_label) {
+/* Keep the large clock snapshot off the stack of unrelated pages. */
+static bool __attribute__((noinline)) front_clock(uint8_t *fb, const ui_snapshot_t *s,const char *zone_label) {
     /* One shared watch face. A follower substitutes only its served-clock
        snapshot, header and existing beat panel; local GPS stays diagnostic. */
     ui_snapshot_t served;

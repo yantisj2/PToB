@@ -96,7 +96,11 @@ static int64_t fake_now=INT64_MAX;
 static bool dequeue_case,delivered;
 static const char *dequeue_verb="status";
 static jmp_buf completed;
+#include "rc_depth_display.h"
 int64_t k_uptime_get(void) { return fake_now; }
+/* The host ticker advances in milliseconds. */
+static uint64_t k_uptime_ticks(void){return fake_now;}
+static uint64_t k_ticks_to_us_floor64(uint64_t ticks){return ticks*1000;}
 static inline void k_thread_priority_set(void *thread,int priority) {}
 static inline void *k_current_get(void) {return NULL;}
 void r2_platform_snapshot(struct r2_platform *out) {*out=fixture;}

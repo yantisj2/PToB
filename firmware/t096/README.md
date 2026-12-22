@@ -1,5 +1,7 @@
 # T096 · GNSS, BLE mesh and USB clock
 
+[Install and configure the firmware](../../docs/firmware-setup.md)
+
 PToB firmware for the **Heltec T096 (HT-n5262G)**. Use it as a GNSS-backed
 grandmaster, a BLE receiver/relay with a local clock display, or a dedicated
 GNSS-to-USB source for macOS. Optional LoRa supplies a separate fallback timing
@@ -27,10 +29,8 @@ received time and can make it available to downstream clients.
 
 The ordinary mesh image switches between **GM and RC**. DC requires a separate
 flash. ACTIVE/HOT/COLD are GM states; RC1 through RC4 describe publisher relay depth. A GM needs
-a local GNSS fix, live PPS and **60 continuous healthy seconds** for initial
-qualification. After physical admission the same GM can requalify in **15
-healthy seconds** if its timing context is intact. COLD can receive BLE timing
-while qualifying locally. See [GM startup and recovery](../../docs/t096/gm-operations.md).
+local GNSS fix, live PPS and source qualification, including a **60-second dwell**,
+before serving time. COLD can receive BLE timing while qualifying locally.
 After a previously qualified GM BLE/local source fails, its old LoRa timing
 watch is cleared while LoRa receive observations and replay protection remain
 active. The GM precision screen stays on native BLE/GM timing. RC mode keeps
@@ -61,10 +61,19 @@ its independent LoRa fallback and HOLD display.
 
 RC advertises to clients only after eight one-second samples average at
 least 90% usable time. Service also requires a live authenticated parent,
-a valid fit and a continuously tracking PLL. Accumulated correction age must
-stay below 250 ms, except on an HT1 receiving through exactly one admitted
-relay, where the limit is 300 ms. Fresh corrections take effect immediately.
-The limit includes upstream age and cannot extend source or admission expiry. A relay must show a rooted path before selection.
+a valid fit and a continuously tracking PLL. During acquisition, the
+correction must be younger than 250 ms. HT1 allows 300 ms when receiving
+through exactly one admitted relay.
+
+Once the path qualifies, bounded holdover keeps it usable while cumulative
+correction age stays below **375 ms**. At 16 Hz this covers six frame
+intervals, including time already spent upstream. Each relay forwards the
+actual age. A missed packet cannot restart the clock or extend a source or
+session deadline. An empty relay packet withdraws precision service. Loss
+of tracking or a failed usability window also ends continuity. Fresh
+corrections take effect immediately.
+
+A relay must show a rooted path before selection.
 An idle relay can start its timing train on demand.
 
 An RC receiving through two or more relays can show an estimated clock labeled
@@ -84,7 +93,7 @@ does not establish an absolute UTC error bound.
 | --- | --- |
 | Hardware | Heltec T096 / HT-n5262G; Nordic **nRF52840**, **UC6580 GNSS** with PPS, **SX1262 LoRa** radio. |
 | Display | **80 × 160** portrait TFT with clock, RF activity, precision, System timing history, Shadow PPS and optional LoRa pages. |
-| Display behavior | The screensaver starts after **10 minutes** idle with usable timing, at **50% brightness**. The moving clock stays visible indefinitely. A **250 ms** continuous timing outage or a button press returns to the normal display. System stays visible while selected. |
+| Display behavior | The screensaver starts after **10 minutes** idle with usable timing, at **50% brightness**. The moving clock stays visible indefinitely. A **250 ms** continuous timing outage or a button press returns to the normal display. System and Shadow PPS stay visible while selected. |
 | BLE timing | Authenticated **G1/RC7** precision reception and relay. Current coarse TZ wire uses **GM7 revision 4, JOIN revision 5, RC control/capability revision 8**. |
 | GM coordination | Broadcast ANN/STATUS/ROLE, persistent G1 following without GM admission, local HOT readiness and independent GNSS qualification. Client GATT admission remains required. |
 | LoRa timing | **Passive wire3** fallback with a designated boot-default transmitter or manually enabled GM transmitter, exporting qualified local GM time or authenticated locked BLE time. |
@@ -341,8 +350,7 @@ UTC/output accuracy remain unqualified. Current acceptance records retain
 passing direct-path windows, failed relay availability and incomplete successor
 gates in the [GM acceptance plan](../../docs/t096/gm-standby.md#development-checkpoint-and-remaining-acceptance)
 and [TZ validation record](../../docs/t096/time-zone-test-plan.md).
-Host tests and previews establish software behavior only. Public installation
-and runtime provisioning remain pending; hardware work needs exact-device scope,
+Host tests and previews establish software behavior only. Common images support USB setup. Hardware work needs exact-device scope,
 verified recovery and the build guide's update checks.
 
 | Explore further | Guide |

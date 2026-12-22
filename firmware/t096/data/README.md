@@ -1,7 +1,44 @@
-# T096 regional time zone image
+# T096 and HT1 regional time zones
 
 Dataset copyright (c) 2026 Jonathan Yantis, **CC BY 4.0**.
 This ordinary guide uses MIT. [Terms, public inputs and reproducible generation](../../../tools/time_zones/README.md).
+
+## Firmware format TZ04
+
+The two Nordic boards use the same 3,240-byte `time_zone_packed.h` in flash.
+The original TZ03 dataset stays available for reproducible generation and
+comparison. The UTC window, public IDs, labels and geographic coverage are
+unchanged. An expired window still yields unknown time-zone information.
+
+The [packer](../tools/pack_time_zone.py) verifies the original manifest, decodes
+the pinned records and rejects calendars that cannot be represented exactly.
+Every native time-zone build checks the generated header and `packed.json`
+against those inputs. Native inspection verifies the linked table hash.
+After regenerating TZ03, update and test the derivative from the repository root.
+
+```sh
+python3 -B firmware/t096/tools/pack_time_zone.py --write
+python3 -B firmware/t096/tools/pack_time_zone.py
+CC=clang python3 -B firmware/t096/tools/packed_time_zone_tests.py
+CC=clang python3 -B firmware/t096/tools/auto_time_zone_tests.py --out artifacts/tz-oracle
+```
+
+The generated constants define section boundaries and the UTC validity window.
+A byte per ID selects one of 26 calendar and label combinations. Six-byte
+descriptors store the signed initial offset in quarter hours, the first event
+in half hours from the start (little-endian u16), a pattern index, a label
+index and an event count. Each event alternates between initial offset plus
+60 minutes and the initial offset. Patterns store u16 hour deltas from the
+first event. Labels occupy five NUL-padded bytes each.
+
+Each grid starts with a little-endian u16 byte length, the first seven TZ03
+grid header bytes and a u16 offset per 16-row block. Each block starts from
+unsupported cells. A row contains a patch count followed by start column,
+zone ID and an optional width. Bit 7 signals an explicit width, otherwise
+the patch covers one column. ID 127 means ambiguous. Lookup only follows the
+requested column, so it needs no decompression buffer.
+
+## Canonical input TZ03
 
 `time_zone_data.h` contains **5,242 bytes** of read-only packed data with 119
 public zone records, 23 shared offset calendars, 147 offset transitions,
@@ -16,9 +53,7 @@ all 118 IANA principal-location results, including 62 ambiguous cases. Public
 zone names sharing a calendar retain distinct IDs. Manual-zone mode supports
 every record; geographic lookup resolves only explicitly mapped cells.
 
-The runtime reads little-endian bytes with checked offsets. No native struct
-layout, heap, polygon engine, timezone interpreter or network request is needed.
-Mutable selector state is separate from this image. The 32-byte header is:
+The canonical 32-byte header uses little-endian fields.
 
 | Byte | Encoding | Field |
 | --- | --- | --- |
@@ -44,5 +79,4 @@ latitude/longitude starts in degrees, u8 row and column counts, u8 cells per
 degree and a zero byte. Its `rows+1` u16 offsets are relative to the grid start.
 Each row contains `(exclusive_end_column, zone_id)` byte pairs and a final
 zone ID whose run ends at the grid width. ID 0 is
-unsupported, 255 is ambiguous and 1–254 selects a zone record. Lookup floors
-signed coordinates and scans at most the selected grid's column count.
+unsupported, 255 is ambiguous and 1–254 selects a zone record. Grid coordinates use mathematical floor for signed values.

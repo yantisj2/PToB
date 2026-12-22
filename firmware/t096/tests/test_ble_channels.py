@@ -90,25 +90,44 @@ int main(void) {
   }
   assert(!owner.eligible && !owner.serving);
   uint8_t map[5]={0};
-  assert(!routed && !pending && received>=3552 && map_kind==1);
-  assert(survey_skipped && !survey_late && !survey_no_rssi);
+  assert(!routed && !pending && scan.received>=3552 && scan.map_kind==1);
+  uint8_t page[64];
+  r2_gm7_survey_snapshot(page);
+  assert(page[0]==1 && page[20]==1 && page[25]==254);
+  assert(page[29]==37 && page[30]==37 && !page[31] && !page[63]);
+  assert(!memcmp(page+12,&scan.received,4) && !memcmp(page+32,&scan.skipped,4));
+  assert(!memcmp(page+44,scan.distribution,19));
+  assert(scan.skipped && !scan.late && !scan.no_rssi);
   for (unsigned i=0;i<37;i++)
-    assert(counts[i]>=received/37 && counts[i]<=received/37+1);
+    assert(counts[i]>=scan.received/37 && counts[i]<=scan.received/37+1);
   assert(r2_gm7_train_channels(map,37)==37 && !map[0]);
+  r2_gm7_train_begin(true);
+  assert(r2_gm7_train_channels(map,37)==36 && map[1]==254);
+  r2_gm7_train_begin(false);
+  r2_gm7_relay_begin(hot);
+  assert(r2_gm7_train_channels(map,37)==21 && !memcmp(map,hot,5));
+  r2_gm7_relay_begin(NULL);
+  memset(map,0,5);
+  assert(r2_gm7_train_channels(map,37)==37 && !map[0]);
+  r2_gm7_relay_begin((uint8_t[]){255,255,15,0,0});
+  assert(r2_gm7_train_channels(map,37)==37 && !map[0]);
+  r2_gm7_relay_begin((uint8_t[]){255,255,255,0,32});
+  assert(r2_gm7_train_channels(map,37)==37 && !map[0]);
+  r2_gm7_relay_begin(NULL);
   r2_gm7_train_begin(true);
   assert(r2_gm7_train_channels(map,37)==36 && map[1]==254);
   owner.source_since=60000002;
   survey_poll(owner.source_since);
-  assert(!pending && map_kind==1);
+  assert(!pending && scan.map_kind==1);
   survey_stop();
   survey_poll(owner.source_since);
-  assert(!map_kind && pending);
+  assert(!scan.map_kind && pending);
   unsigned count=requests;
   delay=true;
   owner.scope=(struct gm7_scope){.active=2,.boot=3,.train=4};
   owner.armed=true;
   survey_poll(60100000);
-  assert(!survey.token && map_kind==2);
+  assert(!survey.token && scan.map_kind==2);
   takeover_preparing=true;
   delay=false;
   survey_poll(60200000);
@@ -119,7 +138,7 @@ int main(void) {
   owner.serving=takeover_preparing=false;
   ++owner.scope.boot;
   survey_poll(60400000);
-  assert(!map_kind && r2_gm7_train_channels(map,37)==37);
+  assert(!scan.map_kind && r2_gm7_train_channels(map,37)==37);
   survey_stop();
 }
 """

@@ -24,7 +24,8 @@ for n in ['gm7_service.c','rc_dynamic_service.c']:
  assert not re.search(r'm->sync_attempt\s*=',text)
  optional[n]=dict(fields=sorted(fields),body_sha256=hashlib.sha256(text.encode()).hexdigest())
 cmd=[cc,'-std=c11','-O1','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(A/'include'),'-I'+str(A/'protocol'),'-I'+str(o),str(A/'tests/ui_logic_owner_test.c'),str(A/'src/clock.c'),str(A/'src/nmea.c'),'-o',str(o/'test')]
-for n,c in [('compile',cmd),('run',[str(o/'test')])]:
+common=[cmd[0],'-DR2_COMMON_IMAGE=1',*cmd[1:-1],str(o/'common')]
+for n,c in [('compile',cmd),('run',[str(o/'test')]),('compile-common',common),('run-common',[str(o/'common')])]:
  r=subprocess.run(c,text=True,capture_output=True,timeout=45);(o/(n+'.log')).write_text(r.stdout+r.stderr);r.check_returncode()
 files=['src/main.c','src/time_service.c','src/clock.c','src/nmea.c','src/gm7_service.c','src/rc_dynamic_service.c','src/rc_profile_service.c','include/ui.h','include/ble_service.h','include/clock.h','include/time_service.h','tests/ui_logic_owner_test.c','tools/ui_logic_owner_tests.py']
 (o/'receipt.json').write_text(json.dumps(dict(status='PASS_ACTUAL_MAIN_LOGICAL_BINDING_AND_OPTIONAL_WRITE_CONTRACT',hardware=False,inputs={n:sha(A/n)for n in files},optional_details=optional),indent=2)+'\n')

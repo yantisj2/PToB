@@ -54,7 +54,8 @@ static inline __attribute__((always_inline)) bool ram(const void *p, size_t n)
 static inline __attribute__((always_inline)) bool family(const volatile uint8_t *p)
 {
     return p[0] == 189 && p[1] == 255 && p[2] == 255 && p[3] == 255 &&
-           p[4] == 'G' && p[5] == 'R' && p[6] == 3;
+           ((p[4] == 'G' && p[5] == 'R' && p[6] == 3) ||
+            (p[4] == 'R' && p[5] == 'C' && p[6] == 7 && p[172] == 5));
 }
 
 static bool IRAM_ATTR bridge(RefRadioBridge *out)
@@ -169,6 +170,7 @@ bool ptob_stamp_install(uint32_t max_bridge_us)
 // Called only on the NimBLE host (CPU0), the same core as the producer ISR.
 void ptob_stamp_flush(void) { tail = head; }
 bool ptob_stamp_fault(void) { return fault; }
+uint32_t ptob_stamp_drops(void) { return dropped; }
 
 bool ptob_stamp_match(const uint8_t bytes[PTOB_GR3_BYTES], uint64_t now, PtobCapture *out)
 {

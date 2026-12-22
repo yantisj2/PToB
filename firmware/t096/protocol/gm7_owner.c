@@ -483,9 +483,17 @@ int gm7_owner_receive(struct gm7_owner *o, const uint8_t *ad, size_t size,
    * avoiding receive-order selection from partial simultaneous cohorts. */
   return 0;
 }
+static bool input_healthy(const struct gm7_source *source) {
+#ifdef MHAT_PTP_OBSERVER
+  return source->ptp_shadow && source->physical_ready &&
+         !source->gnss_healthy && !source->pps_healthy &&
+         !source->commissioned_utc_association && !source->measured_quality;
+#else
+  return source->gnss_healthy && source->pps_healthy;
+#endif
+}
 static bool source_current(const struct gm7_owner *o, uint64_t now) {
-  return o->source_observing && o->source.gnss_healthy &&
-         o->source.pps_healthy && o->source.utc_available &&
+  return o->source_observing && input_healthy(&o->source) && o->source.utc_available &&
          now >= o->source.sampled_us && now < o->source.until_us;
 }
 static bool project(const struct gm7_source *s, uint64_t now, uint64_t *utc) {
@@ -531,6 +539,23 @@ static bool nominee_scope_compatible(const struct gm7_peer *p,const struct gm7_s
       (c->train_gen==s->train ||
        (p->kind==GM7_STATUS && !(p->flags&GM7_SHADOW) && !c->train_gen));
 }
+#ifdef PTOB_HV4_PRIMARY
+/* A channel-37 STATUS can be missed for an entire nomination interval
+ * while the ESP scans all three channels. Keep a preferred HOT nomination
+ * for one additional interval only if no fresh replacement is ready.
+ * This never extends receipt validity or grants authority to transmit. */
+static uint64_t hv4_preference_grace(const struct gm7_owner *o,
+                                     const struct gm7_peer *p,
+                                     const struct gm7_peer *best) {
+  if (!best && p && p->kind == GM7_STATUS &&
+      p->identity == o->quality_better_id && p->boot == o->quality_better_boot &&
+      (p->flags & (GM7_HOT | GM7_SHADOW)) == (GM7_HOT | GM7_SHADOW) &&
+      nominee_scope_compatible(p, &o->scope) &&
+      policy_compare(quality(&p->received.control), o->source.quality) < 0)
+    return 2 * GM7_NOMINEE_GRACE_US;
+  return GM7_NOMINEE_GRACE_US;
+}
+#endif
 static void nominate(struct gm7_owner *o) {
   const struct gm7_peer *best=NULL,*current=NULL;
   uint32_t why=GM7_N_SELECTED;
@@ -542,6 +567,11 @@ static void nominate(struct gm7_owner *o) {
     if(!best || q<0 || (q==0 && (p->identity<best->identity ||
         (p->identity==best->identity && p->boot<best->boot))))best=p;
   }
+#ifdef PTOB_HV4_PRIMARY
+  const uint64_t nomination_grace = hv4_preference_grace(o, current, best);
+#else
+  const uint64_t nomination_grace = GM7_NOMINEE_GRACE_US;
+#endif
   if(current) {
     if(current->quarantined || current->kind==GM7_WITHDRAW)why=GM7_N_DEPARTED;
     else if((current->flags&(GM7_ELIGIBLE|GM7_CAPABLE))!=(GM7_ELIGIBLE|GM7_CAPABLE))why=GM7_N_INELIGIBLE;
@@ -549,7 +579,7 @@ static void nominate(struct gm7_owner *o) {
      * Preserve preference briefly; a positively different scope still fences. */
     else if(current->received.control.birth_us && !nominee_scope_compatible(current,&o->scope))why=GM7_N_SCOPE;
     else if(remote_prepared(o,current))o->nominee_ready_at=o->now;
-    else if(o->now>=o->nominee_ready_at && o->now-o->nominee_ready_at<GM7_NOMINEE_GRACE_US) {
+    else if(o->now>=o->nominee_ready_at && o->now-o->nominee_ready_at<nomination_grace) {
       /* Keep preference only. An expired report is never a confirmed HOT. */
     } else why=peer_current(current,o->now)?GM7_N_UNREADY_TIMEOUT:GM7_N_STATUS_TIMEOUT;
     if(why!=GM7_N_SELECTED)current=NULL;
@@ -577,6 +607,30 @@ static void nominate(struct gm7_owner *o) {
                 policy_compare(quality(&chosen->received.control),
                                     o->source.quality) < 0;
   if (!better) {
+#if defined(MHAT_COMMISSIONED_BUILD) || defined(PTOB_HV4_PRIMARY)
+    /* Retain *preference* through a short gap in STATUS reception only.
+     * A stale peer cannot trigger YIELD. An explicit loss of HOT, a changed
+     * boot, a changed scope or a worse priority restarts the dwell. */
+#ifdef PTOB_HV4_PRIMARY
+    /* HV4 scans three primary channels while transmitting. Keep only the
+     * preference timer for the existing nomination grace. The next fresh
+     * authenticated HOT must still pass all preparation and calendar gates. */
+    const uint64_t gap_limit = nomination_grace;
+#else
+    const uint64_t gap_limit = 2000000;
+#endif
+    if (chosen && chosen == current && chosen->kind == GM7_STATUS &&
+        chosen->identity == o->quality_better_id &&
+        chosen->boot == o->quality_better_boot &&
+        (chosen->flags & (GM7_HOT | GM7_SHADOW)) == (GM7_HOT | GM7_SHADOW) &&
+        nominee_scope_compatible(chosen, &o->scope) &&
+        policy_compare(quality(&chosen->received.control), o->source.quality) < 0 &&
+        o->now >= chosen->received.control_until &&
+        o->now - chosen->received.control_until < gap_limit) {
+      o->yield_ready = false;
+      return;
+    }
+#endif
     o->quality_better_since = o->quality_better_id = o->quality_better_boot = 0;
     o->yield_ready = false;
     return;
@@ -651,7 +705,7 @@ void gm7_owner_update(struct gm7_owner *o, const struct gm7_source *source,
                          previous.association_gen != source->association_gen;
   uint64_t utc = 0;
   bool utc_valid = project(source, now, &utc);
-  bool healthy = o->gm_capable && source->gnss_healthy && source->pps_healthy &&
+  bool healthy = o->gm_capable && input_healthy(source) &&
                  utc_valid && source->source_gen && source->capture_gen &&
                  source->association_gen && !source->leap_ambiguous;
   /* The existing GNSS parser/source owner fences large discontinuities. Retain
@@ -889,12 +943,21 @@ static bool hot_cause_at(const struct gm7_owner *o, uint64_t action) {
          action - o->selected_contact < GM7_ARM_RETAIN_US &&
          (o->withdrawn || silence || fixed_yield);
 }
+/* ESP32 lab build bounds the entire submit-to-controller-completion
+ * interval. This envelope cannot provide an actual RF start or end. */
+#ifdef PTOB_HV4_PRIMARY
+#define RESERVATION_US 60000
+#define COMPLETION_US 60000
+#else
+#define RESERVATION_US 4000
+#define COMPLETION_US 2000
+#endif
 bool gm7_owner_takeover_at(const struct gm7_owner *o, uint64_t nominal,
                            uint64_t end, uint64_t now) {
   uint64_t bound;
   return o && !o->failed && !o->stopped && !o->serving && !o->reserved &&
          o->gm_capable && now >= o->now && nominal >= now &&
-         nominal - now <= 250000 && end >= nominal && end - nominal <= 4000 &&
+         nominal - now <= 250000 && end >= nominal && end - nominal <= RESERVATION_US &&
          o->eligible && source_current(o, now) && o->source.physical_ready &&
          o->source.until_us > end && hot_cause_at(o, nominal) &&
          add(o->selected_contact, GM7_ARM_RETAIN_US, &bound) &&
@@ -902,6 +965,14 @@ bool gm7_owner_takeover_at(const struct gm7_owner *o, uint64_t nominal,
 }
 static int activate(struct gm7_owner *o, uint64_t nominal, uint64_t complete,
                     uint64_t now, bool reserve) {
+#ifdef MHAT_PTP_OBSERVER
+#ifdef MHAT_COMMISSIONED_BUILD
+  extern bool mhat_gm_permitted(void);
+  if(!mhat_gm_permitted())return -EACCES;
+#else
+  return -EACCES;
+#endif
+#endif
   if (!clock_now(o, now) || o->reserved || o->stopped || !o->gm_capable ||
       !o->eligible || !source_current(o, now) || !o->source.physical_ready ||
       o->source.until_us <= complete ||
@@ -911,7 +982,7 @@ static int activate(struct gm7_owner *o, uint64_t nominal, uint64_t complete,
     return -EACCES;
   if ((!reserve && (now < nominal || now - nominal > 2000)) ||
       (reserve && (nominal < now || nominal - now > 250000)) ||
-      complete < nominal || complete < now || complete - nominal > 4000) {
+      complete < nominal || complete < now || complete - nominal > RESERVATION_US) {
     count(&o->time_rejects);
     return -ETIME;
   }
@@ -1129,6 +1200,15 @@ static int control(struct gm7_owner *o, struct gm7_packet *p, uint64_t now,
     }
   }
   if (!planned && o->serving && o->yield_ready) {
+#ifdef PTOB_HV4_PRIMARY
+    const struct gm7_peer *target = peer_for(o, o->nominee, o->nominee_boot, false);
+    if (!target || !remote_prepared(o, target) || !(target->flags & GM7_HOT) ||
+        target->identity != o->quality_better_id || target->boot != o->quality_better_boot ||
+        policy_compare(quality(&target->received.control), o->source.quality) >= 0) {
+      o->yield_ready = false;
+      return gm7_validate(p);
+    }
+#endif
     if (c->sent_utc_us > GM7_UTC_MAX - 750000 || now > INT64_MAX - 750000)
       return -EOVERFLOW;
     p->flags |= GM7_YIELD;
@@ -1193,7 +1273,7 @@ int gm7_owner_reservation_commit(struct gm7_owner *o, uint64_t first,
                                  uint64_t end, uint64_t now) {
   if (!clock_now(o, now) || !o->reserved || !o->reserved_sequence ||
       first < o->reserved_nominal || first - o->reserved_nominal > 2000 ||
-      end < first || end - first > 2000 || end > o->reserved_end || end > now ||
+      end < first || end - first > COMPLETION_US || end > o->reserved_end || end > now ||
       !o->eligible || !source_current(o, now) || !o->source.physical_ready ||
       (!o->initial_due && !hot_cause_at(o, first)))
     return -ESTALE;
@@ -1206,8 +1286,12 @@ int gm7_owner_reservation_commit(struct gm7_owner *o, uint64_t first,
   o->reserved = false;
   o->serving = true;
   o->active_since = now;
+#ifdef PTOB_HV4_PRIMARY
+  o->first_announce_start = o->first_announce_end = 0;
+#else
   o->first_announce_start = first;
   o->first_announce_end = end;
+#endif
   o->role = GM7_ACTIVE;
   o->reason = o->scope.term == 1 ? GM7_R_INITIAL : GM7_R_TAKEOVER;
   o->armed = o->prepared = false;

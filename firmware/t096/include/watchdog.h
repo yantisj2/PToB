@@ -17,6 +17,10 @@ void r2_watchdog_lora(int error,uint32_t stage,uint32_t generation,uint32_t clos
 void r2_watchdog_console(char *,size_t);
 bool r2_watchdog_restore_rc(bool *);
 int r2_watchdog_bootloader(uint64_t original_deadline_ms);
+#ifdef R2_COMMON_IMAGE
+bool r2_watchdog_take_setup(const struct r2_identity *);
+int r2_watchdog_setup(uint64_t deadline);
+#endif
 unsigned r2_watchdog_reset_kind(void);
 #ifdef R2_FAULT_DURABLE
 /* First pending context; original boot/binding, never timing/profile authority. */

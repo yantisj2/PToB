@@ -11,7 +11,7 @@ def function(path,name):
     start=m.start();brace=m.end()-1;end=brace+1;depth=1
     while depth:depth+=(s[end]=='{')-(s[end]=='}');end+=1
     return s[start:end]
-service_functions=['precision_synced_at','precision_synced','downstream_ready','start','stop','advertising_withdraw','publication_demand_poll']
+service_functions=['precision_map_at','precision_current_at','precision_synced_at','pa_time_at','precision_synced','downstream_ready','start','stop','advertising_withdraw','publication_demand_poll']
 body='\n'.join(function(s,n) for s,n in
     [(sources[0],n) for n in service_functions]+
     [(sources[1],'lt_advertise'),(sources[2],'r2_uc_poll')] )

@@ -11,6 +11,16 @@ function draw(data,live=true,services=states){context.data=data;context.live=liv
 const holdover=structuredClone(base);holdover.chain={complete:false,chrony_holdover:true};
 assert.equal(draw(holdover).state,'wait');assert.equal(draw(holdover).title,'PToB holdover');
 assert.match(draw(holdover).note,/holdover or network UTC/);
+const coast=structuredClone(holdover);
+coast.ethernet_link=true;
+for(const mode of ['local RF tracking','local PPS holdover']){
+  Object.assign(coast.clock_chain.server,{source_mode:mode,local_continuity_s:2.5});
+  assert.equal(draw(coast).state,'wait');
+  assert.equal(draw(coast).title,'Ethernet PTP on local PPS');
+  assert.match(draw(coast).note,/2\.5 s since live timing/);
+}
+coast.clock_chain.server.fresh=false;
+assert.equal(draw(coast).title,'PToB holdover');
 assert.match(vm.runInContext('holdoverDetail({fresh:true,age_s:0.2})',context),/withdrawn.*still recent/);
 assert.doesNotMatch(vm.runInContext('holdoverDetail({fresh:true,age_s:0.2})',context),/edges stopped/);
 assert.match(vm.runInContext('holdoverDetail({fresh:false,age_s:2})',context),/PPS edges stopped/);

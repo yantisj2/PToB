@@ -9,5 +9,8 @@ bool ptob_bootstrap_start(const PtobTrust *trust, const PtobLocator *gm, uint64_
 bool ptob_bootstrap_busy(void);
 bool ptob_bootstrap_poll(uint64_t now_us, PtobGmAnchor *anchor);
 bool ptob_bootstrap_stop(void);
+uint64_t ptob_client_id(void);
+bool ptob_relay_pending(void);
+bool ptob_link_stuck(uint64_t now);
 void ptob_bootstrap_reset(void);
 #endif

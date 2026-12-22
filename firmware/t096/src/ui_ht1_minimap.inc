@@ -11,7 +11,30 @@ static bool ht1_map_micro(uint8_t *fb,int x,int y,const uint8_t glyphs[][3],unsi
 }
 
 #ifdef R2_HT1_MINIMAP
+#ifdef R2_USB_MINIMAP
+/* One immutable boot-selected page. Setup never runs with the UI active. */
+extern const uint8_t *r2_chart;
+static int32_t chart_word(unsigned offset)
+{
+ int32_t value;
+ memcpy(&value,r2_chart+offset,sizeof value);
+ return value; /* little-endian nRF52840 */
+}
+#define HT1_MAP_WIDTH 160
+#define HT1_MAP_HEIGHT 64
+#define HT1_MAP_ROW_COPY 1
+#define HT1_MAP_RUN_BITS 4
+#define HT1_MAP_LAT_E7 chart_word(36)
+#define HT1_MAP_LON_E7 chart_word(40)
+#define HT1_MAP_LAT_SPAN_E7 chart_word(44)
+#define HT1_MAP_LON_SPAN_E7 chart_word(48)
+#define HT1_MAP_HEIGHT_MILLIMILES chart_word(52)
+#define ht1_map_runs (r2_chart+56)
+#define HT1_RUN_COUNT ((unsigned)chart_word(8))
+#else
 #include "ht1_map_data.h"
+#define HT1_RUN_COUNT (sizeof ht1_map_runs)
+#endif
 
 /* Maps created before the zoom was configurable span two miles vertically. */
 #ifndef HT1_MAP_HEIGHT_MILLIMILES
@@ -39,27 +62,43 @@ static bool ht1_map_credit(uint8_t *fb)
  return ht1_map_micro(fb,3,HT1_MAP_H-7,credit,count,C_DIM);
 }
 
+/* Only the full-frame renderer decodes a chart. The asset generator or
+ * boot validator has checked every run and previous-row reference. Both
+ * orientations use the same linear palette buffer until compaction. */
+_Static_assert(HT1_MAP_H*R2_UI_WIDTH<=R2_UI_FRAME_BYTES,"chart must fit the frame");
+static bool ht1_map_span(uint8_t *out,unsigned width,unsigned ink)
+{
+#ifdef R2_UI_FILL_ROW
+ return R2_UI_FILL_ROW(out,0,0,width,ink);
+#else
+ memset(out,(uint8_t)ink,width);
+ return true;
+#endif
+}
+
 static bool ht1_map_background(uint8_t *fb)
 {
  static const uint8_t colors[]={R2_UI_COLOR_MAP_LAND,R2_UI_COLOR_MAP_WOOD,R2_UI_COLOR_MAP_WOOD_EDGE,
   R2_UI_COLOR_MAP_WATER,R2_UI_COLOR_MAP_SHORE,R2_UI_COLOR_MAP_BEACH,R2_UI_COLOR_MAP_ROAD_EDGE,
   R2_UI_COLOR_MAP_ROAD,R2_UI_COLOR_MAP_LOCAL_ROAD};
  const unsigned mask=(1u<<HT1_MAP_RUN_BITS)-1;
- unsigned x=0,y=0;
- for(unsigned i=0;i<sizeof ht1_map_runs;i++){
+ uint8_t *out=fb;
+ for(unsigned i=0;i<HT1_RUN_COUNT;i++){
 #ifdef HT1_MAP_ROW_COPY
   unsigned token=ht1_map_runs[i],material=token&mask,width=(token>>4)+1;
   if(material<sizeof colors){
-   R2_UI_BOOL_CALL(fill(fb,x,y,width,1,colors[material]));
-   x+=width;
+   R2_UI_BOOL_CALL(ht1_map_span(out,width,colors[material]));
+   out+=width;
   }else{
    static const int8_t shifts[]={-1,1,-2,2};
    int shift=material<12?0:shifts[material-12];
    if(material<12)width+=(material-9)*16;
-   for(unsigned end=x+width;x<end;++x)
-    R2_UI_BOOL_CALL(pixel(fb,(int)x,(int)y,fb[(y-1)*R2_UI_WIDTH+(int)x+shift]));
+   const uint8_t *src=out-R2_UI_WIDTH+shift;
+   while(width--){
+    R2_UI_PIXEL_CHECKPOINT();
+    *out++=*src++;
+   }
   }
-  if(x==R2_UI_WIDTH){x=0;++y;}
 #else
   unsigned runs=ht1_map_runs[i],count=1;
 #ifdef HT1_MAP_PAIR_TAG
@@ -70,24 +109,20 @@ static bool ht1_map_background(uint8_t *fb)
 #endif
   do {
    unsigned run=runs&UINT8_MAX,width=(run>>HT1_MAP_RUN_BITS)+1;
-   R2_UI_BOOL_CALL(fill(fb,x,y,width,1,colors[run&mask]));
-   x+=width;
-   if(x==R2_UI_WIDTH){x=0;++y;}
+   R2_UI_BOOL_CALL(ht1_map_span(out,width,colors[run&mask]));
+   out+=width;
    runs>>=8;
   } while(--count);
 #endif
  }
- return true;
+ return out==fb+HT1_MAP_H*R2_UI_WIDTH;
 }
 
 /* Receiver and basemap share the same north-up local projection. */
 static bool ht1_map_offset(const struct r2_ui_model *m,uint64_t now,int64_t *east,int64_t *north)
 {
  const struct r2_position *p=&m->map_position;
- if(!p->valid||!m->clock.fix_active||m->clock.input_error||now<m->sampled_ms||
-    p->received_us<0||m->clock.mono_us<p->received_us)return false;
- int64_t age=m->clock.mono_us-p->received_us;
- if(age>=R2_GPS_FRESH_US||now-m->sampled_ms>=(uint64_t)(R2_GPS_FRESH_US-age+999)/1000)return false;
+ if(!ht1_position_live(m,now))return false;
  *north=(int64_t)p->latitude_e7-HT1_MAP_LAT_E7;
  *east=(int64_t)p->longitude_e7-HT1_MAP_LON_E7;
  if(*east>INT64_C(1800000000))*east-=INT64_C(3600000000);
@@ -122,8 +157,25 @@ static unsigned ht1_map_range(int64_t east,int64_t north)
  return low;
 }
 
-static bool ht1_map_dots(uint8_t *fb,int x,int y)
+static bool ht1_map_marker(uint8_t *fb,int x,int y,unsigned heading)
 {
+ /* Rotate the arrow in chart coordinates. Keep its pivot at the fix. */
+ if(heading&&heading<=16){
+  static const int8_t sine[16]={0,12,23,30,32,30,23,12,0,-12,-23,-30,-32,-30,-23,-12};
+  int east=sine[heading-1],north=sine[(heading+3)%16];
+  for(int dy=-7;dy<=7;dy++){
+   if(y+dy<0||y+dy>=HT1_MAP_H)continue;
+   for(int dx=-7;dx<=7;dx++){
+    if(x+dx<0||x+dx>=(int)HT1_WIDTH)continue;
+    int ahead=dx*east-dy*north,side=dx*north+dy*east;
+    if(side<0)side=-side;
+    int tip=ahead+2*side,tail=ahead+side/2;
+    if(tip<=256&&tail>=-96)
+     R2_UI_BOOL_CALL(pixel(fb,x+dx,y+dy,tip<=192&&tail>=-48?C_CYAN:C_BG));
+   }
+  }
+  return true;
+ }
  /* Dark outlines preserve both shapes over roads, sand and forest. Clip at
   * the chart boundary so a fix on the bottom edge cannot touch the readout. */
  for(int dy=-2;dy<=2;dy++){
@@ -139,7 +191,7 @@ static bool ht1_map_dots(uint8_t *fb,int x,int y)
 
 static bool ht1_map_tx(uint8_t *fb,uint16_t ink)
 {
- const int x=R2_UI_WIDTH/2,y=HT1_MAP_H/2;
+ const int x=HT1_WIDTH/2,y=HT1_MAP_H/2;
  for(int dy=-5;dy<=5;dy++){
   int half=5-(dy<0?-dy:dy);
   R2_UI_BOOL_CALL(fill(fb,x-half,y+dy,2*half+1,1,C_BG));
@@ -153,10 +205,11 @@ static bool ht1_map_tx(uint8_t *fb,uint16_t ink)
 
 static bool ht1_map_radio(uint8_t *fb,const struct r2_lora_view *v,uint64_t elapsed,unsigned bars)
 {
+ const int dx=ht1_portrait?14:0,dy=ht1_portrait?38:0;
  if(bars){
-  R2_UI_BOOL_CALL(label(fb,4,69,"LoRa",1,C_WHITE));
+  R2_UI_BOOL_CALL(label(fb,4+dx,69+dy,"LoRa",1,C_WHITE));
   for(unsigned i=0;i<4;i++)
-   R2_UI_BOOL_CALL(fill(fb,29+(int)i*3,73-(int)i,2,3+(int)i,i<bars?C_CYAN:C_BEZEL));
+   R2_UI_BOOL_CALL(fill(fb,29+dx+(int)i*3,73+dy-(int)i,2,3+(int)i,i<bars?C_CYAN:C_BEZEL));
   return true;
  }
  /* Activity ages actual received frames, independently of the timing fit. */
@@ -170,11 +223,11 @@ static bool ht1_map_radio(uint8_t *fb,const struct r2_lora_view *v,uint64_t elap
   else if(seconds<360000)R2_UI_BOOL_CALL(snprintf(timer,sizeof timer,"%uh%02u",seconds/3600,seconds/60%60));
   else R2_UI_BOOL_CALL(snprintf(timer,sizeof timer,"99h+"));
  }
- R2_UI_BOOL_CALL(ht1_map_micro(fb,4,70,rx_label,2,seen?C_AMBER:C_DIM));
- return ht1_center(fb,13,30,69,timer,seen?C_WHITE:C_DIM);
+ R2_UI_BOOL_CALL(ht1_map_micro(fb,4+dx,70+dy,rx_label,2,seen?C_AMBER:C_DIM));
+ return ht1_center(fb,13+dx,30,69+dy,timer,seen?C_WHITE:C_DIM);
 }
 
-static bool ht1_minimap(uint8_t *fb,const struct r2_ui_model *m,uint64_t now)
+static bool ht1_minimap(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,unsigned heading)
 {
  char range[16]="--",rms[16]="RMS --";
  const struct r2_lora_view *v=&m->lora;
@@ -183,7 +236,23 @@ static bool ht1_minimap(uint8_t *fb,const struct r2_ui_model *m,uint64_t now)
  unsigned bars=rx?ht1_lora_rssi_bars(v,now):0;
  uint16_t tx_ink=bars?C_GREEN:C_AMBER;
 #ifdef R2_HT1_MINIMAP
+#ifdef R2_USB_MINIMAP
+ if(r2_chart){
+#endif
  R2_UI_BOOL_CALL(ht1_map_background(fb));
+ if(ht1_portrait){
+  /* Keep the full extent below the 1:1 detail. The last 32 rows are
+   * temporary storage until the original has been compacted in place. */
+  for(int row=0;row<32;row++)for(int col=0;col<80;col++)
+   R2_UI_BOOL_CALL(pixel(fb,col,128+row,fb[row*320+2*col]));
+  for(int row=0;row<64;row++)for(int col=0;col<80;col++)
+   R2_UI_BOOL_CALL(pixel(fb,col,row,fb[row*160+40+col]));
+  for(int row=0;row<32;row++)for(int col=0;col<80;col++)
+   R2_UI_BOOL_CALL(pixel(fb,col,66+row,fb[(128+row)*80+col]));
+  R2_UI_BOOL_CALL(fill(fb,0,64,80,2,C_BG));
+  R2_UI_BOOL_CALL(fill(fb,38,80,5,5,C_BG));
+  R2_UI_BOOL_CALL(fill(fb,39,81,3,3,tx_ink));
+ }
  R2_UI_BOOL_CALL(ht1_map_credit(fb));
  int64_t east,north;
  int x,y;
@@ -194,11 +263,27 @@ static bool ht1_minimap(uint8_t *fb,const struct r2_ui_model *m,uint64_t now)
   if(distance>9900)R2_UI_BOOL_CALL(snprintf(range,sizeof range,">99MI"));
   else if(distance>=1000)R2_UI_BOOL_CALL(snprintf(range,sizeof range,"%u.%uMI",distance/100,distance%100/10));
   else R2_UI_BOOL_CALL(snprintf(range,sizeof range,"%u.%02uMI",distance/100,distance%100));
-  if(ht1_map_inside(east,north,&x,&y))R2_UI_BOOL_CALL(ht1_map_dots(fb,x,y));
+  if(ht1_map_inside(east,north,&x,&y)){
+   if(ht1_portrait){
+    R2_UI_BOOL_CALL(fill(fb,x/2-1,66+y/2,3,1,C_CYAN));
+    x-=40;
+   }
+   if(x>=0&&x<(int)HT1_WIDTH)R2_UI_BOOL_CALL(ht1_map_marker(fb,x,y,heading));
+  }
  }
-#else
- R2_UI_BOOL_CALL(fill(fb,0,0,R2_UI_WIDTH,HT1_MAP_H,C_BG));
- R2_UI_BOOL_CALL(ht1_center(fb,0,R2_UI_WIDTH,28,"MAP NOT LOADED",C_DIM));
+#endif
+#ifdef R2_USB_MINIMAP
+ }else
+#endif
+#if !defined(R2_HT1_MINIMAP) || defined(R2_USB_MINIMAP)
+ {
+ (void)heading;
+ R2_UI_BOOL_CALL(fill(fb,0,0,HT1_WIDTH,ht1_portrait?98:HT1_MAP_H,C_BG));
+ if(ht1_portrait){
+  R2_UI_BOOL_CALL(ht1_center(fb,0,80,39,"MAP",C_DIM));
+  R2_UI_BOOL_CALL(ht1_center(fb,0,80,51,"NOT LOADED",C_DIM));
+ }else R2_UI_BOOL_CALL(ht1_center(fb,0,R2_UI_WIDTH,28,"MAP NOT LOADED",C_DIM));
+ }
 #endif
  bool measured=rx&&lora_rms_current(m,now)&&lora_metric_ns(v)!=UINT32_MAX;
  if(measured){
@@ -208,6 +293,15 @@ static bool ht1_minimap(uint8_t *fb,const struct r2_ui_model *m,uint64_t now)
   else if(ns<1000000)R2_UI_BOOL_CALL(snprintf(rms,sizeof rms,"RMS %uus",ns/1000));
   else if(ns<10000000)R2_UI_BOOL_CALL(snprintf(rms,sizeof rms,"RMS %u.%ums",ns/1000000,ns%1000000/100000));
   else R2_UI_BOOL_CALL(snprintf(rms,sizeof rms,"RMS %ums",ns/1000000));
+ }
+ if(ht1_portrait){
+  R2_UI_BOOL_CALL(fill(fb,0,98,80,62,C_BG));
+  R2_UI_BOOL_CALL(ht1_panel(fb,3,101,74,56));
+  R2_UI_BOOL_CALL(ht1_map_radio(fb,v,elapsed,bars));
+  R2_UI_BOOL_CALL(fill(fb,8,119,64,1,C_BEZEL));
+  R2_UI_BOOL_CALL(label(fb,8,126,"TX",1,tx_ink));
+  R2_UI_BOOL_CALL(label(fb,72-6*(int)strlen(range),126,range,1,range[0]=='-'?C_DIM:C_WHITE));
+  return ht1_center(fb,0,80,143,rms,measured?C_WHITE:C_DIM);
  }
  R2_UI_BOOL_CALL(fill(fb,0,HT1_MAP_H,R2_UI_WIDTH,R2_UI_HEIGHT-HT1_MAP_H,C_BG));
  R2_UI_BOOL_CALL(fill(fb,0,HT1_MAP_H,R2_UI_WIDTH,1,R2_UI_COLOR_MAP_DIVIDER));

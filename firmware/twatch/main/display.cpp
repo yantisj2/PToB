@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
-#include "n30_display.hpp"
+#include "watch_display.hpp"
 #include "status_adapter.hpp"
 #include "dual_time.hpp"
 #include "display_time_zone.hpp"
@@ -156,8 +156,7 @@ void worker(void*){
  auto& presentation=workspace.presentation;auto& motion=workspace.motion;auto& render_cache=workspace.render_cache;auto& agenda=workspace.agenda;
  watch::View view;watch::Settings saved;
  if(watchboard::settings_load(&saved,sizeof saved)){
-  if(watch::migrate(saved))view.dirty=true;
-  if(watch::valid(saved))view.settings=saved;
+  view.settings=watch::load_settings(saved);
  }
  view.activity_us=now_us();bool sleeping=true;
  uint64_t last_frame=0,last_battery=0,last_usb=0,last_power_key=0,last_history_status=0,wake_event_at=0;uint8_t wake_kind=0;watch::BatteryReading battery;uint64_t last_history_sample=0;bool usb=false;uint32_t battery_samples=0;
@@ -423,17 +422,17 @@ void n30_display_dual_frame(v12::ConsoleFrame& f,uint32_t fault_slot,uint32_t,ui
  watch::radio_fault_fields(f,watch::radio_journal_status(fault_slot),v12::r2_watch_radio_recovery_status());
  f.format("\n");
 }
-void n30_display_trace_poll(){}
 bool watch::display_sleep_request(){portENTER_CRITICAL(&mux);const bool ok=!stop_requested&&ui_task&&!stopped;if(ok){sleep_request=true;xTaskNotifyGive(ui_task);}portEXIT_CRITICAL(&mux);return ok;}
 bool watch::display_select_face(unsigned face){if(face>=watch::FaceCount)return false;portENTER_CRITICAL(&mux);const bool ok=!stop_requested&&ui_task&&!stopped;if(ok){face_request=int(face);if(ui_task)xTaskNotifyGive(ui_task);}portEXIT_CRITICAL(&mux);return ok;}
 bool n30_display_page(unsigned p){if(p>6)return false;portENTER_CRITICAL(&mux);page_request=int(p);portEXIT_CRITICAL(&mux);return true;}
 bool n30_display_radio_toggle(unsigned index){return radio_request(index);}
-bool n30_display_take_upstream_toggle(uint64_t){return false;}bool n30_display_take_lora_toggle(uint64_t){return radio_take(1);}bool n30_display_take_ble_toggle(uint64_t){return radio_take(0);}
+bool n30_display_take_lora_toggle(uint64_t){return radio_take(1);}bool n30_display_take_ble_toggle(uint64_t){return radio_take(0);}
 void n30_display_action_result(n30::Action action,bool accepted){
  if(action!=n30::Action::ToggleBle&&action!=n30::Action::ToggleLoRa)return;
  const unsigned index=action==n30::Action::ToggleBle?0:1;const uint8_t bit=1u<<index;
  portENTER_CRITICAL(&mux);radio_busy&=~bit;if(!accepted)radio_failed|=bit;radio_retry_after[index]=now_us()+2000000;portEXIT_CRITICAL(&mux);
-}bool n30_display_minimal(){return false;}bool n30_display_take_poweroff(){portENTER_CRITICAL(&mux);const bool take=poweroff_pending&&!stop_requested;poweroff_pending=false;portEXIT_CRITICAL(&mux);return take;}void n30_display_request_poweroff(){portENTER_CRITICAL(&mux);stop_requested=true;if(ui_task)xTaskNotifyGive(ui_task);portEXIT_CRITICAL(&mux);}bool n30_display_power_ready(){portENTER_CRITICAL(&mux);const bool s=stopped&&touch_stopped;portEXIT_CRITICAL(&mux);return s;}
+}
+bool n30_display_take_poweroff(){portENTER_CRITICAL(&mux);const bool take=poweroff_pending&&!stop_requested;poweroff_pending=false;portEXIT_CRITICAL(&mux);return take;}void n30_display_request_poweroff(){portENTER_CRITICAL(&mux);stop_requested=true;if(ui_task)xTaskNotifyGive(ui_task);portEXIT_CRITICAL(&mux);}bool n30_display_power_ready(){portENTER_CRITICAL(&mux);const bool s=stopped&&touch_stopped;portEXIT_CRITICAL(&mux);return s;}
 void display_show(const DisplayState&){}bool display_set_scan(DisplayTiming::Profile){return false;}void display_update_indicators(bool,bool,bool){}void display_sleep(){}void display_wake(){}void display_blank(){}
 
 bool watch::calendar::current(Snapshot& out){portENTER_CRITICAL(&mux);out=published_calendar;portEXIT_CRITICAL(&mux);return out.sampled_utc!=0;}

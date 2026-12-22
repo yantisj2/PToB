@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Offline RC image for the proposed ESP P1 layout. Never opens a port."""
+# Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+sys.path.insert(0, str(ROOT / 'tools'))
+import firmware_artifacts as storage
+
+
+def source_digest():
+    paths = ['firmware/' + part for part in (
+        'n30', 'w12', 'common/provisioning', 't096/include', 't096/src', 't096/protocol')]
+    names = subprocess.check_output(['git', 'ls-files', '--cached', '--others',
+                                     '--exclude-standard', '-z', '--', *paths], cwd=ROOT)
+    files = {os.fsdecode(n): storage.digest(ROOT/os.fsdecode(n))
+             for n in sorted(names.split(b'\0')) if n and (ROOT/os.fsdecode(n)).is_file()
+             and not n.endswith(b'.md')}
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
+def inspect(out, board, app, table, source):
+    size = (out/app).stat().st_size
+    if not 0 < size <= 0x100000 or source_digest() != source:
+        raise ValueError('Application exceeds partition or source changed during build')
+    cfg = (out/'target/sdkconfig').read_text().splitlines()
+    for key in ('PARTITION_TABLE_CUSTOM', 'LIBC_STDIN_LINE_ENDING_LF', 'LIBC_STDOUT_LINE_ENDING_LF'):
+        if f'CONFIG_{key}=y' not in cfg:
+            raise ValueError('Unexpected effective configuration for '+key)
+    row = dict(board=board, layout='N30_OTA_P1' if board=='n30' else 'W12_FACTORY_P1', file=app, sha256=storage.digest(out/app),
+               size_bytes=size, load_address=0x10000, application_end_exclusive=0x110000,
+               required_partition_table_sha256=storage.digest(out/table), runtime_modes=['RC'])
+    row.update(slot='app0' if board=='n30' else 'factory', preserve_partition_table=True,
+               configuration_address=0x33a000 if board=='n30' else 0x400000,
+               configuration_bytes=0x6000, full_erase_allowed=False)
+    manifest = dict(format=1, provisioning='P1', status='development-not-flashable',
+                    release_approved=False, supported_upgrades=[], supported_downgrades=[],
+                    source_sha256=source, images=[row])
+    (out/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('board', choices=['n30', 'w12'])
+    parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--radiolib', type=Path)
+    args = parser.parse_args()
+    out = args.out.resolve()
+    board = args.board
+    target = out / 'target'
+    table_csv = HERE / ('n30.csv' if board == 'n30' else 'partitions.csv')
+    sdk = Path(os.environ['IDF_PATH']).resolve()
+    if ROOT / 'artifacts' / 'local' not in out.parents:
+        parser.error('Use a fresh directory under artifacts/local/')
+    if board == 'w12' and not args.radiolib:
+        parser.error('W12 requires --radiolib pointing to RadioLib 7.8.1')
+    lock = json.loads((ROOT/'firmware'/board/'dependencies.lock.json').read_text())
+    for path, key in [(sdk, 'esp_idf')] + ([(args.radiolib, 'radiolib')] if board == 'w12' else []):
+        if (subprocess.check_output(['git','rev-parse','HEAD'], cwd=path, text=True).strip() != lock[key]['commit']
+                or subprocess.check_output(['git','status','--porcelain'], cwd=path)):
+            parser.error('The build requires a clean pinned '+key+' checkout')
+    source = source_digest()
+    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    options = dict(SDKCONFIG=target/'sdkconfig', PTOB_ESP_P1='ON', V12_SOURCE_REVISION=revision,
+                   V12_R2_ENROLLMENT_HEADER=HERE/'enrollment.h', PTOB_DEVICE_HEADER=HERE/'device.h',
+                   PTOB_REGISTRY_HEADER=HERE/'registry.h', PTOB_FINE_HEADER=HERE/'fine.h',
+                   PTOB_LORA_HEADER=HERE/'lora.h', V12_R2_RC7_TX_ESTIMATE_LAB='ON',
+                   V12_R2_G1_LISTENING_PERCENT='100', CCACHE_ENABLE='OFF')
+    if board == 'n30':
+        options.update(PTOB_N30_DEFERRED_FOLLOWUPS='ON', PTOB_N30_CARRIER_TRACE='rx')
+    else:
+        options.update(PTOB_W12_FINE_CLOCK='ON', PTOB_W12_LORA_RX='ON', PTOB_RC9='ON',
+                       PTOB_RADIOLIB=args.radiolib.resolve())
+    command = [sys.executable, str(sdk/'tools/idf.py'), '-C', str(ROOT/'firmware'/board),
+               '-B', str(target), '-G', 'Unix Makefiles']
+    for key, value in options.items():
+        command.extend(['-D', f'{key}={value}'])
+    env = dict(os.environ, IDF_COMPONENT_MANAGER='0', IDF_CCACHE_ENABLE='0')
+    for key in ('CFLAGS','CXXFLAGS','CPPFLAGS','LDFLAGS','EXTRA_COMPONENT_DIRS','SDKCONFIG_DEFAULTS'):
+        env.pop(key, None)
+    out.mkdir(parents=True)
+    receipt = dict(artifact_class=f'PTOB_{board.upper()}_RC', common_image=True, profile='RC',
+                   runtime_modes=['RC'], enrollment_mode='RUNTIME_STORAGE_V1', source_dirty=True,
+                   public_commit=revision, source_sha256=source, estimated_relay=True,
+                   fine_clock=True, rc9=True, lora_rx=True, status='FAILED')
+    try:
+        target.mkdir()
+        (target/'sdkconfig').write_text('CONFIG_PARTITION_TABLE_CUSTOM=y\n'
+            f'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="{table_csv}"\n'
+            'CONFIG_LIBC_STDOUT_LINE_ENDING_LF=y\nCONFIG_LIBC_STDIN_LINE_ENDING_LF=y\n')
+        with (out/'build.log').open('w') as log:
+            subprocess.run(command+['build'], env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+        app = f'target/ptob_{board}.bin'
+        table = 'target/partition_table/partition-table.bin'
+        subprocess.run([sys.executable, sdk/'components/partition_table/gen_esp32part.py',
+                        table_csv, out/'expected.bin'], check=True)
+        if (out/table).read_bytes() != (out/'expected.bin').read_bytes():
+            raise ValueError('Unexpected partition table')
+        inspect(out, board, app, table, source)
+        names = [app, table, 'manifest.json', 'target/sdkconfig', 'target/v12_build_identity.json',
+                 f'target/ptob_{board}.elf', 'build.log']
+        receipt.update(application=app, artifacts={n:storage.digest(out/n) for n in names},
+                       status='DEVELOPMENT_NOT_FLASHABLE')
+    finally:
+        (out/'receipt.json').write_text(json.dumps(receipt, indent=2)+'\n')
+
+
+if __name__ == '__main__':
+    storage.run_builder(main, ROOT)

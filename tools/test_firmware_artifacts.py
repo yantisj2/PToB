@@ -17,6 +17,24 @@ import firmware_artifacts as storage
 
 
 class RetentionTests(unittest.TestCase):
+    def test_esp_runtime_builds_only_share_a_group_with_their_board(self):
+        root = self.repo/'artifacts'/'offline'
+        root.mkdir(parents=True)
+        r = dict(common_image=True, enrollment_mode='RUNTIME_STORAGE_V1',
+                 profile='RC', status='DEVELOPMENT_NOT_FLASHABLE', source_dirty=True)
+        groups = []
+        for kind in ('PTOB_N30_RC', 'PTOB_W12_RC'):
+            r['artifact_class'] = kind
+            group = storage.grouping(root, r)
+            groups.append(group)
+            self.assertIn('common-rc', group)
+            self.assertNotEqual(group, storage.grouping(root, dict(r, device_id='1234567890abcdef')))
+            for override in (dict(common_image=False), dict(profile='GM'),
+                             dict(status='BUILD_COMPLETE_PHYSICAL_UNKNOWN')):
+                with self.assertRaises(ValueError):
+                    storage.grouping(root, dict(r, **override))
+        self.assertNotEqual(*groups)
+
     def test_reference_examples_have_distinct_generic_and_device_groups(self):
         generic = self.build(profile='FOLLOWER')
         r = storage.read(generic / 'receipt.json')
@@ -184,6 +202,30 @@ class RetentionTests(unittest.TestCase):
         legacy = storage.read(root / 'receipt.json')
         self.assertEqual(storage.grouping(root, legacy), storage.grouping(root, {**legacy, 'lora_boot_tx': False}))
         self.assertNotEqual(storage.grouping(root, legacy), storage.grouping(root, {**legacy, 'lora_boot_tx': True}))
+
+    def test_common_images_require_explicit_target_and_runtime_binding(self):
+        root = self.repo/'artifacts'/'common'
+        root.mkdir()
+        groups = set()
+        for kind in ('PTOB_T096_RC7','PTOB_HT1_GMRC'):
+            receipt = dict(artifact_class=kind, status='DEVELOPMENT_NOT_FLASHABLE',
+                           profile='MESH', common_image=True, enrollment_mode='RUNTIME_STORAGE_V1')
+            groups.add(storage.grouping(root, receipt))
+            for bad in (dict(profile='GM'), dict(common_image=False),
+                        dict(enrollment_mode='LOCAL'), dict(artifact_class='PTOB_W12_RC')):
+                with self.assertRaises(ValueError):
+                    storage.grouping(root, {**receipt, **bad})
+        self.assertEqual(len(groups), 2)
+
+    def test_provisioning_fit_is_a_separate_development_configuration(self):
+        root = self.build()
+        for kind in ('PTOB_T096_RC7', 'PTOB_HT1_GMRC'):
+            r = dict(storage.read(root/'receipt.json'), artifact_class=kind,
+                     status='DEVELOPMENT_NOT_FLASHABLE')
+            self.assertEqual(storage.grouping(root, r),
+                             storage.grouping(root, dict(r, provisioning_fit=False)))
+            self.assertNotEqual(storage.grouping(root, r),
+                                storage.grouping(root, dict(r, provisioning_fit=True)))
 
     def test_usb_awake_control_has_separate_retention_without_ordinary_group_change(self):
         root = self.build(profile='GM')

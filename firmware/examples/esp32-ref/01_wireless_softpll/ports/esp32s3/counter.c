@@ -20,6 +20,8 @@ static bool enabled, running, channel_enabled;
 
 bool ref_counter_port_begin(void)
 {
+    if (timer || current) return false;
+    extension=(RefCaptureCounter){0};
     // One dedicated capture timer. The CURRENT channel has no GPIO and no ISR.
     const mcpwm_capture_timer_config_t config = {.group_id = 1, .clk_src = MCPWM_CAPTURE_CLK_SRC_APB};
     const mcpwm_capture_channel_config_t latch = {.gpio_num = -1, .prescale = 1};

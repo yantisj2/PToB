@@ -25,9 +25,10 @@ programmed TX estimates have unknown physical bounds. Sub-microsecond output
 qualification needs an independent measurement. The offline installation review preparer records the required approval and
 device handoff.
 
-02 gets UTC from a serving T096 grandmaster using a short authenticated BLE
-exchange. It follows periodic broadcasts and refreshes the coarse UTC sample
-with short background exchanges. The worker offers
+02 gets UTC from a T096 or HT1 serving as a grandmaster or rooted RC1/RC2
+relay. Each relay offer must carry M1. The receiver can start without
+seeing a GM or retaining a mesh ID. It follows periodic
+broadcasts and renews admission with short background exchanges. The worker offers
 optional system-clock discipline. The W12 demo has a clock, Info
 page and hold-to-power-off controls. Its Basic, Refined and Fine descriptor
 profiles have separate [bench gates](02_minimal_receiver/validation/README.md).

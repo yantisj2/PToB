@@ -1,5 +1,6 @@
 /* Copyright(c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT. */
 #include "bounded_json.h"
+#include "console_formats.h"
 #include <errno.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -74,9 +75,16 @@ void r2_json_fields(struct r2_json *j,const struct r2_json_field *fields,unsigne
  for(unsigned i=0;i<count&&!j->error;i++){
   const struct r2_json_field *f=&fields[i];unsigned type=f->type_count&15;
   if(i)r2_json_text(j,",");
+#ifdef R2_COMPACT_CONSOLE_FORMATS
+  size_t left=j->used<j->capacity?j->capacity-j->used:0;
+  int n=r2_console_format_print(left?j->out+j->used:NULL,left,r2_console_keys+f->key);
+  if(n<0||j->used>(size_t)INT_MAX-(unsigned)n){j->error=n<0?n:-EOVERFLOW;break;}
+  j->used+=(unsigned)n;
+#else
   if(type==R2_J_RAW){r2_json_text(j,f->key);continue;}
   quoted(j,f->key,"\":");
   if(type==R2_J_LITERAL_STRING){quoted(j,f->key+strlen(f->key)+1,"\"");continue;}
+#endif
   if(f->base>=base_count||!bases[f->base]){j->error=-EINVAL;break;}
   const uint8_t *p=(const uint8_t *)bases[f->base]+f->offset;
   if(type>=R2_J_U32_ARRAY&&type<=R2_J_U64_ARRAY){

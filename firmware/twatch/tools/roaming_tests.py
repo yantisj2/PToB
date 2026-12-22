@@ -30,6 +30,7 @@ def main():
  for file in files:
   obj=out/(file.stem+'.o');run([cc,'-std=c11',*flags,'-c',file,'-o',obj],file.stem+'-compile');objects.append(obj)
  run([cxx,'-std=c++20',*flags,APP/'tests/ble_roaming_test.cpp','-o',out/'policy'],'policy-build');run([out/'policy'],'policy')
+ run([cxx,'-std=c++20',*flags,APP/'tests/relay_window_test.cpp','-o',out/'relay-window'],'relay-window-build');run([out/'relay-window'],'relay-window')
  prefix=(out/'native.cpp').read_text().split('#define V12_RC7_PERMISSION_NATIVE 1')[0]
  prefix=prefix.replace('p->passive==1&&p->window==32&&p->itvl==32',
                        'p->passive==1&&(p->window==32||p->window==8)&&p->itvl==32')
@@ -78,7 +79,7 @@ int main(int argc,char** argv){assert(argc==2);const uint8_t mac[]={2,3,4,5,6,7}
  (out/'sync-error.cpp').write_text(sync_prefix+'\nbool n30_fine_backend_selected(){return false;}\nint n30_fine_backend_receive(v12::periodic_rx::Stamp&){return -1;}\n'+support+sync_case)
  run([cxx,'-std=c++20',*flags,*native_flags,'-DPTOB_TWATCH=1',out/'sync-error.cpp',*objects,'-o',out/'sync-error'],'sync-error-build')
  for case in ('address','admission'):run([out/'sync-error',case],'sync-error-'+case)
- sources=[APP/'main/ble_acquisition_recovery.hpp',APP/'main/roaming_clock.hpp',APP/'tests/ble_roaming_test.cpp',APP/'tests/ble_roaming_native.inc',APP/'tests/ble_fault_recovery_native.inc',APP/'tests/roaming_clock_test.cpp',APP/'tests/roaming_clock_native.inc',Path(__file__),W12/'tests/precision_priority_fixture.inc',W12/'main/g1_corrected_clock.hpp',W12/'main/native_g1.cpp',W12/'main/watch_standby_native.inc',W12/'main/watch_rc7_retry.hpp',APP/'tests/standby_native.inc',W12/'main/native_r2.hpp',W12/'main/rc7_client.hpp']
+ sources=[APP/'main/relay_window.hpp',APP/'tests/relay_window_test.cpp',APP/'main/ble_acquisition_recovery.hpp',APP/'main/roaming_clock.hpp',APP/'tests/ble_roaming_test.cpp',APP/'tests/ble_roaming_native.inc',APP/'tests/ble_fault_recovery_native.inc',APP/'tests/roaming_clock_test.cpp',APP/'tests/roaming_clock_native.inc',Path(__file__),W12/'tests/precision_priority_fixture.inc',W12/'main/g1_corrected_clock.hpp',W12/'main/native_g1.cpp',W12/'main/watch_standby_native.inc',W12/'main/watch_rc7_retry.hpp',APP/'tests/standby_native.inc',W12/'main/native_r2.hpp',W12/'main/rc7_client.hpp']
  (out/'receipt.json').write_text(json.dumps({'status':'PASS','checks':records,'sources':{str(p):sha(p) for p in sources},'hardware_access':False,'scope':'SYNTHETIC_CONTROLLER_ACTUAL_RECEIVER_OWNER'},indent=2)+'\n')
  print('PASS watch loss watchdog and actual bounded rebind/fresh admission owner; no hardware')
 if __name__=='__main__':main()

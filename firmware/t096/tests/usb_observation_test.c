@@ -53,7 +53,7 @@ static void capture_preempt(const atomic_t *read)
  if(preempt_reason==WD_NO_SYNC)capsule(WD_NO_SYNC,0);
  else r2_watchdog_fatal(3);
 }
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_COMMON_IMAGE)
 static int ht1_crash_only(void)
 {
  const uint32_t resets[]={RESET_PIN,RESET_SOFTWARE,RESET_POR,RESET_BROWNOUT,RESET_DEBUG,0};
@@ -75,13 +75,26 @@ static int ht1_crash_only(void)
  uint32_t retained[WD_WORDS];memcpy(retained,previous,sizeof retained);
  healthy();observe(100);boot(102,RESET_SOFTWARE);
  assert(r2_watchdog_pending_record()&&!memcmp(previous,retained,sizeof retained));
- puts("PASS HT1 ordinary USB stays out of the crash journal and genuine faults remain pending");
+#ifdef R2_COMMON_IMAGE
+ empty();
+ memcpy((void *)uf2_intent.binding,R2_WATCHDOG_BINDING,64);
+ memcpy((void *)uf2_intent.silicon,id.silicon,16);
+ uf2_intent.checksum=uf2_crc();uf2_intent.magic=~WD_MAGIC;
+ assert(!r2_watchdog_take_setup(&id));
+ id.reset_cause=RESET_WATCHDOG;
+ assert(!r2_watchdog_take_setup(&id));
+ uf2_intent.magic=~WD_MAGIC;
+ assert(r2_watchdog_take_setup(&id)&&!r2_watchdog_take_setup(&id));
+ uf2_intent.magic=~WD_MAGIC;uf2_intent.checksum^=1;
+ assert(!r2_watchdog_take_setup(&id));
+#endif
+ puts("PASS ordinary USB stays out of the crash journal and genuine faults remain pending");
  return 0;
 }
 #endif
 int main(int argc,char **argv)
 {
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_COMMON_IMAGE)
  if(argc>1&&!strcmp(argv[1],"ht1-crash-only"))return ht1_crash_only();
 #endif
  if(argc>1&&!strcmp(argv[1],"require-capture")){

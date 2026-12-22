@@ -7,11 +7,55 @@ roles, admission, LoRa timing, and source expiry. [Set up a group](../GETTING_ST
 
 ## Controls and screens
 
-Tap either front button to advance or wake the saver. Hold for 2.5 seconds to
-open the menu. In the menu, tap to advance and hold for 2.5 seconds to select.
+Tap either front button to advance or wake the saver. Hold for 3 seconds to
+open the menu. In the menu, tap to advance and hold for 1.5 seconds to select.
 When the menu says **RELEASE**, let go before starting another hold.
-On BLE / System, release after at least 1.5 seconds and before 2.5 seconds to show the LED key.
-Use the primary button to wake from System OFF.
+On BLE / System, release after at least 1.5 seconds and before 3 seconds to show the LED key.
+After System OFF, use the dedicated hardware power/reset button. Leave both side buttons released to avoid entering the bootloader.
+
+Open **Settings** to adjust the following controls. Tap to advance and
+hold to confirm. **Back** leaves a list without applying its highlighted row.
+
+- **Timezone** starts with **Auto ON**. Auto uses the existing local or
+  authenticated network timezone. Hold Auto to turn it off and resume the last
+  manual choice. The initial manual zone is Chicago.
+- **Timezone → Select Zone** groups 119 cities alphabetically. Choose a range, then a
+  city. Named zones follow the built-in calendar from 2026 through 2031.
+  The display falls back to UTC outside that window.
+- **Timezone → UTC Offset** offers UTC−12 through UTC+12 in one-hour steps, including
+  UTC+0. A fixed offset never changes for daylight saving time. Choosing a
+  city or offset disables Auto. These overrides affect the clock and saver
+  only. Timing exports and automatic timezone learning continue separately.
+- **GNSS ON/OFF** controls receiver power. Off withdraws local timing and
+  position, leaving the radio clocks available. On requires fresh acquisition.
+- **LED GNSS/SYNC** selects the white lamp's timing source. GNSS follows
+  positioned local PPS. SYNC prefers fresh BLE time, then fresh LoRa time.
+  With no eligible source the lamp stays dark. The clock's on-screen PPS
+  indicator continues to report local PPS.
+- **Screensaver** and **Display Off** set the two inactivity timers.
+
+Tap to scroll through 30 seconds, 2, 5, 15 or 30 minutes, Never and Back.
+The dot marks the current choice. Hold to apply or choose Back to cancel.
+Both timers count from the last interaction. If Display Off expires first,
+the display goes dark directly. Never disables only the selected timer.
+The card saves all Settings choices, the last successful **GM** or **RC**
+menu selection, BLE RX, minimum hop and LoRa mode across restarts.
+Let **SAVING** finish before removing power.
+**NOT SAVED** means the change is in effect for this session but could not
+be verified in flash. The previous verified record is the fallback.
+With no saved choices, the card uses its image's boot profile and timer
+defaults. USB profile switches are temporary, so maintenance can change
+roles without changing the front-button preference.
+
+For portrait, hold the card upright with USB on the right or left for one
+second. Keep the upper short edge within about 18° of straight up. For
+landscape, hold either long edge up within 30° for half a second. The card
+must be fairly still. A brief turn, diagonal pose or flat rest retains the
+last orientation. The saver follows the same rules and moves vertically in
+portrait. The low-power accelerometer
+monitors movement on every page, in the saver and while the panel is off.
+Only the LoRa map and GNSS / IMU page request compass samples.
+Movement alone leaves the panel asleep. System OFF ends monitoring.
 
 | Screen | What to read |
 | --- | --- |
@@ -20,23 +64,61 @@ Use the primary button to wake from System OFF.
 | Precision | Source, servo, RMS, GNSS fix dimension, satellites used, physical PPS or qualified hold, and ACTIVE or HOT time. Active GM shows `HOT PEER` with `SELECTED` or `NONE`. Local GNSS and PPS stay visible during LoRa fallback. |
 | Shadow PPS | Local GNSS PPS compared with the received BLE clock. The screen reports session state, elapsed time, signed mean, RMS, P95, P99, maximum, and sample counts. |
 | LoRa | RX timing and inferred quality, or TX permission, status, and airtime. |
-| System | Current timing, the last primary timing loss with its age and duration, and loss counters for this boot. |
+| Stability | Current timing, the last primary timing loss with its age and duration, and loss counters for this boot. |
 | BLE Proximity / Minimap | View your current GM, relay depth, or receive-only role. In RC, see the BLE timing path and nearby devices. In LoRa, see position relative to the configured TX site, signal or last RX age, and RMS. [Set up a minimap](minimap.md) |
+| GNSS / IMU | Read tilt and magnetic direction beside the positioning and movement data in landscape or above it in portrait. Tap again to return to Clock. |
 
 The top-right battery meter shows one to four voltage bands. One amber
 segment means low battery. A dash means the reading is unavailable. On USB,
 the meter shows a plug while the hardware charger LED reports active charging.
-The meter appears on the regular headers, including menus and help screens.
+On the portrait clock, the meter moves to the bottom right. It stays in the
+header on menus and help screens.
 [Battery sensing and preview](build.md#battery-sensing)
 
-LoRa starts in RX. GM can request TX manually under the configured transmitter
-binding and source gates. The RC LoRa submenu offers RX and Back.
+LoRa defaults to RX. RX, TX and Off are mutually exclusive. A saved TX
+request remains subject to the GM role, configured transmitter binding,
+source and airtime gates. RC cannot transmit. Its submenu offers RX and Back.
 
 The **BLE** submenu puts the RX toggle above **Auto RC** and **Min Hop 1**
 through **Min Hop 3**. Auto RC can use a GM or an eligible relay. Min Hop
 requires an authenticated upstream path at that depth or deeper. The hop
 choices are dimmed and skipped while BLE RX is off or the card is in GM mode.
-Changing the minimum in RC starts fresh admission. Reboot restores Auto RC.
+Changing the minimum in RC starts fresh admission. Auto RC is the default.
+A saved minimum applies when BLE RX is on in RC. The card restores preferences
+without restoring a mesh, parent or authenticated session.
+
+### GNSS / IMU
+
+Hold the display upright for a level horizon. The amber aircraft stays
+centered as the horizon moves with tilt. The dial shows all brown when flat
+with the glass up and all blue with the glass down. Read the rotating
+compass at the amber index. Cyan N marks magnetic north. The letters disappear
+when heading is unavailable. The compass uses 16 directions and depends on
+[per-card offsets](build.md#motion-checks). The accelerometer estimates tilt
+from gravity. Acceleration can disturb the reading.
+
+The two rows show local latitude and longitude in decimal degrees. A lost or
+expired position clears both. SV counts satellites used. The bars and adjacent
+number show recent peak satellite signal strength in dB-Hz, independent of
+position availability. Bars light at 20, 27, 34 and 41 dB-Hz.
+
+IMU shows WAIT while gathering samples, MOVED after sustained motion,
+and STILL after ten quiet seconds. A single button press or brief bump
+should leave the timer running. Repeated vibration can still trigger MOVED.
+The green timer includes those first ten seconds. It shows minutes and seconds,
+then hours and minutes, then days and hours. Movement resets it. A gap
+over 750 ms restarts observation. Dashes mean no current reading. Smooth travel
+can look still.
+
+After 90 seconds of continuous quiet, including the first ten seconds, HT1
+requests the receiver’s Static navigation model. Confirmed movement or stale
+IMU data requests Portable and restarts the full wait. The same rule runs
+on every screen, in the saver and with the panel asleep. STILL reports the
+accelerometer estimate. Check [receiver readback](build.md#receiver-motion-model)
+for the actual model. Static does not establish a surveyed position or a
+timing accuracy bound.
+
+### BLE Proximity and minimap
 
 BLE Proximity uses the shared display aliases. A diamond marks a grandmaster,
 a filled square marks a publishing relay, and a hollow square marks an idle
@@ -55,9 +137,11 @@ the page shows the LoRa minimap if LoRa supplies time. Turning BLE RX off
 selects the minimap immediately on that page. Fresh BLE timing restores
 proximity. Clock selection and expiry operate independently of the page timer.
 
-The clock’s PPS lamp and white LED follow fresh physical edges after positioning.
-The white LED starts from the same hardware event used to timestamp local GNSS
-PPS and switches off after 125 ms.
+The clock’s PPS lamp follows fresh physical edges after positioning.
+In GNSS mode the white LED starts from the same hardware event used to
+timestamp local PPS. In SYNC mode it uses projected UTC second boundaries.
+Both modes use a 125 ms pulse. SYNC is a visual indicator with no qualified
+output accuracy.
 After qualification, `PPS HOLD` can retain the established mapping while the PPS
 stream remains continuous. The GNSS field reports the fix independently. A
 missing edge, capture restart, or phase step withdraws hold. BLE and LoRa can
@@ -73,11 +157,16 @@ During BLE acquisition, the clock can show the authenticated time zone and amber
 `COARSE` time from an authenticated GM JOIN or a fresh relay original. The dial
 and PLL continue to show acquisition state.
 
-The analog saver starts after ten minutes idle with usable timing. It moves the
+Shadow PPS stays at full brightness while selected, even while waiting for
+a signal. The saver and automatic panel sleep stay off. Leaving the page
+restarts the idle timer. The usual PPS and source checks still apply.
+
+On other pages the analog saver starts by default after five minutes idle with usable
+timing. It moves the
 dial and dims the backlight. Its reception bars move with the dial and follow
-the clock's BLE delivery and LoRa RSSI rules. After thirty minutes in the saver,
-the display powers off. The white LED continues flashing with local GNSS PPS
-or stays solid while the display is off and timing continues without local PPS.
+the clock's BLE delivery and LoRa RSSI rules. By default the panel powers off
+after 15 minutes of inactivity. The white LED follows the selected timing source
+even when the display is off.
 An outage must last at least 250 ms to wake the clock. Either front button can
 also wake it.
 
@@ -99,9 +188,9 @@ current time-zone metadata, and owner or queue faults in either role. A HOT
 selection can persist while the peer's readiness report is missing. See the
 [GM7 operations guide](../t096/gm-operations.md#2-establish-active-and-confirm-hot).
 
-## System timing history
+## Stability timing history
 
-Tap from LoRa to reach System, then tap again for BLE Proximity or the map.
+Tap from LoRa to reach Stability, then tap again for BLE Proximity or the map.
 The first line shows UTC, the selected source alias and the BLE relay level
 when reported. Local GNSS, LoRa fallback and held time are labeled in the
 same row.
@@ -123,9 +212,14 @@ different cause. A card can start looking for a new parent after a loss has
 already begun. USB events retain the old and new parent identities.
 
 The live counters reset at boot. Export the USB event stream to retain field
-evidence across reboots. [USB event and counter format](build.md#system-timing-events)
+evidence across reboots. [USB event and counter format](build.md#stability-timing-events)
 
 ## Mobile RC selection
+
+HT1 and T096 share [GM change recovery](../t096/build.md#recovery-after-a-gm-change).
+In automatic selection a previously timed path that loses service can
+move to a newly announced GM before the ordinary relay timeout. The hop
+floor and forced parent still apply.
 
 HT1 collects three seconds of automatic discovery when the scanner is available.
 After 750 ms without usable timing from a previously locked parent, it looks for

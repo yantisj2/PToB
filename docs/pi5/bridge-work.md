@@ -84,13 +84,11 @@ uncertainty. Verify remote NTP/PTP delivery, then timing under idle/load and
 planned source/link loss and recovery. A healthy wrapper or small user-space
 PHC midpoint is insufficient for an accuracy claim.
 
-For proposed external-PTP → PToB operation, an external PTP receiver would own
-the PHC and a separately designed bridge would associate it with an nRF timer.
-The present M-HAT image is RC-only. GM ingress/publication and a valid bridge
-still require implementation. The native Pi PHC exposes no EXTTS/PEROUT pins;
-a verified timing NIC with physical I/O or a measured USB/SOF bridge would be
-needed. Preserve source provenance, timescales, admission and expiry, prevent
-feedback to the originating domain, and drain clock owners before mode changes.
+The [reverse bridge](reverse.md) pairs M-HAT marker events with a Pi client
+PHC via kernel GPIO timestamps. Native EXTTS/PEROUT remains unavailable.
+Measure marker IRQ bias against a separate timing reference before claiming
+absolute accuracy. Verify the gated GM path with a separately authorized
+incumbent shutdown, real admissions, captured radio events and recovery.
 
 ## Open quality boundary
 

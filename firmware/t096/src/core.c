@@ -94,6 +94,9 @@ int r2_parse(const char *line, struct r2_request *out)
 #endif
   else if (!strcmp(parts[5],"events")) out->op = R2_EVENTS;
   else if (!strcmp(parts[5],"prepare")) out->op = R2_PREPARE;
+#ifdef R2_COMMON_IMAGE
+  else if (!strcmp(parts[5],"setup")) { out->op=R2_COMMIT; out->trace_page=1; }
+#endif
   else if (!strcmp(parts[5],"commit")) out->op = R2_COMMIT;
   else return -ENOTSUP;
 #ifdef R2_PC_PROFILE

@@ -2,14 +2,11 @@
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 
 import re
-from pathlib import Path
+from fixed500 import event_delay_ns
 
 
 def fixed500_delay_ns(override=None):
-    if override is not None:
-        return override
-    board = Path(__file__).resolve().parents[1] / 'boards/heltec/ht1'
-    return int((board / 'fixed500_delay_ns.txt').read_text().strip())
+    return event_delay_ns('ht1', override)
 
 BOARD = 'heltec_mesh_node_t1'
 LABEL = 'HT1-1'

@@ -58,7 +58,7 @@ static bool begin(void)
 {
     if (nimble_port_init() != ESP_OK) return false;
     PtobRxConfig config = {.key_epoch = REF_KEY_EPOCH,
-        .discipline_posix = true, .step_on_first_lock = true};
+        .route = PTOB_AUTO, .allow_address_change = true};
     memcpy(config.key, REF_GROUP_KEY, sizeof config.key);
     if (!ptob_rx_start(&config)) {
         (void)nimble_port_deinit();
@@ -76,10 +76,13 @@ static void print_status(PtobRxStatus s)
         "TIME_VALID", "TIME_LOST", "STOPPED", "FAULT"};
     printf("REF2_STATUS id=%016" PRIx64 " build=%.12s state=%s source=%016" PRIx64 " utc_ns=%" PRId64
            " rate_ppb=%" PRId32 " pairs=%" PRIu32 " misses=%" PRIu32 " drops=%" PRIu32
-           " refreshes=%" PRIu32 " refresh_attempts=%" PRIu32 " wall=%u power=%s\n",
+           " refreshes=%" PRIu32 " refresh_attempts=%" PRIu32 " parent=%016" PRIx64 " depth=%u age_us=%" PRIu32
+           " tracking=%u generation=%" PRIu32 " demands=%" PRIu32 " pending=%" PRIu32
+           " capture_drops=%" PRIu32 " wall=%u power=%s\n",
            identity, REF_SOURCE_ID, states[s.state], s.source_id, s.utc_ns, s.rate_ppb, s.pairs,
            s.misses, s.drops, s.join_refreshes, s.join_refresh_attempts,
-           s.posix_adjusting, ref_shutdown_stage_name(shutdown.stage));
+           s.parent_id, s.depth, s.age_us, s.tracking, s.generation, s.relay_attempts,
+           s.relay_pending, s.capture_drops, s.posix_adjusting, ref_shutdown_stage_name(shutdown.stage));
 }
 
 static void command(const char *line)
@@ -127,7 +130,7 @@ void app_main(void)
     bool had_utc = false, info = false, stop_started = false, ready = false;
     uint64_t drawn = 0;
     static uint8_t fb[1024], previous[1024];
-    puts("ESP32-REF 02 / BLE grandmaster time receiver");
+    puts("ESP32-REF 02 / BLE mesh time receiver");
     puts("USB commands: status, stop");
 
     for (;;) {
@@ -161,9 +164,9 @@ void app_main(void)
             }
         }
         if (display && (event != REF_BUTTON_NONE || now - drawn >= 200)) {
-            const char *source = ptob_registry_name(state.source_id);
+            const char *source = ptob_registry_name(state.parent_id);
             const ReceiverScreen screen = {.receiver = state, .alias = REF_DEVICE_LABEL,
-                .source = source ? source : "T096 GM", .tier = PTOB_TIER, .had_utc = had_utc, .info = info,
+                .source = source ? source : state.depth==1 ? "RC1" : state.depth==2 ? "RC2" : "GM", .tier = PTOB_TIER, .had_utc = had_utc, .info = info,
                 .power_off = shutdown.power_off, .released = released, .power_fault = shutdown.fault};
             receiver_screen(&screen, fb);
             if (memcmp(previous, fb, sizeof fb)) {

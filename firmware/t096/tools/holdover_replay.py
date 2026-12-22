@@ -5,9 +5,28 @@ Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 import argparse,json,math
 from collections import defaultdict
 from pathlib import Path
-from holdover_analyze import AGES,project,trunc
+from holdover_analyze import AGES,project as integer_project,trunc
 HZ=16000000
+def parts(model,tick):
+ # Independent arbitrary-precision equivalent of the firmware split products.
+ anchor,value,rate,phase,_,fraction,slew=model
+ if tick<anchor or abs(rate)>300000:raise ValueError('invalid projection')
+ second=1000000000
+ scaled=(tick-anchor)*125*second*256//(2*(second+rate))
+ segment=min(scaled//256,second)
+ whole=trunc(segment*phase,second)
+ partial=trunc((segment*phase-whole*second)*256+segment*slew,second)
+ return (value+whole)*256+fraction+scaled+partial,second-segment
+def project(model,tick):
+ if len(model)==5:return integer_project(model,tick)
+ return parts(model,tick)[0]//256
 def freeze(model,at,rate=None):
+ if len(model)==7:
+  value,left=parts(model,at)
+  phase=trunc(left*model[3],1000000000)
+  sub=trunc((left*model[3]-phase*1000000000)*256+left*model[6],1000000000)
+  carry=trunc(sub,256)
+  return [at,value//256,model[2]if rate is None else rate,phase+carry,model[4],value%256,sub-carry*256]
  nominal=(at-model[0])*125//2
  if nominal<0:raise ValueError('model was not available at entry')
  elapsed=nominal*1000000000//(1000000000+model[2])
@@ -116,13 +135,15 @@ def replay(rows,starts=100,warmup_ms=32000,spacing_ms=2000,bias_ns=10543,entry_w
      if not ready and entry_wait_ms and now-next_start<=deadline:break
      r=dict(start=now,scheduled=next_start,prefix={},witnesses=0,missing=0,maximum=dict(candidate=0,baseline=0));runs.append(r)
      if ready and now-next_start<=deadline:
-      r['candidate']=freeze(p['map'],now);r['baseline']=freeze(p['map'],now,p['rates'][0]);active.append(r)
+      current=p['map']+p.get('map_q8',[])
+      r['candidate']=freeze(current,now);r['baseline']=freeze(current,now,p['rates'][0]);active.append(r)
      else:r['entry_unknown']=True
      next_start+=spacing_ms*16000
    for lane,model in zip(p.get('trials',[]),p.get('trial_models',[])):
     ident=lane[0]
     if not ident:continue
-    m=models.setdefault(ident,dict(model=model,snapshots=[]))
+    # Onboard trial anchors are intentionally integral, even on Q8 firmware.
+    m=models.setdefault(ident,dict(model=model,snapshots=[],suffix=[0,0]if 'map_q8'in p else []))
     if m['model']!=model:raise ValueError('frozen model changed')
     m['snapshots'].append(lane)
   checks=mismatches=complete_models=unreplayed_models=0
@@ -133,7 +154,7 @@ def replay(rows,starts=100,warmup_ms=32000,spacing_ms=2000,bias_ns=10543,entry_w
    if any(b[2]-a[2]!=1 for a,b in zip(witnesses,witnesses[1:])):unreplayed_models+=1;continue
    errors=[[],[]]
    for tick,ns,seq in witnesses:
-    for k,rate in enumerate((fast,chosen)):errors[k].append(abs(project([start,anchor,rate,phase,0],tick)-ns))
+    for k,rate in enumerate((fast,chosen)):errors[k].append(abs(project([start,anchor,rate,phase,0]+m['suffix'],tick)-ns))
    compared=False
    for lane in m['snapshots']:
     count=lane[3]

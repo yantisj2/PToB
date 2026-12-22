@@ -22,7 +22,7 @@ int main(void){
  clear_runtime();assert(!r2_watchdog_boot(&id)&&!r2_watchdog_restore_rc(&mode)&&!previous[0]&&!r2_watchdog_capsule[0]&&!boot_requests);
  fake_ms=100;parent_channel=0;
  if(!setjmp(maintenance_exit)){(void)r2_watchdog_bootloader(1000);assert(false);}
- assert(uf2_intent.magic==WD_MAGIC&&updater_bound(&id)&&sizeof uf2_intent==88);
+ assert(uf2_intent.magic==WD_MAGIC&&updater_bound(&id,WD_MAGIC)&&sizeof uf2_intent==88);
  clear_runtime();assert(!r2_watchdog_boot(&id)&&boot_requests==1&&!uf2_intent.magic&&!previous[0]&&!r2_watchdog_restore_rc(&mode));
  clear_runtime();assert(!r2_watchdog_boot(&id)&&boot_requests==1); // consumed once
  puts("PASS operational watchdog state cleared; minimal bound one-shot updater intent only");

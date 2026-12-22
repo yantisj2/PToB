@@ -1,22 +1,10 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 #include "receiver_clock.h"
 #include "ref_timebase.h"
-#include "fixture.h"
+#include "fixture_mac.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-
-bool ptob_rx_hmac(const uint8_t key[32], const uint8_t *data, size_t len, uint8_t mac[32])
-{
-    if (memcmp(key, TEST_KEY, sizeof TEST_KEY)) return false;
-    for (unsigned i = 0; i < sizeof MACS / sizeof MACS[0]; ++i) {
-        if (len == MACS[i].len && !memcmp(data, MACS[i].input, len)) {
-            memcpy(mac, MACS[i].mac, 32);
-            return true;
-        }
-    }
-    return false; // Reject unknown input, including mutations of a signed record.
-}
 
 static void wire(void)
 {
@@ -74,7 +62,7 @@ static void freshness(void)
         .at_us = 3000000, .session_until_us = 8000000,
         .epoch = 1, .train = 3, .uncertainty_us = 50000};
     PtobFrame frame = {.created_ns = 1100000000, .expires_ns = 2500000000,
-        .utc_offset_ns = offset, .boot = 9, .epoch = 1, .train = 3};
+        .utc_offset_ns = offset, .boot = 9, .epoch = 1, .train = 3, .publication=1};
     const PtobCapture capture = {REF_MS_TICKS(3000), 1, 17};
     PtobReceiverClock clock;
     ptob_clock_begin(&clock, PTOB_RX_FINE, &admission);
@@ -83,10 +71,13 @@ static void freshness(void)
     assert(!ptob_clock_expire(&clock, 4100000)); // An unpaired report grants no permission.
 
     // A delayed estimate cannot extend expiry past the independent JOIN bound.
+    assert(!ptob_clock_packet(&clock, &frame, capture, capture.tick, 3200000)); // Replay.
+    ++frame.publication;
     clock.last_reference_ns = 1200000000;
     clock.coarse_at_us = 4200000;
     clock.coarse_ns = offset + 1900000000;
     assert(ptob_clock_packet(&clock, &frame, capture, capture.tick, 4200000));
+    ++frame.publication;
     assert(!ptob_clock_packet(&clock, &frame, capture, capture.tick, 4500000));
     assert(!ptob_clock_packet(&clock, &frame, capture, capture.tick, admission.session_until_us));
 }

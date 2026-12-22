@@ -162,6 +162,8 @@ def main():
     run([out/'spaced-followups'],'spaced-followups-wrap-gap-withdrawal')
     run([CXX,'-std=c++20',*flags,'-DPTOB_W12_RC1_SKIP_ONE=1','-DPTOB_W12_RC2_DEFERRED_FOLLOWUPS=1','-I'+str(APP/'main'),APP/'tests/rc7_deferred_followup_test.cpp',*objects,'-o',out/'deferred-followup'],'deferred-followup-build')
     run([out/'deferred-followup'],'deferred-followup-causal-fences')
+    run([CXX,'-std=c++20',*flags,'-DPTOB_W12_RC2_DEFERRED_FOLLOWUPS=1','-I'+str(APP/'main'),APP/'tests/rc7_deferred_followup_test.cpp',*objects,'-o',out/'deferred-followup-full-rx'],'deferred-followup-full-rx-build')
+    run([out/'deferred-followup-full-rx'],'deferred-followup-full-rx-causal-fences')
     run([CXX,'-std=c++20',*flags,'-DPTOB_W12_RC1_SKIP_ONE=1','-I'+str(APP/'main'),APP/'tests/rc7_standby_timestamp_test.cpp',*objects,'-o',out/'standby-timestamp'],'standby-timestamp-build')
     run([out/'standby-timestamp'],'standby-timestamp-causal-gates')
     for name in ('g1_rc_continuity_test','g1_startup_fixture','g1_parent_fixture','g1_lock_fallback_test','g1_gm_hold_test','rc7_relay_estimate_test','rc7_provisional_path_test','rc7_tx_reference_test','lifecycle_test','update_gate_test','fault_watchdog_test'):

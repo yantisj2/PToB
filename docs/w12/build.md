@@ -5,6 +5,10 @@ Copyright (c) 2026 Jonathan Yantis. MIT.
 Native builds [clean compiler output and retain the latest two image bundles](../firmware-storage.md)
 per device/profile, with installed/recovery pins preserved.
 
+The separate [common RC image builder](../../firmware/common/provisioning/README.md#esp-development-images)
+is for offline P1 development. Its four-partition layout requires a migration
+review. Keep it out of the app-only installation procedure below.
+
 [Receiver recovery and diagnostics](../n30/dual-timing-state-machines.md) defines
 BLE acquisition, source selection, watchdogs and the required candidate gate.
 The receipt binds those policies and the selected public passive codec/core.
@@ -12,14 +16,6 @@ BLE100 is required for the optional fine-clock/estimated-relay/LoRa combination;
 BLE50 remains client-only. The optional RC9 service carries passive-LoRa UTC
 through TIME v2 with unknown transport/output bounds; the legacy TIME v1
 signed-envelope contract remains separate.
-
-BLE100 RC7 reserves up to four seconds for a new relay connection and two
-seconds for ATT after connection. A live same-parent renewal can initiate for
-up to 12 seconds and both stages end by the original signed lease deadline.
-After corrected time has been acquired, relay control allows three starts per
-rolling minute at least 12 seconds apart. Failed warm attempts use 8–16 seconds
-of jitter, which can shorten as the lease approaches the renewal reserve. The
-existing timing, authentication and source expiry gates still govern clock use.
 
 GNSS profiles reserve a **10 KiB** host stack statically. Main-component
 sources use `-Os`. GNSS profiles share main-loop callees. Verified GNSS builds
@@ -49,6 +45,27 @@ power checks. `--base <revision>` compares the worktree/index against that Git
 revision; `--list` explains the selected suites without compiling. An explicit
 `--area` is a focused check, not a complete installation gate. Each run saves
 its selection, timing, logs and pass/fail receipt under its fresh output.
+
+For RC3/RC4 bench regressions, compare two saved measurements with the same
+upstream route and receiver images. The comparison uses each receiver's elapsed
+device time and cumulative expiry counter. It also reports BLE availability,
+fully attested polls, and available PPS and on-air phase observations.
+
+```sh
+python3 tools/rc7_regression.py --check "$baseline_run" "$candidate_run"
+```
+
+The exit status covers receiver image identity, exposure, expiry rate, sampled
+BLE availability and the 750 ms limit on both deep receivers. For an RC4
+T-watch run it also checks the watch's timestamped authenticated clock samples
+against the baseline RC4 rate and availability, and checks the full route and
+display. Missing endpoint evidence fails that check. Watch polls can miss
+short outages. Inspect the observer spacing and the reported on-air phase
+ranges when interpreting a pass.
+
+When testing a receiver firmware change, pass `--expected-source TC-04 "$source_sha256"`
+using the source hash from the reviewed TC-04 build receipt. The comparison
+checks that exact image and reports whether it differs from the baseline.
 
 The G1 runner uses one BLE100 lifecycle fixture and the distinct BLE50 timing
 cases. Identity aliases do not multiply the entire controller matrix. GNSS
@@ -81,22 +98,27 @@ still enforced. Native build and stack checks do not qualify hardware latency,
 reliability or timing accuracy. Other profiles use the default placement; older
 host-only receipts remain inspectable.
 
-GPIO0 supports button shutdown on every page except Clock. A hold
-of four seconds blanks the OLED and starts the same original two-second drain
-used for maintenance. Deep sleep requires all owners to acknowledge OFF and
-GPIO0 to remain released for 40 ms. Drain timeout/fault or power API failure
-remains a fault; neither extends the deadline nor claims completed shutdown.
-The next GPIO0 press wakes through ESP-IDF EXT0 and reboots the application.
-A button already held at boot cannot toggle a mode or request another shutdown.
+### Portrait display and GPIO0 controls
 
-The Clock page keeps its single 1.5-second relay-mode toggle even during an
-extended hold. LoRa keeps its 1.5-second mode cycle; continuing that press to
-four seconds shuts down. A short tap still cycles pages. Press meaning is fixed
-at the initial page; a page change during the hold cancels that gesture.
-The off path retains the reviewed W12 OLED/reset/I2C levels, GNSS supply OFF
-only for the explicit L76K profile, and LoRa reset/enable OFF only when selected.
-These are offline image changes, not measured power consumption or hardware
-sleep/wake acceptance. Run the actual native button and SDK-faked power paths:
+The G1 interface rotates the W12’s 128 × 64 OLED into a 64 × 128 portrait
+view. Its 16-pixel green strip carries the packet lamps, downstream RC count,
+CPU die temperature and upstream BLE signal. The blue field carries the
+active page. See the [screen guide and packet lamp legend](../../firmware/w12/README.md#screens-and-controls).
+
+Tap GPIO0 to advance through the available pages. Hold **2 s** on a page to
+open the menu and release the button. Taps advance the highlighted action.
+A separate **2 s** hold selects it once. Exit or **5 s** idle returns to the
+page that opened the menu. Holding the button suspends the idle timeout.
+Use the menu for upstream parent policy, BLE RX, optional LoRa RX and Power
+Off. A button held through boot must be released before it can act.
+
+Selecting Power Off blanks the OLED and starts the original **2 s** owner
+drain. Deep sleep requires all owners to acknowledge OFF and GPIO0 to remain
+released for **40 ms**. Drain timeouts and power API failures remain faults.
+The next GPIO0 press wakes through ESP-IDF EXT0 and reboots the application.
+Shutdown retains the reviewed OLED/reset/I2C levels and switches off the
+configured L76K and LoRa hardware. Physical current and sleep/wake behavior
+require device validation. Run the host button and SDK-faked power checks:
 
 ```sh
 python3 firmware/w12/tools/power_tests.py --out artifacts/w12-power-tests-01
@@ -176,13 +198,10 @@ inspector checks the actual configuration. Verify this physical route before
 enabling it on a device; an enclosure, alias or initialized UART is not wiring
 or reception evidence. Unrecognized profile strings and pin overrides fail.
 
-On this profile, the top-right lamps show, from top to bottom: physical PPS,
-checksum-valid GNSS packets, and a fresh valid RMC fix. PPS/packet pulses last
-100 ms; the fix indication expires with the receiver's RMC freshness gate.
-Missing or stale GNSS leaves these lamps dark even if BLE is active. The BLE
-lock header retains its separate relative-clock meaning. Without this explicit
-profile, the existing BLE PPS/RX/TX activity display remains available. GNSS
-inputs do not grant source authority or qualify UTC/output precision.
+The optional GNSS page exposes L76K and PPS diagnostics. The green portrait
+rail keeps the same PToB packet meanings on every page. GNSS inputs provide
+diagnostic observations only. Source authority and independent UTC/output
+qualification have separate requirements.
 
 Version 0.1.21 adds `W12_G1_PPS_SHADOW` records during bounded capture on this
 profile. They compare each physical PPS with a production G1 model that was
@@ -242,7 +261,7 @@ The +3056 ns donor display correction experiment is excluded. Raw clock fitting
 and local display correction remain unchanged; the optional provisional relay
 output profile below is separate and defaults to absent. The shared BLE1M relay
 path converts its programmed packet start to the nominal ADDRESS endpoint,
-800 local 20 MHz ticks (40 microseconds) later, using the frozen clock model.
+800 local 20 MHz ticks (40 microseconds) later, using the clock model selected for that transmission.
 This is packet-format normalization, with unknown controller/RF delay; it does
 not qualify physical precision. Legacy schema-1 profiles retain their **total**
 adjustment from the raw programmed start. See the
@@ -519,7 +538,7 @@ those include bootloader and partition writes outside this app-only procedure. T
 validation uses the existing reviewed laboratory guard with outputs retained
 under ignored PToB artifacts; it is not general public installation acceptance.
 
-Version 0.1.15 contains a controller Connection Parameters rejection
+The W12 owner handles a controller Connection Parameters rejection
 (`BLE_HS_HCI_ERR(0x3b)`, decimal 571) only at the outgoing Connect return. The
 request must still be pending with no adopted or terminating handle, and its
 normalized parameters must match the selected production request. Ordinary
@@ -545,8 +564,9 @@ queue and main-task renderer. Worker observation reads the local clock/logger;
 it adds no callback formatting, radio API or ordinary status-frame bytes. The fixed record contains publisher
 and root identities/boots/epochs, train/publication/event/channel, programmed
 `tick20`, callback time, controller clock bracket and half-slot clock, emitted
-`tx_ns`, frozen map tick/epoch/phase/rate, original and queued times, inherited
-source issue/expiry and correction age. `rate_known=0` means no representable
+`tx_ns`, selected map tick/epoch/phase/rate, original and queued times, inherited
+source issue/expiry and correction age. `postqueue=1` identifies a newer same-grant
+map installed before the earliest programmed TX projection. `rate_known=0` means no representable
 rate value. `W12_G1_TX_EST` retains `reference=PROGRAMMED_HALF_SLOT actual=0
 bound=UNKNOWN`; `tick20` is the raw scheduled packet start, while `tx_ns` is
 the emitted correction. Its version-2 `W12_G1_TX_PATH` companion distinguishes
@@ -565,6 +585,111 @@ not treat a measured shadow offset as an independently identified TX/RX
 calibration. A separately reviewed provisional aggregate-path profile is
 available below; it does not supply missing endpoint evidence. Source, slot,
 parent and precision gates are unchanged.
+
+To inspect a recorded train offline, supply the parent and child phases from
+its authenticated path. This example uses phases 1 and 2.
+
+```sh
+python3 tools/w12_tx_phase.py console.bin --parent-phase 1 --phase 2 --radio-audit radio-audit.jsonl
+```
+
+The report counts sampled controller positions in the 200 half-slots of one
+62.5 ms frame. It also projects which half-slot would put the packet's ADDRESS
+at the requested phase relative to its parent. The optional T096 audit counts
+independent receptions matching the boot and epoch of both publisher and root,
+train, publication, event and channel. A physical phase measurement also needs
+a time reference at the receiver. Use `--boot` and `--train` to select one
+train when the console capture spans several. For a combined radio audit,
+use `--receiver UNIT` to count matches at one receiver.
+
+For an overlap experiment, add `--rc1-sync-skip-one` to a W12 BLE100
+estimated-relay build. On creation of an authenticated RC1 parent sync, the
+W12 asks the controller to allow one receive event to be skipped after a
+successful reception. The default is zero. The controller chooses which
+events to receive. The option is recorded in the build receipt and runtime
+build identity.
+
+The W12 estimated relay retains each publication's timing record with the
+controller payload bank that owns its bytes, including when skip is zero.
+With the skip experiment enabled, the rolling kind-20 diagnostic carries the
+requested skip at byte 173 in schemas 5 through 7. Four little-endian
+32-bit counters starting at byte 174 classify failed publication lookups
+or unusable records. They count missing records, standby
+publications, expiry during upload, and publications withdrawn before
+selection, in that order. Use counter differences on the same boot and
+train when comparing with receiver ADDRESS records and holdover expiries.
+
+The RC2 skip experiment can timestamp a count-zero original queued during
+standby if a fresh model for the same signed grant and RX incarnation was
+installed strictly before all four TX projections. The installation must also
+postdate preparation of those bytes. Current lock, the original expiry, the
+500 ms forwarding age and withdrawal fences still apply. Schema 6 appends
+the low eight bits of the cumulative success count at byte 190. Compare
+successive same-boot samples less than ten seconds apart at 16 Hz.
+
+Schema 7 also retains the identity of a queued RC2 packet when a locked
+parent reaches the 500 ms forwarding-age limit inside its signed grant.
+The relay clears the old model and corrections immediately. It can
+timestamp a later transmission of those bytes only after a fresh model
+with the same grant, path, RX incarnation and calibration is active before
+all four programmed time estimates. Parent lock loss, grant expiry, train
+retirement or bank replacement fences the retained identity. Byte 1 gives
+the low eight bits of the count of these timestamps. Byte 190 counts
+timestamps of packets originally queued in standby.
+
+The optional `--rc2-deferred-followups` trial requires an estimated relay
+with the fine clock. The independent `--rc1-sync-skip-one` option changes
+upstream reception scheduling. RC2 can retain a declined programmed event on the
+current train. A subsequently verified parent pair can supply its timestamp
+when the parent's physical original precedes every event projection and a
+trained rate was installed before that original. The two wire fields carry
+the most recent eligible corrections. The retrospective window is 250 ms.
+The original signed grant and cumulative 500 ms forwarding limit also gate
+completion. A grant, physical incarnation, path or calibration change clears
+pending work. Rolling kind 25 has a little-endian 32-bit count of formed estimates at
+offset 1. Schema 2 additionally identifies the last formed event divisible
+by 16, its timestamp, publishing boot, root boot/epoch, train, publication
+and channel. This permits a tuple match with the T096 radio audit. A live
+eligible deferred correction also participates in RC2 admission readiness.
+An RC2 carrier announcing an overlapping signed grant can include that
+correction. The child matches the earlier original by publication, event
+and channel and checks its original grant at delivery.
+
+Use the ticket-bound `capture rolling <milliseconds>` command to choose a
+bounded trace window. `capture stop` ends the window early. Callback kind 26
+on the W12 BLE100 LoRa profile records authenticated RC7 requests and their
+READY, PENDING or refusal outcomes. Group records by connection handle and
+generation. The capture includes relay flags, publication, the original ACL
+deadline and the parent capture tick.
+
+An authenticated request starts child demand immediately. The connection
+can keep reading the signed capability while it waits for a fresh correction.
+The relay reserves time for the reply and limits the wait after the write to
+900 ms to stay within the receiver's replay window. If the wait expires, it
+returns PENDING. A grant requires current BLE permission and an eligible
+correction.
+
+Run `python3 tools/rc7_expiry_model.py` from the repository root to check
+the two-field association and the 750 ms receiver deadline over all 4,096
+repeating twelve-event receive patterns. The model assumes specified
+reference lags, one admitted train and a constant processing delay in each
+pattern. Separate deadline cases exercise delayed verification, queuing,
+source expiry and worker latency. The W12 cases check the 250 ms original
+capture limit and the 500 ms cumulative forwarding limit independently.
+A follow-up seven events after its original is already 437.5 ms old before
+worker processing. With 125 ms of inherited age, its forwarding age is
+562.5 ms. Add `--run <local-capture-directory>`
+to reconcile the T096 expiry ordinals, boot and reported hold settings.
+Only a retained transition journal entry establishes the precise timer
+observation. The full-rate T096 accepted-pair trace can independently show
+a gap between consecutive matched originals or their completion times.
+
+For an RC1 publisher serving the skip experiment, `--rc1-spaced-followups`
+prefers verified events two and three frames behind the next nominal carrier.
+The transmitter fills any remaining field with the newest eligible correction.
+The two-field format and each original's expiry still apply. Reuse of a
+payload by the controller can increase the observed event lag. This build
+option affects every receiver of that RC1 broadcast.
 
 ## Provisional aggregate-path offset
 
@@ -804,9 +929,9 @@ Authentication, replay, context and original deadlines use the shared passive
 T096 core. The engineering99.328ms symbol-delay prior leaves chipset bias and
 total RF/UTC uncertainty unknown. Link RMS describes internal fit residuals.
 
-AUTO and KEEP ON receive continuously, including while BLE is healthy. KEEP
-ON/OFF can be selected by holding 1.5 s on the LoRa page. Settings reset on
-reboot. The front clock uses one boot-local 20 MHz coordinate and one phase and
+AUTO and KEEP ON receive continuously, including while BLE is healthy. Use
+the LoRa RX menu action for a manual override or `lora auto` to restore AUTO.
+Settings reset on reboot. The front clock uses one boot-local 20 MHz coordinate and one phase and
 rate actuator. A shared CURRENT latch records the LoRa capture origin at RX
 start. The worker still owns its independent counter extension, packet
 timestamps, authentication, fit and expiry.
@@ -819,15 +944,17 @@ scope. Phase slew is limited to 50 µs/s with BLE and 5 µs/s with LoRa. HOLD
 preserves the local rate when both inputs are unavailable. RC7 timing and
 admission withdraw on loss of current qualified BLE. RC9 retains its own
 signed-envelope requirements.
-Tap navigates Clock, Precision and LoRa. Precision shows the selected LoRa fit
-while LoRa supplies time; BLE SYNC RMS and TRIM remain BLE metrics. Passive
-training requires at least180s and7 physical pairs. Untrained or expired fit
-RMS is unknown. Physical pair age, committed clock-reference age and META age
-have distinct meanings. GNSS indicators and the Clock-page relay control are preserved.
-The existing GPS diagnostic page remains accessible by bound `ui page 14`.
+Precision presents BLE and LoRa UTC independently alongside BLE causal RMS
+and LoRa fit residual. The selected common-clock source appears below them.
+The LoRa page shows the authenticated transmitter and the span and count of
+received fitting pairs. Passive training requires at least 180 s and seven
+physical pairs. A model without an eligible fit has unknown residual quality.
+Physical pair age, committed clock-reference age and META age describe
+different events. LoRa UTC digits clear when the receiver withdraws its time.
 
-Fresh ticket-bound commands `lora auto`, `lora on`, `lora off`, and
-`ui page 0`, `ui page 15`, `ui page 9` provide equivalent volatile controls.
+Fresh ticket-bound commands `lora auto`, `lora on` and `lora off` select the
+receive policy. The console retains page IDs 0 (Clock), 15 (Precision), 9
+(LoRa) and 14 (GPS on its configured profile), used with `ui page <id>`.
 Normal framed status keeps its 9 body rows,8704 byte whole limit and original
 1.5 s response deadline. LoRa builds omit seven historical discovery counters
 from the R2 row to accommodate current LoRa state/UTC/capture error counters.
@@ -954,7 +1081,8 @@ format boundaries are in the [holdover guide](holdover.md).
 
 ## Sampled P99 hold duration
 
-`P99:` reports seconds of sampled sub-1 µs hold at empirical P99 across frozen
+The console field `ui_hold_ms` reports the sampled sub-1 µs hold duration in
+milliseconds at empirical P99 across frozen
 run-prefix maxima. It requires 100 scored runs per age, retains 128 outcomes,
 and preserves gaps, unknown expiry and earlier crossings. See
 [continuous duration measurement](holdover.md#continuous-duration-measurement)

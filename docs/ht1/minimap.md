@@ -3,8 +3,62 @@
 The optional north-up map is centered on a fixed LoRa transmitter. The default
 view spans 0.75 miles north to south and about 1.875 miles east to west. The TX
 diamond turns from green to amber when LoRa reception expires, and the readout
-switches from bars to time since the last packet. The cyan dot follows a fresh
-local fix inside the map. Range can still appear when the card is outside the map.
+switches from bars to time since the last packet. The cyan arrow marks a fresh
+local fix inside the map and points along the card’s estimated magnetic
+heading in 16 directions. The map stays north-up. Hold the card flat with
+the top of the displayed text pointing ahead, or upright with the screen
+facing you. Without a usable heading, the marker becomes
+a dot. Nearby metal and magnets can distort the reading. Magnetic declination
+is not applied. Range can still appear outside the map.
+
+In portrait the upper chart shows the center 80 × 64 pixels at native scale.
+The smaller overview underneath spans the entire map at half scale, with a
+square for TX and a cyan mark for a current in-bounds fix. Both stay north-up.
+
+## USB chart prototype for offline testing
+
+The standard common image retains its existing application partition.
+Only the development build below reserves two 4 KiB pages at 0xD5000 and
+0xD6000. Inspection also requires at least 4 KiB of unused application flash
+below 0xD5000. The chart pages overlap the previous application envelope. Never install
+the prototype or erase these addresses on a deployed card. Migration and
+rollback across layouts require separate review.
+
+Use the [pinned dependencies](../t096/build.md#prerequisites-and-dependencies).
+The fixtures simulate setup, flash and reboot, and compare the rendered pixels
+with and without a chart in both orientations.
+
+```sh
+artifacts/deps/venv/bin/python -B firmware/ht1/tools/build.py --deps artifacts/deps \
+  --common-image --development --usb-minimap --out artifacts/chart-test
+CC=clang artifacts/deps/venv/bin/python -B firmware/common/provisioning/usb_fixture.py artifacts/deps
+CC=clang python3 -B firmware/ht1/tests/usb_chart.py
+```
+
+The HT1 setup response advertises `chart_format=1`. Only that variant accepts
+chart updates. In the [P4 fixture](../../firmware/common/provisioning/usb_fixture.py),
+`chart_payload` validates the asset and encodes complete rows with optional
+previous-row copies. M starts replacement, W stages up to 64 bytes per frame,
+and K echoes M to commit. D is a separate explicit cleanup operation. A new
+boot selects the chart only when the enrollment generation still matches.
+Missing, stale or unverified charts show the unloaded view. HT1 peer names
+stay in the enrollment pages.
+
+Each bank contains the following little-endian fields.
+
+| Offset | Field |
+|---|---|
+| 0 | Eight bytes `PTOBCH01` |
+| 8 | u32 compressed length, at most 4,032 bytes |
+| 12, 20, 28 | u64 chart generation, silicon ID and enrollment generation |
+| 36, 40 | i32 latitude and longitude in degrees × 10⁷ |
+| 44, 48, 52 | u32 half spans in degrees × 10⁷ and full height in thousandths of a mile |
+| 56 | Compressed 160 × 64 pixels, then erased padding |
+| 4088 | CRC32 of the preceding bytes |
+| 4092 | Separate commit word programmed last |
+
+Keep location-bearing assets private. The fictional preview fixture uses
+the demo credit and the card renderer retains OpenStreetMap attribution.
 
 ## Ask an agent to make a private map
 

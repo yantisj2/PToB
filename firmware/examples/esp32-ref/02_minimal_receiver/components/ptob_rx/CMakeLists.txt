@@ -1,12 +1,13 @@
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
-# The copy recipe preserves these two small, shared directories next to ptob_rx.
-set(CLOCK "${CMAKE_CURRENT_LIST_DIR}/../ref_clock")
-set(PORT "${CMAKE_CURRENT_LIST_DIR}/../esp32s3")
-if(NOT EXISTS "${CLOCK}/ref_clock.c")
+# Use the exported component's own sources or the reference collection.
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/shared/ref_clock.c")
+    set(CLOCK "${CMAKE_CURRENT_LIST_DIR}/shared")
+    set(PORT "${CLOCK}")
+else()
     set(CLOCK "${CMAKE_CURRENT_LIST_DIR}/../../../components/ref_clock")
     set(PORT "${CMAKE_CURRENT_LIST_DIR}/../../../01_wireless_softpll/ports/esp32s3")
 endif()
-set(PTOB_TIER 0 CACHE STRING "0 basic, 1 refined, 2 fine descriptor")
+set(PTOB_TIER 1 CACHE STRING "0 basic, 1 refined, 2 fine descriptor")
 if(NOT PTOB_TIER MATCHES "^[012]$")
     message(FATAL_ERROR "PTOB_TIER must be 0, 1, or 2")
 endif()
@@ -23,7 +24,7 @@ if(PTOB_TIER EQUAL 2)
     set(COUNTER_HZ 80000000)
 endif()
 idf_component_register(
-    SRCS "ptob_rx.c" "direct_wire.c" "receiver_clock.c" "receive_stamp.c" "rx_nimble.c" "join_nimble.c"
+    SRCS "ptob_rx.c" "direct_wire.c" "relay_wire.c" "tracking.c" "receiver_clock.c" "receive_stamp.c" "rx_nimble.c" "join_nimble.c"
          "${CLOCK}/ref_clock.c" "${PORT}/counter.c" "${PORT}/radio_math.c"
     INCLUDE_DIRS "."
     PRIV_INCLUDE_DIRS "${CLOCK}" "${PORT}"

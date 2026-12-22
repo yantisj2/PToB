@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline GD2/GD1 production codecs, GNSS diagnostics and Python HMAC checks.
+"""Offline GD2 production codecs, GNSS diagnostics and Python HMAC checks.
 Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT.
 """
 import argparse
@@ -52,8 +52,8 @@ def main():
             subprocess.run([str(out / 'gnss_diagnostics')], stdout=log,
                            stderr=subprocess.STDOUT, check=True, timeout=30)
         emitted = {line.split()[0]: line.split()[1] for line in (out / 'run.log').read_text().splitlines()
-                   if line.startswith(('GD1_VECTOR ', 'GD2_VECTOR '))}
-        assert len(emitted) == 2
+                   if line.startswith('GD2_VECTOR ')}
+        assert len(emitted) == 1
         expected = bytearray(74)
         expected[:8] = bytes([89, 255, 255, 255, ord('G'), ord('D'), 2, 0])
         fields = [(8, 8, 0x1122334455667788), (16, 4, 7),
@@ -67,18 +67,13 @@ def main():
         expected[72:74] = (123).to_bytes(2, 'little')
         context = bytes([1]) + (0x1122334455667788).to_bytes(8, 'little') + (7).to_bytes(4, 'little')
         public_key = bytes([1]) + bytes(31)
-        for version in [2, 1]:
-            body = expected.copy() if version == 2 else expected[:72]
-            if version == 1:
-                body[0] = 87; body[6] = 1; body[56] = 31
-            domain = f'R2GNDG0{version}'
-            tag = hmac.new(public_key, domain.encode() + context + body, hashlib.sha256).digest()[:16]
-            wire = bytes.fromhex(emitted[f'GD{version}_VECTOR'])
-            assert wire == body + tag
-            vector = {'status': 'PASS_SYNTHETIC_KNOWN_ANSWER', 'hardware': False,
-                      'key_is_public_synthetic': True, 'key_hex': public_key.hex(),
-                      'domain': domain, 'context_hex': context.hex(), 'wire_hex': wire.hex()}
-            (out / f'vector-v{version}.json').write_text(json.dumps(vector, indent=2) + '\n')
+        tag = hmac.new(public_key, b'R2GNDG02' + context + expected, hashlib.sha256).digest()[:16]
+        wire = bytes.fromhex(emitted['GD2_VECTOR'])
+        assert wire == expected + tag
+        vector = {'status': 'PASS_SYNTHETIC_KNOWN_ANSWER', 'hardware': False,
+                  'key_is_public_synthetic': True, 'key_hex': public_key.hex(),
+                  'domain': 'R2GNDG02', 'context_hex': context.hex(), 'wire_hex': wire.hex()}
+        (out / 'vector-v2.json').write_text(json.dumps(vector, indent=2) + '\n')
         parser_command = command[:command.index(str(app / 'tests/gnss_diagnostics_test.c'))] + [
             str(app / 'tests/gnss_hdop_test.c'), str(app / 'src/clock.c'),
             str(app / 'src/nmea.c'), '-o', str(out / 'gnss_hdop')]
@@ -100,7 +95,7 @@ def main():
         }, indent=2) + '\n')
     print((out / 'run.log').read_text(), end='')
     print((out / 'hdop-run.log').read_text(), end='')
-    print('PASS independent Python GD2/GD1 body/context/HMAC known-answer checks')
+    print('PASS independent Python GD2 body/context/HMAC known-answer checks')
 
 
 if __name__ == '__main__':

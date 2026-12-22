@@ -32,3 +32,45 @@ static inline bool rc_transport_hold_update(struct rc_transport_hold *h,
  }
  return true;
 }
+
+/* Qualification of an already transmitting PA train only. A loss freezes
+ * its last observed permissions. No renewal or re-read counts as a pair. */
+struct rc_pa_recovery {
+ uint64_t original, session_until, source_until;
+ uint8_t fresh;
+ bool active;
+};
+static inline void rc_pa_gap(struct rc_pa_recovery *p,uint64_t original){
+ if(p->original){
+  p->active=false;
+  p->fresh=0;
+  p->original=original;
+ }
+}
+static inline bool rc_pa_allowed(struct rc_pa_recovery *p,uint64_t tick,uint64_t ns,
+    uint64_t original,uint64_t commit,uint64_t session,uint64_t source,
+    bool synced,bool settled,uint64_t tx,bool offered){
+ if(!original||original>commit||commit>tick||tick>=session||ns>=source||
+    (p->original&&(original<p->original||tick>=p->session_until||ns>=p->source_until))){
+  *p=(struct rc_pa_recovery){0};
+  return false;
+ }
+ if(!p->original){
+  if(!synced||!settled)return false;
+  /* A captured, correction-bearing TX establishes the train. */
+  if(!tx||!offered)return true;
+  p->active=true;
+ }else if(!p->active){
+  if(!synced){rc_pa_gap(p,original);return false;}
+  if(original>p->original){
+   p->original=original;
+   if(p->fresh<2)++p->fresh;
+  }
+  if(p->fresh<2||tx<=commit)return false;
+  p->active=true;
+ }
+ p->original=original;
+ p->session_until=session;
+ p->source_until=source;
+ return true;
+}

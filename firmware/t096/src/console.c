@@ -26,6 +26,31 @@ static struct r2_command incoming;
 static size_t used;
 static bool discard;
 static uint32_t rx_epoch, seen_epoch;
+#ifdef R2_COMMON_IMAGE
+#include "mesh_boot.h"
+/* Setup is stop-and-wait. Never enqueue key data in the diagnostic msgq. */
+static bool setup, pending;
+static void forget_input(void)
+{
+ memset(&incoming,0,sizeof incoming);
+ used=0; pending=discard=false;
+}
+uint32_t r2_setup_link(void)
+{
+ k_spinlock_key_t key=k_spin_lock(&lock);
+ uint32_t epoch=stats.dtr ? rx_epoch+1 : 0;
+ k_spin_unlock(&lock,key);
+ return epoch;
+}
+bool r2_setup_get(struct r2_command *cmd)
+{
+ k_spinlock_key_t key=k_spin_lock(&lock);
+ bool ready=pending;
+ if(ready){*cmd=incoming;forget_input();}
+ k_spin_unlock(&lock,key);
+ return ready;
+}
+#endif
 K_THREAD_STACK_DEFINE(console_stack,2048);
 static struct k_thread console_thread;
 static void add(uint32_t *value, uint32_t delta)
@@ -38,6 +63,9 @@ static void usb_event(enum usb_dc_status_code event,const uint8_t *parameter)
   k_spinlock_key_t key=k_spin_lock(&lock); add(&stats.usb_events,1);
   if(event==USB_DC_DISCONNECTED || event==USB_DC_RESET) {
     ++rx_epoch;
+#ifdef R2_COMMON_IMAGE
+    if(setup)forget_input();
+#endif
     for(unsigned i=0;i<count;i++)add(tx[(head+i)%R2_TX_SLOTS].note?&stats.note_drops:&stats.tx_drops,1);
     count=0; head=tail=0;
     stats.dtr=false; k_msgq_purge(&commands);
@@ -48,13 +76,23 @@ static void rx_bytes(const uint8_t *data,size_t size)
 {
   if(seen_epoch!=rx_epoch) { seen_epoch=rx_epoch; used=0; discard=false; }
   for(size_t i=0;i<size;i++) {
+#ifdef R2_COMMON_IMAGE
+    if(setup&&(!stats.dtr||pending))return;
+#endif
     uint8_t c=data[i];
     if(!used && !discard) incoming.arrival=k_uptime_get();
     if(c=='\n') {
       if(!discard && used) {
         incoming.text[used]=0;
+#ifdef R2_COMMON_IMAGE
+        if(setup)pending=true;
+        else
+#endif
         if(k_msgq_put(&commands,&incoming,K_NO_WAIT)) add(&stats.command_drops,1);
       }
+#ifdef R2_COMMON_IMAGE
+      if(setup&&!pending)forget_input();
+#endif
       used=0; discard=false;
     } else if(c<32 || c>126 || used==sizeof(incoming.text)-1) {
       if(!discard) add(&stats.rx_overflow,1);
@@ -72,7 +110,11 @@ static void interrupt(const struct device *device,void *context)
     if(uart_irq_rx_ready(device)) {
       uint8_t buffer[64]; int got=uart_fifo_read(device,buffer,sizeof(buffer));
       k_spinlock_key_t key=k_spin_lock(&lock);
-      if(got>0) { add(&stats.rx_bytes,(uint32_t)got); rx_bytes(buffer,(size_t)got); progress=true; }
+      if(got>0) { add(&stats.rx_bytes,(uint32_t)got); rx_bytes(buffer,(size_t)got);
+#ifdef R2_COMMON_IMAGE
+        if(setup)for(int i=0;i<got;i++)((volatile uint8_t *)buffer)[i]=0;
+#endif
+        progress=true; }
       else if(got<0) add(&stats.fifo_errors,1);
       k_spin_unlock(&lock,key);
     }
@@ -114,6 +156,10 @@ static void worker(void *a,void *b,void *c)
     uint32_t dtr=0; rc=uart_line_ctrl_get(cdc,UART_LINE_CTRL_DTR,&dtr);
     key=k_spin_lock(&lock);
     bool live=!rc && dtr;
+#ifdef R2_COMMON_IMAGE
+    if(setup&&stats.dtr&&!live){++rx_epoch;forget_input();head=tail=count=0;}
+    if(setup&&used&&k_uptime_get()-incoming.arrival>1000){++rx_epoch;forget_input();}
+#endif
     if(live!=stats.dtr) { stats.dtr=live; add(&stats.dtr_changes,1); }
     while(count && (uint64_t)k_uptime_get()>=tx[head].expiry) {
       add(tx[head].note?&stats.note_drops:&stats.tx_expired,1);
@@ -126,16 +172,21 @@ static void worker(void *a,void *b,void *c)
      * idle RX after resource/start failure; active transfers are untouched. */
     if(live)uart_irq_rx_enable(cdc);
 #endif
-    r2_health_console();
+    /* Setup has no initialized diagnostic owner and emits only identify replies. */
+    if (!a) r2_health_console();
     k_sleep(K_MSEC(10));
   }
 }
-void r2_console_start(void)
+static void start_console(void *setup)
 {
   k_thread_create(&console_thread,console_stack,K_THREAD_STACK_SIZEOF(console_stack),worker,
-    NULL,NULL,NULL,10,0,K_NO_WAIT);
+    setup,NULL,NULL,10,0,K_NO_WAIT);
   k_thread_name_set(&console_thread,"r2_console");
 }
+void r2_console_start(void) { start_console(NULL); }
+#ifdef R2_COMMON_IMAGE
+void r2_setup_console_start(void) { setup=true; start_console(&console_thread); }
+#endif
 bool r2_console_get(struct r2_command *out) { return k_msgq_get(&commands,out,K_NO_WAIT)==0; }
 static int reply_reserved(const char *bytes,size_t size,uint64_t expiry)
 {

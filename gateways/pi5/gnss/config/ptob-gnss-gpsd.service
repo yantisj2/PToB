@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Jonathan Yantis. MIT.
+[Unit]
+Description=Hacker Gadgets GNSS UART (read-only receiver)
+Requires=chrony.service dev-ttyAMA0.device
+After=chrony.service dev-ttyAMA0.device
+PartOf=chrony.service
+
+[Service]
+ExecStart=/usr/sbin/gpsd -N -n -b -s 9600 /dev/ttyAMA0
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -2,6 +2,10 @@
 // Copyright (c) 2026 Jonathan Yantis.
 // One low-priority display/button owner; no BLE APIs, authority or clock writes.
 #include "n30_display.hpp"
+#ifdef PTOB_ESP_P1
+#include "qualification_time.hpp"
+static ptob::QualificationTime ble_gate;
+#endif
 #include "ui.hpp"
 #include "status_adapter.hpp"
 #include "display_phase.hpp"
@@ -198,6 +202,9 @@ bool display_init(){
  return release();
 }
 [[gnu::noinline]] void n30_display_observe_source(const v12::R2Status& s,const v12::Rc1Snapshot& rc1,uint64_t now,uint32_t refusal){
+#ifdef PTOB_ESP_P1
+ ble_gate.sample(now,refusal==0);
+#endif
  clock_selection.observe(refusal==0,s.root_identity,s.root_boot,s.source_epoch,s.g1_clock_origin,
   s.publication,s.g1_relative_quality.scope_generation,now,refusal);
  rc1_loss.observe(s,rc1,now,refusal);
@@ -249,7 +256,12 @@ void n30_display_publish(const v12::R2Status& s,const DisplayState& d,uint64_t n
   parent_lost+=e.sequence-parent_cursor-1;parent_cursor=e.sequence;
   f.format("N30_PARENT_EVENT%u valid=1 seq=%" PRIu32 " at_us=%" PRIu64 " reason=%u why=%s decision=%u poor=%u score=%d best=%d from_peer=%016" PRIx64 " from_boot=%016" PRIx64 " from_root=%016" PRIx64 " from_epoch=%" PRIu32 " from_train=%" PRIu32 " from_depth=%u to_peer=%016" PRIx64 " to_boot=%016" PRIx64 " to_root=%016" PRIx64 " to_root_boot=%016" PRIx64 " to_epoch=%" PRIu32 " to_train=%" PRIu32 " to_depth=%u\n",i,e.sequence,e.at,unsigned(e.reason),v12::g1_parent_reason(e.reason),unsigned(e.decision),unsigned(e.poor),int(e.current_score),int(e.best_score),e.from.peer,e.from.boot,e.from.root,e.from.source,e.from.train,unsigned(e.from.depth),e.to.peer,e.to.boot,e.to.root,e.to.root_boot,e.to.source,e.to.train,unsigned(e.to.depth));
  }
- f.format("N30_DUAL_CONTRACT schema=3 observer=MAIN_OWNER authority=UNCHANGED source_records=8 parent_records=8 batch=2 nonconsuming=1 after=%" PRIu32 " next=%" PRIu32 " sequence=%" PRIu32 " overwritten=%" PRIu32 " losses=%" PRIu32 " scope_changes=%" PRIu32 " observation_gaps=%" PRIu32 " backwards=%" PRIu32 " parent_after=%" PRIu32 " parent_next=%" PRIu32 " parent_lost=%" PRIu32 " dwell_us=30000000 permission_gap_us=1500000 gap_credit=PAUSED output_permission=UNCHANGED first_problem=RETAINED_FOR_BOOT\n",after,cursor,s.sequence,s.overwritten,s.losses,s.scopes,s.gaps,s.backs,parent_after,parent_cursor,parent_lost);
+ f.format("N30_DUAL_CONTRACT schema=3 observer=MAIN_OWNER authority=UNCHANGED source_records=8 parent_records=8 batch=2 nonconsuming=1 after=%" PRIu32 " next=%" PRIu32 " sequence=%" PRIu32 " overwritten=%" PRIu32 " losses=%" PRIu32 " scope_changes=%" PRIu32 " observation_gaps=%" PRIu32 " backwards=%" PRIu32 " parent_after=%" PRIu32 " parent_next=%" PRIu32 " parent_lost=%" PRIu32 " dwell_us=30000000 permission_gap_us=1500000 gap_credit=PAUSED output_permission=UNCHANGED first_problem=RETAINED_FOR_BOOT",after,cursor,s.sequence,s.overwritten,s.losses,s.scopes,s.gaps,s.backs,parent_after,parent_cursor,parent_lost);
+#ifdef PTOB_ESP_P1
+ f.format(" gate_us=%" PRIu64 " gate_down=%" PRIu64 " gate_gap=%" PRIu64 " gate_losses=%" PRIu32 " gate_open=%u",
+  ble_gate.at,ble_gate.down,ble_gate.max_gap,ble_gate.losses,unsigned(ble_gate.qualified));
+#endif
+ f.format("\n");
 }
 [[gnu::noinline]] void n30_display_rc1_frame(v12::ConsoleFrame& f,uint32_t after){
  const auto sequence=rc1_loss.sequence(),overwritten=rc1_loss.overwritten();

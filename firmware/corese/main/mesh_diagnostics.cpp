@@ -4,7 +4,7 @@
 namespace corese::mesh {
 bool live(const Roles& r,uint64_t now){return r.known&&now>=r.received_us&&now<r.until_us;}
 bool hot_nomination_current(const Roles& r,uint64_t now){return r.hot&&live(r,now)&&!r.withdrawn;}
-bool current(const Path& p,uint64_t now){return p.known&&p.authenticated&&p.count>=1&&p.count<=3&&
+bool current(const Path& p,uint64_t now){return p.known&&p.authenticated&&p.count>=1&&p.count<=sizeof(p.nodes)/sizeof(p.nodes[0])&&
  now>=p.sampled_us&&now-p.sampled_us<250000&&now<p.until_us;}
 bool current(const Link& l,const Scope& s,uint64_t now){return l.known&&s.root&&s.boot&&s.epoch&&
  l.scope.root==s.root&&l.scope.boot==s.boot&&l.scope.epoch==s.epoch&&

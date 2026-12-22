@@ -32,6 +32,21 @@ class GuardStatusTests(unittest.TestCase):
             self.assertFalse(data['server']['ready'])
             self.assertEqual(data['server']['reason'],'source unavailable')
 
+    def test_local_pps_mode_expires_with_guard_observation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            row = dict(observed_boottime_s=99.5, running=True, ready=True,
+                       source_mode='local PPS holdover', local_continuity_s=1.25,
+                       live_guard_reason='admitted PPS/chrony path unavailable', edge_sequence=333)
+            (base/'server.json').write_text(json.dumps(row))
+            with patch.object(server, 'CLOCK_STATE', base), \
+                    patch.object(server.time, 'clock_gettime', side_effect=[100, 102]):
+                current = server.clock_chain_status()['server']
+                expired = server.clock_chain_status()['server']
+            self.assertEqual(current['source_mode'], row['source_mode'])
+            self.assertEqual(current['local_continuity_s'], 1.25)
+            self.assertNotIn('source_mode', expired)
+
     def test_cached_future_and_nonfinite_observations_never_become_current(self):
         with tempfile.TemporaryDirectory() as directory:
             base=Path(directory)
@@ -76,6 +91,24 @@ class GuardStatusTests(unittest.TestCase):
             self.assertTrue(server.accepts_gzip(header),header)
         for header in ('','br','gzip;q=0','gzip;q=0, *;q=1','gzip;q=invalid','gzip;q=nan'):
             self.assertFalse(server.accepts_gzip(header),header)
+
+    def test_comparison_preserves_gaps_exports_entire_run_and_ignores_partial_append(self):
+        run_id = 'gps-ble-aaaaaaaa'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            index = path/'current.json'
+            index.write_text(json.dumps(dict(run=run_id, state='running', t_ms=1_900_000)))
+            rows = [dict(t_ms=100_000, residual_ns=20, eligible=True),
+                    dict(t_ms=1_900_000, residual_ns=None, eligible=False)]
+            (path/(run_id+'.jsonl')).write_text(''.join(json.dumps(row)+'\n' for row in rows)+'{"t_ms":')
+            with patch.object(server, 'COMPARISON', path), patch.object(server.time, 'time_ns', return_value=1_906_000_000_000):
+                data = server.comparison(300)
+                self.assertEqual(data['run']['state'], 'stale')
+                self.assertEqual(data['rows'], rows[-1:])
+                self.assertEqual(server.comparison(300, export=True)['rows'], rows)
+                index.write_text(json.dumps(dict(run='../foreign', state='running', t_ms=1_900_000)))
+                with self.assertRaises(ValueError):
+                    server.comparison(300)
 
     def test_http_compression_preserves_observations_and_content_length(self):
         class Response(server.Handler):

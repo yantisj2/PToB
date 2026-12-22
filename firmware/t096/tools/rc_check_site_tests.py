@@ -27,7 +27,9 @@ def main():
     clear='  atomic_set(&first_check_site,(atomic_val_t)r2_rc_check_next((uint32_t)atomic_get(&first_check_site)));\n  atomic_clear(&fault);'
     assert config.count(clear)==1
     assert 'return'not in config[config.index('  transmitter ='):config.index(clear)]
-    status_init=config[config.index('  status = (struct r2_service_status)'):config.index('  snprintf(status.name')]
+    # Extract only the initializer. The following name copy is profile-dependent.
+    start=config.index('  status = (struct r2_service_status)')
+    status_init=config[start:config.index('};',start)+2]
     assert '.rc_check_generation=(uint16_t)((uint32_t)atomic_get(&first_check_site)>>16)' in status_init
     assert 'k_mutex_lock(&state_lock,K_FOREVER);' in config[config.index(clear):config.index(status_init)]
     (o/'configure.inc').write_text(prefix+identity+clear+chr(10)+' k_mutex_lock(&state_lock,K_FOREVER);'+chr(10)+status_init+chr(10)+' k_mutex_unlock(&state_lock);'+chr(10)+' return 0;'+chr(10)+'}'+chr(10))

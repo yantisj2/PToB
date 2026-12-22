@@ -29,10 +29,10 @@ flags=[cc,'-std=c11','-O1','-g',
 sources=['src/ui_service.c','src/ui_critical.inc','src/ui_render.c','src/precision.c',
  'src/bounded_json.c','src/time_zone_database.c','tests/ui_service_fake.h',
  'tests/ui_critical_state_test.c','tests/ui_critical_pipeline_test.c','tests/ui_shadow_summary_test.c',
- 'include/ui.h','include/shadow_session.h','include/shadow_settle.h','include/rc_shadow.h',
+ 'include/ui.h','include/ui_menu.h','include/shadow_session.h','include/shadow_settle.h','include/rc_shadow.h',
  'include/bounded_json.h','tools/ui_critical_tests.py']
 sources+=['include/time_zone_config.h','include/time_zone_selector.h','protocol/time_zone.h',
- 'data/time_zone_data.h','legacy_ui/draw.inc','legacy_ui/legacy.h']
+ 'data/time_zone_packed.h','legacy_ui/draw.inc','legacy_ui/legacy.h']
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
 before={name:sha(A/name)for name in sources};steps=[]
 for label,fixture in [('state','ui_critical_state_test.c'),('pipeline','ui_critical_pipeline_test.c'),

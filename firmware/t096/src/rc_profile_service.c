@@ -8,6 +8,9 @@
 #include "rc_shadow.h"
 #include "rc_unicast.h"
 #include "runtime_profile.h"
+#ifdef CONFIG_BOARD_HT1
+#include "ui_menu.h"
+#endif
 #include "watchdog.h"
 #include "ble_transport.h"
 #include <errno.h>
@@ -16,6 +19,63 @@
 #include <zephyr/sys/atomic.h>
 static struct r2_identity physical;
 static struct r2_enrollment enrollment;
+#ifdef R2_COMMON_IMAGE
+#include "mesh_boot.h"
+#include <zephyr/devicetree.h>
+struct ps_runtime r2_runtime;
+#ifdef R2_USB_MINIMAP
+const uint8_t *r2_chart;
+#endif
+const struct r2_enrollment *r2_runtime_config(void) { return &enrollment; }
+
+/* Read once before starting either owner. Only the alias index references flash. */
+#define BANKS(node) { .page = { (const uint8_t *)DT_REG_ADDR(node), \
+                                (const uint8_t *)(DT_REG_ADDR(node) + PS_PAGE) } }
+enum ps_state r2_mesh_load(struct r2_identity *id,struct ps_store *out)
+{
+  BUILD_ASSERT(DT_REG_ADDR(DT_NODELABEL(ptob_enrollment)) == 0xdf000);
+  BUILD_ASSERT(DT_REG_SIZE(DT_NODELABEL(ptob_enrollment)) == 2 * PS_PAGE);
+  struct ps_store store = {
+    .enrollment = BANKS(DT_NODELABEL(ptob_enrollment)),
+#ifdef R2_HT1
+    .target = PS_HT1,
+#ifdef R2_USB_MINIMAP
+    .map = BANKS(DT_NODELABEL(ptob_map)),
+#endif
+#else
+    .target = PS_T096,
+    .map = BANKS(DT_NODELABEL(ptob_map)),
+#endif
+  };
+#if !defined(R2_HT1) || defined(R2_USB_MINIMAP)
+  BUILD_ASSERT(DT_REG_ADDR(DT_NODELABEL(ptob_map)) == 0xd5000);
+  BUILD_ASSERT(DT_REG_SIZE(DT_NODELABEL(ptob_map)) == 2 * PS_PAGE);
+#endif
+  *out = store;
+  if (id->result || r2_board_safe() || !r2_factory_parse(id->silicon, &store.device))
+    return PS_QUARANTINE;
+  int button = r2_setup_button_init();
+  if (button < 0) return PS_QUARANTINE;
+  *out = store;
+  if (r2_watchdog_take_setup(id) || button) return PS_EMPTY; /* Setup rescans the actual banks without loading a key. */
+  struct r2_group_config *g = &enrollment.group;
+  enum ps_state state = ps_boot(&store, &r2_runtime,
+                                 (struct ps_keys){g->psk, &g->id, &g->epoch});
+  if (state == PS_ACTIVE) {
+#ifdef R2_USB_MINIMAP
+    struct ps_view chart = ps_scan(&store, PS_MAP);
+    r2_chart = chart.state == PS_ACTIVE ? store.map.page[chart.bank] : NULL;
+#endif
+    id->battery = r2_runtime.battery;
+    enrollment.local_capabilities = 7;
+    enrollment.map_bound_us = 40000;
+    enrollment.rc_dynamic = true;
+    enrollment.rc7_boot_rc = r2_runtime.role == 2;
+  }
+  return state;
+}
+#undef BANKS
+#endif
 static atomic_t rc_active;
 static bool configured, pending, target, resuming, running;
 static bool rx_requested=true,rx_suspended;
@@ -41,6 +101,14 @@ int r2_service_configure(const struct r2_identity *id,
    * selects RC for a diagnostic leaf or an otherwise unnamed simulator node. */
   target =
       e->rc7_boot_rc || r2_profile_default_rc(strtoull(id->silicon, NULL, 16));
+#ifdef CONFIG_BOARD_HT1
+  bool preferred=ht1_boot_mode(target);
+  if(!e->rc7_leaf&&!e->rc7_boot_parent){
+    target=preferred;
+    min_hop=ht1_setting(HT1_HOP);
+    rx_requested=!ht1_setting(HT1_BLE_OFF);
+  }
+#endif
   bool restored;
   if (r2_watchdog_restore_rc(&restored) && (!e->rc7_leaf || restored))
     target = restored;
@@ -73,6 +141,14 @@ void r2_service_clock(const struct r2_clock *clock) {
   r2_service_supervise();
 }
 int r2_service_run(uint64_t at) {
+#ifdef CONFIG_BOARD_HT1
+  /* A saved OFF must never open a first admission on the way to parking. */
+  if(!rx_requested&&!running){
+    int rc=r2_ble_rx_policy(false);
+    if(!rc){running=rx_suspended=true;r2_watchdog_enable(false);}
+    return rc;
+  }
+#endif
   if(!rx_requested)return -EACCES;
   int rc = r2_switch_rc_active() ? r2_dynamic_service_run(at)
                                  : r2_normal_service_run(at);

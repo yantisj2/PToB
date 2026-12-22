@@ -4,14 +4,12 @@
 
 #define R2_GNSS_AD_BYTES 90u /* GD2 encoder/current record. */
 #define R2_GNSS_AD_BODY 74u
-#define R2_GNSS_LEGACY_AD_BYTES 88u
-#define R2_GNSS_LEGACY_AD_BODY 72u
 #define R2_GNSS_MAX_VALID_US 30000000u
 #define R2_GNSS_AGE_UNKNOWN UINT16_MAX
 #define R2_GNSS_AGE_SATURATED (UINT16_MAX - 1u)
 #define R2_GNSS_SATS_UNKNOWN UINT8_MAX
 #define R2_GNSS_HDOP_UNKNOWN UINT16_MAX
-#define R2_GNSS_SOURCE_LOCAL 1u /* GD1 enum: local GNSS, not IEEE timeSource. */
+#define R2_GNSS_SOURCE_LOCAL 1u /* GD enum: local GNSS, not IEEE timeSource. */
 #define R2_GNSS_K_FIX 1u
 #define R2_GNSS_K_PPS 2u
 #define R2_GNSS_K_QUALIFIED 4u
@@ -22,7 +20,7 @@
 #define R2_GNSS_V_PPS 2u
 #define R2_GNSS_V_QUALIFIED 4u
 
-/* Encode GD2; strictly decode GD2 or legacy GD1 (HDOP then UNKNOWN).
+/* Encode and decode GD2 only.
  * HDOP is dimensionless centi units from a fresh checksum-valid GGA only.
  * Occasional descriptive snapshot from the serving root. No election, JOIN,
  * timing, qualification, traceability or calibrated precision authority.

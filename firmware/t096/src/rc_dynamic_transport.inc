@@ -24,8 +24,9 @@ static uint32_t gm_admission_diagnostic[7];
  * No callback reads controller state or changes a recovery deadline. */
 static uint32_t lt_diagnostic[20];
 static uint64_t lt_attempt_started;
-/* The direct and relay start budgets share history across rebinds. */
-static uint64_t lt_start_history[3];
+/* Rolling two-start budget persists across rebinds; control never owns PA. */
+static uint64_t lt_start_history[2];
+static uint64_t lt_cold_reserve_used;
 static uint64_t lt_close_until;
 static uint64_t gm_sequence, lt_challenge, lt_deadline, lt_renew_at,
     lt_request_at, lt_next, lt_budget_until, lt_attempt_ready, lt_adv_check_at;
@@ -594,6 +595,17 @@ static void gm_apply(const uint8_t *wire) {
       ++lt_rejects;
       unsigned refusal=gm_refusal(&r);
       const uint64_t observed=mono_us();
+#if defined(R2_RC_PROFILE) && !defined(R2_MHAT)
+      /* An elapsed signed source interval during a first direct join can
+       * be retried on the next ROLE. Keep all original admission checks. */
+      if(refusal==4 && lt_attempts==1 && !gm_context.authenticated &&
+         r.source_flags && r.source_bound_us && r.source_bound_us<=50000 &&
+         now>=gm_exchange.proof_at && now-gm_exchange.proof_at<R2_GROUP_JOIN_TTL_US){
+        uint32_t round=(uint32_t)(now-gm_exchange.proof_at);
+        if(r.remaining_us<=round+r.source_bound_us+(round+499)/500+64)
+          rc_gm_short_reply(&gm_failover,r.sender,r.sender_boot,r.source_epoch,(uint32_t)(observed/1000));
+      }
+#endif
       if(refusal!=6)candidate_defer(r.sender,observed);
       if(refusal==3)candidate_nonroot(r.sender,observed);
       /* Existing context, fit, replay floors and PA sync remain untouched. */
@@ -624,7 +636,11 @@ static int gm_send(unsigned kind, uint64_t tick) {
       .sequence = ++gm_sequence,
       .created_us = now,
       .echo_us = kind == R2_JOIN_PROOF ? gm_exchange.challenge_at : 0};
+#ifdef R2_COMMON_IMAGE
+  snprintf(r.name, sizeof r.name, "%s", r2_runtime.name);
+#else
   snprintf(r.name, sizeof r.name, "%s", identity.unit);
+#endif
   int rc = r2_group_join_encode(gm_wire, &r, &group);
   if (rc)
     return rc;
@@ -1127,6 +1143,10 @@ static void slot_hint_update(void) {
   advertised_tz=c.tz;
 #endif
   static const uint8_t flags = BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR;
+  /* M1 selects the MAC context for this same RQ7. Keep the capability
+   * first so existing scanners can stop at the original field. */
+  uint8_t mesh[12] = {0xff, 0xff, 'M', '1'};
+  r2_group_put(mesh + 4, group.id, 8);
   struct bt_data data[] = {
       {.type = BT_DATA_FLAGS, .data_len = 1, .data = &flags},
       {.type = BT_DATA_UUID128_ALL,
@@ -1134,8 +1154,9 @@ static void slot_hint_update(void) {
        .data = lt_service_uuid.val},
       {.type = BT_DATA_MANUFACTURER_DATA,
        .data_len = sizeof hint,
-       .data = hint}};
-  check(!bt_le_ext_adv_set_data(lt_adv, data, 3, NULL, 0),
+       .data = hint},
+      {.type = BT_DATA_MANUFACTURER_DATA, .data_len = sizeof mesh, .data = mesh}};
+  check(!bt_le_ext_adv_set_data(lt_adv, data, ARRAY_SIZE(data), NULL, 0),
         "RQ7 capability data");
 }
 static void lt_init(void) {
@@ -1399,9 +1420,13 @@ static void lt_poll(uint64_t tick, bool window) {
     return;
   }
   bool start_limited = need && startup_admitted &&
-      !(parent_relay ? rc_admission_relay_start_allowed(lt_start_history,tick)
-                     : rc_admission_start_allowed(&lt_start_history[1],tick));
-  if(start_limited&&!fast)return;
+      !rc_admission_start_allowed(lt_start_history,tick);
+  /* A cold relay with no live admission or PA can retry once when the
+   * ordinary budget is full. The reserve survives parent and mode changes. */
+  bool cold_reserve = start_limited && parent_relay && !parent_synced &&
+      (!timing.bound || tick >= timing.context_until) &&
+      rc_admission_cold_reserve(lt_start_history,lt_cold_reserve_used,tick);
+  if(start_limited&&!fast&&!cold_reserve)return;
   if (need && (tick >= lt_budget_until || fast)) {
     if (!lt_attempt_ready) {
       /* Finish an accepted client first, then reserve this short admission
@@ -1433,9 +1458,11 @@ static void lt_poll(uint64_t tick, bool window) {
     ++lt_attempts;
     ++lt_initiations;
     parent_failover_attempt(start_limited);
-    lt_start_history[0]=lt_start_history[1];
-    lt_start_history[1]=lt_start_history[2];
-    lt_start_history[2]=tick;
+    if(cold_reserve){
+      lt_cold_reserve_used=tick;
+      r2_timing_event(R2_TIMING_RC_RETRY,0,routes.node[parent_index].id,7,0,lt_attempts);
+    }
+    lt_start_history[0]=lt_start_history[1];lt_start_history[1]=tick;
     lt_attempt_started = mono_us();
     lt_deadline = tick + RC_ADMISSION_EXCHANGE_TICKS;
     lt_phase = LT_CONNECT;
@@ -1458,7 +1485,7 @@ static void lt_poll(uint64_t tick, bool window) {
     const uint64_t scan_nonce=lt_random();
     struct rc_admission_scan scan;
 #ifdef R2_RC_PROFILE
-    if(parent_relay&&!parent_synced)
+    if(rc_admission_seek(parent_relay,parent_synced,startup_admitted,timing.bound))
       scan=rc_admission_relay_seek_scan(scan_nonce);
     else
 #endif

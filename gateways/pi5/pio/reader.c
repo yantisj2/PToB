@@ -91,6 +91,27 @@ static int64_t stamp(clockid_t clock) {
 }
 static int64_t raw(void){return stamp(CLOCK_MONOTONIC_RAW);}
 static int64_t rt(void){return stamp(CLOCK_REALTIME);}
+/* Keep the raw bounds of every PHC read, including failed reads. */
+static int phc_fd=-1;
+struct anchor {int64_t before,ns,after;int error;};
+static struct anchor anchor(void) {
+    struct anchor a={0};
+#ifndef PTOB_PIO_FAKE
+    if(phc_fd>=0) {
+        struct timespec ts;
+        clockid_t id=(clockid_t)((~(unsigned)phc_fd<<3)|3u);
+        a.before=raw();
+        if(clock_gettime(id,&ts))a.error=errno;
+        else a.ns=(int64_t)ts.tv_sec*1000000000+ts.tv_nsec;
+        a.after=raw();
+    }
+#endif
+    return a;
+}
+static void emit_anchor(char suffix,struct anchor a) {
+    if(phc_fd>=0)
+        printf(",\"phc%c\":[%" PRId64 ",%" PRId64 ",%" PRId64 ",%d]",suffix,a.before,a.ns,a.after,a.error);
+}
 static int get_word(int sm,uint32_t *word) {
     struct rp1_pio_sm_get_args a={.sm=sm,.blocking=0};
     if(ioctl(fd,PIO_IOC_SM_GET,&a)<0)return -1;
@@ -127,26 +148,31 @@ static int request_mark(int sm) {
     if(drain_orphans(sm)<0)return -1; /* a reply later than its timeout */
     uint32_t token=last_x^UINT32_C(0x80000000),x;
     struct rp1_pio_sm_put_args put={.sm=sm,.blocking=0,.data=token};
+    struct anchor a=anchor();
     int64_t rt0=rt(),raw0=raw();
     if(ioctl(fd,PIO_IOC_SM_PUT,&put)<0)return -1;
     /* The token was consumed before the firmware call returned. */
     int64_t rawp=raw(),rtp=rt();
+    struct anchor p=anchor();
     for(;;) {
         int e=rx_empty(sm);if(e<0)return -1;
         if(!e)break;
         int64_t waited=raw();
         if(waited-raw0>200000000) {
             printf("{\"t\":\"miss\",\"token\":%" PRIu32 ",\"rt0\":%" PRId64 ",\"raw0\":%" PRId64
-                   ",\"rawp\":%" PRId64 ",\"rtp\":%" PRId64 ",\"raw_timeout\":%" PRId64 "}\n",
+                   ",\"rawp\":%" PRId64 ",\"rtp\":%" PRId64 ",\"raw_timeout\":%" PRId64,
                    token,rt0,raw0,rawp,rtp,waited);
+            emit_anchor('0',a);emit_anchor('p',p);puts("}");
             n_misses++;return 0;
         }
     }
     if(get_word(sm,&x)<0)return -1;
     int64_t raw1=raw(),rt1=rt();
+    struct anchor b=anchor();
     printf("{\"t\":\"mark\",\"via\":\"mailbox\",\"x\":%" PRIu32 ",\"token\":%" PRIu32 ",\"rt0\":%" PRId64 ",\"raw0\":%" PRId64
-           ",\"rawp\":%" PRId64 ",\"rtp\":%" PRId64 ",\"raw1\":%" PRId64 ",\"rt1\":%" PRId64 "}\n",
+           ",\"rawp\":%" PRId64 ",\"rtp\":%" PRId64 ",\"raw1\":%" PRId64 ",\"rt1\":%" PRId64,
            x,token,rt0,raw0,rawp,rtp,raw1,rt1);
+    emit_anchor('0',a);emit_anchor('p',p);emit_anchor('1',b);puts("}");
     last_x=x;n_marks++;
     return 0;
 }
@@ -237,10 +263,15 @@ int main(int argc,char **argv) {
     int terminal_valid=0;int64_t e0=0,e1=0,stopped=0;
     long seconds=argc>=3?strtol(argv[1],NULL,10):0,marker_ms=argc>=3?strtol(argv[2],NULL,10):0;
     const char *assert_path=argc>=4&&strcmp(argv[3],"-")?argv[3]:NULL;
-    unsigned long long fifo_address=argc>=5?strtoull(argv[4],NULL,16):0;
-    if(argc<4||argc>5||(argc==5&&!fifo_address)||seconds<1||seconds>691200||
+    int mailbox=argc==6&&!strcmp(argv[4],"-");
+    char *fifo_end=NULL;
+    unsigned long long fifo_address=argc>=5&&!mailbox?strtoull(argv[4],&fifo_end,16):0;
+    const char *gpio_arg=argc==6?argv[5]:"16";
+    unsigned int gpio=!strcmp(gpio_arg,"6")?6u:16u;
+    if(argc<4||argc>6||(argc>=5&&!mailbox&&(!fifo_address||*fifo_end))||
+       (strcmp(gpio_arg,"6")&&strcmp(gpio_arg,"16"))||(gpio==6&&fifo_address)||seconds<1||seconds>691200||
        (marker_ms!=100&&marker_ms!=250&&marker_ms!=500&&marker_ms!=1000)) {
-        fprintf(stderr,"usage: reader SECONDS(1..691200) MARKER_MS(100|250|500|1000) PPS_ASSERT_PATH|- [FIFO_ADDRESS_HEX]\n");
+        fprintf(stderr,"usage: reader SECONDS(1..691200) MARKER_MS(100|250|500|1000) PPS_ASSERT_PATH|- [FIFO_ADDRESS_HEX|- [GPIO(6|16)]]\n");
         return 2;
     }
     /* Stops are polled so a firmware call is never interrupted mid-request. */
@@ -252,6 +283,15 @@ int main(int argc,char **argv) {
     struct rp1_pio_add_program_args program={.num_instrs=22,.origin=0};
     memcpy(program.instrs,code,sizeof(code));
     /* Map before claiming anything, so a refused mapping changes nothing. */
+#ifndef PTOB_PIO_FAKE
+    const char *phc=getenv("PTOB_OBSERVE_PHC");
+    if(phc) {
+        where="phc";errno=EINVAL;
+        if(!mailbox||strncmp(phc,"/dev/ptp",8)||!phc[8]||strspn(phc+8,"0123456789")!=strlen(phc+8))goto done;
+        phc_fd=open(phc,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+        if(phc_fd<0)goto done;
+    }
+#endif
     where="map";if(fifo_address&&map_direct(fifo_address)<0)goto done;
     where="open";fd=open("/dev/pio0",O_RDWR|O_CLOEXEC);if(fd<0)goto done;
     where="claim";sm0=ioctl(fd,PIO_IOC_SM_CLAIM,&claim);if(sm0<0)goto done;
@@ -263,7 +303,7 @@ int main(int argc,char **argv) {
     for(int i=0;i<2;i++) {
         int sm=i?sm1:sm0;
         struct rp1_pio_sm_init_args init={.sm=sm,.initial_pc=i?13:8,
-            .config={.clkdiv=1u<<16,.execctrl=i?((21u<<12)|(13u<<7)):((12u<<12)|(16u<<24)),
+            .config={.clkdiv=1u<<16,.execctrl=i?((21u<<12)|(13u<<7)):((12u<<12)|(gpio<<24)),
                      .shiftctrl=(i?0:(1u<<31))|(1u<<19)|(1u<<18),.pinctrl=i?0:(16u<<15)}};
         if(ioctl(fd,PIO_IOC_SM_INIT,&init)<0)goto done;
         struct rp1_pio_sm_exec_args a={.sm=sm,.instr=0xa02b,.blocking=1};
@@ -276,9 +316,9 @@ int main(int argc,char **argv) {
     e1=raw();running=1;
     printf("{\"t\":\"start\",\"schema\":1,\"sm_pps\":%d,\"sm_query\":%d,\"origin\":%d,"
            "\"enable_raw0_ns\":%" PRId64 ",\"enable_raw1_ns\":%" PRId64 ",\"start_rt_ns\":%" PRId64 ","
-           "\"clock_hz_nominal\":200000000,\"tick_cycles\":8,\"gpio\":16,\"gpio_operations\":0,"
+           "\"clock_hz_nominal\":200000000,\"tick_cycles\":8,\"gpio\":%u,\"gpio_operations\":0,"
            "\"planned_seconds\":%ld,\"marker_ms\":%ld,\"poll_ms\":25,\"direct_requested\":%s}\n",
-           sm0,sm1,origin,e0,e1,rt(),seconds,marker_ms,fifo_address?"true":"false");
+           sm0,sm1,origin,e0,e1,rt(),gpio,seconds,marker_ms,fifo_address?"true":"false");
     int64_t period=marker_ms*1000000LL,next_mark=e1+100000000,end=e0+seconds*1000000000LL;
     unsigned int marker_count=0;
     if(fifo_address&&direct_probe(sm1)<0)goto done;
@@ -310,6 +350,7 @@ int main(int argc,char **argv) {
     terminal_valid=1;rc=0;
 done:
     saved_errno=errno;
+    if(phc_fd>=0)close(phc_fd);
     if(fd>=0) {
         if(running) {
             struct rp1_pio_sm_set_enabled_args disable={.mask=mask,.enable=0};

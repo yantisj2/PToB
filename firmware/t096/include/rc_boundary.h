@@ -63,7 +63,9 @@ struct rc5_pending {struct rc5_packet packet;uint64_t rx,available;uint16_t even
  * expires is the authenticated sample-admission horizon, independent of local
  * holdover and of the root provenance envelope. Stream floor fences replay. */
 struct rc5_admission {uint64_t parent_boot,root_boot;uint32_t root_epoch,parent_train,parent_epoch,publication_floor;uint64_t now_tick,root_lo_ns,root_hi_ns,root_expires_ns;};
-struct rc5_state {struct rc5_admission admission;struct rc5_routes routes;unsigned self,head;uint64_t parent_boot,root_boot,valid_until,context_until,last_parent_ns;uint32_t publication_high;uint16_t event_high;bool event_seen;uint32_t root_epoch;bool bound;uint32_t parent_train,parent_epoch,accepted,rejected,evicted;struct rc5_pending pending[RC5_HISTORY];struct rc5_reference reference;};
+struct rc5_state {struct rc5_admission admission;struct rc5_routes routes;unsigned self,head;uint64_t parent_boot,root_boot,valid_until,context_until,last_parent_ns;uint32_t publication_high;uint16_t event_high;bool event_seen,bound,continuity;
+ /* Controller metadata from a completed, admitted parent pair. No wire change. */
+ uint8_t parent_channels[5];uint32_t root_epoch;uint32_t parent_train,parent_epoch,accepted,rejected,evicted;struct rc5_pending pending[RC5_HISTORY];struct rc5_reference reference;};
 void rc5_init(struct rc5_state *,const struct rc5_routes *,unsigned self);
 void rc5_withdraw(struct rc5_state *);
 /* Fresh authenticated admission binds boot/source before timing can be used. */
@@ -106,24 +108,24 @@ bool rc6_occupancy_hint(const uint8_t *,size_t,const struct r2_group_config *,ui
 
 /* Functional state and precision qualification are distinct. UNKNOWN bounds
  * never become zero. A simulator error screen is not qualification. */
+/* Six ordinary frames, measured from the original upstream observation.
+ * Only a tracking receiver that has passed the ordinary acquisition
+ * window can use the extra time. This never renews a source or session. */
+#define RC5_CONTINUITY_US 375000u
 #define RC5_LOCK_US 250000u
-#define RC1_HT1_LOCK_US 300000u
-/* A single relay on an admitted dynamic HT1 path. Age includes residence
- * upstream. Never restart the allowance at reception or a lease renewal. */
-static inline uint32_t rc5_lock_limit(const struct rc5_state *s) {
-#if defined(R2_HT1) && defined(R2_RC_PROFILE)
- if (s->bound && s->routes.dynamic && s->routes.count == 3 && s->self == 2 &&
-     s->routes.node[2].parent == 1 && s->routes.node[1].depth == 1 &&
-     s->routes.node[1].transmitter && !s->routes.node[1].parent)
-  return RC1_HT1_LOCK_US;
-#else
- (void)s;
-#endif
- return RC5_LOCK_US;
-}
+/* HT1 only. Total age from the original upstream observation, including
+ * inherited age. The signed grant, lease and local hold remain separate. */
+#define RC_HT1_RC2_LOCK_US 500000u
+#define RC_HT1_RC3_LOCK_US 625000u
+#define RC_MHAT_LOCK_US 300000u
+uint32_t rc5_lock_limit(const struct rc5_state *s);
 enum rc5_clock_state {RC5_UNAVAILABLE,RC5_LOCKED,RC5_HELD};
 enum rc5_quality {RC5_UNQUALIFIED,RC5_BOUNDED};
-struct rc5_map {uint64_t effective,anchor_tick,anchor_ns;int32_t ppb,phase_ns;uint32_t generation,age_us,bound,rate_bound,capture_bound;bool continuous;};
+struct rc5_map {uint64_t effective,anchor_tick,anchor_ns;int32_t ppb,phase_ns;uint32_t generation,age_us,bound,rate_bound,capture_bound;bool continuous;
+ /* Fractions in 1/256 ns, stored in existing tail padding. */
+ uint8_t anchor_frac;int16_t phase_frac;
+};
+bool rc5_map_parts(const struct rc5_map *,uint64_t,uint64_t *,uint64_t *,uint8_t *);
 struct rc5_clock {struct rc5_map map[4];unsigned head,count;uint32_t generation,step_fences;uint64_t root_boot,parent_boot;uint32_t root_epoch,parent_epoch;uint64_t last_tick,last_ns,hold_ticks;bool output_seen;};
 struct rc5_stamp {uint64_t ns;uint32_t generation,age_us,bound;enum rc5_clock_state state;enum rc5_quality quality;bool pll_tracking;};
 void rc5_clock_reset(struct rc5_clock *);

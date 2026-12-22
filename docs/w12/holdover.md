@@ -2,9 +2,10 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-Current W12 0.2.35 uses **BLE-only, rate-only production HOLD**. Temperature
-learning runs separately in shadow. The clock footer's **`P99:` is hold duration
-in seconds at a fixed sampled absolute-error threshold of 1000 ns**. Error
+W12 uses **BLE-only, rate-only production HOLD**. Temperature learning runs
+separately in shadow. The console reports sampled P99 hold duration in
+`ui_hold_ms` at a fixed absolute-error threshold of 1000 ns. The portrait
+clock shows elapsed time in the current HOLD. Error
 P95/P99/MAX, thermal-shadow errors and selected-output tests are separate
 populations. See the [approved paper and reproducible evidence](../../papers/mcxo-holdover-duration/README.md)
 for dated results; they do not qualify every later image or operating window.

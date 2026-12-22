@@ -1,0 +1,8 @@
+{
+  "canonical_sha256": "b2c09cd7859ba259ff440081211830082d53f5813bb46729e0074e9dc590f478",
+  "database_sha256": "e5dbe78f5040ba5860ec269acfc043bc53fdffc9da005472e2045b21560edfa2",
+  "format": "2026f/NE5.1.1/4",
+  "header_sha256": "298aa091ae0865103192097f38fb5b6edbb2f6f6df3ad98160dd251cac3560cb",
+  "image_bytes": 3240,
+  "manifest_sha256": "bb5105086a7ebbbb8ba21d464ab46fb3e2ff3c58d22f61ccc8878a362028508c"
+}

@@ -1,0 +1,11 @@
+# The name other clocks see. Use up to 24 UTF-8 bytes.
+name = "Roof clock"
+
+# RC follows mesh time (default). GM offers GNSS time on T096 and HT1.
+boot_mode = "RC"
+
+# T096 only. Omit if you don't know whether a battery is installed.
+# battery_installed = true
+
+# N30 only. The screen turns clockwise unless you choose the other orientation.
+# screen_rotation = "counterclockwise"

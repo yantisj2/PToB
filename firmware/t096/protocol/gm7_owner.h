@@ -68,6 +68,10 @@ struct gm7_source {
   struct gm7_quality quality;
   bool gnss_healthy, pps_healthy, utc_available, physical_ready, leap_ambiguous,
       commissioned_utc_association, measured_quality;
+#ifdef MHAT_PTP_OBSERVER
+  /* Wired test input, never identified as a GNSS fix or PPS source. */
+  bool ptp_shadow;
+#endif
 };
 /* Physical matcher/fitter output only. A nonce or diagnostic cannot fill this.
  */
@@ -155,6 +159,15 @@ struct gm7_owner {
 };
 static inline uint64_t gm7_dwell_us(const struct gm7_owner *o) {
   return o->admitted_once ? GM7_REQUALIFY_US : GM7_DWELL_US;
+}
+/* The inherited clock is disciplined by rounding each PPS to a whole
+ * second. A wired label is allowed at arbitrary fractional phase. */
+static inline bool gm7_can_promote_pps(const struct gm7_source *s) {
+#ifdef MHAT_PTP_OBSERVER
+  return !s->ptp_shadow && s->gnss_healthy && s->pps_healthy;
+#else
+  return s->gnss_healthy && s->pps_healthy;
+#endif
 }
 int gm7_quality_compare(struct gm7_quality, struct gm7_quality);
 bool gm7_scope_same(struct gm7_scope, struct gm7_scope);

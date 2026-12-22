@@ -19,7 +19,7 @@ def main():
  fine.add_argument('--fine-rx-shadow-profile',type=Path,help='Ignored exact-reviewed RX17 raw observer profile; production clock unchanged')
  fine.add_argument('--fine-rx-profile',type=Path,help='Ignored exact-reviewed RX17 relative fine G1 input profile')
  p.add_argument('--dual-clock-profile',type=Path,help='Ignored exact-device calibration and activation gate; disabled by default')
- p.add_argument('--lora-transmitter-factory',default='0000000000000000',help='Deprecated compatibility hint; does not restrict authenticated field emitters');a=p.parse_args();os.umask(0o077)
+ a=p.parse_args();os.umask(0o077)
  out=a.out.resolve();sdk=a.idf.resolve()
  if out.exists() or REPO/'artifacts' not in out.parents:p.error('Fresh ignored artifacts output required')
  version=re.search(r'^set\(PROJECT_VER "(\d+\.\d+\.\d+)"\)$', (APP/'CMakeLists.txt').read_text(), re.M)
@@ -39,7 +39,6 @@ def main():
  check={k:v for k,v in d.items() if k!='radio'};check['board']='meshnology_w12_esp32s3'
  backend.shared_path_builder().validate_inputs(e,check)
  if registry['devices'].get(d['device_id'],{}).get('target')!='twatch' or registry['devices'][d['device_id']].get('alias')!=d['label']:p.error('Exact device must be in shared registry')
- backend.validate_transmitter(a.lora_transmitter_factory,d,registry)
  lock=json.loads((REPO/'firmware/n30/dependencies.lock.json').read_text());backend.verify_sdk(sdk,lock)
  paths={q for q in backend.source_files() if q.suffix in ('.c','.cpp','.h','.hpp','.inc','.lf','.cmake') or q.name in ('CMakeLists.txt','sdkconfig.defaults','sdkconfig.g1.defaults')};paths|={q for q in APP.rglob('*') if q.is_file() and '__pycache__' not in q.parts and (q.suffix in ('.c','.cpp','.h','.hpp','.inc','.lf','.cmake') or q.name in ('CMakeLists.txt','sdkconfig.defaults','sdkconfig.g1.defaults','build.py'))};paths.add(REPO/'tools/firmware_artifacts.py');paths.add(APP/'tools/fine_profile.py');paths.add(APP/'tools/dual_profile.py')
  sources={str(q.relative_to(REPO)):sha(q) for q in sorted(paths)};source_hash=hashlib.sha256(json.dumps(sources,sort_keys=True).encode()).hexdigest()
@@ -55,7 +54,7 @@ def main():
  (local/'twatch_dual_clock_config.h').write_text(dual_header(dp))
  key=bytes.fromhex(e['psk']);(local/'r2-enrollment.h').write_text('/* source:'+source_hash+' */\nstatic const r2_group_enrollment provision={{{'+','.join(map(str,key))+'},UINT64_C(0x'+e['group_id']+'),'+str(e['key_epoch'])+'},UINT64_C(0x'+d['device_id']+'),'+json.dumps(d['label'])+',40000};\n')
  r={'schema':1,'artifact_class':'PTOB_TWATCH_RC','version':version[1],
-    'source_dirty':dirty,'public_commit':commit,'receiver_metrics_contract':'FRESH_BLE_PATH_FIRST_LORA_FALLBACK_RX_RMS_V2','status':'INCOMPLETE','profile':'RC','device_id':d['device_id'],'device_config_sha256':sha(a.device_config),'source_sha256':source_hash,'sources':sources,'sdk_path':str(sdk),'precision':'UNQUALIFIED','installed':False,'hardware_validation':'NOT_PERFORMED','listening_percent':100,'estimated_relay':False,'clock_backend':{'mode':'LEGACY_GPTIMER20','counter_hz':20000000},'fine_capture_profile':fp,'fine_capture_contract':'TWATCH_RX17_RAW_ONLY_FINITE_DEFAULT_OFF_V1','lora_transmitter_factory':'0000000000000000','legacy_lora_transmitter_hint':a.lora_transmitter_factory,'lora_receiver_policy':'AUTHENTICATED_DYNAMIC_EMITTERS_REPLAY16_V2','lora_owner_contract':'PERSISTENT_MODE_COOKIE_REVOKE_FENCE_DRAIN200MS_V2','lora_shadow_schedule':'EARLY_SLEEP_COMPLETE_DATA_V3','ble_power_lifecycle':'RESERVED_WORKER_FAULT_CLEANUP_OFF_V3','GNSS':'SHADOW_FACE_AUTO_RX_ONLY_V1','control_contract':'BOUNDED_CONTROL_V1','radio':'SX1262_RX_ONLY','energy_policy':'CPU_DFS80_240_IRQ_LORA_USB_TILT_V3','application_max_bytes':1536000}
+    'source_dirty':dirty,'public_commit':commit,'receiver_metrics_contract':'FRESH_BLE_PATH_FIRST_LORA_FALLBACK_RX_RMS_V2','status':'INCOMPLETE','profile':'RC','device_id':d['device_id'],'device_config_sha256':sha(a.device_config),'source_sha256':source_hash,'sources':sources,'sdk_path':str(sdk),'precision':'UNQUALIFIED','installed':False,'hardware_validation':'NOT_PERFORMED','listening_percent':100,'estimated_relay':False,'clock_backend':{'mode':'LEGACY_GPTIMER20','counter_hz':20000000},'fine_capture_profile':fp,'fine_capture_contract':'TWATCH_RX17_RAW_ONLY_FINITE_DEFAULT_OFF_V1','lora_transmitter_factory':'0000000000000000','lora_receiver_policy':'AUTHENTICATED_DYNAMIC_EMITTERS_REPLAY16_V2','lora_owner_contract':'PERSISTENT_MODE_COOKIE_REVOKE_FENCE_DRAIN200MS_V2','lora_shadow_schedule':'EARLY_SLEEP_COMPLETE_DATA_V3','ble_power_lifecycle':'RESERVED_WORKER_FAULT_CLEANUP_OFF_V3','GNSS':'SHADOW_FACE_AUTO_RX_ONLY_V1','control_contract':'BOUNDED_CONTROL_V1','radio':'SX1262_RX_ONLY','energy_policy':'CPU_DFS80_240_IRQ_LORA_USB_TILT_V3','application_max_bytes':1536000}
  r['radio_fault_contract']='TWATCH_FAULT_PACKET_V2_RESTART_300S'
  r['rc7_parent_policy']='WATCH_MULTI_STREAM_STANDBY_V5'
  r['dual_radio_test_contracts']=['TWATCH_DUAL_RADIO_PPS_V1','TWATCH_COMMON_CLOCK_V1','TWATCH_GNSS_FREE_SNAPSHOT_V1']

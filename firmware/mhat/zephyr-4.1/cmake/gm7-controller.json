@@ -1,0 +1,20 @@
+{
+  "description": "M-HAT Zephyr v4.1.0 after pinned ticker, radio capture and precision hooks. Generated Zephyr sources remain Apache-2.0.",
+  "inputs": {
+    "ull.c": [
+      "b57dedd4690419aa905d35af822037fe86c2a3c257884e5d1e031c46dac94ebb"
+    ],
+    "lll_scan.c": [
+      "d35b86f7a610d520223e29e71dffd715115acb984da33627eb1e357b48be6560"
+    ],
+    "lll_scan_aux.c": [
+      "6805875bd20449bdc6460ac5e6e9d7f7a3646f73b8d4a961256f4e7e33e33c48"
+    ],
+    "ull_adv_sync.c": [
+      "f0b04377de589f60ff00971ed641910878f5a13d21b0be5bd3f5d114341c8e93"
+    ],
+    "hci_driver.c": [
+      "61517cbb3440f86997a07925ff6a1ca0795207a9b544f406a929fce5462824cb"
+    ]
+  }
+}

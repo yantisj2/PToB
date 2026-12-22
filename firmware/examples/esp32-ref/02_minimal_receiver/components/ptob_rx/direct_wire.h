@@ -12,6 +12,10 @@ typedef struct {
 } PtobTrust;
 typedef struct {
     uint64_t mesh, root;
+    uint8_t depth, address_type, path[84];
+    uint32_t source_epoch;
+    uint64_t parent, parent_boot;
+    uint32_t parent_train, parent_epoch;
     uint8_t address[6]; // NimBLE byte order.
 } PtobLocator;
 typedef struct {
@@ -19,6 +23,9 @@ typedef struct {
     uint32_t publication;
     uint16_t event;
     uint8_t channel;
+    // Relay corrections already use source nanoseconds.
+    uint64_t tx_ns;
+    uint32_t inherited_us;
 } PtobCorrection;
 typedef struct {
     uint64_t created_ns, expires_ns, utc_offset_ns;
@@ -36,10 +43,16 @@ typedef struct {
 typedef struct {
     uint64_t utc_ns, received_us, bootstrap_until_us, boot;
     uint32_t uncertainty_us, epoch, train;
+    uint64_t lease_until_us;
+    uint32_t publication_floor;
 } PtobGmAnchor;
 
 // The crypto provider writes a 32-byte HMAC-SHA256 result. Called in task context.
 bool ptob_rx_hmac(const uint8_t key[32], const uint8_t *data, size_t len, uint8_t mac[32]);
+uint64_t ptob_get_le(const uint8_t *p, size_t size);
+void ptob_put_le(uint8_t *p, size_t size, uint64_t value);
+bool ptob_sign(const PtobTrust *, uint64_t, const char [8], const uint8_t *, size_t, uint8_t [16]);
+bool ptob_authentic(const PtobTrust *, uint64_t, const char [8], const uint8_t *, size_t, const uint8_t [16]);
 bool ptob_locator(const PtobTrust *trust, const uint8_t *ad, size_t len,
                   const uint8_t address[6], PtobLocator *out);
 bool ptob_gr3_read(const PtobTrust *trust, const PtobLocator *gm,

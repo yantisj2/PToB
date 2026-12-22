@@ -1,0 +1,54 @@
+.bridge main{max-width:1136px}
+.bridge nav,.actions,.topline,.lock{display:flex;align-items:center;gap:20px}
+.bridge nav a{font-size:14px}
+.bridge .primary,.bridge #switch{background:var(--indigo);border-color:var(--indigo);color:white;min-height:44px}
+.bridge .primary:hover,.bridge #switch:hover{background:#365578}
+.rail,.trace{background:var(--paper);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.topline{justify-content:space-between;padding:18px 24px;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line)}
+.topline span,.bridge footer{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bridge ol{list-style:none;padding:0;margin:0}
+#flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:24px 0}
+#flow li{position:relative;padding:0 24px}
+#flow li+li:before{content:"";position:absolute;left:-5px;top:36px;width:8px;height:8px;border:solid var(--muted);border-width:2px 2px 0 0;transform:rotate(45deg)}
+#flow strong,#flow small,#flow span{display:block}
+#flow span,#flow small,.bridge .hint{color:var(--muted);font-size:13px}
+#flow strong{font-size:18px;line-height:1.25;margin:5px 0}
+#flow .ok strong{color:var(--good)}
+#flow .wait strong{color:var(--wait)}
+.lock{align-items:flex-start;padding:14px 24px;gap:10px;color:var(--wait);background:var(--wait-bg);font-size:14px}
+.lock svg{flex:none}
+.lock strong{margin-right:12px}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:48px;margin:28px 0}
+.bridge dl{display:block;margin:10px 0 0}
+.bridge dl div{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.bridge dd{font-variant-numeric:tabular-nums;text-align:right;font-weight:600;margin:0}
+.bridge dt{color:var(--muted)}
+#events{max-height:228px;overflow:auto}
+#events li{display:flex;align-items:baseline;gap:14px;font-size:14px;padding:10px 24px}
+#events li+li{border-top:1px solid var(--ground)}
+#events time{min-width:72px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bridge dialog{border:none;border-radius:8px;max-width:min(430px,92vw);padding:24px;color:var(--ink)}
+.bridge dialog::backdrop{background:rgb(14 29 46/.58)}
+.bridge dialog p{margin-top:10px}
+.bridge label{display:block;margin:22px 0 6px;font-weight:600}
+.bridge input{font:inherit;width:100%;border:1px solid var(--muted);border-radius:6px;padding:10px;caret-color:var(--indigo)}
+.bridge input:focus{outline:3px solid var(--focus);outline-offset:2px}
+#error{color:var(--bad)}
+.actions{margin-top:24px;gap:10px;justify-content:flex-end}
+@media(max-width:790px){
+  .bridge header{flex-direction:row;align-items:center;padding:14px 16px;gap:10px}
+  .bridge .brand span{display:none}
+  .bridge nav{gap:14px}
+  .bridge main{padding:22px 16px}
+  .bridge .title{align-items:start;flex-direction:column;gap:12px;margin-bottom:16px}
+  #flow{display:block;padding:0 16px}
+  #flow li{padding:12px 0;display:grid;grid-template-columns:43% 1fr;align-items:baseline}
+  #flow li+li{border-top:1px solid var(--ground)}
+  #flow li+li:before{display:none}
+  #flow strong{font-size:16px;margin:0}
+  #flow small{grid-column:2}
+  .lock,.topline,#events li{padding:14px 16px}
+  .lock strong{display:block}
+  .columns{grid-template-columns:1fr;gap:22px;margin:22px 0}
+  .bridge footer{align-items:start;flex-direction:column;gap:6px}
+}

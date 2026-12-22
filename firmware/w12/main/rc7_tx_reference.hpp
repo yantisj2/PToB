@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 #pragma once
 #include "g1_clock_prediction.hpp"
-#ifdef PTOB_W12_SYNC_WATCHDOG
+#if defined(PTOB_W12_SYNC_WATCHDOG) || (defined(PTOB_N30) && defined(PTOB_ESP_P1) && !defined(PTOB_TWATCH))
 #include "w12_phase_offsets.hpp"
 #endif
 namespace v12 {
@@ -33,6 +33,11 @@ struct Rc7TxReference {
     const auto total=legacy_profile?legacy_total_ns:base
 #ifdef PTOB_W12_SYNC_WATCHDOG
       +W12PhaseOffsets::RelayNs
+#elif defined(PTOB_N30) && defined(PTOB_ESP_P1) && !defined(PTOB_TWATCH)
+      // Provisional transfer for the untrimmed N30 model. Use the combined
+      // endpoint adjustment only on emitted follow-ups. Leave reception,
+      // the direct clock, inherited age and explicit legacy profiles alone.
+      +W12PhaseOffsets::ReceiveNs+W12PhaseOffsets::RelayNs
 #endif
       ;
     const auto residual=total-base;

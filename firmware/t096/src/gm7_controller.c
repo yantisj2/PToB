@@ -474,10 +474,10 @@ int r2_gm7_energy_collect(bool cancel, uint64_t *sample_us) {
   return result;
 }
 
-/* Override only the new GM periodic set during its synchronous allocation.
- * Leave global host classification, active trains and relay sets untouched. */
+/* Scope the radio map to the synchronous allocation of a new periodic set.
+ * Leave global host classification and active trains untouched. */
 static uint8_t train_map[5];
-static uint32_t applying;
+static const uint8_t *applying;
 
 void r2_gm7_train_map(const uint8_t map[5]) {
   unsigned key = irq_lock();
@@ -485,19 +485,24 @@ void r2_gm7_train_map(const uint8_t map[5]) {
   irq_unlock(key);
 }
 
+void r2_gm7_relay_begin(const uint8_t *channels) {
+  __atomic_store_n(&applying, channels, __ATOMIC_RELEASE);
+}
+
 void r2_gm7_train_begin(bool enabled) {
-  __atomic_store_n(&applying, enabled, __ATOMIC_RELEASE);
+  r2_gm7_relay_begin(enabled ? train_map : NULL);
 }
 
 uint8_t r2_gm7_train_channels(uint8_t *map, uint8_t original) {
-  if (!__atomic_load_n(&applying, __ATOMIC_ACQUIRE))
+  const uint8_t *channels = __atomic_load_n(&applying, __ATOMIC_ACQUIRE);
+  if (!channels)
     return original;
   unsigned key = irq_lock();
   unsigned count = 0;
   for (unsigned i = 0; i < 5; ++i)
-    count += __builtin_popcount(train_map[i]);
-  if (count >= 2 && !(train_map[4] & 0xe0))
-    memcpy(map, train_map, 5);
+    count += __builtin_popcount(channels[i]);
+  if (count >= (channels == train_map ? 2u : 21u) && !(channels[4] & 0xe0))
+    memcpy(map, channels, 5);
   else
     count = original;
   irq_unlock(key);

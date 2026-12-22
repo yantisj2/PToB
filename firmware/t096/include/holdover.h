@@ -142,9 +142,16 @@ static inline int32_t r2_hold_choose(const struct r2_hold_rate *s,uint64_t at,in
 /* Reanchor an exact RC5 map at a causal entry. Shadow and production call the
  * same function. The unconsumed phase correction remains explicit. */
 static inline bool r2_hold_freeze(const struct rc5_map *in,uint64_t at,int32_t rate,struct rc5_map *out){
- uint64_t ns,elapsed;if(!in||rate< -300000||rate>300000||!rc5_map_project(in,at,&ns,&elapsed)||ns>INT64_MAX)return false;
+ uint64_t ns,elapsed;uint8_t frac;if(!in||rate< -300000||rate>300000||!rc5_map_parts(in,at,&ns,&elapsed,&frac)||ns>INT64_MAX)return false;
  *out=*in;out->effective=out->anchor_tick=at;out->anchor_ns=ns;out->ppb=rate;
- out->phase_ns=elapsed>=1000000000?0:(int32_t)((int64_t)in->phase_ns*(int64_t)(1000000000-elapsed)/1000000000);
+ out->anchor_frac=frac;
+ int64_t left=elapsed<1000000000?1000000000-elapsed:0;
+ int64_t whole=left*in->phase_ns;
+ int32_t sub=((whole%1000000000)*256+left*in->phase_frac)/1000000000;
+ int64_t phase=whole/1000000000+sub/256;
+ if(phase<INT32_MIN||phase>INT32_MAX)return false;
+ out->phase_ns=(int32_t)phase;
+ out->phase_frac=sub%256;
  out->bound=out->rate_bound=out->capture_bound=RC5_UNKNOWN;return true;
 }
 /* LoRa expresses the correction multiplier instead of local frequency error.

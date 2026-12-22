@@ -2,6 +2,12 @@
 #ifndef PTOB_HT1_LAYOUT_H
 #define PTOB_HT1_LAYOUT_H
 
+#include <stdbool.h>
+/* UI worker owns the active scan geometry. A turn never changes storage. */
+extern bool ht1_portrait;
+#define HT1_WIDTH (ht1_portrait?80u:160u)
+#define HT1_HEIGHT (ht1_portrait?160u:80u)
+
 /* Ten same-size SPI strips in both orientations. The digital/PPS surfaces
  * are fenced separately from background strips. */
 enum {
@@ -14,14 +20,22 @@ enum {
 
 static inline unsigned ht1_saver_x(unsigned position)
 {
- return 3u + 37u * (position % 3u);
+ return ht1_portrait?3u:3u + 37u * (position % 3u);
 }
 static inline unsigned ht1_pulse_x(bool saver, unsigned position)
 {
  return saver ? ht1_saver_x(position) + 62u : HT1_PULSE_X;
 }
-static inline unsigned ht1_pulse_y(bool saver)
+static inline unsigned ht1_saver_offset(unsigned position)
 {
- return saver ? HT1_SAVER_PULSE_Y : HT1_PULSE_Y;
+ return ht1_portrait?40u*(position%3u):0;
+}
+static inline unsigned ht1_dial_top(bool saver,unsigned position)
+{
+ return saver?HT1_DIAL_Y+ht1_saver_offset(position):ht1_portrait?54:HT1_DIAL_Y;
+}
+static inline unsigned ht1_pulse_y(bool saver,unsigned position)
+{
+ return saver ? HT1_SAVER_PULSE_Y+ht1_saver_offset(position) : HT1_PULSE_Y;
 }
 #endif

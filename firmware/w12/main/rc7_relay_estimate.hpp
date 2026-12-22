@@ -7,7 +7,7 @@
 extern "C" {
 #include "r2/rc7/include/rc_slots.h"
 }
-#if defined(PTOB_W12_RC1_SKIP_ONE) || defined(PTOB_N30_DEFERRED_FOLLOWUPS)
+#if defined(PTOB_W12_RC1_SKIP_ONE) || defined(PTOB_W12_RC2_DEFERRED_FOLLOWUPS) || defined(PTOB_N30_DEFERRED_FOLLOWUPS)
 #define PTOB_RC7_CAUSAL_BANKS 1
 #endif
 #if defined(PTOB_W12_RC2_DEFERRED_FOLLOWUPS) || defined(PTOB_N30_DEFERRED_FOLLOWUPS)

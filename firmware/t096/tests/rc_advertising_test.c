@@ -11,6 +11,7 @@
 #include "rc_phase_policy.h"
 #include "rc_transport_hold.h"
 #include "timing_events.h"
+static struct rc_pa_recovery pa_recovery;
 static uint64_t parent_count0_at;
 static struct rc_stream_sample stream_sample = {
  .count=RC_STREAM_WINDOW,.total=RC_STREAM_WINDOW*90u
@@ -144,6 +145,42 @@ static void transport_hold_cases(void){
  assert(stop());running=false;train=2;periodic_starts=1;periodic_stops=1;count0_published=0;
 }
 static void refused(void){assert(!precision_synced());lt_advertise(fake_tick);assert(!lt_advertising);unsigned n=starts;assert(!r2_uc_poll(&(struct r2_uc_clock){0},false)&&!u.advertising&&starts==n);}
+/* A radio TX can complete before a later polling pass drains its capture.
+ * Once two distinct maps are in hand, polls cannot turn that TX stale. */
+static void delayed_tx_after_recovery(void){
+ good();
+ running=phase_admitted=true;
+ parent_count0_at=0;
+ pa_recovery=(struct rc_pa_recovery){0};
+ rc_transport_hold_clear(&downstream_hold);
+ stream_sample.count=8;stream_sample.total=800;
+ assert(pa_time_at(fake_tick,150,true));
+ assert(advertising_withdraw(fake_tick)&&downstream_hold.armed);
+ capture_ok=false;sent_count=2;published.count=2;
+ fake_tick=300;
+ assert(advertising_withdraw(fake_tick)&&!sent_count&&!published.count);
+ assert(usable_tx_from==300&&!pa_recovery.active);
+ capture_ok=true;
+ phase_rx=310;discipline_at=330;fake_tick=340;
+ assert(advertising_withdraw(fake_tick)&&pa_recovery.fresh==1);
+ assert(!pa_time_at(fake_tick,335,false));
+ phase_rx=410;discipline_at=430;fake_tick=440;
+ assert(advertising_withdraw(fake_tick)&&pa_recovery.fresh==2);
+ assert(!pa_time_at(fake_tick,430,false));
+ const uint64_t tx_at=450;
+ for(fake_tick=460;fake_tick<600;fake_tick+=10){
+  assert(advertising_withdraw(fake_tick)&&!sent_count&&!published.count);
+  assert(!pa_recovery.active);
+ }
+ assert(tx_at>=usable_tx_from&&pa_time_at(fake_tick,tx_at,false));
+ assert(pa_recovery.active);
+ parent_count0_at=590;
+ assert(advertising_withdraw(++fake_tick)&&!pa_recovery.active);
+ assert(!pa_recovery.fresh&&usable_tx_from==fake_tick);
+ parent_count0_at=0;timing.context_until=fake_tick;
+ assert(!pa_time_at(fake_tick,tx_at,false));
+ assert(!pa_recovery.original);
+}
 int main(void){
  running=false;start_prepared=true;assert(stop()&&!start_prepared);
  (void)publish; // Remains referenced when running the old-withdraw negative.
@@ -197,5 +234,6 @@ int main(void){
  unsigned before=starts;lt_advertise(fake_tick);assert(starts==before);
  routes.node[0].transmitter=true;lt_advertise(fake_tick);assert(lt_advertising);
  assert(rc_admission_drain_us(false,3200)==5000000&&rc_admission_drain_us(true,100)==6000000&&rc_admission_drain_us(true,3200)==37000000);
+ delayed_tx_after_recovery();
  puts("PASS production RC/UCS discovery: withdrawal during timing loss, all output precision gates, withdrawal/recovery, idle-relay discovery, existing client preservation and failed stop");
 }

@@ -4,8 +4,8 @@
 namespace w12 {
 class PortraitMenu {
 public:
- enum Item:uint8_t { Parent, Power, Ble, LoRa, Exit, Closed=255 };
- enum class Action:uint8_t { None, Page, Parent, Power, Ble, LoRa };
+ enum Item:uint8_t { Parent, Power, Ble, LoRa, Exit, Profile, Closed=255 };
+ enum class Action:uint8_t { None, Page, Parent, Power, Ble, LoRa, Profile };
  Item item=Closed;
  uint8_t progress=0;
  const char* feedback="";
@@ -23,7 +23,13 @@ public:
     if(fire){
      if(edge_>=down_&&edge_-down_>=2000000)return select();
      if(item==Closed)return Action::Page;
-     item=Item((item+1)%5);if(item==LoRa&&!lora)item=Exit;
+#ifdef PTOB_HV4_GM
+     if(item==Profile)item=Parent;
+     else if(item==Exit)item=Profile;
+     else
+#endif
+     item=Item((item+1)%5);
+     if(item==LoRa&&!lora)item=Exit;
     }
    }
   }
@@ -38,7 +44,12 @@ public:
 private:
  Action select(){
   switch(item){
+#ifdef PTOB_HV4_GM
+   case Closed:item=Profile;return Action::None;
+#else
    case Closed:item=Parent;return Action::None;
+#endif
+   case Profile:item=Closed;return Action::Profile;
    case Exit:item=Closed;return Action::None;
    case Parent:return Action::Parent;
    case Power:item=Closed;return Action::Power;

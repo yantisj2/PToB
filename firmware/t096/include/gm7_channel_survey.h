@@ -64,31 +64,87 @@ static inline void gm7_survey_observe(struct gm7_survey *s, uint64_t token,
   s->busy[half][channel] += busy;
 }
 
-static inline bool gm7_survey_covered(const struct gm7_survey *s, unsigned h, unsigned ch) {
-  return s->heard[h][ch] >= 12 && __builtin_popcount(s->phase[h][0][ch]) >= 7 &&
-         __builtin_popcount(s->phase[h][1][ch]) >= 7;
+/* Seven bins means at most one unset bit in the eight-bit mask. */
+static inline bool gm7_phase_complete(uint8_t bins) {
+  unsigned missing = (uint8_t)~bins;
+  return !(missing & (missing - 1u));
 }
 
-/* Extend a thin half in one-second increments, never the GM election.
- * A half ends after 90 s even if the radio is unavailable. */
-static inline unsigned gm7_survey_coverage(const struct gm7_survey *s, unsigned h) {
-  unsigned count = 0;
-  for (unsigned i = 0; i < 37; ++i)
-    count += gm7_survey_covered(s, h, i);
-  return count;
+static inline bool gm7_survey_covered(const struct gm7_survey *s, unsigned h, unsigned ch) {
+  return s->heard[h][ch] >= 12 && gm7_phase_complete(s->phase[h][0][ch]) &&
+         gm7_phase_complete(s->phase[h][1][ch]);
 }
+
+/* After the initial sweeps, give priority to incomplete phase coverage.
+ * Resume balanced sampling when every channel is covered. Keep the
+ * same stride and retry vetoed requests.
+ * Return 37 when no channel needs another measurement in this half. */
+static inline unsigned gm7_survey_next(const struct gm7_survey *s, unsigned half,
+                                       unsigned first, unsigned covered) {
+  if (half > 1 || first >= 37)
+    return 37;
+  unsigned ch = first, spare = 37;
+  do {
+    /* Only channels covered before the split can still be classified.
+     * A pending first-half sample can complete after the split. */
+    if (!half || gm7_survey_covered(s, 0, ch)) {
+      if (covered < 37 && !gm7_survey_covered(s, half, ch))
+        return ch;
+      if (spare == 37 && s->heard[half][ch] < 48)
+        spare = ch;
+    }
+    ch = (ch + 13) % 37;
+  } while (ch != first);
+  return spare;
+}
+
+/* Give each half time for narrow and broad interference evidence. Only
+ * a local cold start waits. A scope change cancels the survey immediately. */
+#define GM7_SURVEY_HALF_MS 120000u
+static inline bool gm7_survey_enough(const struct gm7_survey *s, unsigned h) {
+  for (unsigned i = 0; i < 37; ++i)
+    if (s->heard[h][i] < 32 || !gm7_survey_covered(s,h,i))
+      return false;
+  return true;
+}
+
 static inline void gm7_survey_extend(struct gm7_survey *s, uint32_t ms) {
-  if (ms >= s->split_ms && !s->second) {
-    if (ms < 90000 && gm7_survey_coverage(s, 0) < 37) {
-      s->split_ms = ms < 89000 ? ms + 1000 : 90000;
+  if (!s->second && ms >= s->split_ms) {
+    if (ms < GM7_SURVEY_HALF_MS && !gm7_survey_enough(s,0)) {
+      s->split_ms = (ms / 1000 + 1) * 1000;
       s->end_ms = s->split_ms + 30000;
     } else {
       s->second = true;
     }
   }
-  if (ms >= s->end_ms && ms < s->split_ms + 90000 &&
-      gm7_survey_coverage(s, 1) < 37)
-    s->end_ms = ms < s->split_ms + 89000 ? ms + 1000 : s->split_ms + 90000;
+  if (ms >= s->end_ms && ms < s->split_ms + GM7_SURVEY_HALF_MS &&
+      !gm7_survey_enough(s,1))
+    s->end_ms = (ms / 1000 + 1) * 1000;
+}
+
+/* Across 16 MHz a strong interferer may be nearly invisible on one or
+ * two frequencies. Require complete observations throughout the window
+ * and activity on at least three distinct channels in EACH half. */
+static inline unsigned gm7_band_rate(const struct gm7_survey *s, unsigned start) {
+  unsigned lower = 1000;
+  if (start < 11 && start + 8 > 11)
+    return 0; /* primary channel 38 */
+  for (unsigned h = 0; h < 2; ++h) {
+    unsigned hits = 0, samples = 0, active = 0;
+    for (unsigned i = start; i < start + 8; ++i) {
+      if (s->heard[h][i] < 24 || !gm7_survey_covered(s,h,i))
+        return 0;
+      samples += s->heard[h][i];
+      hits += s->busy[h][i];
+      active += s->busy[h][i] >= 2;
+    }
+    if (active < 3)
+      return 0;
+    unsigned rate = 1000 * hits / samples;
+    if (rate < lower)
+      lower = rate;
+  }
+  return lower;
 }
 
 /* Prefer persistent interference over a single burst. Sparse channels stay
@@ -121,16 +177,45 @@ static inline bool gm7_survey_finish(struct gm7_survey *s, uint64_t token,
    * Require three consecutive well-sampled channels, each at least 6%
    * busy in both halves. Do not bridge BLE primary 38 between 10 and 11,
    * infer missing neighbours or penalize a sparse channel. */
-  uint64_t supported = 0;
-  for (unsigned i = 0; i < 37; ++i)
-    if (score[i] >= 60 && s->heard[0][i] >= 24 && s->heard[1][i] >= 24)
+  uint64_t supported = 0, strong = 0;
+  for (unsigned i = 0; i < 37; ++i) {
+    if (score[i] >= 60 && s->heard[0][i] >= 24 && s->heard[1][i] >= 24) {
       supported |= UINT64_C(1) << i;
+      /* For just two neighbours require stronger evidence on each,
+       * including at least four busy readings in each half. */
+      if (score[i] >= 80 && s->busy[0][i] >= 4 && s->busy[1][i] >= 4)
+        strong |= UINT64_C(1) << i;
+    }
+  }
   uint64_t starts = supported & (supported >> 1) & (supported >> 2);
   starts &= ~(UINT64_C(3) << 9);
   uint64_t band = starts | (starts << 1) | (starts << 2);
+  uint64_t pairs = strong & (strong >> 1) & ~(UINT64_C(1) << 10);
+  band |= pairs | (pairs << 1);
   for (unsigned i = 0; i < 37; ++i)
     if (score[i] < 125 && !(band & (UINT64_C(1) << i)))
       score[i] = 0;
+  /* Select up to two disjoint windows. Keep the existing global
+   * removal cap, per-channel ranking and quiet-channel contrast. */
+  unsigned previous = 37;
+  for (unsigned pass = 0; pass < 2; ++pass) {
+    unsigned best = 0, start = 0;
+    for (unsigned i = 0; i <= 29; ++i) {
+      if (i + 8 > previous && i < previous + 8)
+        continue;
+      unsigned rate = gm7_band_rate(s,i);
+      if (rate > best) {
+        best = rate;
+        start = i;
+      }
+    }
+    if (best < quietest + 50)
+      break;
+    for (unsigned i = start; i < start + 8; ++i)
+      if (score[i] < best)
+        score[i] = best;
+    previous = start;
+  }
   gm7_survey_cancel(s);
   uint8_t candidate[5] = {255,255,255,255,31};
   for (unsigned removed = 0; removed < 16; ++removed) {

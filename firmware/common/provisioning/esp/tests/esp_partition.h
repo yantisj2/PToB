@@ -1,0 +1,54 @@
+/* Host-only ESP-IDF partition double. Copyright (c) 2026 Jonathan Yantis. MIT */
+#pragma once
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+enum { ESP_OK, ESP_PARTITION_TYPE_ANY=255, ESP_PARTITION_SUBTYPE_ANY=255,
+       ESP_PARTITION_MMAP_DATA=0 };
+typedef unsigned esp_partition_mmap_handle_t;
+typedef unsigned esp_partition_iterator_t;
+typedef struct {
+    const char *label;
+    unsigned type, subtype, address, size, erase_size, encrypted, readonly;
+} esp_partition_t;
+static esp_partition_t table[] = {
+#ifdef PTOB_N30
+    {"nvs", 1, 2, 0x9000, 0x5000, 4096, 0, 0},
+    {"otadata", 1, 0, 0xe000, 0x2000, 4096, 0, 0},
+    {"app0", 0, 16, 0x10000, 0x32a000, 4096, 0, 0},
+    {"ptob_cfg", 1, 64, 0x33a000, 0x6000, 4096, 0, 0},
+    {"app1", 0, 17, 0x340000, 0x330000, 4096, 0, 0},
+    {"spiffs", 1, 130, 0x670000, 0x180000, 4096, 0, 0},
+    {"coredump", 1, 3, 0x7f0000, 0x10000, 4096, 0, 0}
+#else
+    {"nvs", 1, 2, 0x9000, 0x6000, 4096, 0, 0},
+    {"phy_init", 1, 1, 0xf000, 0x1000, 4096, 0, 0},
+    {"factory", 0, 0, 0x10000, 0x100000, 4096, 0, 0},
+    {"ptob_cfg", 1, 64, 0x400000, 0x6000, 4096, 0, 0}
+#endif
+};
+static unsigned entries=sizeof table/sizeof table[0], writes;
+static uint8_t flash[0x6000];
+static unsigned esp_partition_find(unsigned t,unsigned s,const char *l)
+{ assert(t==255 && s==255 && !l); return 1; }
+static const esp_partition_t *esp_partition_get(unsigned i){return &table[i-1];}
+static unsigned esp_partition_next(unsigned i){return i==entries?0:i+1;}
+static void esp_partition_iterator_release(unsigned i){assert(i);}
+static int esp_partition_mmap(const esp_partition_t *p, unsigned off, unsigned n,
+                              unsigned type, const void **out, unsigned *handle)
+{
+    assert(p==table+3 && !off && n==sizeof flash && !type);
+    *out=flash; *handle=7; return 0;
+}
+static void esp_partition_munmap(unsigned h){assert(h==7);}
+static int esp_partition_write(const esp_partition_t *p, unsigned off,const void *data,unsigned n)
+{
+    assert(p==table+3 && off+n<=sizeof flash);
+    for(unsigned i=0;i<n;i++)assert(flash[off+i]==255);
+    memcpy(flash+off,data,n);++writes;return 0;
+}
+static int esp_partition_erase_range(const esp_partition_t *p,unsigned off,unsigned n)
+{
+    assert(p==table+3 && n==4096 && !(off%4096) && off+n<=sizeof flash);
+    memset(flash+off,255,n);++writes;return 0;
+}

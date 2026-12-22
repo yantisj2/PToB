@@ -6,6 +6,12 @@
 #include <vector>
 namespace v12 {
 struct Rc7PermissionInspect {
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+ static void train(G1CorrectedClock& clock){
+   clock.frequency_trained_=true;
+   clock.phase_fit_tick_=clock.clock_.tick;
+ }
+#endif
  static uint32_t issued_age(const G1CorrectedClock& c){return c.remote_epoch_;}
  static uint64_t consumed(const G1CorrectedClock& c){return c.last_original_;}
  static uint64_t mapped_hold(const G1CorrectedClock& c){return c.mapped_hold_until_us_;}
@@ -144,6 +150,17 @@ void rc1_qualification_deadlines(){
  assert(clock.qualified_until(shorter)==deadline);
  auto shorter_context=a;shorter_context.context_until=deadline-200;clock.scope(shorter_context);
  assert(clock.qualified_until(client)==shorter_context.context_until);clock.scope(a);
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH)
+ // Reproduce a late mapped correction. Only a trained, same-epoch map gets
+ // the longer ceiling. The permission packet cannot move the original.
+ auto warm=clock;auto admitted=client;Rc7PermissionInspect::train(warm);
+ const auto delayed=rc1_sample(2);pair(admitted,delayed,15,g);
+ assert(warm.receive_admitted_rc7(admitted,delayed.available20,delayed.now_us,a,g).kind==Clock::Rc7Kind::Mapped);
+ const auto trained_until=delayed.original20/20+500000-delayed.age_us;
+ assert(warm.qualified_until(admitted)==trained_until);
+ admitted.lease_until=trained_until-1;
+ assert(warm.qualified_until(admitted)==admitted.lease_until);
+#endif
  const auto permission=rc1_sample(1);pair(client,permission,13,g);
  assert(clock.receive_admitted_rc7(client,permission.available20,permission.now_us,a,g).kind==Clock::Rc7Kind::PermissionOnly);
  assert(clock.qualified_until(client)==deadline&&clock.original20()==first.original20);
@@ -235,7 +252,17 @@ int run_model(){
  assert(stream.clock.receive_admitted_rc7(stream.c,b.available20,b.now_us,stream.a,stream.g).kind==Clock::Rc7Kind::Refused);
 #endif
 #ifdef PTOB_N30
- static_assert(sizeof(Clock)==2008,"N30 clock and observation storage budget");
+ static_assert(sizeof(Clock)<=2048,"N30 clock and observation storage budget");
+#ifndef PTOB_TWATCH
+ v12::Rc1RelayContinuity gate;
+ assert(gate.limit()==300000);
+ gate.mapped(90000,false);assert(gate.limit()==300000);
+ gate.mapped(274000,true);assert(gate.limit()==500000);
+ gate.mapped(499999,true);assert(gate.limit()==500000);
+ gate.mapped(500000,true);assert(gate.limit()==300000);
+ gate.mapped(90000,true);gate.mapped(90000,false);assert(gate.limit()==300000);
+ gate.mapped(90000,true);gate={};assert(gate.limit()==300000);
+#endif
 #elif !defined(PTOB_W12_FINE_CLOCK)
  static_assert(sizeof(Clock)==1864,"permission correction must stay in the fixed clock RAM cap");
 #endif

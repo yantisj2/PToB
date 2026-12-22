@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>PToB · Timing bridge</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/bridge.css">
+<script src="/bridge.js" defer></script>
+</head>
+<body class="bridge">
+<a class="skip" href="#main">Skip to timing bridge</a>
+<header>
+  <a class="brand" href="/">PToB <span>Pi gateway</span></a>
+  <nav><a class="private" href="/comparison">Comparison</a><a class="private" href="/diagnostics">Diagnostics</a></nav>
+</header>
+<main id="main">
+  <div class="title"><div><h1>Timing bridge</h1><p id="mode">Reading the M-HAT role…</p></div>
+    <button id="switch" disabled>Change direction</button></div>
+  <section class="rail" aria-label="Timing path">
+    <div class="topline"><h2 id="headline" role="status">Checking device</h2><span id="age">Waiting for samples</span></div>
+    <ol id="flow"></ol>
+    <div class="lock"><svg viewBox="0 0 20 20" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2M10 12v3"/></svg>
+      <div><strong id="lockTitle">GM announcement locked</strong><span id="guard">This panel cannot enable a grandmaster.</span></div></div>
+  </section>
+  <div class="columns">
+    <section><h2 id="leftTitle">Timing input</h2><dl id="input"></dl></section>
+    <section><h2 id="rightTitle">M-HAT activity</h2><dl id="activity"></dl></section>
+  </div>
+  <section class="trace" id="trace" hidden>
+    <div class="topline"><h2>Source transitions</h2><span id="denials"></span></div>
+    <ol id="events"></ol>
+  </section>
+  <footer><span id="version">M-HAT</span><span>Internal timing estimates · UTC accuracy unverified</span></footer>
+</main>
+<dialog aria-labelledby="prompt" aria-describedby="effect">
+  <form id="choose" autocomplete="off">
+    <h2 id="prompt">Change direction</h2>
+    <p id="effect"></p>
+    <label for="key">Operator key</label>
+    <input id="key" type="password" required maxlength="32" minlength="32" pattern="[0-9a-f]{32}" autocomplete="off" spellcheck="false" autofocus>
+    <p class="hint">Use the direction key for this Pi. The browser won’t save it.</p>
+    <p id="error" role="alert"></p>
+    <div class="actions"><button id="cancel" type="button">Cancel</button><button class="primary" id="apply">Switch direction</button></div>
+  </form>
+</dialog>
+</body></html>

@@ -4,7 +4,9 @@
 #include "receiver_clock.h"
 #include "ptob_rx.h"
 
-bool ptob_port_init(void);
+bool ptob_port_init(const PtobRxConfig *);
+void ptob_port_diagnostics(PtobRxStatus *);
+bool ptob_port_prepare_resume(void);
 void ptob_port_start(void);
 void ptob_port_stop(void);
 void ptob_port_reset(void);

@@ -24,7 +24,7 @@ static inline void r2_tz_put(uint8_t w[4],struct r2_tz t) {
 }
 static inline struct r2_tz r2_tz_get(const uint8_t w[4]) {
  uint16_t v=(uint16_t)w[2]|((uint16_t)w[3]<<8);
- struct r2_tz t={(uint16_t)w[0]|((uint16_t)w[1]<<8),
+ struct r2_tz t={(uint16_t)((uint16_t)w[0]|((uint16_t)w[1]<<8)),
   v<=INT16_MAX?(int16_t)v:(int16_t)(-1-(int32_t)(UINT16_MAX-v))};
  return r2_tz_valid(t)?t:r2_tz_unknown();
 }

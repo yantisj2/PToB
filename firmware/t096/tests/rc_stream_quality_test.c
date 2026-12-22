@@ -4,6 +4,23 @@
 static unsigned checks;
 #define CHECK(x) do{assert(x);++checks;}while(0)
 int main(void){
+#if defined(R2_HT1) && defined(R2_RC_PROFILE)
+ struct rc_stream_sample warm={.deep=true},normal={0};
+ for(unsigned i=0;i<16;i++){
+  rc_stream_window(&warm,1000);rc_stream_window(&normal,1000);
+  CHECK(rc_stream_settled(&warm)==(i>=7));
+ }
+ struct rc_stream_sample edge=warm;
+ rc_stream_window(&warm,140);rc_stream_window(&normal,140);
+ CHECK(rc_stream_settled(&warm)&&!rc_stream_settled(&normal));
+ rc_stream_window(&warm,250);CHECK(!rc_stream_settled(&warm));
+ rc_stream_window(&edge,200);rc_stream_window(&edge,200);
+ CHECK(rc_stream_settled(&edge));
+ rc_stream_window(&edge,990);CHECK(!rc_stream_settled(&edge));
+ struct r2_link_quality pause={0};
+ rc_stream_observe(NULL,&warm,&pause,1,true,true,false,0);
+ CHECK(!warm.tracking&&!warm.earlier_count&&!rc_stream_settled(&warm));
+#endif
  uint16_t display=rc_ui_rms_update(0,60,true,true);
  CHECK(display==960);
  CHECK(rc_ui_rms_update(display,100,true,false)==960);

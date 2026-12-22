@@ -1,4 +1,45 @@
-# T096 and HT1 changelog
+# T096 changelog
+
+## Unreleased
+
+- Add common GM/RC images, USB provisioning, compressed time zones and fractional phase carry. Keep relay continuity bounded by authenticated source and map expiry.
+
+- Disable both HT1 side-button wake inputs in System OFF. On HT1-1 with
+  battery power, the operator verified that tapping either side button left
+  the unit off and the dedicated power/reset button restarted normally.
+  The application and display saver retain both controls. T096 keeps its
+  original wake button.
+- Restore host coverage for the RC advertising precision gate, USB reply
+  clock fixture and native GM7 time-zone owner.
+
+- Update HT1 motion and compass handling, GNSS setup, instrument and minimap
+  views, and shared screen service tests. Include host coverage for sensor
+  power transitions and orientation.
+- Keep HV4-specific nomination grace separate from nRF52840 election policy.
+  T096 and HT1 retain their GM7 priority and original confirmation rules.
+
+- Give cold relay connections four seconds to connect and warm relay renewal
+  up to twelve seconds on both T096 and HT1. The prior lease caps renewal,
+  and an established relay can wait up to 625 ms for fresh source permission
+  before replying. Preserve signed expiry and all timing qualification gates.
+- Reserve one additional cold relay attempt per minute, with at least ten
+  seconds since the last start. This gives an unbound relay a fresh admission
+  opportunity when the ordinary two-start budget would delay setup.
+- Compress long HT1 Fixed500 USB reply formats losslessly to fit BLE Proximity
+  and the LoRa minimap in the same application partition.
+
+- Preserve an automatic relay's acquisition and outage-recovery windows when a
+  GM advertises. Handoff from usable relay timing requires eight seconds of
+  repeated authenticated observations and a GM locator at least as strong as
+  the relay's, with a minimum of −70 dBm. Keep recent failure cooldowns.
+- Timestamp GM/relay selection history and locator deferrals with uptime so
+  an admission or capture-clock restart cannot reset retry history.
+
+- Require live PLL lock and a settled stream before RC discovery, corrections,
+  USB publication and unicast service. Reject pathless relay offers during
+  discovery and authenticated admission. Keep display estimates separate.
+- Share mobile parent selection, timing history and power-saving controls
+  across T096 and HT1. Include HT1 battery and hardware PPS indications.
 
 ## 0.15.469 — GM recovery and relay admission
 

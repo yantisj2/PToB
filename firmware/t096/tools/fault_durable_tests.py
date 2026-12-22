@@ -46,6 +46,10 @@ def main():
         run('ht1_usb_observation_test-compile',[*flags,'-DR2_HT1=1',str(APP/'tests/usb_observation_test.c'),
             str(APP/'src/watchdog_policy.c'),'-o',str(ht1)])
         run('ht1_usb_observation_test',[str(ht1),'ht1-crash-only'])
+        common=out/'common_usb_observation_test'
+        run('common_usb_observation_test-compile',[*flags,'-DR2_COMMON_IMAGE=1',str(APP/'tests/usb_observation_test.c'),
+            str(APP/'src/watchdog_policy.c'),'-o',str(common)])
+        run('common_usb_observation_test',[str(common),'ht1-crash-only'])
         sys.path.insert(0,str(APP/'tools'))
         cpu=module('durable_cpu_decode',APP/'tools/crash_decode.py')
         wd=module('durable_wd_decode',APP/'tools/fault_context_decode.py')
@@ -110,7 +114,7 @@ def main():
             passed.append(label+'-expected-failure')
         assert all(sha(APP/n)==digest for n,digest in inputs.items())
     finally:
-        (out/'receipt.json').write_text(json.dumps(dict(status='PASS'if len(passed)==22 else'INCOMPLETE',
+        (out/'receipt.json').write_text(json.dumps(dict(status='PASS'if len(passed)==24 else'INCOMPLETE',
             cases=passed,hardware=False,inputs=inputs,limits=[
             'Fake drivers model failures/byte cuts; actual pinned pre-radio driver and native resources require separate checks.',
             'Original-image admission does not guarantee physical cross-image SRAM/address survival.',

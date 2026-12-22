@@ -27,8 +27,8 @@ try:
  run('recorder',[str(O/'recorder')])
  base=flags+['-DR2_GM7_NATIVE=1','-DR2_LORA=1','-DR2_LORA_PASSIVE_SLOW=1','-DR2_LORA_FIXED500_EXPERIMENT=1']
  run('producer-on-compile',base+['-DR2_BLE_CAUSAL_EVENTS=1','-DR2_TIMING_EVENTS_TEST=1']+list(map(str,radio+events))+['-o',str(O/'producer-on')])
- for mode in (0,1,2,3,4,5,6,7,8,9,10,11,90,91,92):run('producer-on-'+str(mode),[str(O/'producer-on'),str(mode)])
- run('fence-compile',flags+['-DR2_GM5_NATIVE=1','-DR2_GM7_NATIVE=1','-DR2_BLE_CAUSAL_EVENTS=1','-DR2_TZ_WIRE=1']+list(map(str,fence_sources))+['-o',str(O/'fence')])
+ for mode in (0,1,2,3,4,5,6,7,8,9,10,11,12,90,91,92):run('producer-on-'+str(mode),[str(O/'producer-on'),str(mode)])
+ run('fence-compile',flags+['-DR2_GM7_NATIVE=1','-DR2_BLE_CAUSAL_EVENTS=1','-DR2_TZ_WIRE=1']+list(map(str,fence_sources))+['-o',str(O/'fence')])
  run('fence',[str(O/'fence')])
  run('producer-off-compile',base+list(map(str,radio))+['-o',str(O/'producer-off')])
  for mode in (90,91,92):run('producer-off-'+str(mode),[str(O/'producer-off'),str(mode)])

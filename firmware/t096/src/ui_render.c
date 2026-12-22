@@ -1,10 +1,22 @@
 #if defined(PTOB_NAME_REGISTRY)
 #include "ptob_registry.h"
+#ifdef R2_COMMON_IMAGE
+#include <zephyr/kernel.h>
+#endif
 #endif
 /* SPDX-License-Identifier: Apache-2.0
  * Original pre-Zephyr watch/RF drawing, with an R2-only state adapter. */
 #include "ui.h"
 #include "rf_activity.h"
+#ifdef R2_HT1
+#include "ui_ht1_layout.h"
+bool ht1_portrait;
+#define CANVAS_W HT1_WIDTH
+#define CANVAS_H HT1_HEIGHT
+#else
+#define CANVAS_W R2_UI_WIDTH
+#define CANVAS_H R2_UI_HEIGHT
+#endif
 #ifdef R2_TZ_AUTO
 #include "time_zone_config.h"
 #endif
@@ -33,10 +45,10 @@ static bool raster_checkpoint(void){
  * A refused continuation cannot modify even the boundary pixel. There is
  * no per-pixel atomic read, extra canvas or change to the ready-PT yield. */
 static bool raster_fill_row(uint8_t *fb,int x,int y,int width,uint16_t color){
- /* Sole callers are fill/round_panel, whose shared rectangle intersection
-  * already guarantees screen/ROI bounds. Clip once per primitive, not row. */
+ /* Drawing primitives clip before calling. Full-frame chart spans are
+  * already validated and pass the destination directly with x=y=0. */
  if(width<=0)return true;
- uint8_t *out=fb+(unsigned)y*R2_UI_WIDTH+(unsigned)x;
+ uint8_t *out=fb+(unsigned)y*CANVAS_W+(unsigned)x;
  if(ui_raster.aborted)return false;
  /* Keep the pre-80th-pixel checkpoint in both orientations. */
 #ifdef R2_HT1
@@ -69,7 +81,7 @@ static bool raster_boundary(enum r2_ui_render_stage stage){
 /* Intersect bulk primitives before their loops. A16-row loss job must not
  * spend critical CPU visiting the other144rows merely to reject each pixel. */
 static void raster_bounds(int *x,int *y,int *w,int *h){
- int left=0,top=0,right_bound=R2_UI_WIDTH,bottom_bound=R2_UI_HEIGHT;
+ int left=0,top=0,right_bound=CANVAS_W,bottom_bound=CANVAS_H;
  if(ui_raster.active&&ui_raster.w){
   left=ui_raster.x;top=ui_raster.y;
   right_bound=left+ui_raster.w;bottom_bound=top+ui_raster.h;
@@ -119,9 +131,32 @@ static const char *tile_zone(const struct r2_ui_zone_cache *,const struct r2_ui_
 #include "../legacy_ui/draw.inc"
 #pragma GCC diagnostic pop
 
+#ifdef R2_COMMON_IMAGE
+int r2_setup_screen(const char *action,const char *id,const char *hint)
+{
+ /* The lower 4096 bytes hold private staging. Never scan them out. */
+ _Static_assert(48*R2_UI_WIDTH+PS_PAGE <= R2_UI_FRAME_BYTES,"setup isolation");
+ uint8_t *fb=r2_setup_buffer();
+ memset(fb,0,48*R2_UI_WIDTH);
+ char digits[17];
+ for(unsigned i=0;i<17;i++)digits[i]=id[i]>='a'?id[i]-32:id[i];
+ char first[9]={0};
+ memcpy(first,digits,8);
+ if(!label(fb,3,2,action,1,C_AMBER)||!label(fb,3,14,first,1,C_WHITE)||
+    !label(fb,3,24,digits+8,1,C_WHITE)||!label(fb,3,37,hint,1,C_CYAN))return -1;
+ uint64_t end=k_uptime_get()+250;
+ for(unsigned y=0;y<48;y+=16)
+  if(r2_display_region(fb,0,y,R2_UI_WIDTH,16,end,NULL,NULL))return -1;
+ return r2_display_brightness(100);
+}
+#endif
+
 static bool __attribute__((noinline)) watch_panel(uint8_t *fb,int y,int h){return round_panel(fb,3,y,74,h,C_PANEL,C_BEZEL);}
 uint8_t r2_ui_menu_enabled(const struct r2_ui_model *m){
  uint8_t mask=(1u<<R2_MENU_POWER)|(1u<<R2_MENU_EXIT);
+#ifdef R2_HT1
+ mask|=1u<<R2_MENU_SETTINGS;
+#endif
  if(m->profile_supported)mask|=1u<<R2_MENU_MODE;
  if(m->ble_rx_supported)mask|=1u<<R2_MENU_BLE;
 #ifdef R2_LORA
@@ -135,7 +170,7 @@ static const char *ble_hop_name(unsigned hop){
 }
 enum {MENU_DISABLED=1,MENU_FOCUS=2,MENU_POWER_FOCUS=4,MENU_CURRENT=8};
 #ifdef R2_HT1
-enum {MENU_WIDTH=81};
+#define MENU_WIDTH (ht1_portrait?74:81)
 #else
 enum {MENU_WIDTH=74};
 #endif
@@ -146,7 +181,11 @@ static bool menu_row(uint8_t *fb,int y,int height,const char *name,unsigned styl
   uint16_t accent=style&MENU_POWER_FOCUS?C_AMBER:C_CYAN;
   R2_UI_BOOL_CALL(round_panel(fb,3,y,MENU_WIDTH,height,accent,accent));
  }
+#ifdef R2_HT1
+ R2_UI_BOOL_CALL(label(fb,5,y+(height-7)/2,name,1,ink));
+#else
  R2_UI_BOOL_CALL(label(fb,8,y+(height-7)/2,name,1,ink));
+#endif
  if(style&MENU_CURRENT)
   R2_UI_BOOL_CALL(fill(fb,MENU_WIDTH-4,y+(height-3)/2,3,3,ink==C_WHITE?C_GREEN:ink));
  if(focus&&hold)R2_UI_BOOL_CALL(fill(fb,7,y+height-2,(MENU_WIDTH-8)*hold/100,1,C_BG));
@@ -154,7 +193,7 @@ static bool menu_row(uint8_t *fb,int y,int height,const char *name,unsigned styl
 }
 static bool ble_menu_rows(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_menu *menu){
 #ifdef R2_HT1
- enum {top=16,pitch=10,gap=3};
+ const int top=ht1_portrait?32:16,pitch=ht1_portrait?14:10,gap=ht1_portrait?6:3;
 #else
  enum {top=35,pitch=14,gap=7};
 #endif
@@ -268,7 +307,9 @@ void r2_ui_identity_name(char out[25],uint64_t id,const char *name)
 {
  /* Authenticated supplied names precede local display aliases. */
  if(name&&name[0]&&strncmp(name,"Clock-",6)){snprintf(out,25,"%s",name);return;}
-#if defined(PTOB_NAME_REGISTRY)
+#ifdef R2_COMMON_IMAGE
+ if(ps_alias(&r2_runtime,id,out))return;
+#elif defined(PTOB_NAME_REGISTRY)
  const char *alias=ptob_registry_name(id);
  if(alias){snprintf(out,25,"%s",alias);return;}
 #endif
@@ -686,10 +727,21 @@ void r2_ui_display_tz_update(struct r2_ui_model *m,struct r2_tz previous,uint8_t
  uint8_t incoming;struct r2_tz value=display_tz_input(m,m->sampled_ms,&incoming);
  if(r2_tz_valid(value)){m->display_tz=value;m->display_tz_source=incoming;}
 }
+static struct r2_tz watch_zone_input(const struct r2_ui_model *m,uint64_t now,uint8_t *flags){
+#ifdef CONFIG_BOARD_HT1
+ unsigned v=ht1_runtime();
+ if(v>>8){
+  *flags=R2_UI_TZ_LOCAL;
+  if(v&HT1_RUNTIME_FIXED)return (struct r2_tz){UINT16_MAX,((int)(v>>16)-12)*60};
+  return (struct r2_tz){(v>>8)&255,0};
+ }
+#endif
+ return display_tz_input(m,now,flags);
+}
 struct r2_tz r2_ui_display_zone(const struct r2_ui_model *m,uint64_t now,int64_t utc,uint8_t *flags){
  *flags=0;
  if(now<m->sampled_ms||now-m->sampled_ms>2500)return r2_tz_unknown();
- struct r2_tz value=display_tz_input(m,now,flags);
+ struct r2_tz value=watch_zone_input(m,now,flags);
  if(!r2_tz_valid(value)&&r2_tz_valid(m->display_tz)){
   value=m->display_tz;*flags=m->display_tz_source|R2_UI_TZ_CACHED;
  }
@@ -850,7 +902,11 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
  if(status->page==0||status->screensaver){
   int64_t shown=display_utc;clock_zone=s->utc_valid?(critical?tile_zone(zone,m,now,display_utc,&shown):r2_ui_clock_zone(m,now,display_utc,&shown)):"UTC";
 #ifdef R2_HT1
-  if(!s->utc_valid&&m->profile_rc){
+  if(!s->utc_valid&&m->profile_rc
+#ifdef CONFIG_BOARD_HT1
+    &&!(ht1_runtime()>>8)
+#endif
+    ){
    uint8_t source;
    struct r2_tz tz=display_tz_input(m,now,&source);
    if(r2_tz_valid(tz))clock_zone=clock_zone_label(tz);
@@ -1043,6 +1099,16 @@ static bool lora_tx_page(uint8_t *fb,const struct r2_lora_view *v,bool fresh,boo
 #include "ui_t096_system.inc"
 #endif
 
+#ifdef R2_LORA
+static bool lora_signal_row(uint8_t *fb,const struct r2_lora_view *v,bool known)
+{
+ char value[24];
+ if(known)R2_UI_BOOL_CALL(snprintf(value,sizeof value,"RSSI %ddBm",v->rssi_half_dbm/2));
+ else R2_UI_BOOL_CALL(snprintf(value,sizeof value,"RSSI --"));
+ return row_label4(fb,77,value,C_WHITE);
+}
+#endif
+
 static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *status,uint64_t now)
 {
  ui_snapshot_t s;unsigned facts=0;const char *clock_zone=NULL;
@@ -1218,7 +1284,7 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
     if(live&&!v->prediction_n)R2_UI_BOOL_CALL(snprintf(value,sizeof value,"NEXT PAIR"));else R2_UI_OPTIONAL_CALL(shadow_value(value,v->prediction_rms_ns,fit));
     R2_UI_BOOL_CALL(row_label4(fb,47,value,fit?C_CYAN:C_AMBER));
     R2_UI_BOOL_CALL(snprintf(value,sizeof value,"N%u SPAN%us",v->link_samples>99?99:v->link_samples,lora_fit_seconds(v)));R2_UI_BOOL_CALL(row_label4(fb,61,value,C_DIM));
-    if(s.native_rx_known)R2_UI_BOOL_CALL(snprintf(value,sizeof value,"RSSI %ddBm",v->rssi_half_dbm/2));else R2_UI_BOOL_CALL(snprintf(value,sizeof value,"RSSI --"));R2_UI_BOOL_CALL(row_label4(fb,77,value,C_WHITE));
+    R2_UI_BOOL_CALL(lora_signal_row(fb,&m->lora,s.native_rx_known));
     if(v->rx_age_ms==UINT32_MAX)R2_UI_BOOL_CALL(snprintf(value,sizeof value,"PAIR WAIT"));else R2_UI_BOOL_CALL(snprintf(value,sizeof value,"PAIR %us",v->rx_age_ms/1000>9999?9999:v->rx_age_ms/1000));R2_UI_BOOL_CALL(row_label4(fb,91,value,C_DIM));
     if(v->prediction_age_ms==UINT32_MAX)R2_UI_BOOL_CALL(snprintf(value,sizeof value,"ERR UNKNOWN"));else R2_UI_BOOL_CALL(snprintf(value,sizeof value,"ERR AGE%us",v->prediction_age_ms/1000>9999?9999:v->prediction_age_ms/1000));R2_UI_BOOL_CALL(row_label4(fb,106,value,C_DIM));
     R2_UI_BOOL_CALL(row_label4(fb,121,v->context_known?"META LIVE":"META CACHED",C_DIM));R2_UI_BOOL_CALL(row_label4(fb,136,"UTC/RF --",C_DIM));
@@ -1230,7 +1296,7 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
    if(syncing)R2_UI_OPTIONAL_CALL(lora_sync_progress(value,&m->lora));else R2_UI_OPTIONAL_CALL(shadow_value(value,m->lora.link_rms_ns,fit));
    R2_UI_BOOL_CALL(row_label4(fb,47,value,fit?C_CYAN:C_AMBER));
    R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%u PAIRS",m->lora.context_known?m->lora.link_samples:0));R2_UI_BOOL_CALL(row_label4(fb,61,value,C_DIM));
-   if(s.native_rx_known)R2_UI_BOOL_CALL(snprintf(value,sizeof value,"RSSI %ddBm",m->lora.rssi_half_dbm/2));else R2_UI_BOOL_CALL(snprintf(value,sizeof value,"RSSI --"));R2_UI_BOOL_CALL(row_label4(fb,77,value,C_WHITE));
+   R2_UI_BOOL_CALL(lora_signal_row(fb,&m->lora,s.native_rx_known));
    if(!m->lora.context_known||m->lora.rx_age_ms==UINT32_MAX)R2_UI_BOOL_CALL(snprintf(value,sizeof value,"PAIR WAIT"));
    else R2_UI_BOOL_CALL(snprintf(value,sizeof value,"PAIR %u.%us",m->lora.rx_age_ms/1000,m->lora.rx_age_ms%1000/100));
    R2_UI_BOOL_CALL(row_label4(fb,91,value,C_DIM));
@@ -1351,9 +1417,9 @@ static const char *tile_zone(const struct r2_ui_zone_cache *c,const struct r2_ui
  *shown=utc;
 #ifdef R2_TZ_WIRE
  if(now<m->sampled_ms||now-m->sampled_ms>2500)return "UTC";
- uint8_t flags;struct r2_tz value=display_tz_input(m,now,&flags);
+ uint8_t flags;struct r2_tz value=watch_zone_input(m,now,&flags);
 #ifdef R2_HT1
- bool live=r2_tz_valid(value);
+ bool live=r2_tz_valid(value)&&flags!=R2_UI_TZ_LOCAL;
 #endif
  if(!r2_tz_valid(value)&&r2_tz_valid(m->display_tz))value=m->display_tz;
  if(!c||utc<0||!r2_tz_valid(value)||value.id!=c->zone.id||
@@ -1383,7 +1449,7 @@ static bool tile_draw(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
  if(tile==R2_UI_TILE_PPS){
 #ifdef R2_HT1
   return draw_pulse_at(fb,s.pulse_indicator,ht1_pulse_x(status->screensaver,status->screensaver_position),
-                       ht1_pulse_y(status->screensaver));
+                       ht1_pulse_y(status->screensaver,status->screensaver_position));
 #endif
   R2_UI_BOOL_CALL(draw_pulse_at(fb,s.pulse_indicator,66,
    status->screensaver?r2_ui_saver_top(status->screensaver_position)+2:19));return true;
@@ -1395,8 +1461,8 @@ static bool tile_draw(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
  if(tile==R2_UI_TILE_LOSS){
   if(view->analog)return true;
 #ifdef R2_HT1
-  R2_UI_BOOL_CALL(fill(fb,0,0,R2_UI_WIDTH,R2_UI_HEIGHT,C_BG));
-  return ht1_watch_dial(fb,&s,status->screensaver?ht1_saver_x(status->screensaver_position):83,status->screensaver,true,false);
+  R2_UI_BOOL_CALL(fill(fb,0,0,CANVAS_W,CANVAS_H,C_BG));
+  return ht1_watch_dial(fb,&s,status->screensaver?ht1_saver_x(status->screensaver_position):ht1_portrait?3:83,status->screensaver,true,false,status->screensaver_position);
 #endif
   int top=status->screensaver?(int)r2_ui_saver_top(status->screensaver_position)+15:54;
   R2_UI_BOOL_CALL(fill(fb,0,0,80,160,C_BG));
@@ -1416,7 +1482,7 @@ static bool tile_draw(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
 bool r2_ui_tile_render_rect(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *s,
  uint64_t now,enum r2_ui_tile tile,const struct r2_ui_zone_cache *zone,struct r2_ui_tile_view *view,
  r2_ui_render_checkpoint_fn checkpoint,void *context,struct r2_ui_rect rect){
- if(ui_raster.active||!rect.w||!rect.h||rect.x+rect.w>R2_UI_WIDTH||rect.y+rect.h>R2_UI_HEIGHT)return false;
+ if(ui_raster.active||!rect.w||!rect.h||rect.x+rect.w>CANVAS_W||rect.y+rect.h>CANVAS_H)return false;
  ui_raster.checkpoint=checkpoint;ui_raster.context=context;ui_raster.remaining=80;
  ui_raster.active=true;ui_raster.aborted=false;ui_raster.critical=true;ui_raster.drawing=false;ui_raster.x=0;ui_raster.y=0;ui_raster.w=0;ui_raster.h=0;
  ui_raster.x=rect.x;ui_raster.y=rect.y;ui_raster.w=rect.w;ui_raster.h=rect.h;
@@ -1432,9 +1498,9 @@ bool r2_ui_tile_render(uint8_t *fb,const struct r2_ui_model *m,const struct r2_u
  else if(tile==R2_UI_TILE_LOSS)r=(struct r2_ui_rect){0,s->screensaver?r2_ui_saver_top(s->screensaver_position)+15:54,80,62};
 #ifdef R2_HT1
  if(tile==R2_UI_TILE_PPS)r=(struct r2_ui_rect){ht1_pulse_x(s->screensaver,s->screensaver_position),
-                                             ht1_pulse_y(s->screensaver),9,9};
- else if(tile==R2_UI_TILE_LOSS)r=(struct r2_ui_rect){s->screensaver?ht1_saver_x(s->screensaver_position):83,
-                                                   HT1_DIAL_Y,74,HT1_DIAL_H};
+                                             ht1_pulse_y(s->screensaver,s->screensaver_position),9,9};
+ else if(tile==R2_UI_TILE_LOSS)r=(struct r2_ui_rect){s->screensaver?ht1_saver_x(s->screensaver_position):ht1_portrait?3:83,
+                                                   ht1_dial_top(s->screensaver,s->screensaver_position),74,HT1_DIAL_H};
 #endif
  return r2_ui_tile_render_rect(fb,m,s,now,tile,zone,view,checkpoint,context,r);
 }

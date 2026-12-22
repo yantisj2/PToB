@@ -29,9 +29,15 @@ static bool prefer_rc1;
 #define R2_RC1_PREFERRED prefer_rc1
 static struct r2_link_quality delivery;
 static struct {bool valid;} fit;
-static struct {uint64_t expires;} current_origin;
+static struct {uint64_t expires,root,boot;} current_origin;
 static unsigned local_clock;
-static struct {bool bound;uint64_t context_until;} timing;
+static struct {bool bound,continuity;uint64_t context_until;} timing;
+static uint64_t parent_count0_at;
+#if defined(R2_HT1) && defined(R2_RC_PROFILE)
+#define RC_HT1_RC3_LOCK_US 625000u
+/* Selector fixtures simulate a direct parent, never an admitted RC3 path. */
+static uint32_t rc5_lock_limit(const void *state){(void)state;return 250000u;}
+#endif
 static uint64_t discipline_at;
 static struct rc_stream_sample stream_sample;
 enum {RC5_LOCKED=1};
@@ -56,7 +62,8 @@ static void clear(void) {
  forced_parent=parent_admission=parent_min_hop=0;delivery=(struct r2_link_quality){0};
  stream_history=(struct rc_stream_history){0};stream_sample=(struct rc_stream_sample){0};
  captured=tracking=fit.valid=false;current_origin.expires=UINT64_MAX;
- timing.bound=false;timing.context_until=discipline_at=0;
+ current_origin.root=current_origin.boot=0;
+ timing.bound=timing.continuity=false;parent_count0_at=timing.context_until=discipline_at=0;
 }
 static void seen(uint64_t id,bool relay,bool publishing,int8_t rssi,uint64_t now){bt_addr_le_t address={{0}};candidate_seen(&address,id,relay,publishing,relay,rssi,now);}
 static uint64_t choose(uint64_t now){
@@ -106,7 +113,24 @@ static void collect(uint64_t start) {
    candidate_seen(&c.address,c.id,true,c.publishing,c.depth,c.rssi,start+RC_SEARCH_COLLECT_US);
  }
 }
+static void continuity_fences(void) {
+ for (int via=0;via<2;via++) {
+  bind(via);
+  timing.bound=true;timing.context_until=UINT64_MAX;
+  sample(7,false);CHECK(!timing.continuity);
+  sample(2,false);CHECK(timing.continuity);
+  parent_count0_at=1;sample(1,false);CHECK(!timing.continuity);
+  parent_count0_at=0;sample(1,false);CHECK(timing.continuity);
+  tracking=false;delivery_tick(fake_now+1,fake_now+1);CHECK(!timing.continuity);
+  sample(1,false);CHECK(timing.continuity);
+  timing.context_until=fake_now;sample(1,false);CHECK(!timing.continuity);
+  timing.context_until=UINT64_MAX;sample(1,false);CHECK(timing.continuity);
+  parent_synced=false;sample(1,false);CHECK(!timing.continuity);
+ }
+ clear();
+}
 int main(void) {
+ continuity_fences();
  const uint64_t collected=1000000+RC_SEARCH_COLLECT_US;
  (void)node;
  clear();fake_now=1;parent_wait(1);CHECK(parent_admission==1);

@@ -57,6 +57,22 @@ An authenticated RC2 stream with a current physical correction can drive the
 shared clock in `BLE_COARSE` while relative quality or its forecast is below
 the fine-mode threshold. The watch shows RC2 with unknown precision and still
 withdraws authority at the original permission deadline.
+
+For a single relay (an RC1 parent), the watch starts with a 300 ms cumulative
+correction age limit. A fresh physical map can use a 500 ms limit once the
+receiver has trained, locked and passed its quality forecast. That limit applies
+during acquisition and steady operation. Both limits include upstream time and
+remain subject to the signed grant, service, replay and lease deadlines. A
+permission gap withdraws authority immediately. Returning to the longer limit
+requires a fresh eligible map. Direct and RC2-parent reception retain their
+existing limits.
+
+The watch measures sustained recovery separately over eight completed
+one-second intervals on the same admitted stream. An average of at least 90%
+usable time indicates recovery. Missing intervals earn no credit. A brief
+expiry retains the recent samples. An empty authenticated carrier, a different
+capture or clock context, or an observation pause over 250 ms clears the window.
+
 Check the new owner paths against retained compiler stack receipts with:
 
 ```sh
@@ -94,9 +110,7 @@ python firmware/twatch/tools/build.py --idf "$IDF_PATH" \
 ```
 
 LoRa RX starts enabled and discovers compatible authenticated transmitters in the
-enrolled trust group. No transmitter factory pin is required. The deprecated
-`--lora-transmitter-factory` option is a compatibility hint only and does not
-restrict reception; a zero value no longer disables the receiver. Sixteen
+enrolled trust group. The receiver has no transmitter factory pin. Sixteen
 non-evicting emitter replay floors survive radio OFF/ON until physical reboot.
 The LoRa worker stores these floors in PSRAM, outside the interrupt and DMA paths.
 An emitter change requires fresh metadata and timing pairs; old fit and quality

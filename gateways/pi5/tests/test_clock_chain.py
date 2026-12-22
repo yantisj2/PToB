@@ -79,6 +79,22 @@ class ClockChainTests(unittest.TestCase):
                  patch.object(chain.time, 'clock_gettime_ns', return_value=epoch):
                 with self.assertRaises(ValueError): chain.bracket(123)
 
+    def test_extended_phc_observation_uses_the_tightest_valid_kernel_triplet(self):
+        epoch = 1_800_000_000*chain.NS
+
+        def ioctl(fd, request, data):
+            self.assertEqual((fd, request), (41, chain.PTP_SYS_OFFSET_EXTENDED))
+            offsets = ((0, 37*chain.NS+800, 1400), (3000, 37*chain.NS+3170, 3200),
+                       (4000, 37*chain.NS+4010, 3999))
+            for index, value in enumerate(value for row in offsets for value in row):
+                sec, nanos = divmod(epoch+value, chain.NS)
+                chain.PTP_TIME.pack_into(data, 16+index*chain.PTP_TIME.size, sec, nanos, 0)
+
+        with patch.object(chain.fcntl, 'ioctl', side_effect=ioctl):
+            self.assertEqual(chain.phc_extended(41, 37),
+                             dict(offset_ns=70, bracket_ns=200, realtime_ns=epoch+3100,
+                                  method='PTP_SYS_OFFSET_EXTENDED'))
+
     def test_kernel_tai_unknown_is_refused_without_hardcoded_fallback(self):
         with patch.object(chain.time, 'CLOCK_TAI', 11, create=True):
             for seconds in (0, 9, 101, 37.5):

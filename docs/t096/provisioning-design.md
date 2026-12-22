@@ -1,7 +1,13 @@
 # Public T096 provisioning and storage — draft P1
 
-Status: reviewable design and offline reference model; **not implemented on the
-T096**. Copyright (c) 2026 Jonathan Yantis. MIT.
+This document describes the original P1 design and offline model. For the
+current common application boundaries, use the [storage table](../../firmware/common/provisioning/README.md#ownership)
+and [P4 setup instructions](../../tools/ptobctl/README.md). The original
+application envelope below is historical and unsuitable for installation.
+The current P4 protocol uses an explicit wired commit from a trusted USB host.
+The button requirement below belongs to the original proposal.
+
+Copyright (c) 2026 Jonathan Yantis. MIT.
 
 ## Selected behavior
 

@@ -13,6 +13,9 @@ const ClockSegment& dual_timing_segment(uint64_t tick);
 bool dual_timing_rc1_hold(uint64_t tick);
 void dual_timing_diag(v12::ConsoleFrame&,uint64_t tick);
 #if W12_GNSS_VERIFIED_INPUTS
+#ifdef PTOB_HV4
+int32_t hv4_lora_phase(const w12_lora_view&,uint64_t tick,uint32_t epoch);
+#endif
 void dual_timing_pps(const gnss_pps::Observation&,const v12::G1GpsShadow::Score&,uint32_t epoch,uint32_t second);
 #endif
 }

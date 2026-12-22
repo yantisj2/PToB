@@ -1,5 +1,7 @@
 # LILYGO T-Watch Ultra
 
+[Install and configure the firmware](../../docs/firmware-setup.md)
+
 A PToB timing watch with four faces, authenticated BLE time and passive LoRa
 fallback. Built for the **T-Watch Ultra V1 with SX1262**, ESP32-S3 and
 **410 × 502 AMOLED**. The watch remembers your selected face.
@@ -37,7 +39,9 @@ synthetic timing inputs, not photographs or accuracy measurements.
 
 USB power keeps the display on until you put it to sleep. Touch or a button
 wakes it. Wrist wake is experimental and can miss a raise. The watch saves
-your face, brightness and timeout. Both radios start enabled after reboot.
+your face, brightness and timeout. Missing or incompatible preferences use
+the Digital face, 40% brightness and a 30-second timeout. Both radios start
+enabled after reboot.
 
 **Battery** shows charge and display-on time over the selected period. It
 refreshes the gauge percentage and measured cell voltage every five seconds

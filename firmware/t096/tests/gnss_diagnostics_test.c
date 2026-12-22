@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
- * Actual GD2/GD1 codec with a synthetic public group, never device enrollment. */
+ * Actual GD2 codec with a synthetic public group, never device enrollment. */
 #include "gnss_diagnostics.h"
 #include "gm_role_status.h"
 #include <assert.h>
@@ -105,23 +105,14 @@ int main(void){
  assert(r2_group_get(w+72,2)==123&&sizeof(struct r2_clock_view)==128&&sizeof(struct r2_gnss_record)==56);
  printf("GD2_VECTOR ");for(unsigned i=0;i<sizeof w;i++)printf("%02x",w[i]);puts("");
 
- /* Frozen GD1 bytes remain strict decode-only compatibility, never guessed
-  * from a new record's size/domain. HDOP is explicitly unavailable. */
- uint8_t legacy[R2_GNSS_LEGACY_AD_BYTES];memcpy(legacy,w,R2_GNSS_LEGACY_AD_BODY);
- legacy[0]=87;legacy[6]=1;legacy[56]&=(uint8_t)~R2_GNSS_K_HDOP;
- assert(!r2_group_mac(legacy+R2_GNSS_LEGACY_AD_BODY,&group,"R2GNDG01",legacy,R2_GNSS_LEGACY_AD_BODY));
- assert(!r2_gnss_decode(&out,legacy,sizeof legacy,&group));
- struct r2_gnss_record old=r;old.known&=(uint8_t)~R2_GNSS_K_HDOP;old.hdop_centi=R2_GNSS_HDOP_UNKNOWN;same(&old,&out);
- printf("GD1_VECTOR ");for(unsigned i=0;i<sizeof legacy;i++)printf("%02x",legacy[i]);puts("");
- for(unsigned i=0;i<sizeof legacy;i++)for(unsigned bit=0;bit<8;bit++){
-  memcpy(changed,legacy,sizeof legacy);changed[i]^=(uint8_t)(1u<<bit);rejected(changed,sizeof legacy,&group);
- }
- memcpy(changed,legacy,sizeof legacy);changed[56]|=R2_GNSS_K_HDOP;
- assert(!r2_group_mac(changed+R2_GNSS_LEGACY_AD_BODY,&group,"R2GNDG01",changed,R2_GNSS_LEGACY_AD_BODY));
- rejected(changed,sizeof legacy,&group);
- memcpy(changed,legacy,sizeof legacy);changed[6]=2;
- assert(!r2_group_mac(changed+R2_GNSS_LEGACY_AD_BODY,&group,"R2GNDG01",changed,R2_GNSS_LEGACY_AD_BODY));
- rejected(changed,sizeof legacy,&group);
+ /* Reject even a correctly authenticated retired report. */
+ uint8_t retired[88];memcpy(retired,w,72);
+ retired[0]=87;retired[6]=1;retired[56]&=(uint8_t)~R2_GNSS_K_HDOP;
+ assert(!r2_group_mac(retired+72,&group,"R2GNDG01",retired,72));
+ rejected(retired,sizeof retired,&group);
+ memcpy(changed,w,sizeof w);changed[6]=1;
+ assert(!r2_group_mac(changed+74,&group,"R2GNDG02",changed,74));
+ rejected(changed,sizeof changed,&group);
 
  /* Every bit is authenticated, including the experimental AD framing. */
  for(unsigned i=0;i<sizeof w;i++)for(unsigned bit=0;bit<8;bit++){
@@ -207,6 +198,6 @@ int main(void){
  r=good();r.hdop_centi=65534;assert(!r2_gnss_encode(changed,&r,&group));
  r=good();r.hdop_centi=0;assert(!r2_gnss_encode(changed,&r,&group));
  builder();
- puts("PASS GD2 production90B/GD1legacy88B layout/HMAC,1424 bit mutations,91 lengths,HDOP/known/sentinel semantics,512 flag combinations and decode nonmutation");
+ puts("PASS GD2 production90B, GD1 rejected, layout/HMAC,720 bit mutations,91 lengths,HDOP/known/sentinel semantics,512 flag combinations and decode nonmutation");
  return 0;
 }

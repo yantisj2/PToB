@@ -1,0 +1,128 @@
+diff --git a/firmware/t096/include/lock_trace.h b/firmware/t096/include/lock_trace.h
+new file mode 100644
+index 0000000..8a00e87
+--- /dev/null
++++ b/firmware/t096/include/lock_trace.h
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: MIT
++ * Copyright (c) 2026 Jonathan Yantis. Diagnostic build only.
++ * Single RC owner. Copy immutable observations into the boot-scoped journal.
++ */
++#pragma once
++struct rc7_packet;
++struct rc5_reference;
++struct rc_pa_recovery;
++struct rc_stream_sample;
++struct rc5_stamp;
++void lock_rx(const struct rc7_packet *,const struct rc5_reference *,bool,uint32_t);
++void lock_tx(const struct rc7_packet *,const struct rc5_stamp *,uint64_t, unsigned, const struct rc_pa_recovery *);
++void lock_edge(const struct rc_stream_sample *,const struct rc5_stamp *,bool,unsigned);
+diff --git a/firmware/t096/src/radio_audit.c b/firmware/t096/src/radio_audit.c
+index f1c11cc..9aeb85b 100644
+--- a/firmware/t096/src/radio_audit.c
++++ b/firmware/t096/src/radio_audit.c
+@@ -66,3 +66,46 @@ int r2_radio_audit_trace(char *out,size_t size,uint32_t after){
+  }
+  return n<0||(size_t)n>=size?-ENOSPC:n;
+ }
++
++/* Lab-only RC7 diagnostics. No clock reads, allocation, formatting or I/O. */
++#include <string.h>
++#include "rc_dynamic.h"
++#include "rc_stream_quality.h"
++#include "timing_events.h"
++#include "lock_trace.h"
++#include "rc_transport_hold.h"
++
++/* 65535 means unavailable or saturated. Capture clock is 16 MHz. */
++static uint32_t lock_delay(uint64_t end,uint64_t start){
++ uint64_t us=(end-start)/16u;
++ return end>=start && us<65535u ? (uint32_t)us : 65535u;
++}
++void lock_rx(const struct rc7_packet *p,const struct rc5_reference *r,bool committed,uint32_t rms){
++ unsigned flags=p->count | (r!=NULL)<<2 | committed<<3;
++ if(!r){
++  r2_timing_event(43,flags,p->boot,p->publication,p->train,p->epoch);
++  return;
++ }
++ uint32_t lag=lock_delay(r->completed_at,r->followup_rx);
++ uint32_t first=lock_delay(r->original_available,r->rx);
++ uint32_t wait=(uint32_t)((r->followup_rx-r->rx)/16u);
++ /* Original publication and physical event are matched to TX within train.
++  * Result holds flags, saturated 10-bit RMS ns, 16-bit physical event. */
++ flags|=(rms<1023u?rms:1023u)<<4 | (uint32_t)r->event<<14;
++ r2_timing_event(43,(int)flags,((uint64_t)r->publication<<32)|r->age_us,
++                 wait,first<<16|lag,p->publication);
++}
++void lock_tx(const struct rc7_packet *p,const struct rc5_stamp *st,uint64_t tick,
++             unsigned event_flags,const struct rc_pa_recovery *recovery){
++ unsigned flags=p->count | (recovery->active<<2) | (recovery->fresh<<3) |
++                ((recovery->original!=0)<<5);
++ if(st->age_us!=UINT32_MAX)
++  flags|=(st->pll_tracking<<6)|((st->ns<p->origin.expires)<<7)|((st->state==RC5_LOCKED)<<8);
++ r2_timing_event(44,flags,tick,p->publication,st->age_us,event_flags);
++}
++void lock_edge(const struct rc_stream_sample *s,const struct rc5_stamp *st,bool usable,unsigned flags){
++ uint64_t window=0;
++ for(unsigned i=0;i<8;i++)window|=(uint64_t)s->window[i]<<(8*i);
++ r2_timing_event(45,usable,window,s->total|s->count<<12|s->cursor<<16,
++                 st?st->age_us:UINT32_MAX,flags|((st&&st->pll_tracking)<<6));
++}
+diff --git a/firmware/t096/src/rc_dynamic_service.c b/firmware/t096/src/rc_dynamic_service.c
+index e216598..3e747ca 100644
+--- a/firmware/t096/src/rc_dynamic_service.c
++++ b/firmware/t096/src/rc_dynamic_service.c
+@@ -51,6 +51,7 @@ static uint64_t coarse_tz_sequence;
+ #endif
+ #include "time_service.h"
+ #include "timing_events.h"
++#include "lock_trace.h"
+ #include "ht1_timing_diag.h"
+ #include <errno.h>
+ #include <stdio.h>
+@@ -588,6 +589,11 @@ static void delivery_tick(uint64_t now, uint64_t tick) {
+       rc5_clock_capture(&local_clock, &timing, tick, &stamp);
+   const bool tracking = captured && stamp.pll_tracking && stamp.ns < current_origin.expires;
+   upstream_usable = tracking && stamp.state == RC5_LOCKED;
++  if (stream_sample.known && stream_sample.previous != upstream_usable)
++    lock_edge(&stream_sample, captured ? &stamp : NULL, upstream_usable,
++              (parent_synced | (fit.valid << 1) | (!!parent_count0_at << 2) |
++               (holdover_expired << 3) | ((timing.bound && tick < timing.context_until) << 4) |
++               (tracking << 5)));
+ #ifdef R2_RC_AGE_SHADOW
+   uint32_t live_limit = rc5_lock_limit(&timing);
+   for (unsigned i = 0; i < RC_TRIAL_COUNT; ++i) {
+@@ -1805,6 +1811,7 @@ static void captures(struct r2_capture now) {
+       bool usable = false;
+       {
+         struct rc5_stamp st;
++        st.age_us = UINT32_MAX;
+         struct r2_capture check_at;
+         usable = phase_admitted && r2_capture_now(&check_at) &&
+                  check_at.epoch == capture_epoch && physical.tick <= check_at.tick &&
+@@ -1820,6 +1827,8 @@ static void captures(struct r2_capture now) {
+                                       .age_us = st.age_us,
+                                       .tx_ns = st.ns,
+                                       .bound = st.bound};
++        lock_tx(&packet, &st, physical.tick, ((uint32_t)r.event<<16) |
++                usable | (phase_admitted<<1) | ((physical.tick < usable_tx_from)<<5), &pa_recovery);
+       }
+ #ifdef R2_RC_AGE_SHADOW
+       recovery_transmit(physical.tick, packet.count != 0, usable);
+@@ -1950,6 +1959,7 @@ static void captures(struct r2_capture now) {
+         } else if(fit.valid) {
+           HT1_GAP_NOTE(HT1_GAP_MAP_REFUSED);
+         }
++        lock_rx(&packet, &timing.reference, disciplined, fit_rms_valid ? fit_rms : UINT32_MAX);
+         if (r2_radio_audit_selected(timing.reference.event)) {
+           struct r2_capture done = {0};
+           (void)r2_capture_now(&done);
+@@ -1977,6 +1987,8 @@ static void captures(struct r2_capture now) {
+               .disciplined = disciplined};
+           r2_radio_audit_put(&q);
+         }
++      } else {
++        lock_rx(&packet, NULL, false, 0);
+       }
+     }
+   }

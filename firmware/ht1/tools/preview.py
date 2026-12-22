@@ -16,6 +16,9 @@ from registry import header as registry_header, load as load_registry
 FIXTURE = Path(__file__).with_name('preview.c')
 SAMPLE_MAP = Path(__file__).with_name('sample-minimap.json')
 BOARDS = {
+    'instruments': [('instrument', 'Recent movement'), ('instrument-level', 'Upright and still'),
+                    ('instrument-flat', 'Flat, glass up'), ('instrument-down', 'Flat, glass down'),
+                    ('instrument-search', 'Expired fix, live reception'), ('instrument-off', 'Sensors unavailable')],
     'watch': [('clock-gm', 'GM clock'), ('clock-hot', 'HOT follower'),
               ('clock-zone-wait', 'Timezone received'), ('clock-rc-coarse', 'Coarse timing'),
               ('clock-rc', 'RC relay'), ('clock-sync', 'Acquiring'),
@@ -34,6 +37,9 @@ BOARDS = {
     'controls': [('menu-rc', 'RC menu'), ('menu-lora-rc', 'RC LoRa menu'),
                  ('menu-lora-gm', 'GM LoRa menu and hold'), ('ble-key', 'LED panel key'),
                  ('lora-rx', 'LoRa receiver'), ('lora-tx', 'LoRa TX waiting')],
+    'settings': [('menu-settings', 'Settings'), ('menu-sync', 'GNSS off and SYNC'),
+                 ('menu-timezone', 'Timezone'), ('menu-zones', 'Zone groups'),
+                 ('menu-city', 'City'), ('menu-offset', 'Fixed offset')],
     'ble-controls': [('menu-ble', 'Open BLE'), ('ble-menu-auto', 'Auto RC selected'),
                      ('ble-menu-hop', 'Min Hop 2 active'), ('ble-menu-off', 'BLE RX off')],
     'proximity': [('proximity-direct', 'Direct RC1 timing'), ('proximity-roam', 'LoRa time during a BLE roam'),
@@ -62,17 +68,21 @@ def ffmpeg(*args):
     subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', *args], check=True)
 
 
-def board(out, name, frames, notes=()):
+def board(out, name, frames, notes=(), portrait=False):
+    width, height, cols = (272, 530, 5) if portrait else (352, 206, 2)
+    size = "240:480" if portrait else "320:160"
     command = []
     stages = []
     positions = []
     for index, (stem, caption) in enumerate(frames):
+        if portrait:
+            stem = "portrait-" + stem
         command += ['-i', str(out / f'{stem}.ppm')]
         stages.append(
-            f"[{index}:v]scale=320:160:flags=neighbor,pad=352:206:16:32:color=0x202529,"
+            f"[{index}:v]scale={size}:flags=neighbor,pad={width}:{height}:16:32:color=0x202529,"
             f"drawtext=text='{caption}':x=16:y=9:fontsize=14:fontcolor=0xe3edf0[p{index}]"
         )
-        positions.append(f'{index % 2 * 352}_{index // 2 * 206}')
+        positions.append(f'{index % cols * width}_{index // cols * height}')
     layout = f"xstack=inputs={len(frames)}:layout={'|'.join(positions)}"
     if notes:
         layout += f',pad=iw:ih+{16 + len(notes) * 21}:0:0:color=0x202529'
@@ -120,6 +130,20 @@ def main():
         ffmpeg('-i', str(path), '-frames:v', '1', '-update', '1', str(path.with_suffix('.png')))
     for name, frames in BOARDS.items():
         board(out, name, frames, GM_STATUS_NOTES if name == 'gm-status' else ())
+    board(out, 'portrait', [
+        ('clock-rc', '01   Clock'), ('ble-panel', '02   BLE / System'),
+        ('precision-active', '03   Precision'), ('shadow-pps', '04   Shadow PPS'),
+        ('lora-rx', '05   LoRa'), ('system-live', '06   Stability'),
+        ('proximity-relay', '07   BLE Proximity'),
+        ('map-live' if map_asset else 'map-not-loaded', '07   LoRa map'),
+        ('instrument', '08   GNSS / IMU'), ('saver-center', 'Analog saver'),
+    ], portrait=True)
+    board(out, 'portrait-controls', [
+        ('menu-rc', 'Menu'), ('ble-menu-hop', 'BLE settings'), ('menu-lora-gm', 'LoRa settings'),
+        ('clock-key', 'Clock key'), ('ble-key', 'Panel key'),
+        ('clock-gm', 'Grandmaster'), ('clock-sync', 'Acquisition'), ('system-loss', 'Timing loss'),
+        ('saver-left', 'Saver / top'), ('saver-right', 'Saver / bottom'),
+    ], portrait=True)
     if map_asset:
         board(out, 'map-states', [('map-live', 'In bounds'), ('map-outside', 'Beyond the map'),
                                   ('map-no-fix', 'Position expired'), ('map-no-radio', 'Signal lost, last RX timer')])

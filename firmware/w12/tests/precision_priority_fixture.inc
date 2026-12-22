@@ -203,9 +203,9 @@ void relay_permission_gap_case(const std::string& which,uint64_t until){
 // The baseline client fixture uses legacy relay control. The N30 and
 // recovery-enabled W12 fixtures exercise managed BLE100 relay admission.
 #if (defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)) && !defined(PTOB_TWATCH)
-constexpr uint64_t RelayConnectUs=4000000,RelayRetryFloorUs=8000000;
+[[maybe_unused]] constexpr uint64_t RelayConnectUs=4000000,RelayRetryFloorUs=8000000;
 #else
-constexpr uint64_t RelayConnectUs=2000000,RelayRetryFloorUs=20000000;
+[[maybe_unused]] constexpr uint64_t RelayConnectUs=2000000,RelayRetryFloorUs=20000000;
 #endif
 
 int main(int argc,char** argv){

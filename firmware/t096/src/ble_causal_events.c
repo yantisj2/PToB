@@ -1,4 +1,5 @@
 #include "bounded_json.h"
+#include "console_formats.h"
 /* Copyright(c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT
  * Actual owners observe; main copies/formats/drains. No time authority. */
 #include "ble_causal_events.h"
@@ -291,8 +292,7 @@ static int summary_json(char *out, size_t cap, uint64_t boot) {
   struct r2_ble_causal_first f;
   struct r2_ble_causal_meta m;
   r2_ble_causal_snapshot(0, NULL, &f, &m);
-  int n = 0;
-  append(out, cap, &n,
+  int n = r2_console_snprintf(out, cap, ble_summary,
          "{\"schema\":1,\"source\":\"%s\",\"boot\":\"%016llx\",\"channel\":\"GM7_DIRECT_BLE_"
          "FOLLOWER\",\"page\":10,\"read_only\":true,\"authority\":false,\"observed\":%s,\"ever_"
          "usable\":%s,\"available_at_last_producer\":%s,\"event_sequence\":%u,\"observations\":%u,"
@@ -313,6 +313,7 @@ static int summary_json(char *out, size_t cap, uint64_t boot) {
          f.train, f.capture, (unsigned long long)f.detected_us, (unsigned long long)f.tick,
          (unsigned long long)f.epoch,
          primary_name((f.primary_flags >> R2_BLE_PRIMARY_SHIFT) & 255u), f.caller_pc);
+  if (n < 0 || (size_t)n >= cap) return -ENOSPC;
   if (f.primary_flags & R2_BLE_REASON_KNOWN)
     append(out, cap, &n, ",\"control_reason\":%u", f.reason);
   else
@@ -347,8 +348,7 @@ static const struct {
 static int record_json(char *out, size_t cap, uint64_t boot, unsigned page) {
   struct r2_ble_causal_record r;
   r2_ble_causal_snapshot(page == 11 ? 0 : page == 12 ? 1 : 2, &r, NULL, NULL);
-  int n = 0;
-  append(out, cap, &n,
+  int n = r2_console_snprintf(out, cap, ble_record,
          "{\"schema\":1,\"source\":\"%s\",\"boot\":\"%016llx\",\"channel\":\"GM7_DIRECT_BLE_"
          "FOLLOWER\",\"page\":%u,\"found\":%s,\"sequence\":%u,\"incident\":%u,\"event\":\"%s\","
          "\"primary\":\"%s\",\"producer_sample_kernel_us\":%llu,\"detected_kernel_us\":%llu,\"BLE_"
@@ -373,6 +373,7 @@ static int record_json(char *out, size_t cap, uint64_t boot, unsigned page) {
          r2_json_bool(r.flags & R2_BLE_BOUND), (unsigned long long)r.header_root,
          (unsigned long long)r.header_boot, r.header_source, r.header_train, r.header_capture,
          r.header_publication, r2_json_bool(r.flags & R2_BLE_HEADER_MATCHES));
+  if (n < 0 || (size_t)n >= cap) return -ENOSPC;
   bool hf = r.flags & R2_BLE_CAPTURED, header = r.flags & R2_BLE_HEADER_KNOWN,
        matched = r.flags & R2_BLE_MATCHED_KNOWN;
   bool sample_known = r.flags & R2_BLE_SAMPLE_KNOWN;
