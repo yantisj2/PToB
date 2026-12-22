@@ -1,6 +1,7 @@
 """PToB USB setup for T096 and HT1. macOS, Python 3.11+. No firmware installation."""
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 import argparse
+import base64
 from contextlib import contextmanager
 import fcntl
 import json
@@ -85,6 +86,34 @@ def connect(target,silicon):
             raise Refused('USB close failed. Recheck device ownership.')
 
 
+def mesh_input(args):
+    """Resolve the same v1 file the website uses before opening the serial port."""
+    if not args.mesh:
+        if args.node or args.revision is not None or args.public or args.replace:
+            raise Refused('Mesh options require --mesh')
+        return None
+    if (args.action not in ('provision', 'map') or not args.node or not args.revision or
+            args.config or args.enrollment or args.name_map or args.empty_map or
+            (args.action == 'provision' and not args.public)):
+        raise Refused('Use --mesh, --node, --revision and explicit --public for public provisioning. Do not mix input formats.')
+    cmd = ['node', str(Path(__file__).with_name('mesh-cli.mjs')), 'projection',
+           str(args.mesh.resolve()), '--node', args.node, '--revision', str(args.revision)]
+    result = subprocess.run(cmd, capture_output=True, timeout=10)
+    if result.returncode:
+        raise Refused('Check the plan, node binding, revision and Node.js 22 installation.')
+    data = json.loads(result.stdout)
+    node = data['node']
+    if (node['target'], node['silicon'], data['revision']) != (args.target, args.silicon, args.revision):
+        raise Refused('Target, silicon or revision does not match this node')
+    text = 'name = ' + json.dumps(node['name'], ensure_ascii=False) + '\nboot_mode = "' + node['role'] + '"'
+    if 'batteryInstalled' in node:
+        text += '\nbattery_installed = ' + json.dumps(node['batteryInstalled'])
+    names = {int(k, 16): v for k, v in data['names'].items()}
+    trusted = dict(group_id=int(data['group'], 16), epoch=data['epoch'],
+                   psk=base64.b64decode(data['key'], validate=True))
+    return text, names, trusted
+
+
 def execute(args, client):
     status=client.fields
     if args.action=='status':
@@ -106,18 +135,27 @@ def execute(args, client):
         return save('C',generation)
     if args.action=='cleanup-map':
         return save('D',mg)
-    if not args.config:
-        raise Refused('Provide --config')
-    text=args.config.read_text(encoding='utf-8')
-    prefs=parse(text,target)
-    names={}
-    if args.name_map:
-        devices=load_registry(args.name_map)['devices']
-        if devices.get(args.silicon,{}).get('target')!=args.target:
-            raise Refused('Name map must include this factory ID and target')
-        names={int(k,16):v['alias'] for k,v in devices.items()}
-    elif not args.empty_map:
-        raise Refused('Supply --name-map or explicitly choose --empty-map')
+    inputs = getattr(args, 'mesh_inputs', None)
+    if inputs:
+        text, names, trusted = inputs
+        prefs = parse(text, target)
+        if args.action == 'provision' and not args.replace and (
+                generation or status['storage'] != 1 or
+                (target == Target.T096 and (mg or status['map_state'] != 1))):
+            raise Refused('Public enrollment requires empty banks. Review current membership before --replace.')
+    else:
+        if not args.config:
+            raise Refused('Provide --config')
+        text=args.config.read_text(encoding='utf-8')
+        prefs=parse(text,target)
+        names={}
+        if args.name_map:
+            devices=load_registry(args.name_map)['devices']
+            if devices.get(args.silicon,{}).get('target')!=args.target:
+                raise Refused('Name map must include this factory ID and target')
+            names={int(k,16):v['alias'] for k,v in devices.items()}
+        elif not args.empty_map:
+            raise Refused('Supply --name-map or explicitly choose --empty-map')
     if target==Target.T096:
         if mg!=status['map_generation'] or status['map_state'] not in (1,3,4):
             raise Refused('Check --map-generation and map state before provisioning')
@@ -126,10 +164,12 @@ def execute(args, client):
                         battery={None:0,False:1,True:2}[prefs.battery_installed]))
     elif args.action=='map':
         raise Refused('HT1 stores names with enrollment. Use provision with the full map.')
-    if not args.enrollment:
-        raise Refused('Provide --enrollment')
+    if not inputs:
+        if not args.enrollment:
+            raise Refused('Provide --enrollment')
+        trusted = credentials(args.enrollment)
     pages=stage(text,target,device=device,generation=generation+1,names=names,
-                map_generation=mg+1 if target==Target.T096 else None,**credentials(args.enrollment))
+                map_generation=mg+1 if target==Target.T096 else None,**trusted)
     saved=save('E',generation,pages[Kind.ENROLL])
     if target==Target.T096 and (names or prefs.battery_installed is not None or mg):
         saved=save('M',mg,pages[Kind.MAP])
@@ -137,7 +177,17 @@ def execute(args, client):
 
 
 def main():
-    cli=argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ['mesh']:
+        try:
+            os.execvp('node', ['node', str(Path(__file__).with_name('mesh-cli.mjs')), *sys.argv[2:]])
+        except OSError:
+            sys.exit('Mesh management requires Node.js 22 or newer.')
+    cli=argparse.ArgumentParser(description=__doc__, epilog='Offline mesh management: ptobctl mesh --help')
+    cli.add_argument('--mesh', type=Path, help='Public ptob.mesh/v1 JSON plan')
+    cli.add_argument('--node')
+    cli.add_argument('--revision', type=int)
+    cli.add_argument('--public', action='store_true', help='Enroll in the publicly known group')
+    cli.add_argument('--replace', action='store_true', help='Permit replacing existing enrollment with the public group')
     cli.add_argument('action',choices=['prepare-update','enter-setup','restart','bootloader','status','provision','map','reset','cleanup','cleanup-map'])
     cli.add_argument('--target',required=True,choices=['t096','ht1'])
     cli.add_argument('--silicon',help='Exact factory ID, 16 lowercase hex digits')
@@ -153,6 +203,7 @@ def main():
     if args.action!='prepare-update' and (not re.fullmatch('[0-9a-f]{16}',args.silicon or '') or not int(args.silicon,16)):
         cli.error('Expected a nonzero factory ID')
     try:
+        args.mesh_inputs = mesh_input(args)
         root=args.bundle.resolve()
         review=audit(root)
         receipt=json.loads((root/'receipt.json').read_text())

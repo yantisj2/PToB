@@ -21,6 +21,13 @@ For the web flasher, [prepare an offline release preview](web-flasher-releases.m
 The browser modules verify downloads and generate setup records. Browser
 installation remains disabled.
 
+## Public mesh setup
+
+Use [one versioned JSON plan in Chrome and ptobctl](../tools/ptobctl/README.md#manage-one-mesh-file-with-chrome-and-the-cli)
+to plan clocks, verify bindings and provision one common Nordic device at a time.
+The 1.0 candidate uses a shared public group. Anyone can impersonate a member.
+Use a separate private group for restricted membership.
+
 ## Prepare private inputs
 
 Verify each factory ID. Save [group enrollment](security/psk.md) in an

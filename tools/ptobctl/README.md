@@ -170,3 +170,91 @@ set of tags, asset digests and SHA-256 fingerprints of public SPKI bytes.
 The [offline test](../../firmware/common/provisioning/test_release_download.mjs)
 uses ephemeral keys and simulated pins. See the [release guide](../../docs/web-flasher-releases.md)
 for the remaining production approvals.
+
+## Manage one mesh file with Chrome and the CLI
+
+Use Node.js 22.12+ and Python 3.11+ from the firmware repository root.
+The CLI and website use the same `ptob.mesh/v1` format and validation module.
+All `mesh` commands are offline. Run `python3.11 -B tools/ptobctl mesh --help`
+for options. Store the file under ignored local artifacts. It contains names
+and any bound factory IDs. Keep it out of Git and support logs.
+
+```sh
+mkdir -p artifacts/local/mesh
+file=artifacts/local/mesh/my-mesh.json
+python3.11 -B tools/ptobctl mesh init "$file" --name "Home"
+python3.11 -B tools/ptobctl mesh add "$file" --node gm --name Summit --target t096 --role GM --revision 1
+python3.11 -B tools/ptobctl mesh check "$file"
+python3.11 -B tools/ptobctl mesh show "$file"
+```
+
+The file's UUID distinguishes local plans. It never selects a radio mesh.
+A revision records desired settings. Each edit retains the previous revision's
+canonical SHA-256 in `history`. The checks detect accidental conflicting edits.
+They cannot authenticate an untrusted file. Review the full plan before use.
+
+In **Mesh files** (`/flasher/#plans`), open the JSON, edit it and download
+a new copy. Import the download back into the original file with
+`python3.11 -B tools/ptobctl mesh import "$file" --from "$download"`.
+Open the latest file before changing editors. Stale and divergent histories
+are refused. Keep both copies and reapply intended changes to one branch.
+Encrypted simulator backups have a different format. No automatic cloud sync
+or private key import is involved.
+
+### Public membership and rotation
+
+New plans reference `ptob-public-1.0-rc1`, group `254f0edf987d14b9`,
+epoch 2. The group is the first eight SHA-256 bytes of the UTF-8 string
+`PToB public group v1` with no newline. The public 32-byte interoperability
+key is defined in [mesh.mjs](mesh.mjs). Other people can impersonate members.
+Do not rely on public membership as evidence of identity, authority or time
+quality. A private group requires the [private enrollment workflow](../../docs/security/psk.md).
+
+To upgrade an earlier epoch-1 preview plan, save a backup and run
+`python3.11 -B tools/ptobctl mesh rotate-public "$file" --revision "$revision"`.
+This advances the local plan only. Devices using different credentials cannot
+authenticate each other. Reprovision every retained member deliberately,
+one at a time. Expect service interruption. The previous key cannot be used
+to start a new enrollment from a legacy plan.
+
+### Bind and provision one clock
+
+Use `t096` or `ht1` for GM or RC. Common `w12`, `n30` and `hv4` support RC
+planning only. The hardware commands here are Nordic only. Use `--battery
+installed` or `--battery absent` on T096 when known and `--rotation
+counterclockwise` on N30 when needed. The advertised name fits 24 UTF-8 bytes.
+Supply a separate `--alias` for names outside the ASCII display alphabet.
+Only verified bound devices participate in the projected name map.
+
+For an authorized T096 in idle setup, verify the actual factory ID independently
+and use a reviewed common bundle matching the running source. Follow the
+[maintenance checks](../../docs/t096/build.md) before operating hardware.
+Set `PTOB_ID`, `bundle` and `revision` from that review. Never use a sample ID.
+
+```sh
+python3.11 -B tools/ptobctl status --target t096 --bundle "$bundle" --silicon "$PTOB_ID"
+python3.11 -B tools/ptobctl mesh bind "$file" --node gm --target t096 --silicon "$PTOB_ID" --revision "$revision"
+python3.11 -B tools/ptobctl mesh plan "$file" --node gm
+```
+
+The last command reports a blank-bank projection. Use the **new** revision
+after binding. Only if both banks are empty with generations zero, run the
+following once on a trusted USB host.
+
+```sh
+python3.11 -B tools/ptobctl provision --mesh "$file" --node gm --revision "$revision" --public \
+  --target t096 --bundle "$bundle" --silicon "$PTOB_ID" --generation 0 --map-generation 0
+```
+
+Follow the restart and fresh-boot checks above. On any uncertain or partial
+result, inspect status before deciding what to do. Never retry blindly.
+Existing enrollment requires explicit `--replace` and current generations.
+That operation can move a private clock into the public group. A T096 `map`
+update can use `--mesh`, `--node` and `--revision` with exact observed
+generations to refresh aliases. HT1 carries names in the full enrollment.
+After adding nodes, update previously provisioned maps separately.
+Removing a node from a file cannot revoke a credential.
+
+The file covers common P1 inputs. Fixed500 defaults, LoRa designation, HOT
+policy, USB duties and experimental profiles are outside this schema. Verify
+the actual role and radio settings independently.

@@ -9,7 +9,12 @@ PSK authenticates protocol messages; it does not encrypt them. Anyone possessing
 it can compute group MACs, including another member's claimed identity. Membership
 alone neither grants GM authority nor establishes accurate UTC.
 
-Create a group locally using OS randomness; share its enrollment material only
+The [public interoperability profile](../../tools/ptobctl/README.md#public-membership-and-rotation)
+deliberately shares its PSK with everyone. Anyone can impersonate a clock.
+Changing the public epoch coordinates compatibility and cannot revoke access
+or protect a private deployment. This PSK has no release signing authority.
+
+Create a private group locally using OS randomness and share its enrollment material only
 with intended members through a secure channel. Keep a private backup separate
 from public source and support bundles. Never use an example/test key on a real
 group or derive a key from a friendly name or device ID.
