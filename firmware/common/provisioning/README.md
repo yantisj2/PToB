@@ -160,6 +160,11 @@ owners. All HT1 updates must follow the host update_firmware sequence in
 archival, exact-device cleanup when occupied, and empty checks before and
 after installation. This library has no diagnostic cleanup interface.
 
+## Web flasher
+
+[Stage selected GitHub release assets](../../../docs/web-flasher-releases.md)
+or [replay T096 setup in simulation](web_p4.md). Both workflows run offline.
+
 ## ESP public review
 
 Use the pinned [ESP-IDF environment](../../../docs/w12/build.md) in a clean
