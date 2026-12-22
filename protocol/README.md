@@ -1,5 +1,8 @@
 # Protocol contracts
 
+Start with the [Standard BLE 1.0 implementation contract](standard-ble/README.md)
+for freeze review, target limits and interoperability checks.
+
 The [PToB 1.0 Standard BLE proposal](../papers/ptob-1-standard-ble-proposal.pdf)
 uses SID 12, LE 1M and 16 Hz. Timing uses 190-byte GR3 or RC7/profile 5
 records. Direct clients use JOIN5. Relay publishers use RQ8 at depths one
