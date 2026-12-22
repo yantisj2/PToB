@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
-    'PTOB_HT1_GMRC': 'ht1', 'PTOB_T096_RC7': 't096', 'PTOB_W12_RC': 'w12',
+    'PTOB_HT1_GMRC': 'ht1', 'PTOB_T096_RC7': 't096', 'PTOB_W12_RC': 'w12', 'PTOB_N30_RC': 'n30',
     'CORESE_LIVE_CLIENT': 'corese', 'PTOB_SS3_RC': 'ss3',
 }
 REQUIRED = {'gm7_ad_decode', 'r2_group_join_decode', 'r2_group_relay_decode3', 'rc7_decode'}
@@ -65,14 +65,44 @@ def audit(folder, nm, revision):
         problems.append('expected common GM/RC build')
     if name == 'corese' and not r.get('standard_ble'):
         problems.append('Standard BLE option missing')
-    if name in ('ss3', 'w12') and r.get('profile') != 'RC':
+    if name in ('ss3', 'w12', 'n30') and r.get('profile') != 'RC':
         problems.append('expected receiver build')
+    esp_receiver = name in ('w12', 'n30')
+    if esp_receiver:
+        if (r.get('standard_ble') is not True or r.get('common_image') is not True
+                or r.get('listening_percent') != 100 or r.get('runtime_modes') != ['RC']
+                or any(r.get(k) is not False for k in ('estimated_relay', 'rc9', 'lora_rx'))):
+            problems.append('expected Standard BLE100 receiver without estimated TX or LoRa')
+        manifest = folder / 'manifest.json'
+        if sha(manifest) != r['artifacts']['manifest.json']:
+            raise ValueError('manifest receipt mismatch')
+        m = json.loads(manifest.read_text())
+        if (m.get('provisioning') != 'P1' or m.get('release_approved') is not False
+                or m.get('status') != 'commissioning-candidate' or r.get('commissioning') is not True
+                or not re.fullmatch('[0-9a-f]{64}', m.get('configuration_sha256', ''))
+                or len(m.get('supported_upgrades', [])) != 1
+                or not re.fullmatch('[0-9a-f]{64}', m['supported_upgrades'][0])
+                or m.get('registry_sha256') != r.get('registry_sha256')):
+            problems.append('missing device-bound P1 commissioning evidence')
+        if sha(folder / 'registry.json') != r['artifacts']['registry.json'] or (
+                r.get('registry_sha256') != r['artifacts']['registry.json']):
+            raise ValueError('registry receipt mismatch')
     for f in (base + '.elf', base + '.bin', 'target/compile_commands.json'):
         if sha(folder / f) != r['artifacts'][f]:
             raise ValueError('receipt mismatch for ' + f)
     rows = json.loads((folder / 'target/compile_commands.json').read_text())
     units = {'rc_dynamic.c', 'group_join.c', 'gm7_codec.c', 'group_precision.c',
              'precision_codec.c', 'relay_codec.c'}
+    if esp_receiver:
+        for row in rows:
+            src = Path(row['file']).name
+            command = row['command']
+            if src in ('rc9.cpp', 'w12_lora_radio.cpp', 'lora_core.c', 'lora_passive.c') or any(
+                    flag in command for flag in ('-DV12_R2_RC7_TX_ESTIMATE_LAB',
+                                                 '-DPTOB_W12_LORA_RX', '-DPTOB_N30_LORA_RX_ONLY')):
+                problems.append('excluded receiver implementation in ' + src)
+            if src == 'native_lora.cpp' and '-DV12_LORA_FORCED_OFF=1' not in shlex.split(command):
+                problems.append('LoRa stub must be disabled')
     seen = set()
     for row in rows:
         src = Path(row['file']).name

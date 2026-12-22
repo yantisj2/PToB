@@ -169,7 +169,10 @@ def grouping(root, r):
         identity = 'common-mesh'
     elif (kind in ('PTOB_N30_RC', 'PTOB_W12_RC') and r.get('common_image') is True
           and r.get('profile') == 'RC' and r.get('enrollment_mode') == 'RUNTIME_STORAGE_V1'
-          and r['status'] in ('DEVELOPMENT_NOT_FLASHABLE', 'FAILED') and identity is None and not device):
+          and (r['status'] in ('DEVELOPMENT_NOT_FLASHABLE', 'FAILED') or
+               (r['status'] == 'BUILD_COMPLETE_PHYSICAL_UNKNOWN' and r.get('commissioning') is True
+                and r.get('standard_ble') is True and r.get('source_dirty') is False))
+          and identity is None and not device):
         identity = 'common-rc'
     elif kind in ('PTOB_HV4_RC', 'PTOB_HV4_GM') and r.get('binding') == 'OFFLINE_BOOT_BLOCKED':
         identity = 'offline-hv4'

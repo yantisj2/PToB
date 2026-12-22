@@ -48,6 +48,45 @@ def inspect(out, board, app, table, source):
     (out/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
 
 
+def bind_upgrade(out, board, current, registry, revision):
+    """Scope a commissioning build to a verified P1 predecessor. No migration."""
+    catalog = json.loads(current.read_text())
+    proof = json.loads(Path(catalog['installation_receipt']).read_text())
+    cfg = catalog['configuration']
+    mac = catalog['factory_mac']
+    factory = int(mac.replace(':', ''), 16)
+    manifest = json.loads((out/'manifest.json').read_text())
+    image, = manifest['images']
+    table = (out/'target/partition_table/partition-table.bin').read_bytes()
+    sector = hashlib.sha256(table.ljust(4096, b'\xff')).hexdigest()
+    if (len(table) != 3072 or sector != catalog['partition_table_sha256']
+            or proof['table_sha256'] != sector or proof['factory'] != mac
+            or proof['configuration_address'] != image['configuration_address']
+            or cfg != proof['configuration'] or cfg['target'] != board
+            or cfg['silicon'] != f'{factory:016x}' or cfg['storage'] != 3 or cfg['map_state'] != 3
+            or (board == 'n30' and cfg['prefs_state'] != 3)
+            or catalog['alias'] != projection(registry).get(factory)
+            or proof['alias'] != catalog['alias']):
+        raise ValueError('Expected same device, current registry and installed P1 layout')
+    if (not all(proof[k] is True for k in ('bytes_verified', 'application_readback_performed',
+                                          'configuration_preserved', 'closed', 'released'))
+            or catalog['installed'] is not True or catalog['resources_released'] is not True
+            or proof['protected_before_sha256'] != proof['protected_after_sha256']
+            or storage.digest(Path(catalog['application'])) != catalog['sha256']
+            or proof['actual_application_sha256'] != catalog['sha256']
+            or storage.digest(Path(catalog['recovery_image'])) != proof['recovery_sha256']
+            or catalog['recovery_image_sha256'] != proof['recovery_sha256']):
+        raise ValueError('Missing readback or recovery evidence')
+    if (subprocess.check_output(['git','status','--porcelain'], cwd=ROOT)
+            or subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip() != revision):
+        raise ValueError('Commissioning requires an unchanged clean revision')
+    manifest.update(status='commissioning-candidate', supported_upgrades=[catalog['sha256']],
+                    registry_sha256=storage.digest(registry), factory_mac=mac,
+                    configuration_sha256=proof['configuration_sha256'],
+                    recovery_sha256=proof['recovery_sha256'], predecessor_build=catalog['build_id'])
+    (out/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('board', choices=['n30', 'w12'])
@@ -56,7 +95,12 @@ def main():
     parser.add_argument('--standard-ble', action='store_true',
                         help='BLE100 RC receiver without RC9, estimated TX or LoRa')
     parser.add_argument('--name-map', type=Path, help='Registry snapshot for unified setup')
+    parser.add_argument('--p1-upgrade-from', type=Path,
+                        help='Verified installed P1 catalog for exact-device lab commissioning')
     args = parser.parse_args()
+    if args.p1_upgrade_from and (not args.standard_ble or
+            subprocess.check_output(['git','status','--porcelain'], cwd=ROOT)):
+        parser.error('P1 upgrades require a clean Standard BLE build')
     standard = args.standard_ble
     if standard and not args.name_map:
         parser.error('Standard BLE requires --name-map')
@@ -156,8 +200,11 @@ def main():
                 raise ValueError('Registry changed during build')
             receipt.update(registry_sha256=storage.digest(snapshot), registry_entries=len(map_rows))
             names.append('registry.json')
+        if args.p1_upgrade_from:
+            bind_upgrade(out, board, args.p1_upgrade_from, snapshot, revision)
+            receipt['commissioning'] = True
         receipt.update(application=app, artifacts={n:storage.digest(out/n) for n in names},
-                       status='DEVELOPMENT_NOT_FLASHABLE')
+                       status='BUILD_COMPLETE_PHYSICAL_UNKNOWN' if args.p1_upgrade_from else 'DEVELOPMENT_NOT_FLASHABLE')
     finally:
         (out/'receipt.json').write_text(json.dumps(receipt, indent=2)+'\n')
 
