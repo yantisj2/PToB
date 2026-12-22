@@ -62,7 +62,7 @@ def verify_sources():
     assert sha(CRYPTO/'src/hmac.c')==m['crypto_local_fix']['sdk_original_sha256']
     return m
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);p.add_argument('--selection',choices=['full','holdover'],default='full');a=p.parse_args();verify_sources();a.out.mkdir(exist_ok=False,parents=True);out=a.out.resolve();src=APP/'main/r2/r2-g1';records=[]
+    p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);p.add_argument('--selection',choices=['full','holdover','renewal'],default='full');a=p.parse_args();verify_sources();a.out.mkdir(exist_ok=False,parents=True);out=a.out.resolve();src=APP/'main/r2/r2-g1';records=[]
     def run(cmd,label):
         with (out/(label+'.log')).open('w') as f:subprocess.run([str(x) for x in cmd],stdout=f,stderr=subprocess.STDOUT,check=True,timeout=40)
         records.append(label)
@@ -70,6 +70,19 @@ def main():
     objects=[]
     for file in [src/(n+'.c') for n in ('group_auth','group_join','group_precision','precision_codec','relay_codec')]+[APP/'main/r2/rc7/protocol/rc_dynamic.c',APP/'main/r2/rc7/src/rc_boundary.c',APP/'main/r2/rc7/src/rc_slots.c',APP/'main/g1_hmac.c']+[CRYPTO/'src'/n for n in ('sha256.c','utils.c')]:
         obj=out/(file.stem+'.o');run([CC,'-std=c11',*flags,'-c',file,'-o',obj],file.stem+'-compile');objects.append(obj)
+    for board,flag,duty in [('w12','PTOB_W12_BLE_RECOVERY',100),('n30','PTOB_N30',100),
+                            ('w12-half','PTOB_W12_BLE_RECOVERY',50)]:
+        name=board+'-p1-rc7-renewal'
+        run([CXX,'-std=c++20',*flags,'-I'+str(APP/'main'),'-I'+str(APP.parent/'n30/main'),'-DPTOB_ESP_P1=1','-D'+flag+'=1',
+             f'-DV12_R2_G1_LISTENING_PERCENT={duty}',APP/'tests/rc7_p1_renewal_test.cpp',
+             *objects,'-o',out/name],name+'-build')
+        run([out/name],name+'-run')
+    if a.selection=='renewal':
+        commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=APP,text=True).strip()
+        (out/'receipt.json').write_text(json.dumps(dict(schema=1,status='PASSED',scope='P1_RC7_RENEWAL',
+            source_commit=commit,tests=records,physical_RF='NOT_RUN',precision='UNAVAILABLE'),indent=2)+'\n')
+        print('PASS seeded P1 renewal schedules and expiry boundaries')
+        return
     # Check GR3 tags independently and require compiled decoders to reject
     # frozen JOIN4, G1 direct timing and GR1 fixtures.
     if a.selection=='full':
@@ -176,13 +189,6 @@ def main():
     run([out/'standby-timestamp'],'standby-timestamp-causal-gates')
     for name in ('g1_rc_continuity_test','g1_startup_fixture','g1_parent_fixture','g1_lock_fallback_test','g1_gm_hold_test','rc7_relay_estimate_test','rc7_provisional_path_test','rc7_tx_reference_test','lifecycle_test','update_gate_test','fault_watchdog_test'):
         run([CXX,'-std=c++20',*flags,'-I'+str(APP/'main'),APP/'tests'/(name+'.cpp'),*objects,'-o',out/name],name+'-build')
-        run([out/name],name+'-run')
-    for board,flag,duty in [('w12','PTOB_W12_BLE_RECOVERY',100),('n30','PTOB_N30',100),
-                            ('w12-half','PTOB_W12_BLE_RECOVERY',50)]:
-        name=board+'-p1-rc7-renewal'
-        run([CXX,'-std=c++20',*flags,'-I'+str(APP/'main'),'-DPTOB_ESP_P1=1','-D'+flag+'=1',
-             f'-DV12_R2_G1_LISTENING_PERCENT={duty}',APP/'tests/rc7_p1_renewal_test.cpp',
-             *objects,'-o',out/name],name+'-build')
         run([out/name],name+'-run')
     run(['python3',APP/'tools/precision_priority_tests.py','--out',out/'precision-priority','--objects',out],'precision-before-control-and-radio-reservation')
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=APP,text=True).strip()
