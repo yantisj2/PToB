@@ -13,6 +13,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
 import firmware_artifacts as storage
+sys.path.insert(0, str(HERE.parent))
+from codec import projection
 
 
 def source_digest():
@@ -53,8 +55,16 @@ def main():
     parser.add_argument('--radiolib', type=Path)
     parser.add_argument('--standard-ble', action='store_true',
                         help='BLE100 RC receiver without RC9, estimated TX or LoRa')
+    parser.add_argument('--name-map', type=Path, help='Registry snapshot for unified setup')
     args = parser.parse_args()
     standard = args.standard_ble
+    if standard and not args.name_map:
+        parser.error('Standard BLE requires --name-map')
+    if args.name_map:
+        registry = args.name_map.read_bytes()
+        map_rows = projection(args.name_map)
+        if not map_rows:
+            parser.error('Empty deployment registry')
     if standard and args.radiolib:
         parser.error('Standard BLE excludes RadioLib')
     out = args.out.resolve()
@@ -120,7 +130,12 @@ def main():
         if standard:
             rows = json.loads((target/'compile_commands.json').read_text())
             for row in rows:
-                if Path(row['file']).name in ('rc9.cpp', 'native_lora.cpp', 'w12_lora_radio.cpp'):
+                unit = Path(row['file']).name
+                # W12 native_lora.cpp is the forced-off implementation only.
+                if unit == 'native_lora.cpp' and (board != 'w12' or
+                        '-DV12_LORA_FORCED_OFF=1' not in row['command'].split()):
+                    raise ValueError('Unexpected LoRa worker')
+                if unit in ('rc9.cpp', 'w12_lora_radio.cpp', 'lora_core.c', 'lora_passive.c'):
                     raise ValueError('Excluded radio source in Standard BLE')
                 if any('-D'+flag in row['command'] for flag in (
                         'PTOB_RC9', 'PTOB_N30_RC9_SERVER', 'V12_R2_RC7_TX_ESTIMATE_LAB',
@@ -134,6 +149,13 @@ def main():
                     raise ValueError('Missing Standard BLE configuration for '+unit)
         names = [app, table, 'target/compile_commands.json', 'manifest.json', 'target/sdkconfig', 'target/v12_build_identity.json',
                  f'target/ptob_{board}.elf', 'build.log']
+        if args.name_map:
+            snapshot = out/'registry.json'
+            snapshot.write_bytes(registry)
+            if args.name_map.read_bytes() != registry or projection(snapshot) != map_rows:
+                raise ValueError('Registry changed during build')
+            receipt.update(registry_sha256=storage.digest(snapshot), registry_entries=len(map_rows))
+            names.append('registry.json')
         receipt.update(application=app, artifacts={n:storage.digest(out/n) for n in names},
                        status='DEVELOPMENT_NOT_FLASHABLE')
     finally:
