@@ -118,18 +118,31 @@ export function frame(r, op, body) {
   return 'P4'+Array.from(data,b => b.toString(16).padStart(2,'0')).join('')+'\n'
 }
 
-// First provisioning only. The caller supplies an exclusive, deadline-bound
+// Blank and replacement operations have separate entry points. The caller supplies an exclusive, deadline-bound
 // exchange. On any error close the session and reconcile on a fresh boot.
 export async function provisionBlank(exchange, binding, options) {
+  return provision(exchange, binding, options, null)
+}
+
+// Caller must explicitly review both active banks and their observed generations.
+export async function replaceT096(exchange, binding, options, expected) {
+  require(binding.target === 't096' && expected &&
+          [expected.generation,expected.mapGeneration].every(g => typeof g === 'bigint' && g > 0n && g < max))
+  return provision(exchange, binding, options, expected)
+}
+
+async function provision(exchange, binding, options, expected) {
   const status = async () => identify(await exchange('identify\n',3000),binding)
   let r = await status()
   const boot = r.boot
   const fields = {E:['storage','generation'], M:['map_state','map_generation'], P:['prefs_state','prefs_generation']}
+  if (expected) require(r.boot === expected.boot && r.next === expected.next &&
+                        r.generation === expected.generation && r.map_generation === expected.mapGeneration)
   const pages = records({...options, target:r.target, silicon:r.silicon,
-                         generation:1n, mapGeneration:1n, prefsGeneration:1n})
+                         generation:r.generation+1n, mapGeneration:expected ? r.map_generation+1n : 1n, prefsGeneration:1n})
   for (const op of Object.keys(pages)) {
     const [state,gen] = fields[op]
-    require(r[state] === 1 && r[gen] === 0n)
+    require(expected ? r[state] === 3 : r[state] === 1 && r[gen] === 0n)
   }
   require(r.next + 1 + Object.values(pages).reduce((n,p) => n+2+Math.ceil(p.length/64),0) < 65535)
   async function send(op, data, expected, deadline) {
@@ -142,16 +155,19 @@ export async function provisionBlank(exchange, binding, options) {
   for (const [op,page] of Object.entries(pages)) {
     const deadline = performance.now()+60000
     const body = new Uint8Array(40)
+    view(body).setBigUint64(0,r[fields[op][1]],true)
     body.set(new Uint8Array(await crypto.subtle.digest('SHA-256',page)),8)
     await send(op,body,'OK',deadline)
     for (let i=0; i<page.length; i+=64) await send('W',page.subarray(i,i+64),'OK',deadline)
     await send('K',enc.encode(op),'SAVED',deadline)
     const next = await status()
     const [state,gen] = fields[op]
-    require(next.boot === boot && next.next === r.next && next[state] === 3 && next[gen] === 1n)
+    require(next.boot === boot && next.next === r.next && next[state] === 3 && next[gen] === r[gen]+1n)
     for (const prev of Object.keys(pages)) {
       const [bank,sequence] = fields[prev]
-      if (prev !== op) require(next[bank] === r[bank] && next[sequence] === r[sequence])
+      // Replacing enrollment makes the previous display map stale until M commits.
+      const stale = expected && op === 'E' && prev === 'M'
+      if (prev !== op) require(next[bank] === (stale ? 4 : r[bank]) && next[sequence] === r[sequence])
     }
     r = next
   }

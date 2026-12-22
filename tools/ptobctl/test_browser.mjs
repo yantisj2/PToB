@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
-import {records, identify, provisionBlank} from './browser.mjs'
+import {records, identify, provisionBlank, replaceT096} from './browser.mjs'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 const v = JSON.parse(await readFile(new URL('../../firmware/common/provisioning/web_p4.json',import.meta.url)))
@@ -53,3 +53,16 @@ for (const state of [0,2,3,4,5]) {
   }, binding,options))
   assert.equal(exchanges,1)
 }
+
+const active = JSON.parse(steps[0].reply)
+const checked = {boot:active.boot, next:active.next, generation:1n, mapGeneration:1n}
+for (const diff of [{generation:2},{map_generation:2},{storage:2},{map_state:4},
+                    {next:active.next+1},{boot:'1234567890abcdef'}]) {
+  const sent = []
+  await assert.rejects(replaceT096(async line => {
+    sent.push(line)
+    return JSON.stringify({...active,...diff})+'\n'
+  },binding,options,checked))
+  assert.deepEqual(sent,['identify\n'])
+}
+console.log('Replacement rejects changed boots, sequences, generations and unsafe banks')

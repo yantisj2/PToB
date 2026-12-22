@@ -147,7 +147,13 @@ provided.
 Use `identify` with an independently established target, silicon ID and build.
 The caller owns port permission, exclusive access, the setup boot and all
 deadlines. `provisionBlank` is limited to first enrollment on empty banks.
-It expects an async exchange of one ASCII line including LF for one reply
+For a T096 with two active banks, `replaceT096` requires a separate explicit
+decision and a fourth argument with the reviewed `boot`, `next`, `generation`
+and `mapGeneration`. Both generations must be positive BigInts. The previous
+map becomes stale after the enrollment commit until the new map commits.
+Keep a recovery copy and warn that existing membership and names will change.
+
+Both expect an async exchange of one ASCII line including LF for one reply
 within the supplied millisecond limit. Never interleave status polls. Reject
 partial reads and disconnects. On any error close the transport, reconnect
 and inspect every bank before deciding what to do. Never retry a commit.
