@@ -468,6 +468,9 @@ def main():
                [*(['-DR2_PC_PROFILE=ON'] if pc else ['-DDTC_OVERLAY_FILE='+str(APP/('lora_passive.overlay' if (args.lora_passive_fast or args.lora_passive_slow) else 'lora.overlay'))]),*(['-DR2_PC_AUTO_PARENT=ON'] if pc_auto else []),'-DEXTRA_CONF_FILE='+';'.join(str(APP/p) for p in ['rc_dynamic.conf','rc_unicast.conf','watchdog.conf','rc_hf_synth.conf']+([] if pc else ['lora.conf']+(['lora_passive.conf'] if (args.lora_passive_fast or args.lora_passive_slow) else [])+(['boards/heltec/ht1/usb.conf'] if ht1 else [])))])]
     if common:
         command.append('-DR2_COMMON_IMAGE=ON')
+        if not ht1:
+            # Preserve a queued scan-window start followed by its cleanup stop.
+            command.append('-DCONFIG_BT_TICKER_PREFER_START_BEFORE_STOP=y')
     if args.usb_minimap:
         command.append('-DR2_USB_MINIMAP=ON')
     if args.provisioning_fit or common:

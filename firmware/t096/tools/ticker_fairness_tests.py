@@ -79,15 +79,20 @@ results = {}
 # condition. The current core handles this trace in both cases; the pair sweep
 # in the candidate still verifies the force/age ordering itself.
 for label, body, prior_condition in [('candidate', actual, False),
+                                     ('default-order', actual, False),
                                      ('prior-condition', actual.replace(condition, prior), True)]:
     (out / 'ticker_fairness_actual.inc').write_text(body + '\n')
-    cmd = [*flags, *(['-DLEGACY_POLICY=1'] if prior_condition else []),
+    ordered = label != 'default-order'
+    cmd = [*flags, *(['-DCONFIG_BT_TICKER_PREFER_START_BEFORE_STOP=1'] if ordered else []),
+           *(['-DLEGACY_POLICY=1'] if prior_condition else []),
            str(app / 'tests/ticker_fairness_test.c'), '-o', str(out / label)]
     subprocess.run(cmd, check=True, timeout=60)
     run = subprocess.run([str(out / label)], text=True, capture_output=True, timeout=30)
     (out / (label + '.log')).write_text(run.stdout + run.stderr)
     assert run.returncode == 0, (label, run.returncode, run.stdout, run.stderr)
     assert 'six_second_starvation_cases=0/4' in run.stdout, label
+    assert run.stdout.count('scan_stop ') == 4
+    assert run.stdout.count('stale=1') == (0 if ordered else 2)
     if not prior_condition:
         assert '"reciprocal_force_age":"PASS"' in run.stdout
     results[label] = {'returncode': run.returncode, 'command': cmd, 'body_sha256': sha(body)}

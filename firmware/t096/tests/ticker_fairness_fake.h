@@ -38,7 +38,7 @@ typedef void (*ticker_timeout_func)(uint32_t,uint32_t,uint32_t,uint16_t,uint8_t,
 struct ticker_expire_info_internal {uint8_t outdated,found;};
 struct ticker_ext_context {void *context,*other_expire_info;};
 struct ticker_ext {uint32_t ticks_slot_window,ticks_drift;uint8_t reschedule_state,is_drift_in_window,expire_info_id; ticker_timeout_func ext_timeout_func;struct ticker_expire_info_internal *other_expire_info;};
-struct ticker_node {uint8_t next,req,ack,force,must_expire;int8_t priority;uint32_t ticks_periodic,ticks_to_expire,ticks_to_expire_minus,ticks_slot,remainder_current,remainder_periodic;uint16_t lazy_current,lazy_periodic;ticker_timeout_func timeout_func;void *context;void (*fp_op_func)(uint32_t,void*);void *op_context;struct ticker_ext *ext_data;};
+struct ticker_node {uint8_t next,req,ack,force,start_pending,must_expire;int8_t priority;uint32_t ticks_periodic,ticks_to_expire,ticks_to_expire_minus,ticks_slot,remainder_current,remainder_periodic;uint16_t lazy_current,lazy_periodic;ticker_timeout_func timeout_func;void *context;void (*fp_op_func)(uint32_t,void*);void *op_context;struct ticker_ext *ext_data;};
 struct ticker_instance {struct ticker_node *nodes; struct ticker_user *users; uint8_t count_user,count_node; bool expire_infos_outdated; uint8_t (*caller_id_get_cb)(uint8_t);uint32_t ticks_current,ticks_slot_previous,ticks_elapsed[2];uint8_t ticks_elapsed_first,ticks_elapsed_last,ticker_id_head,ticker_id_slot_previous,job_guard,worker_trigger;void (*sched_cb)(uint8_t,uint8_t,uint8_t,void*);};
 
 typedef void (*ticker_op_func)(uint32_t,void*);

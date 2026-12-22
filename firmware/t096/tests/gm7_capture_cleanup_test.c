@@ -57,7 +57,10 @@ static int mayfly_enqueue(unsigned caller,unsigned callee,unsigned chain,struct 
 #include "scan_cleanup.inc"
 int main(int argc,char **argv){
  assert(argc==2);bool original=atoi(argv[1]);
- uint8_t management[200]={0},timing[161]={7,159,0,157,255,255,255};int owner;
+ uint8_t management[200]={0};
+ uint8_t timing[R2_RADIO_CAPTURE_AD_MAX+3]={7,R2_RADIO_CAPTURE_AD_MAX+1,0,
+                                         R2_RADIO_CAPTURE_AD_MAX-1,255,255,255};
+ int owner;
  struct lll_scan scan={.is_aux_sched=1,.duration_reload=1};
  assert(!r2_radio_capture_enable(1,6));assert(!r2_gm7_capture_enable(1,7,8));
  fake_radio.PACKETPTR=(uintptr_t)management;

@@ -84,13 +84,52 @@ static void producer_hook(unsigned id,uint32_t at){
  ull_conn_update_ticker(&conns[id],win_ticks,0,new_us,at);
  
 }
-static unsigned producer_trial(unsigned count,unsigned old_us,unsigned to_us,unsigned slot_mode,unsigned pa_mask,unsigned aligned,unsigned offset,unsigned wrap){
+static void reset_ticker(unsigned wrap){
  memset(n,0,sizeof n);memset(m,0,sizeof m);memset(periods,0,sizeof periods);memset(slots,0,sizeof slots);memset(conns,0,sizeof conns);
  memset(users,0,sizeof users);memset(user_ops,0,sizeof user_ops);memset(completed,0,sizeof completed);
  for(unsigned x=0;x<4;x++){users[x].count_user_op=16;users[x].user_op=user_ops[x];}
  active=jobs=raw_wraps=invariant_checks=0;wall=0;now=wrap?0xff0000:0;
- triggered=0;change_node=0;new_us=to_us;win_ticks=offset;dle_mode=slot_mode;mayfly_enabled=1;
  in=(struct ticker_instance){.nodes=n,.users=users,.count_user=4,.count_node=COUNT,.caller_id_get_cb=caller_id,.ticks_current=now,.ticker_id_head=TICKER_NULL,.ticker_id_slot_previous=TICKER_NULL,.sched_cb=sched};
+}
+
+/* Model the LLL scan-stop one-shot, including cleanup's NULL stop callback.
+ * No radio or real interrupt timing is modeled. Distinct deadlines distinguish
+ * an old timeout left armed from a successful replacement. */
+static void scan_result(uint32_t status,void *context){
+ unsigned *result=context;
+ assert(*result==TICKER_STATUS_BUSY);
+ *result=status;
+}
+static void scan_start(unsigned deadline,unsigned *result){
+ assert(ticker_start(0,0,0,now,deadline,0,0,0,0,cb,NULL,scan_result,result)==TICKER_STATUS_BUSY);
+}
+static void scan_trial(bool early_dispatch,bool split_restart){
+ unsigned first=TICKER_STATUS_BUSY,second=TICKER_STATUS_BUSY;
+ reset_ticker(0);
+ active=1;
+ scan_start(100,&first);
+ if(early_dispatch)dispatch();
+ assert(ticker_stop(0,0,0,NULL,NULL)==TICKER_STATUS_BUSY);
+ bool stale=!early_dispatch;
+#ifdef CONFIG_BT_TICKER_PREFER_START_BEFORE_STOP
+ stale=false;
+#endif
+ if(split_restart){
+  active=stale?1:0;
+  dispatch();
+  active=1;
+ }
+ scan_start(200,&second);
+ dispatch();
+ assert(first==TICKER_STATUS_SUCCESS);
+ assert(second==(stale?TICKER_STATUS_FAILURE:TICKER_STATUS_SUCCESS));
+ assert(n[0].ticks_to_expire==(stale?100:200));
+ printf("scan_stop early_dispatch=%d split_restart=%d stale=%d\n",early_dispatch,split_restart,stale);
+}
+
+static unsigned producer_trial(unsigned count,unsigned old_us,unsigned to_us,unsigned slot_mode,unsigned pa_mask,unsigned aligned,unsigned offset,unsigned wrap){
+ reset_ticker(wrap);
+ triggered=0;change_node=0;new_us=to_us;win_ticks=offset;dle_mode=slot_mode;mayfly_enabled=1;
  /* Every initial ACL is cold44. DLE growth later uses exact producer slot delta
   * with force0/lazy0, through the actual public API and queued dispatcher. */
  for(unsigned i=0;i<count;i++)start(i,old_us,44,aligned?245:1+i*ticks(old_us)/count);
@@ -138,6 +177,8 @@ static void pair_controls(void){
 
 #endif
 int main(void){
+ for(unsigned early=0;early<2;early++)
+  for(unsigned split=0;split<2;split++)scan_trial(early,split);
 #ifndef LEGACY_POLICY
  pair_controls();
 #endif
