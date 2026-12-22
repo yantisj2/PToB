@@ -68,11 +68,11 @@ int main(void){
  r=(struct r2_join_record){.kind=R2_JOIN_ACCEPT,.sender=1,.receiver=2,.sender_boot=3,.receiver_boot=4,.client_nonce=5,.server_nonce=6,.sequence=7,.created_us=1000000,.echo_us=980000};strcpy(r.name,"source");
  gm_exchange=(struct r2_join_exchange){.self=2,.peer=1,.boot=4,.peer_boot=3,.nonce=5,.remote_nonce=6,.until=2000000,.proof_at=980000,.challenged=true};
  gm_context=(struct rc5_gm_context){.authenticated=true,.at_tick=123};
- uint8_t wire[164];assert(!r2_group_join_encode(wire,&r,&group));
+ uint8_t wire[R2_GROUP_JOIN_BYTES];assert(!r2_group_join_encode(wire,&r,&group));
  gm_apply(wire);assert(gm_admission_diagnostic[1]==6&&!deferred&&!nonroot&&gm_context.authenticated&&gm_context.at_tick==123);
  unsigned rejects=lt_rejects;gm_apply(wire);assert(lt_rejects==rejects+1&&gm_admission_diagnostic[1]==2&&!nonroot);
  assert(admission_lamps==1);
- wire[148]^=1;gm_apply(wire);assert(admission_lamps==1);assert(gm_admission_diagnostic[1]==1&&!nonroot&&gm_context.authenticated);
+ wire[R2_GROUP_JOIN_BYTES-1]^=1;gm_apply(wire);assert(admission_lamps==1);assert(gm_admission_diagnostic[1]==1&&!nonroot&&gm_context.authenticated);
  /* Forced selection remains advisory: wrong-group and wrong-exchange peers
   * cannot turn a directGM locator into fresh authenticated time. */
  struct r2_group_config wrong_group=group;wrong_group.id^=1;
