@@ -151,7 +151,10 @@ bool rc5_receive(struct rc5_state *s,const struct rc5_packet *p,uint64_t rx,uint
  /* Identical original re-delivery cannot recreate a consumed transaction. */
  for(unsigned j=0;j<RC5_HISTORY;j++)if(s->pending[j].used&&s->pending[j].packet.publication==p->publication&&s->pending[j].event==event&&s->pending[j].channel==channel)return accepted;
  struct rc5_pending *q=&s->pending[s->head++%RC5_HISTORY];if(q->used)++s->evicted;
- *q=(struct rc5_pending){.packet=*p,.rx=rx,.available=now,.event=event,.channel=channel,.used=true};return accepted;
+ *q=(struct rc5_pending){.packet={.origin=p->origin,.publication=p->publication},
+                         .rx=rx,.available=now,.event=event,.channel=channel,.used=true};
+ memcpy(q->packet.proof,p->proof,sizeof q->packet.proof);
+ return accepted;
 }
 bool rc5_demand_begin(struct rc5_demand *d,uint64_t local,uint64_t peer,uint64_t challenge,uint64_t now){
  if(!d||!local||!peer||!challenge||now>UINT64_MAX-2000000)return false;

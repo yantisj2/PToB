@@ -13,7 +13,11 @@ def function(name,text):
  while depth:depth+=(text[end]=='{')-(text[end]=='}');end+=1
  return text[start:end]
 (out/'rc_transport_publication_under_test.h').write_text('\n'.join(function(n,source.read_text())for n in ['make_publication_path','precision_map_at','precision_current_at','precision_synced_at','pa_time_at','publish','prepare_start']))
-(out/'rc_transport_reply_under_test.h').write_text('\n'.join(function(n,transport.read_text())for n in ['lt_publish_reply_until','lt_publish_reply','lt_server_read','lt_server_response']))
+link=transport.read_text()
+guard=link.index('#include "group_control.h"')
+read=link.index('static ssize_t lt_server_read(',guard)
+(out/'rc_transport_reply_under_test.h').write_text(link[guard:read]+'\n'.join(function(n,link) for n in
+    ['lt_publish_reply_until','lt_publish_reply','lt_server_read','lt_server_response']))
 tiny=a.deps.resolve()/'modules/crypto/tinycrypt/lib'
 units=[app/'tests/rc_transport_hold_test.c',app/'src/rc_boundary.c',app/'protocol/rc_dynamic.c',app/'protocol/group_auth.c',*[tiny/'source'/n for n in ['hmac.c','sha256.c','utils.c']]]
 ready=app/'tests/rc_transport_reply_test.c'

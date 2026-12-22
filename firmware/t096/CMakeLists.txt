@@ -517,3 +517,16 @@ if(R2_COMMON_IMAGE AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
  set_property(SOURCE src/rc_dynamic_service.c APPEND PROPERTY COMPILE_OPTIONS
   -fno-data-sections -fsection-anchors)
 endif()
+
+# Fit both common images while retaining separate, inspectable mesh objects.
+# Share base addresses for radio counters as for the dynamic receiver above.
+if(R2_COMMON_IMAGE AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+ set_property(SOURCE src/radio_service.c APPEND PROPERTY COMPILE_OPTIONS
+  -fno-data-sections -fsection-anchors -fno-reorder-blocks)
+ set_property(SOURCE src/rc_dynamic_service.c APPEND PROPERTY COMPILE_OPTIONS -fno-tree-tail-merge)
+ if(CONFIG_BOARD_HT1)
+  set_property(SOURCE src/radio_service.c APPEND PROPERTY COMPILE_OPTIONS -fno-inline)
+  set_property(SOURCE src/radio_service.c src/gm7_service.c APPEND PROPERTY COMPILE_OPTIONS
+   -fno-guess-branch-probability)
+ endif()
+endif()

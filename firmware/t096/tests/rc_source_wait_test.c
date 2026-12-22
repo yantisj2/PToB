@@ -84,7 +84,7 @@ static bool wire_receive(struct rc7_packet p,const struct rc7_path *wire_path,
 static void capability(struct rc7_path changed,uint64_t tick,bool forge){
  struct rc7_control c={.type=RC7_CAPABILITY,.sender=22,.sender_boot=23,
   .next_challenge=24,.publishing=true,.path=changed},decoded;
- uint8_t wire[144];assert(!rc7_capability_encode(wire,&c,&group));if(forge)wire[50]^=1;
+ uint8_t wire[RC_DYNAMIC_CAPABILITY_BYTES];assert(!rc7_capability_encode(wire,&c,&group));if(forge)wire[50]^=1;
  if(!rc7_capability_decode(&decoded,wire,sizeof wire,&group)&&parent_path_usable(&decoded.path))
   parent_scope_observed(&decoded,NULL,tick);
 }
