@@ -163,7 +163,10 @@ def main():
     parser.add_argument('--cc', default='/opt/homebrew/opt/llvm/bin/clang')
     parser.add_argument('--model-only', action='store_true')
     parser.add_argument('--tz', action='store_true')
+    parser.add_argument('--fuzz', action='store_true', help='Run seeded RC1 loss tests for both Standard BLE P1 receivers (requires --tz)')
     args = parser.parse_args()
+    if args.fuzz and not args.tz:
+        parser.error('--fuzz requires --tz')
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)  # Never replace a retained attempt.
     crypto = args.sdk.resolve() / 'components/bt/host/nimble/nimble/ext/tinycrypt'
@@ -180,6 +183,9 @@ def main():
     c_sources += [crypto / 'src' / n for n in ('sha256.c', 'utils.c')]
     if args.tz:
         inputs.extend([APP / 'tests/rc7_relay_estimate_test.cpp', APP / 'tests/rc7_deferred_followup_test.cpp'])
+    fuzz_test = APP / 'tests/rc1_fuzz.cpp'
+    if args.fuzz:
+        inputs.extend([fuzz_test, APP / 'main/g1_ble_eligibility.hpp'])
     inputs += c_sources
     before = {str(p): sha(p) for p in inputs}
     receipt = {'schema': 1, 'status': 'RUNNING', 'scope': 'FOCUSED_SYNTHETIC_PERMISSION_AND_NATIVE_BOUNDARY;NOT_FULL_SUITE',
@@ -230,6 +236,16 @@ def main():
         run([os.environ.get('CXX', args.cc + '++'), '-std=c++20', *flags, *fine_flags,
              out / 'rc7_permission_test.cpp', *objects, '-o', out / 'fine-model'], 'fine-model-build')
         receipt['fine_model'] = json.loads(run([out / 'fine-model'], 'fine-model-run'))
+        if args.fuzz:
+            receipt['rc1_fuzz'] = {}
+            profiles = {'w12': fine_flags,
+                        'n30': ['-DPTOB_ESP_P1=1', '-DPTOB_N30=1', '-DPTOB_N30_STANDARD_BLE=1',
+                                '-I' + str(APP.parent / 'n30/main')]}
+            for board, defines in profiles.items():
+                name = board + '-rc1-fuzz'
+                run([os.environ.get('CXX', args.cc + '++'), '-std=c++20', *flags, *defines,
+                     '-DV12_R2_G1_LISTENING_PERCENT=100', fuzz_test, *objects, '-o', out/name], name + '-build')
+                receipt['rc1_fuzz'][board] = json.loads(run([out/name], name + '-run'))
         if not args.model_only:
             native_fixture(out)
             receipt['native'] = []
