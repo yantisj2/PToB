@@ -23,6 +23,7 @@ import {
   digest,
   setupLimit,
   setupOptions,
+  radioDefault,
 } from './mesh.mjs';
 import { records } from './browser.mjs';
 const usage = `ptobctl mesh COMMAND FILE [options]
@@ -128,6 +129,7 @@ async function run() {
       return;
     } else if (cmd === 'projection' || cmd === 'plan') {
       const projection = project(m, v.node);
+      projection.lora = radioDefault(m, projection.node);
       if (cmd === 'projection') {
         setupOptions(m, v.node);
         check(v.revision, 'Choose the expected --revision.');

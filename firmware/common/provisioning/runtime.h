@@ -14,6 +14,7 @@ struct ps_runtime {
     int8_t battery;
     bool clockwise;
     char name[25];
+    uint8_t lora; /* 0 board default, 1 RX, 2 GM TX, 3 off */
 };
 struct ps_keys {
     uint8_t *secret; /* caller-owned 32 bytes */

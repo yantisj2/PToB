@@ -241,11 +241,17 @@ export function project(m, id) {
   );
   return { node, names, revision: m.revision };
 }
+export function radioDefault(m, node) {
+  if (!['t096', 'ht1'].includes(node.target)) return 'default';
+  if (m.dual && m.tx === node.id) return 'tx';
+  if (m.dual === false || node.rx === false) return 'off';
+  return m.dual ? 'rx' : 'default';
+}
 export function setupLimit(m, node) {
   if (node.target === 'hv4' && node.role === 'GM')
     return 'HTV4 grandmaster requires GNSS, PPS and the GM-capable build. Common firmware supports RC only.';
   if (node.target === 'ss3') return 'StickS3 requires the board-specific installer.';
-  if (m.dual || node.duty || node.rx === false)
+  if (node.duty || ((m.dual || node.rx === false) && !['t096', 'ht1'].includes(node.target)))
     return 'This plan includes settings outside USB setup. Keep the backup and use the matching board tools.';
   return '';
 }
@@ -260,6 +266,7 @@ export function setupOptions(m, id) {
     epoch: PUBLIC.epoch,
     key: Uint8Array.from(atob(PUBLIC.key), (c) => c.charCodeAt(0)),
     names: new Map(Object.entries(names)),
+    lora: ['default', 'rx', 'tx', 'off'].indexOf(radioDefault(m, node)),
     battery: node.batteryInstalled === undefined ? 0 : node.batteryInstalled ? 2 : 1,
     rotation: node.screenRotation === 'counterclockwise' ? 1 : 0,
   };

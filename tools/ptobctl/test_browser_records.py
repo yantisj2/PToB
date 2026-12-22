@@ -23,7 +23,7 @@ class Browser(unittest.TestCase):
                 if target == Target.T096:
                     config += '\nbattery_installed = false'
                 if target in (Target.T096, Target.HT1):
-                    config += '\nboot_mode = "GM"'
+                    config += '\nboot_mode = "GM"\nlora = "tx"'
                 pages = stage(config, target, device=7, generation=generation, group_id=13,
                               epoch=2**32-1, psk=bytes(range(32)), names={10:'Zone 1',5:'Test'},
                               map_generation=generation, prefs_generation=generation)
@@ -38,7 +38,7 @@ for (const {target,generation,expected} of JSON.parse(fs.readFileSync(0))) {
   const pages = records({target, generation:n, mapGeneration:n, prefsGeneration:n,
     silicon:'0000000000000007', group:'000000000000000d', name:'Béta', epoch:4294967295,
     key:Uint8Array.from({length:32},(_,i)=>i), role:['t096','ht1'].includes(target)?'GM':'RC',
-    rotation:Number(target==='n30'), battery:Number(target==='t096'),
+    lora:['t096','ht1'].includes(target)?2:0, rotation:Number(target==='n30'), battery:Number(target==='t096'),
     names:new Map([['000000000000000a','Zone 1'],['0000000000000005','Test']])})
   assert.deepEqual(Object.keys(pages),Object.keys(expected))
   for (const op in pages) assert.ok(Buffer.from(pages[op]).toString('hex')===expected[op], target+op)

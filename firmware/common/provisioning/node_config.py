@@ -17,6 +17,7 @@ class Preferences:
     boot_mode: str = 'RC'
     battery_installed: bool | None = None
     screen_rotation: str | None = None
+    lora: str = "default"
 
 
 def parse(text, target):
@@ -26,6 +27,8 @@ def parse(text, target):
     except tomllib.TOMLDecodeError:
         raise ValueError('Invalid TOML. Check quotes and duplicate options.') from None
     allowed = {'name', 'boot_mode'}
+    if target in (Target.T096, Target.HT1):
+        allowed.add('lora')
     if target == Target.T096:
         allowed.add('battery_installed')
     if target == Target.N30:
@@ -45,6 +48,8 @@ def parse(text, target):
         raise ValueError('battery_installed must be true or false')
     if prefs.screen_rotation not in (None, 'clockwise', 'counterclockwise'):
         raise ValueError('screen_rotation must be clockwise or counterclockwise')
+    if prefs.lora not in ('default','rx','tx','off') or (prefs.lora == 'tx' and prefs.boot_mode != 'GM'):
+        raise ValueError('Use rx, off or tx (GM only) for lora')
     return prefs
 
 
@@ -53,11 +58,12 @@ def stage(text, target, *, device, generation, group_id, epoch, psk, names,
     """Encode uncommitted records in memory. A trusted caller supplies all bindings."""
     target = Target(target)
     cfg = parse(text, target)
+    mode = ('default','rx','tx','off').index(cfg.lora)
     record = Record(generation, device, group_id, epoch, kind=1,
                     role=1 if cfg.boot_mode == 'GM' else 2, name=cfg.name, psk=psk)
     if target == Target.HT1:
-        return {Kind.ENROLL: enrollment(target, record, names=names)}
-    pages = {Kind.ENROLL: enrollment(target, record),
+        return {Kind.ENROLL: enrollment(target, record, names=names, lora=mode)}
+    pages = {Kind.ENROLL: enrollment(target, record, lora=mode),
              Kind.MAP: display(target, Kind.MAP, map_generation, device, generation,
                                names=names, battery={None:0, False:1, True:2}[cfg.battery_installed])}
     if target == Target.N30:

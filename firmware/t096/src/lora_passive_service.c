@@ -6,6 +6,9 @@
  * PPS witnesses never feed this estimator. No normal-source authority is exported. */
 #include "console_formats.h"
 #include "lora_service.h"
+#ifdef R2_COMMON_IMAGE
+#include "mesh_boot.h"
+#endif
 #include "lora_passive_core.h"
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
 #include "lora_receiver_watch.h"
@@ -2207,6 +2210,15 @@ void r2_lora_init(uint64_t f,uint64_t boot,uint64_t tx,const struct r2_group_con
  source_tz.value=r2_tz_unknown();owner.boot_ms=(uint32_t)((mono()+999)/1000);if(!owner.boot_ms)owner.boot_ms=1;
  owner.quiet_until_us=mono()+REBOOT_CONTROL_GUARD_US;
 #if defined(R2_LORA_PASSIVE_SLOW) && !defined(R2_LORA_BW_EXPERIMENT)
+#ifdef R2_COMMON_IMAGE
+ /* Explicit mesh defaults apply at boot only. The source, role and
+  * airtime gates below remain mandatory before any transmission. */
+ if(r2_runtime.lora){
+   transmitter=r2_runtime.lora==2&&r2_runtime.role==1&&f&&f==tx&&boot&&g&&g->id;
+   atomic_set(&flags,r2_runtime.lora==3?0:REQUESTED);
+ }else
+#endif
+ {
 #ifdef CONFIG_BOARD_HT1
  unsigned preference=ht1_setting(HT1_RADIO);
  transmitter=preference==HT1_TX&&f&&boot&&tx&&g&&g->id;
@@ -2214,6 +2226,7 @@ void r2_lora_init(uint64_t f,uint64_t boot,uint64_t tx,const struct r2_group_con
 #else
  atomic_set(&flags,REQUESTED);
 #endif
+ }
  lab_until=UINT64_MAX;
 #else
  atomic_set(&flags,0);

@@ -49,7 +49,7 @@ def radio(app, deps, board):
                         app/'protocol/lora_rc8.c', app/'protocol/group_auth.c',
                         *[tiny/'source'/(n+'.c') for n in ('hmac','sha256','utils')],
                         '-o', binary], check=True)
-        for rc in ('0','1'):
+        for rc in ('0','1','2','3','4','5'):
             subprocess.run([binary,rc], check=True, timeout=10)
 
 

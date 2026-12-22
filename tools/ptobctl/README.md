@@ -282,3 +282,11 @@ The site uses the [GitHub firmware catalog](../../docs/web-flasher-releases.md).
 There is no local job server or prepared callback. Use the shared JSON file for
 CLI exchange. Browser checks of a signed prerelease do not authorize writing
 it to a board. The CLI remains available for separate operator workflows.
+
+### Dual timing
+
+Use `mesh timing FILE --dual on --tx NODE` to designate one Nordic GM.
+Use `mesh plan FILE --node NODE` to check each device. Other Nordic nodes
+default to RX. Use `mesh set FILE --node NODE --rx off` for an exception.
+Provision the updated plan on each clock. Disable any previous transmitter
+before starting the new one. A name-only update cannot change the radio.

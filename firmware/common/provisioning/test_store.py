@@ -35,7 +35,7 @@ class Store(c.Structure):
 
 class Runtime(c.Structure):
     _fields_ = [('rows', Pointer), ('count', c.c_uint8), ('role', c.c_uint8),
-                ('battery', c.c_int8), ('clockwise', c.c_bool), ('name', c.c_char*25)]
+                ('battery', c.c_int8), ('clockwise', c.c_bool), ('name', c.c_char*25), ('lora', c.c_uint8)]
 
 
 class Keys(c.Structure):
@@ -125,6 +125,20 @@ def tearDownModule():
 
 
 class Transactions(unittest.TestCase):
+    def test_radio_defaults(self):
+        for t in (Target.T096, Target.HT1):
+            for role, mode in ((1,2),(1,1),(2,1),(2,3),(1,3)):
+                f, rt, group, epoch = Fixture(t), Runtime(), Q(), U()
+                keys = Keys((c.c_ubyte*32)(), c.pointer(group), c.pointer(epoch))
+                self.assertTrue(f.write(enrollment(t,replace(FIRST,role=role),lora=mode)))
+                for _ in range(2):
+                    self.assertEqual(lib.ps_boot(f.store,rt,keys),ACTIVE)
+                    self.assertEqual((rt.role,rt.lora),(role,mode))
+            with self.assertRaises(ValueError):
+                enrollment(t,FIRST,lora=2)
+        with self.assertRaises(ValueError):
+            enrollment(Target.N30,FIRST,lora=1)
+
     def test_runtime_snapshot(self):
         for t in Target:
             for role in ((1,2) if t in (Target.HT1, Target.T096) else (2,)):

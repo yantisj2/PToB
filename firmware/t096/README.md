@@ -119,6 +119,13 @@ UTC accuracy.
 
 ## Passive LoRa fallback
 
+For common images, choose one GM as transmitter in the mesh plan. Dual timing
+defaults every other compatible Nordic clock to RX unless explicitly disabled.
+Apply the full enrollment on each device to change its boot preference. Updating
+only the names leaves the radio setting intact. Disable the old transmitter
+before enabling its replacement. TX waits for qualified time and normal
+airtime admission. The LoRa report distinguishes requested and active state.
+
 The [current LoRa design](../../docs/t096/lora-protocol.md) defines passive wire3,
 separate from historical RC8. Select the slow 30/120/300 s variant and one exact
 boot-default transmitter factory at build time. Listeners request RX at boot in both GM and

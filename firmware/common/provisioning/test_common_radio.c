@@ -1,11 +1,25 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
+#include "runtime.h"
+struct ps_runtime r2_runtime;
 #include "lora_ram_fixture.h"
 
 /* Run the same executable for both initial modes. No designated transmitter. */
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    bool rc = atoi(argv[1]) != 0;
+    unsigned scenario = atoi(argv[1]);
+    bool rc = scenario == 1;
+    if (scenario >= 2) {
+        r2_runtime.role = scenario == 5 ? 2 : 1;
+        r2_runtime.lora = scenario == 4 ? 3 : scenario == 3 ? 1 : 2;
+        r2_lora_init(2, 22, 2, &test_group);
+        assert(transmitter == (scenario == 2));
+        assert(!!(atomic_get(&flags)&REQUESTED) == (scenario != 4));
+        r2_lora_control(true, true, RC8_SELECT_NONE);
+        step();
+        assert(!txs);
+        return 0;
+    }
     r2_lora_init(2, 22, 0, &test_group);
     assert(!transmitter && !transmitter_factory);
     step();

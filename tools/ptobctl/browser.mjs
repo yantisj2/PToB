@@ -49,7 +49,7 @@ function aliases(bytes, names, offset) {
   }
 }
 export function records({target, silicon, generation, group, epoch, name, key, names,
-                         role='RC', battery=0, rotation=0, mapGeneration, prefsGeneration}) {
+                         role='RC', lora=0, battery=0, rotation=0, mapGeneration, prefsGeneration}) {
   const ht = target === 'ht1'
   require(ids.has(target) && (role === 'RC' || (role === 'GM' && (ht || target === 't096'))))
   require(Number.isInteger(epoch) && epoch > 0 && epoch <= 0xffffffff)
@@ -62,7 +62,9 @@ export function records({target, silicon, generation, group, epoch, name, key, n
   const E = header(ht ? 'PTOBHT01' : 'PTOBPRV1', ht ? 4092 : 128, generation, silicon)
   view(E).setBigUint64(28, id(group), true)
   view(E).setUint32(36, epoch, true)
-  E.set([1, role === 'GM' ? 1 : 2, text.length], 40)
+  require(lora === 0 || ((ht || target === 't096') &&
+      (lora === 1 || lora === 3 || (lora === 2 && role === 'GM'))))
+  E.set([1, role === 'GM' ? 1 : 2, text.length, lora], 40)
   E.set(text, 44)
   E.set(key, 68)
   if (ht) {

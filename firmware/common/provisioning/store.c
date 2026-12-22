@@ -88,7 +88,9 @@ static bool enrollment_ok(const uint8_t *p, enum ps_target target)
         sum = crc(sum, p+128, PS_COMMIT-128);
     } else if (memcmp(p, "PTOBPRV1", 8) || word(p+8) != 0x00800001 ||
                !filled(p+100, 24, 0) || !filled(p+128, PS_COMMIT-128, 255)) return false;
-    if (p[43] || ~sum != word(p+124)) return false;
+    if (~sum != word(p+124)) return false;
+    if (p[43] && ((target != PS_T096 && target != PS_HT1) ||
+        p[40] != 1 || p[43] > 3 || (p[43] == 2 && p[41] != 1))) return false;
     if (p[40] == 2) return filled(p+28, 12, 0) && filled(p+41, 59, 0);
     return p[40] == 1 && number(p+28) && word(p+36) &&
         (p[41] == 2 || (p[41] == 1 && (target == PS_T096 || target == PS_HT1))) &&
@@ -277,6 +279,7 @@ enum ps_state ps_boot(const struct ps_store *s, struct ps_runtime *rt, struct ps
     if (e.state != PS_ACTIVE) return e.state;
     const uint8_t *p = s->enrollment.page[e.bank];
     rt->role = p[41];
+    rt->lora = p[43];
     memcpy(rt->name,p+44,p[42]);
     index_map(rt,s,e);
     if (s->target == PS_N30) {

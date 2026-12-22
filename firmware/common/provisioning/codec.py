@@ -55,12 +55,19 @@ def _finish(data):
     return bytes(data)
 
 
-def enrollment(target, record, *, names=None):
+def enrollment(target, record, *, names=None, lora=0):
     """P1 except for HT1, whose combined snapshot has its own magic and CRC."""
     target = Target(target)
     if record.role == 1 and target not in (Target.T096, Target.HT1):
         raise ValueError('Receiver-only profile')
     data = bytearray(encode(record))
+    if type(lora) is not int or lora not in range(4) or (lora and (
+            target not in (Target.T096, Target.HT1) or record.kind != 1 or
+            (lora == 2 and record.role != 1))):
+        raise ValueError('Unsupported LoRa mode')
+    if lora:
+        data[43] = lora
+        struct.pack_into('<I', data, 124, zlib.crc32(data[:124]))
     if target != Target.HT1:
         if names is not None:
             raise ValueError('Use the separate map pair')

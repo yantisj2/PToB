@@ -41,6 +41,8 @@ class Client:
         self.boot = row['boot']
         self.fields = {k:row[k] for k in ('target','silicon','boot','p4','generation','storage',
                                            'map_generation','map_state','next')}
+        if isinstance(row.get('version'),str) and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',row['version']):
+            self.fields['version'] = row['version']
         if self.target == 'n30':
             for name in ('prefs_generation', 'prefs_state'):
                 if type(row.get(name)) is not int or not 0 <= row[name] < 2**64:

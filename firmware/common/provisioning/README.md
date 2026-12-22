@@ -356,3 +356,11 @@ python3 -B firmware/common/provisioning/check_fit.py --deps artifacts/deps --out
 
 Use --check followed by four retained bundle directories in that same order
 to verify resources and the shared source snapshots without rebuilding.
+
+### Nordic LoRa boot preference
+
+Enrollment byte 43 is covered by the record checksum. Zero preserves the
+board default. Values 1, 2 and 3 request RX, GM-only TX and off respectively.
+Only active T096 and HT1 enrollments accept a nonzero value. Older readers
+reject these records. Upgrade the application before provisioning a radio
+preference. ESP32, revocation and map-only formats are unchanged.

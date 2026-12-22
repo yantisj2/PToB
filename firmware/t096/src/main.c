@@ -881,6 +881,9 @@ int main(void)
 #ifdef R2_LORA
   uint64_t lora_factory=0,lora_transmitter=(uint64_t)R2_LORA_TRANSMITTER_FACTORY;
   (void)r2_factory_parse(identity.silicon,&lora_factory);
+#ifdef R2_COMMON_IMAGE
+  if (r2_runtime.lora == 2 && r2_runtime.role == 1) lora_transmitter=lora_factory;
+#endif
 #endif
 #ifdef R2_TIMING_CHECKPOINT
   if(!identity.result&&!R2_SOURCE_DIRTY)r2_timing_checkpoint_init(identity.boot);
