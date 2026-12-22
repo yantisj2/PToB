@@ -1,5 +1,11 @@
 # Manuscript history
 
+## 2026-12-22 — Boundary clocks over BLE, author review draft 1
+
+- Add the [six-page study](ptob-boundary-clocks.pdf), [LaTeX](ptob-boundary-clocks.tex), [edition record](editions/boundary-clocks-2026-12-22.json) and [table verifier](../tools/verify_boundary_clocks.py). Preserve the October study, its evidence and the wire proposal.
+- Recount phase bands and local update age in the October pulse rows. Retain reference-invalid, expired and unobserved opportunities. Compare polling and expiry counters across six December attempts and examine five separate eligibility windows.
+- The PToB 1.0 profile supplies design context. The retrospective analysis adds no measurements, current hardware acceptance or independent output calibration.
+
 ## 2026-12-22 — PToB 1.0 Standard BLE wire proposal, author review draft 2
 
 - Align the [proposal](ptob-1-standard-ble-proposal.pdf), [depth note](../protocol/rc7-depth/README.md) and [T096 diagnostics](../docs/t096/diagnostics.md#rc7-local-fit-lifetime) with the implementation. The local fit expires at 750 ms for RC2 through RC4 and 500 ms below RC2. Admission, signed source expiry and cumulative age still limit service independently.
