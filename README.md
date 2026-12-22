@@ -47,7 +47,7 @@ Start with the target matching your hardware:
 | Heltec WiFi LoRa 32 V4 | Landscape BLE receiver with optional SX1262 reception, L76K Shadow PPS, experimental relay and beta GNSS GM7 primary | [HV4 README](firmware/hv4/README.md) |
 | Meshnology W12 | Receiver; optional experimental relay with estimated transmit timing | [W12 README](firmware/w12/README.md) |
 | M5Stack StickS3 (SS3) | Standard BLE receiver or experimental estimated-TX relay | [SS3 README](firmware/ss3/README.md) |
-| Meshnology N30 | Standard BLE receiver with portrait OLED. Optional LoRa on separate builds | [N30 README](firmware/n30/README.md) |
+| Meshnology N30 | Experimental Standard BLE receiver, portrait OLED. Optional LoRa on separate builds | [N30 README](firmware/n30/README.md) |
 | M5Stack CoreS3-SE | Precision diagnostics instrument: receiver quality, mesh lineage and GM reference status | [CoreS3-SE README](firmware/corese/README.md) |
 | LILYGO T-Watch Ultra | Digital, Instrument, Solar and Shadow PPS faces; BLE/LoRa timing and USB recovery | [T-Watch README](firmware/twatch/README.md) |
 | macOS | USB time client and chrony bridge | [macOS README](clients/macos/README.md) |

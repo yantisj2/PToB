@@ -3,7 +3,7 @@
 [Install and configure the firmware](../../docs/firmware-setup.md)
 
 The **Meshnology N30 / Heltec WiFi LoRa32 V3** displays mesh time in portrait.
-The PToB 1.0 Standard BLE image is a BLE100 receiver. Separate RC profiles
+The PToB 1.0 Standard BLE receiver is **experimental** (BLE100). Separate RC profiles
 offer passive LoRa and estimated relay TX. N30 has no GNSS or GM mode.
 Wi-Fi is disabled. P1 stores the display orientation.
 

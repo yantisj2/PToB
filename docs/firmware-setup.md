@@ -12,7 +12,7 @@ commands from the repository root.
 | [T096](t096/build.md) | Common Fixed500 GM/RC | USB enrollment, separate map and battery setting. DC is a separate GNSS/USB image |
 | [HT1](ht1/build.md) | Common Fixed500 GM/RC | USB enrollment and names together. Saved menu role takes precedence |
 | [W12](w12/build.md) | Standard BLE100 receiver | Existing P1 factory layout, configuration at `0x400000` |
-| [N30](n30/build.md) | Standard BLE100 receiver | Existing P1 OTA layout, app0, configuration at `0x33a000` |
+| [N30](n30/build.md) | Experimental BLE100 receiver | Existing P1 OTA layout, app0, configuration at `0x33a000` |
 | [CoreS3-SE](corese/build.md), [StickS3](ss3/build.md) | Device-bound receiver | Add `--standard-ble` to the board build |
 | [HV4](hv4/build.md), [T-Watch](twatch/build.md) | Device-bound | Use board-specific inputs and controls |
 

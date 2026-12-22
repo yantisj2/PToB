@@ -27,7 +27,7 @@ failover quality, continuity or UTC accuracy by their mere presence.
 | nRF52840 GM | [T096](t096/build.md) or [HT1](ht1/build.md) with `boot_mode = "GM"` on a common image | Use a distinct identity and valid GNSS reference for each GM |
 | ESP32-S3 GM | [HV4](hv4/build.md) with L76K, `--profile GM --estimated-relay --fine-clock --experimental-primary` | Requires BLE100 and verified PPS. Without the primary option GM is an observer. TX uncertainty remains unknown |
 | T096 receiver/relay | Common image, default RC mode | USB streaming is part of the default RC7 application, not a third profile |
-| W12 or N30 | Common BLE100 RC on verified P1 layouts | Use `--standard-ble --name-map FILE`. Estimated relay and LoRa require different builds |
+| W12 or experimental N30 | Common BLE100 RC on verified P1 layouts | Use `--standard-ble --name-map FILE`. Estimated relay and LoRa require different builds |
 | SS3 or CoreS3-SE | Device-bound `--standard-ble` receiver | SS3 receives through RC2, CoreS3-SE through RC4. Neither Standard BLE image transmits timing |
 | macOS client | USB source and client bridge | Host clock, chrony's user-space clock and independent UTC truth are distinct |
 

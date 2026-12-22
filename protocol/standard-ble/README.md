@@ -1,6 +1,6 @@
 # PToB 1.0 Standard BLE · freeze review
 
-Implementation contract for firmware `817d1664`. [Wire Draft 2](../../papers/ptob-1-standard-ble-proposal.pdf)
+Implementation contract for firmware `a9375a0f`. [Wire Draft 2](../../papers/ptob-1-standard-ble-proposal.pdf)
 describes the byte layouts and authentication inputs at its own reference
 revision. This checklist defines what peers must agree on for review.
 Hardware acceptance and the final freeze remain open.
@@ -89,8 +89,13 @@ forwarding authority. Keep unknown error bounds explicit.
 | Candidate image | Role in the review | Maximum received relay depth |
 | --- | --- | ---: |
 | T096 and HT1 common | GM or RC, including on-demand relay | 4 |
-| CoreS3-SE, W12 and N30 Standard BLE | Receiver | 4 |
+| CoreS3-SE and W12 Standard BLE | Receiver | 4 |
+| N30 Standard BLE | Experimental receiver | 4 |
 | StickS3 Standard BLE | Receiver, reject deep admission | 2 |
+
+N30 stays in the offline test matrix for compatibility coverage. Its
+hardware qualification is tracked separately from 1.0 release acceptance.
+Failures in code shared with other targets still require review.
 
 The [six-image matrix](../../tools/check_v1_candidate.py) excludes estimated
 transmission, SID 15, RC9 bridging, LoRa, host outputs and absolute accuracy.

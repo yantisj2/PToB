@@ -5,7 +5,7 @@ Copyright (c) 2026 Jonathan Yantis. MIT.
 Native builds [clean compiler output and retain the latest two image bundles](../firmware-storage.md)
 per device/profile, with installed/recovery pins preserved.
 
-For PToB 1.0 Standard BLE use the [common RC build](../firmware-setup.md#w12-and-n30-on-existing-p1-storage)
+For experimental PToB 1.0 Standard BLE reception, use the [common RC build](../firmware-setup.md#w12-and-n30-on-existing-p1-storage)
 on an existing P1 app0 layout. A different partition table requires separate
 migration review. The device-bound commands below use a different build path.
 

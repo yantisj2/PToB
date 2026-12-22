@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The [PToB 1.0 Standard BLE candidate](protocol/standard-ble/README.md)
+  defines the common wire profile, receiver depths and compatibility rules.
+  Hardware qualification remains open. N30 is experimental.
+- P1 BLE100 receivers begin relay renewal halfway through a lease. Nordic
+  grandmasters check handoff request age under the owner lock.
+- [Offline timing tests](tools/README.md#fast-offline-timing-checks) exercise
+  renewal, correction pairing, expiry and handoff scheduling.
+
 ## 2026-12-15 — ESP32 grandmaster and Pi timing paths
 
 - [Heltec V4](firmware/hv4/README.md) adds experimental GNSS GM7 on ESP32-S3, a GM/RC menu, landscape OLED previews and persistent fault diagnostics. Timing qualification remains open.
