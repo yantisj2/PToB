@@ -130,6 +130,10 @@ def main():
                 run(target + "_map", "tools/check_device_map.py", "--bundle",
                     by_target[target], "--registry", by_target["w12"] / "registry.json")
         if "t096" in by_target:
+            for board in ("t096", "ht1"):
+                run(board + "_history", "firmware/t096/tools/rc_history_fuzz.py",
+                    "--deps", args.deps, "--out", out/(board + "_history"),
+                    *(["--ht1"] if board == "ht1" else []))
             run("common", "firmware/common/provisioning/check_common.py",
                 "--deps", args.deps, by_target["t096"], by_target["ht1"])
         if "ss3" in profile["roles"]:
@@ -156,7 +160,7 @@ def main():
                 raise ValueError(f"{label} did not sustain convergence for five simulated seconds")
         if "w12" in profile["roles"]:
             run("permissions", "firmware/w12/tools/rc7_permission_e2e.py",
-                "--tz", "--model-only", "--cc", os.environ.get("CC", "clang"),
+                "--tz", "--model-only", "--fuzz", "--cc", os.environ.get("CC", "clang"),
                 "--sdk", args.sdk, "--out", out/"permissions")
             run("w12", "firmware/w12/tools/g1_host_tests.py", "--out", out/"w12")
         if "ss3" in profile["roles"]:

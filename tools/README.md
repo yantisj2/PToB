@@ -1,5 +1,19 @@
 # Reproduction tools
 
+## Fast offline timing checks
+
+Run the seeded relay histories, P1 renewal schedules and RC1 pairing tests in
+parallel. Use the same SDKs and Clang as the candidate check. Add `--gm` for
+GM owner tests including request timing across a clock wrap.
+
+```sh
+CC=clang CXX=clang++ python3 -B tools/fuzz_v1.py --sdk "$IDF_PATH" \
+  --deps artifacts/deps --out artifacts/new-fuzz
+```
+
+Use a fresh output directory. Each suite records its results there. These
+simulations cannot establish RF delivery or measured precision.
+
 ## Standard BLE candidate
 
 In a clean checkout, use the Nordic build environment with pyelftools,
