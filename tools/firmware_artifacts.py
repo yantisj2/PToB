@@ -664,24 +664,27 @@ def cleanup_after_build(repo, out, successful):
         # Public builders register under the shared lock. Reconcile historical
         # builders explicitly with plan/apply; uncatalogued output is never a
         # deletion candidate. A missing/invalid catalog falls back to discovery.
-        roots = None
+        catalogued = True
         try:
             catalog = read(repo / 'artifacts' / STATE / 'index.json')
             if not isinstance(catalog.get('builds'), list):
                 raise ValueError('Invalid build catalog')
             roots = [safe_path(repo / 'artifacts', Path(p)) for p in catalog['builds']]
-            roots.append(safe_path(repo / 'artifacts', out))
         except (OSError, ValueError, TypeError, AttributeError):
-            roots = None
+            catalogued = False
+            roots = discover(repo)
+        # Discovery excludes private local directories. Register this builder's
+        # own output even when it is the first build in a fresh checkout.
+        roots.append(safe_path(repo / 'artifacts', out))
         group = grouping(out, read(out / 'receipt.json'))
         plan = make_plan(repo, roots=roots, just_built=str(out), scope_group=group)
         # The successfully built output must be retained even after copying
         # an old receipt or when clocks differ. In normal builds it is latest.
         if successful and any(r['path'] == str(out) and r['action'] != 'compact' for r in plan['actions']):
             raise ValueError('New output did not become latest; refusing automatic rotation')
-        result = apply_plan(repo, plan, catalogued=roots is not None)
+        result = apply_plan(repo, plan, catalogued=catalogued)
         atomic_json(out / 'storage-timing.json', {'seconds': round(time.monotonic() - started, 4),
-                    'catalogued': roots is not None, 'scope': 'COMPLETED_RETENTION_GROUP',
+                    'catalogued': catalogued, 'scope': 'COMPLETED_RETENTION_GROUP',
                     'completed': result['completed'], 'skipped': result['skipped']})
         print('Firmware storage: reclaimed %.2f GiB; %d builds skipped' %
               (result['allocated_bytes_unlinked'] / 1024**3, result['skipped']))
