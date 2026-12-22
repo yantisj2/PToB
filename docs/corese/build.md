@@ -27,6 +27,9 @@ python3 firmware/corese/tools/precision_tests.py --sdk artifacts/corese-sdk/esp-
 python3 registry/test_registry.py
 ```
 
+The recovery test uses only the two TinyCrypt objects from the shared G1
+host checks. It rebuilds the codecs with the pinned receiver headers.
+
 M5GFX0.2.28 and M5Unified0.2.11 are pinned by
 [dependencies.lock.json](../../firmware/corese/dependencies.lock.json).
 The build checks the clean SDK, controller/private timer ABI and raw MCPWM ABI.

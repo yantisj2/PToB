@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the actual pinned receiver backport with public native RC9 fakes.
-No hardware. Compile the normal G1 host tests first to obtain codec objects.
+No hardware. Compile the normal G1 host tests first for the two TinyCrypt objects.
 Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 """
 import argparse,ast,io,json,os,shutil,subprocess,sys,tarfile
@@ -32,7 +32,26 @@ cases=next(ast.literal_eval(n.value)for n in ast.parse(reviewed).body if isinsta
 client_cases=tuple(n for n in cases if n.startswith('client'))
 p=root/'firmware/w12/tools/rc9_native_tests.py';runner=p.read_text();lines=runner.splitlines();assert sum(n.startswith('cases=')for n in lines)==1
 p.write_text('\n'.join('cases='+repr(client_cases)if n.startswith('cases=')else n for n in lines)+'\n')
-command=[sys.executable,str(root/'firmware/w12/tools/rc9_native_tests.py'),'--out',str(out/'native'),'--objects',str(a.objects.resolve())]
+# The live G1 structs may have grown since this receiver was frozen.
+# Compile both sides of the C/C++ boundary against the same headers.
+main=root/'firmware/w12/main'
+codec_dir=out/'codecs'
+codec_dir.mkdir()
+crypto=Path(os.environ['IDF_PATH'])/'components/bt/host/nimble/nimble/ext/tinycrypt'
+cc=os.environ.get('CC','/opt/homebrew/opt/llvm/bin/clang' if Path('/opt/homebrew/opt/llvm/bin/clang').is_file() else 'clang')
+codec_sources=[main/'r2/r2-g1'/(name+'.c') for name in
+               ('group_auth','group_join','group_precision','precision_codec','relay_codec')]
+codec_sources.extend([main/'r2/rc7/protocol/rc_dynamic.c',main/'r2/rc7/src/rc_boundary.c',
+                      main/'r2/rc7/src/rc_slots.c',main/'g1_hmac.c'])
+includes=['-I'+str(path) for path in (main/'r2/r2-g1',main/'r2/rc7/include',crypto/'include')]
+with (codec_dir/'compile.log').open('w') as log:
+ for source in codec_sources:
+  subprocess.run([cc,'-std=c11','-O1','-g','-fsanitize=address,undefined',*includes,
+                  '-c',source,'-o',codec_dir/(source.stem+'.o')],
+                 check=True,stdout=log,stderr=subprocess.STDOUT,timeout=60)
+for name in ('sha256.o','utils.o'):
+ shutil.copyfile(a.objects/name,codec_dir/name)
+command=[sys.executable,str(root/'firmware/w12/tools/rc9_native_tests.py'),'--out',str(out/'native'),'--objects',str(codec_dir)]
 subprocess.run(command,check=True,env=os.environ.copy())
 # Compile the historical native receiver with the current
 # source-loss/new-leader tests; no calibrated W12 or N30 clock is imported.
@@ -43,7 +62,7 @@ s=(root/'firmware/w12/tests/native_g1_test.cpp').read_text().replace('#include "
 (leader/'native.cpp').write_text(s)
 flags=['-std=c++20','-O1','-g','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-Wno-missing-field-initializers','-fsanitize=address,undefined','-fno-sanitize-recover=all','-DV12_R2_ENABLED=1','-DV12_R2_FIELD_CLIENT=1','-DV12_R2_CONFIG=13','-DV12_R2_G1_LISTENING_PERCENT=100','-DV12_UNIT="C1"']
 for path in [leader,root/'firmware/w12/main',root/'firmware/w12/legacy/reference',REPO/'firmware/w12/tests/r2_fakes',REPO/'firmware/w12/tests/console_fakes',root/'firmware/w12/main/r2/r2-g1',root/'firmware/w12/main/r2/rc7/include',Path(os.environ['IDF_PATH'])/'components/bt/host/nimble/nimble/ext/tinycrypt/include']:flags+=['-I'+str(path)]
-objects=[a.objects.resolve()/(n+'.o')for n in ('group_auth','group_join','group_precision','precision_codec','relay_codec','rc_dynamic','rc_boundary','rc_slots','g1_hmac','sha256','utils')]
+objects=[codec_dir/(n+'.o')for n in ('group_auth','group_join','group_precision','precision_codec','relay_codec','rc_dynamic','rc_boundary','rc_slots','g1_hmac','sha256','utils')]
 with (leader/'compile.log').open('w')as f:subprocess.run([os.environ.get('CXX','/opt/homebrew/opt/llvm/bin/clang++'),*flags,leader/'native.cpp',*objects,'-o',leader/'native'],stdout=f,stderr=subprocess.STDOUT,check=True,timeout=60)
 leader_cases=['sync-term-ledger','sync-term-cancel-missing','sync-term-ack-delayed','sync-term-inline','sync-term-enotconn','sync-term-error','sync-term-late','sync-term-quiet-late','sync-term-queued-expired','boot-empty','leader-incarnation-boot','leader-incarnation-epoch','leader-incarnation-train','leader-incarnation-renewal','leader-loss','leader-loss-boundary','leader-loss-pin','leader-loss-switch','no-source-held','foreign-root-held','warm-control-PA']
 for case in leader_cases:
