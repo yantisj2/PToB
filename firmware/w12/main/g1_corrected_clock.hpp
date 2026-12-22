@@ -27,7 +27,6 @@ extern "C" {
 }
 namespace v12 {
 #if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_ESP_P1) && defined(PTOB_W12_RC1_CORRECTION_AGE)))
-#if defined(PTOB_N30)
 // The trained clock can bridge a missed correction without restarting a
 // second acquisition timer. Only a fresh mapped original can change this
 // ceiling. Inherited age, signed permission and the lease still apply.
@@ -37,24 +36,6 @@ struct Rc1RelayContinuity {
   void mapped(uint64_t age,bool trained){trained_map=trained&&age<TrackingUs;}
   uint64_t limit()const{return trained_map?TrackingUs:AcquisitionUs;}
 };
-#else
-// Only a fresh mapped correction can establish or extend this streak.
-// The caller still clips every deadline to the signed grant and lease.
-struct Rc1RelayContinuity {
-  static constexpr uint64_t AcquisitionUs=300000, TrackingUs=375000, SettleUs=8000000;
-  uint64_t since=0;
-  bool settled=false;
-  void mapped(uint64_t now,uint64_t previous_until,uint64_t age,bool trained){
-    if(!trained||!now||age>=limit()||now>=previous_until||now<since){
-      *this={};
-      if(!trained||!now||age>=AcquisitionUs)return;
-    }
-    if(!since)since=now;
-    settled=now-since>=SettleUs;
-  }
-  uint64_t limit()const{return settled?TrackingUs:AcquisitionUs;}
-};
-#endif
 #endif
 // V14 functional leaf map. Exact captured publication + a later signed
 // correction is distinct from the calibrated precision servo. The descriptor
@@ -748,12 +729,7 @@ class G1CorrectedClock {
       // replace or extend this immutable map-hold deadline.
 #if !defined(PTOB_TWATCH) && (defined(PTOB_N30) || (defined(PTOB_ESP_P1) && defined(PTOB_W12_RC1_CORRECTION_AGE)))
       if(path.depth==1)
-#if defined(PTOB_N30)
         relay_continuity_.mapped(age,local_epoch_==stamp.epoch&&frequency_trained(available20));
-#else
-        relay_continuity_.mapped(now,qualified_until(client),age,
-                                 local_epoch_==stamp.epoch&&frequency_trained(available20));
-#endif
       else relay_continuity_={};
 #endif
       mapped_original20_=stamp.tick20;mapped_hold_until_us_=now+age_left;inc(accepted_);

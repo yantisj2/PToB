@@ -40,7 +40,9 @@ its transmit timing is estimated and has unknown RF/UTC bounds. Consult the
 
 With exactly one admitted RC7 relay upstream, corrected time qualifies only
 below 300 ms of accumulated age during acquisition. The common image
-allows 375 ms after eight continuous seconds of trained corrections.
+allows up to 500 ms once a fresh correction maps to a frequency-trained
+clock in the same capture epoch. A missed correction does not restart
+training. The signed source deadline and relay lease still apply.
 Both limits include age inherited from the relay. A new mapped correction takes effect as soon as it
 passes the signed source and admission checks. The receiver can remain in
 functional FOLLOW while corrected time is too old for precision use. During

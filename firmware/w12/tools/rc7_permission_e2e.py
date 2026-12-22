@@ -223,7 +223,7 @@ def main():
                      source, *objects, '-o', out / name], name + '-build')
                 run([out / name], name + '-run')
                 receipt.setdefault('n30_depth_checks', []).append(name)
-        fine_flags = ['-DPTOB_W12_FINE_CLOCK=1', '-DPTOB_W12_BLE_RECOVERY=1', '-DPTOB_W12_RC1_CORRECTION_AGE=1']
+        fine_flags = ['-DPTOB_ESP_P1=1', '-DPTOB_W12_FINE_CLOCK=1', '-DPTOB_W12_BLE_RECOVERY=1', '-DPTOB_W12_RC1_CORRECTION_AGE=1']
         run([os.environ.get('CXX', args.cc + '++'), '-std=c++20', *flags, *fine_flags,
              out / 'rc7_permission_test.cpp', *objects, '-o', out / 'fine-model'], 'fine-model-build')
         receipt['fine_model'] = json.loads(run([out / 'fine-model'], 'fine-model-run'))
