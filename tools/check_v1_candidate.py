@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -37,12 +38,24 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
 
-def check_matrix(images, builds):
-    roles = PROFILE["roles"]
+def campaign_profile(matrix):
+    roles = {} if matrix == "p1" else PROFILE["roles"].copy()
+    depths = {} if matrix == "p1" else PROFILE["max_receive_depth"].copy()
+    if matrix in ("p1", "all"):
+        for target in ("w12", "n30"):
+            roles[target] = ["RC"]
+            depths[target] = 4
+    return dict(PROFILE, roles=roles, max_receive_depth=depths)
+
+
+def check_matrix(images, builds, roles, revision):
+    registries = set()
     if len(builds) != len(roles) or len(images) != len(roles) or {i["target"] for i in images} != set(roles):
         raise ValueError("Supply exactly one image per campaign target")
     for image, folder in zip(images, builds):
         name = image["target"]
+        if image["commit"] != revision or image["problems"]:
+            raise ValueError(f"Failed or stale {name} audit")
         receipt = json.loads((folder / "receipt.json").read_text())
         if hashlib.sha256((folder / "receipt.json").read_bytes()).hexdigest() != image["receipt_sha256"]:
             raise ValueError("Build receipt changed after image audit")
@@ -54,12 +67,17 @@ def check_matrix(images, builds):
                 raise ValueError("Retired ESP fallback in generated CoreSE sources")
             if receipt["relay"] is not False or receipt["rc7_max_depth"] != 4:
                 raise ValueError("CoreSE receiver configuration mismatch")
+        elif name in ("w12", "n30"):
+            # The image auditor checks each P1 manifest and its registry snapshot.
+            registries.add(receipt["registry_sha256"])
         else:
             if receipt["estimated_relay"] is not False or receipt["listening_percent"] != 100:
                 raise ValueError("SS3 Standard requires a BLE100 receiver without estimated TX")
             commands = json.loads((folder / "target/compile_commands.json").read_text())
             if any("-DV12_R2_RC7_TX_ESTIMATE_LAB" in c["command"] for c in commands):
                 raise ValueError("SS3 estimated TX compiled")
+    if len(registries) > 1:
+        raise ValueError("W12 and N30 registry snapshots differ")
 
 
 def main():
@@ -67,8 +85,13 @@ def main():
     for flag in ("sdk", "deps", "out"):
         parser.add_argument("--" + flag, type=Path, required=True)
     parser.add_argument("--nm", default="llvm-nm")
-    parser.add_argument("builds", type=Path, nargs=4)
+    parser.add_argument("--matrix", choices=("original", "p1", "all"), default="original",
+                        help="Original four targets, W12 and N30 P1 pair, or all six at HEAD")
+    parser.add_argument("builds", type=Path, nargs="+")
     args = parser.parse_args()
+    profile = campaign_profile(args.matrix)
+    if len(args.builds) != len(profile["roles"]):
+        parser.error("Expected one build each for " + ", ".join(profile["roles"]))
     args.builds = [p.resolve() for p in args.builds]
     args.sdk, args.deps = args.sdk.resolve(), args.deps.resolve()
     revision = git("rev-parse", "HEAD")
@@ -76,13 +99,14 @@ def main():
         parser.error("A clean candidate is required")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    record = dict(revision=revision, profile=PROFILE, campaign=CAMPAIGN,
+    record = dict(revision=revision, profile=profile, matrix=args.matrix, campaign=CAMPAIGN,
                   hardware=False, passed=False, checks={})
 
     def run(name, script, *params):
         log = out / (name + ".log")
         with log.open("wb") as stream:
             result = subprocess.run([sys.executable, "-B", script, *params], cwd=ROOT,
+                                    env=dict(os.environ, IDF_PATH=str(args.sdk)),
                                     stdout=stream, stderr=subprocess.STDOUT, timeout=600)
         record["checks"][name] = dict(exit=result.returncode,
                                       sha256=hashlib.sha256(log.read_bytes()).hexdigest())
@@ -96,10 +120,11 @@ def main():
         data = json.loads(audit.read_text())
         if not data["passed"] or data["revision"] != revision:
             raise ValueError("Image audit failed or stale")
-        check_matrix(data["images"], args.builds)
+        check_matrix(data["images"], args.builds, profile["roles"], revision)
         record["images"] = data["images"]
-        ss3 = args.builds[[i["target"] for i in data["images"]].index("ss3")]
-        run("ss3_identity", "firmware/ss3/tools/inspect_build.py", ss3)
+        if "ss3" in profile["roles"]:
+            ss3 = args.builds[[i["target"] for i in data["images"]].index("ss3")]
+            run("ss3_identity", "firmware/ss3/tools/inspect_build.py", ss3)
         for name in ("group", "relay"):
             run(name, f"tools/check_v1_{name}.py", "--sdk", args.sdk)
         run("mesh", "firmware/t096/tools/rc_mesh_tests.py", "--deps", args.deps, "--out", out/"mesh")
@@ -119,9 +144,12 @@ def main():
                     raise ValueError("Partition did not produce two independent active GMs")
             if not cohort["final_converged"] or cohort["final_hold_us"] < 5000000:
                 raise ValueError(f"{label} did not sustain convergence for five simulated seconds")
-        run("ss3", "firmware/ss3/tools/test.py", "--out", out/"ss3")
-        run("corese", "firmware/corese/tools/precision_tests.py", "--sdk", args.sdk,
-            "--address-sanitizer", "--out", out/"corese")
+        if "w12" in profile["roles"]:
+            run("w12", "firmware/w12/tools/g1_host_tests.py", "--out", out/"w12")
+        if "ss3" in profile["roles"]:
+            run("ss3", "firmware/ss3/tools/test.py", "--out", out/"ss3")
+            run("corese", "firmware/corese/tools/precision_tests.py", "--sdk", args.sdk,
+                "--address-sanitizer", "--out", out/"corese")
         run("state", "firmware/n30/tools/receiver_state_tests.py", "--idf", args.sdk, "--out", out/"state")
         if git("rev-parse", "HEAD") != revision or git("status", "--porcelain"):
             raise ValueError("Candidate changed during validation")
