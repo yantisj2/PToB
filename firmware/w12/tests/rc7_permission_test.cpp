@@ -84,6 +84,45 @@ void pair(Rc7Client& c,const Sample& p,uint32_t pub,const r2_group_config& g,uin
  auto follow=stamp(p.available20-20,p.available20,pub+1,uint16_t(p.event+1),uint8_t((p.channel+1)%37),epoch);
  assert(c.receive(decoded,follow,p.available20));assert(c.completed.stamp.tick20==p.original20);
 }
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && defined(R2_TZ_WIRE)
+// An authenticated bank with no matching original still has its own RF
+// coordinate. A later bank can correct that coordinate exactly once.
+void rc1_recover_after_missing_original(){
+ const auto g=group();
+ const auto& missing=Samples[0];
+ const auto& next=Samples[1];
+ for(bool delayed:{false,true})for(bool stamped:{false,true}){
+   auto client=bound(g);
+   auto receive=[&](const rc7_packet& packet,periodic_rx::Stamp capture,uint64_t available){
+     uint8_t wire[190];rc7_packet decoded{};
+     assert(!rc7_encode(wire,&packet,&client.receiver.path,&g));
+     assert(!rc7_decode(&decoded,wire,sizeof wire,&client.receiver.path,&g));
+     return client.receive(decoded,capture,available,5);
+   };
+   auto bank=original_packet(next,12,g);
+   bank.count=1;
+   bank.correction[0]={11,missing.event,missing.channel,7,missing.age_us,missing.parent_ns,UINT32_MAX};
+   const auto saved=stamp(next.original20,next.original20+20,12,next.event,next.channel);
+   assert(!receive(bank,saved,saved.available20));
+   if(delayed){
+     auto late=stamp(missing.original20,saved.available20+20,11,missing.event,missing.channel);
+     assert(!receive(original_packet(missing,11,g),late,late.available20));
+     assert(!receive(bank,{},late.available20+20));
+   }
+   assert(!client.receiver.clock.reference.valid&&client.receiver.clock.publication_high==12);
+   bank.publication=14; // Carrier 13 also lost.
+   bank.correction[0]={12,next.event,next.channel,7,next.age_us,next.parent_ns,UINT32_MAX};
+   periodic_rx::Stamp follow{};
+   if(stamped)follow=stamp(next.original20+2500000,next.available20,14,next.event+2,3);
+   const auto* pair=receive(bank,follow,next.available20);
+   assert(pair&&pair->publication==12&&pair->stamp.tick20==saved.tick20);
+   assert(client.receiver.clock.reference.followup_rx==rc7_tick16(follow.tick20));
+   Clock clock;
+   assert(clock.receive_admitted_rc7(client,next.available20,next.now_us,anchor(),g).kind==Clock::Rc7Kind::Mapped);
+   assert(!receive(bank,follow,next.available20+20)&&client.receiver.clock.accepted==1);
+ }
+}
+#endif
 void correction_without_carrier_capture(){
  const auto g=group();auto c=bound(g);const auto& p=Samples[0];
  auto q=original_packet(p,11,g);uint8_t wire[190];rc7_packet decoded{};
@@ -286,6 +325,10 @@ int run_model(){
  assert(duplicate.receive_admitted_rc7(base.c,Samples[1].available20,Samples[1].now_us,base.a,base.g).kind==Clock::Rc7Kind::Refused);
  assert(duplicate.until()==good_clock.until());
  std::vector<std::string> cases={"mapped","permission-only-exact-model-unchanged","duplicate-reference","nonzero-map-generation-independent-of-train","unstamped-carrier-only-completes-live-saved-original"};
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && defined(R2_TZ_WIRE)
+ rc1_recover_after_missing_original();
+ cases.emplace_back("rc1-recover-after-lost-or-reordered-original-with-or-without-carrier-stamp");
+#endif
 #if defined(PTOB_W12_RC1_CORRECTION_AGE) || (defined(PTOB_N30) && !defined(PTOB_TWATCH))
  rc1_qualification_deadlines();
  cases.emplace_back("rc1-300ms-inherited-age-source-admission-and-mapped-original");

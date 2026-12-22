@@ -178,7 +178,8 @@ def main():
     c_sources = [src / (n + '.c') for n in ('group_auth', 'group_join', 'group_precision', 'precision_codec', 'relay_codec')]
     c_sources += [APP / 'main/r2/rc7/protocol/rc_dynamic.c', APP / 'main/r2/rc7/src/rc_boundary.c', APP / 'main/r2/rc7/src/rc_slots.c', APP / 'main/g1_hmac.c']
     c_sources += [crypto / 'src' / n for n in ('sha256.c', 'utils.c')]
-    if args.tz:inputs.append(APP / 'tests/rc7_relay_estimate_test.cpp')
+    if args.tz:
+        inputs.extend([APP / 'tests/rc7_relay_estimate_test.cpp', APP / 'tests/rc7_deferred_followup_test.cpp'])
     inputs += c_sources
     before = {str(p): sha(p) for p in inputs}
     receipt = {'schema': 1, 'status': 'RUNNING', 'scope': 'FOCUSED_SYNTHETIC_PERMISSION_AND_NATIVE_BOUNDARY;NOT_FULL_SUITE',
@@ -221,7 +222,9 @@ def main():
                                  ('n30-deferred', APP / 'tests/rc7_deferred_followup_test.cpp')]:
                 run([os.environ.get('CXX', args.cc + '++'), '-std=c++20', *n30_flags,
                      source, *objects, '-o', out / name], name + '-build')
-                run([out / name], name + '-run')
+                result = run([out / name], name + '-run')
+                if name == 'n30-receiver':
+                    receipt['n30_receiver'] = json.loads(result)
                 receipt.setdefault('n30_depth_checks', []).append(name)
         fine_flags = ['-DPTOB_ESP_P1=1', '-DPTOB_W12_FINE_CLOCK=1', '-DPTOB_W12_BLE_RECOVERY=1', '-DPTOB_W12_RC1_CORRECTION_AGE=1']
         run([os.environ.get('CXX', args.cc + '++'), '-std=c++20', *flags, *fine_flags,
