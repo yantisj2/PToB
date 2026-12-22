@@ -81,9 +81,10 @@ void dual_timing_update(const v12::R2Status& b,const w12_lora_view& l,uint64_t b
  if(b.group_member&&b.root_identity==b.g1_clock_origin){
   const auto scope=(uint64_t(b.g1_relative_quality.scope_generation)<<32)|b.publication;
   if(ble_ready){
-   auto until=std::min({b.g1_corrected_until_us,b.g1_anchor_deadline_us,b.service_until_us,b.follower_snapshot_us+250000});
 #if defined(PTOB_W12_PORTRAIT) && !defined(PTOB_HV4)
-   if(b.rc7_bound)until=std::min(until,b.rc7_lease_until_us);
+   const auto until=ptob_ble::display_until(b);
+#else
+   const auto until=std::min({b.g1_corrected_until_us,b.g1_anchor_deadline_us,b.service_until_us,b.follower_snapshot_us+250000});
 #endif
    const auto utc=b.g1_clock_model.at(tick);
    if(utc>0)ble={uint64_t(utc),deadline(until,now,before),

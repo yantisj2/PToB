@@ -119,6 +119,16 @@ int main([[maybe_unused]] int argc,[[maybe_unused]] char** argv){
  feed();s={};apply(s,mesh);
 #ifdef PTOB_W12_PORTRAIT
  assert(!s.precision_lora&&s.timing_source==DisplayState::Ble);
+ for(uint64_t age:{300000,375000,500000,1500000}){
+  feed(age);
+  assert(!w12::ble_locked(mesh,now+age-1));
+  assert(ptob_ble::display_current(mesh,now+age-1));
+  assert(!ptob_ble::display_current(mesh,now+age));
+  mesh.rc7_bound=true;mesh.rc7_lease_until_us=now+250000;
+  assert(!ptob_ble::display_current(mesh,now+250000));
+  mesh.rc7_bound=false;
+ }
+ feed();
  // A current authenticated correction outlives a precision-only refusal.
  mesh.g1_relative_quality.samples=0;
  for(int i=0;i<17;i++){

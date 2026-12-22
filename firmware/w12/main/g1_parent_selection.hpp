@@ -35,6 +35,7 @@ class G1ParentSelection {
   uint64_t startup_scan_owned_=0;
   uint64_t pending_relay_=0,pending_until_=0;
   uint64_t recovering_gm_=0,gm_recovery_until_=0;
+  uint64_t correction_until_=0;
   uint64_t bound_at_=0,usable_at_=0,usable_owned_=0,usable_good_=0;
   uint64_t failed_retry_us_=0,retry_after_=0;
   uint64_t trial_=0,trial_since_=0,locked_at_=0,lock_candidate_since_=0,lock_sample_at_=0;
@@ -56,7 +57,7 @@ class G1ParentSelection {
  public:
   explicit G1ParentSelection(uint64_t failed_retry_us=0):failed_retry_us_(failed_retry_us){}
   // Retire every locator/current owner while retaining only advisory learning.
-  void reset(){for(auto& c:candidates_)c={};quality_={};collecting_=discovery_since_=parent_=renew_at_=0;
+  void reset(){for(auto& c:candidates_)c={};quality_={};collecting_=discovery_since_=parent_=renew_at_=correction_until_=0;
     scan_at_=scan_owned_=target_=bound_at_=usable_at_=usable_owned_=usable_good_=startup_scan_owned_=0;missed_=0;
     scanner_=force_relay_=cold_poor_=target_relay_=parent_relay_=false;target_relay_=true;
     pending_relay_=pending_until_=0;
@@ -80,6 +81,14 @@ class G1ParentSelection {
   bool pinned()const{return target_!=0;}
   bool accepts(uint64_t id,bool relay)const{return !target_||(relay==target_relay_&&id==target_);}
   bool seeking_relay()const{return target_?target_relay_:force_relay_||cold_poor_||quality_.view.poor||needs_alternative();}
+  // Scheduling only. Never restart the age budget from a UI or scan tick.
+  // Remember a previously usable binding for score comparison after expiry.
+  void correction(uint64_t id,uint64_t until){
+    if(parent_&&id==parent_&&until)correction_until_=until;
+  }
+  bool protected_parent(uint64_t now)const{
+    return now<correction_until_&&accepts(parent_,parent_relay_)&&!(force_relay_&&!parent_relay_);
+  }
   bool needs_alternative()const{
     return !target_&&trial_&&trial_failed_&&(!force_relay_||(parent_==trial_&&trial_relay_));
   }
@@ -162,6 +171,7 @@ class G1ParentSelection {
   void bind(uint64_t id,uint64_t boot,uint64_t epoch,uint64_t now,bool is_relay){
     if(!id||!boot||!epoch)return;
     const bool changed=parent_!=id||quality_.parent!=id||quality_.boot!=boot||quality_.epoch!=epoch;
+    if(changed||parent_relay_!=is_relay)correction_until_=0;
     parent_relay_=is_relay;
     begin_trial(id,parent_relay_,now);
     if(!trial_bound_){trial_since_=now;trial_bound_=true;}
@@ -202,7 +212,7 @@ class G1ParentSelection {
     // Retain only an advisory locator preference through a GM clock/scope
     // resynchronization. It never retains time, permission or an RF owner.
     if(now&&parent_&&!parent_relay_)reobserve_gm(parent_,now);
-    parent_=renew_at_=bound_at_=0;lock_candidate_since_=lock_sample_at_=0;cold_poor_=true;quality_={};usable_owned_=usable_good_=0;usable_reported_=usable_previous_valid_=false;
+    parent_=renew_at_=bound_at_=correction_until_=0;lock_candidate_since_=lock_sample_at_=0;cold_poor_=true;quality_={};usable_owned_=usable_good_=0;usable_reported_=usable_previous_valid_=false;
   }
   void tick(uint64_t now,bool receiving,bool scanning){
     history_.advance(now);
@@ -282,6 +292,10 @@ class G1ParentSelection {
       if(startup&&!c.relay&&now-c.seen<StartupGmObserveUs)waiting_gm=true;
       if(now-c.seen>=FreshUs)continue;
       const int points=score(c,now);
+      if(c.relay&&c.identity!=parent_&&correction_until_&&!target_&&!(force_relay_&&!parent_relay_)){
+        if(protected_parent(now)){selection_.reason=Decision::ReservedLock;continue;}
+        if(points<current_points+G1ParentHistory::SwitchMargin){selection_.reason=Decision::Margin;continue;}
+      }
       if(c.identity==parent_){incumbent=&c;current_points=points;}
       // A failed precision trial remains distinct from successful packet
       // delivery. Keep a current locator for renewal if no alternative exists.
@@ -327,7 +341,7 @@ class G1ParentSelection {
       if(incumbent)selection_.best_score=int16_t(score(*incumbent,now));
       return incumbent?incumbent->identity:0;
     }
-    if(pending_relay_&&now<pending_until_){
+    if(pending_relay_&&now<pending_until_&&(!correction_until_||pending||target_)){
       selection_.reason=Decision::Admission;
       if(pending){selection_.best_score=int16_t(score(*pending,now));return pending->identity;}
       return 0; // Wait for this locator to be freshly observed; never admit stale data.

@@ -1,3 +1,4 @@
+#include <initializer_list>
 #include "g1_parent_selection.hpp"
 #include <cassert>
 #include <cstdio>
@@ -18,6 +19,23 @@ void receive(G1ParentSelection& p,uint64_t start,unsigned seconds,bool delivered
 }
 }
 int main(){
+ for(uint64_t age:{300000,375000,500000,1500000}){
+  G1ParentSelection p;bind(p,22,true,1000000);p.diagnostic(true);
+  const auto end=62000000+age;
+  p.locked(false,62000000);CHECK(p.needs_alternative());
+  p.correction(22,end);p.seen(33,true,-25,end-50000);
+  CHECK(p.protected_parent(end-1)&&!p.choose(end-1));
+  p.correction(33,end+1); // Another peer cannot refresh this binding.
+  CHECK(!p.protected_parent(end)&&p.choose(end)==33);
+  p.correction(22,end+age);p.target(33);CHECK(p.choose(end+1)==33);
+  p.target(0);p.bind(22,122,1,end+2,true);CHECK(p.protected_parent(end+2));
+  p.bind(22,123,1,end+3,true);CHECK(!p.protected_parent(end+3));
+  p.correction(22,end+age);p.unavailable();CHECK(!p.protected_parent(end+4));
+ }
+ {G1ParentSelection p;bind(p,22,true,1000000);p.diagnostic(true);
+  p.correction(22,12000000);p.seen(33,true,-47,11950000);
+  CHECK(!p.choose(12000000));p.seen(44,true,-46,12000000);CHECK(p.choose(12000001)==44);
+ }
  CHECK(sizeof(G1ParentHistory)==656);CHECK(sizeof(G1ParentHistory::Row)==40);
  {G1ParentSelection p;admitted(p);pair(p,1000000);CHECK(!p.choose(1039999));CHECK(p.choose(1040000)==11);
   CHECK(p.selection_view(1040000).best_score==216); // Same RSSI, +16 GM points.

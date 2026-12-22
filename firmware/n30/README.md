@@ -58,6 +58,11 @@ These values are not specifications or independent output accuracy.
 ## Timing and recovery
 
 BLE is primary; fresh direct LoRa supplies **LOR** fallback ahead of RC9.
+Automatic relay selection keeps the current parent through the same
+correction deadline used by the dial. After expiry, a competing relay
+must beat the bound parent by at least 16 score points (4 dB with equal
+history). Explicit parent choices and loss of the binding take precedence.
+
 The dial follows a live authenticated BLE correction immediately, including
 while precision quality rebuilds. A quality dip alone does not switch to
 LoRa. The padlock and precision diagnostics still require relative lock.

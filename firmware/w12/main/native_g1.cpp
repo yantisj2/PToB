@@ -590,8 +590,7 @@ bool lock_protected(uint64_t now){
 #endif
 }
 bool selection_protected(uint64_t now){
-  // Once N30 exhausts its lock trial, even a brief raw-lock return must leave
-  // discovery/admission room for alternatives until sustained recovery.
+  if(parent_selection.protected_parent(now))return true;
   if(V12_G1_FAILED_PARENT_RETRY_US&&parent_selection.needs_alternative())return false;
   return lock_protected(now)||(precision_reserved(now)&&!parent_selection.needs_alternative());
 }
@@ -2143,6 +2142,7 @@ bool window_poll(uint64_t now){
 }
 bool admission_due(uint64_t now,bool renewal_map){
   if(watch_relay_reserved(now)||pinned_stream_listening(now))return now>=rc_client.renew_at;
+  if(parent_selection.protected_parent(now)&&rc_bound())return now>=rc_client.renew_at;
   if(parent_selection.needs_alternative())return true;
   if(rc_bound())return rc_client.admission_due(now,
     !parent_selection.pinned()&&parent_selection.quality().poor,lock_protected(now));
@@ -2237,7 +2237,15 @@ W12_STACK_FRAME void active_poll(uint64_t now){
   precision_work();
   // History updates advance its clock; subsequent deferral checks must use
   // the same fresh time rather than treating an older worker time as invalid.
-  now=micros();parent_selection.locked(lock_protected(now),now);
+  now=micros();
+#if defined(PTOB_ESP_P1) && !defined(PTOB_TWATCH) && !defined(PTOB_HV4)
+  if(current_parent_time(now)){
+    auto until=std::min(corrected_publication_until(),anchor.deadline());
+    if(rc_bound())until=std::min(until,rc_client.lease_until);
+    if(until>now)parent_selection.correction(joined_peer,until);
+  }
+#endif
+  parent_selection.locked(lock_protected(now),now);
   if((synced||sync_pending)&&((anchor_valid(now)&&sync_identity!=anchor.root&&sync_identity!=joined_peer)||(sync_pending&&now>=sync_acquire_until)))cancel_sync(now);
 #ifdef PTOB_RC9
   if((synced||sync_pending)&&sync_selected_sid==14&&!rc9_bound())cancel_sync(now);

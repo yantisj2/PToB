@@ -39,8 +39,9 @@ its transmit timing is estimated and has unknown RF/UTC bounds. Consult the
 [transmit reference](../../docs/w12/tx-reference.md) before using downstream timing.
 
 With exactly one admitted RC7 relay upstream, corrected time qualifies only
-while the mapped correction's accumulated age is below 300 ms, including age
-inherited from the relay. A new mapped correction takes effect as soon as it
+below 300 ms of accumulated age during acquisition. The common image
+allows 375 ms after eight continuous seconds of trained corrections.
+Both limits include age inherited from the relay. A new mapped correction takes effect as soon as it
 passes the signed source and admission checks. The receiver can remain in
 functional FOLLOW while corrected time is too old for precision use. During
 a brief correction-age gap on that route, the clock face keeps its parent
@@ -92,6 +93,11 @@ upstream BLE signal strength. Dashes mark unavailable readings.
 | GNSS | PPS and receiver diagnostics on the explicitly configured L76K profile. [PPS shadow screenshot](../../docs/images/w12-gnss-shadow-preview.png). |
 
 [See RC3 and RC4 on Clock and Precision, plus WAIT and HOLD](../../docs/images/w12-deep-chain.png).
+
+Automatic relay selection keeps the current parent through the same
+correction deadline used by the dial. After expiry, a competing relay
+must beat the bound parent by at least 16 score points (4 dB with equal
+history). Explicit parent choices and loss of the binding take precedence.
 
 The dial follows the receiver’s corrected-time deadline. A dip in precision
 quality alone cannot switch the source to LoRa while the correction,
