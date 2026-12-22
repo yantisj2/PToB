@@ -1,5 +1,12 @@
 # Manuscript history
 
+## 2026-12-22 — PToB 1.0 Standard BLE wire proposal, author review draft 1
+
+- Add the [ten-page proposal](ptob-1-standard-ble-proposal.pdf), [source](ptob-1-standard-ble-proposal.tex) and [edition record](editions/standard-ble-1-draft-1.json). Preserve the 6 November V14 public review edition.
+- Specify the 16 Hz bearer, depth-dependent admission and phase reuse, and separate direct and relay renewal. Flag the RC2 local fit lifetime discrepancy between the depth note and the reference implementation.
+- Define role-specific admission, steady-service and recovery checks. No new experimental population, hardware acceptance or output calibration accompanies the draft.
+
+
 ## 2026-12-15 — Public review of the BLE correction-age study
 
 - Add the [reviewed draft](ble-correction-age/when-is-a-ble-timing-correction-too-late.pdf) and [publication record](ble-correction-age/publication.json). The PDF and LaTeX retain their reviewed bytes. The prior edition is at cdf86a69.
