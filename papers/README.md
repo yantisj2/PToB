@@ -4,13 +4,16 @@ The [PToB research library](https://ptob.dev/research/#paper-library) collects
 paper summaries, PDFs and related experiments. This index records the draft
 editions, source files and reproduction instructions.
 
-**Author review draft 1, 22 December 2026**
+**Author review draft 2, 22 December 2026**
 [PToB 1.0 Standard BLE Wire Proposal](ptob-1-standard-ble-proposal.pdf)
 specifies 16 Hz timing on SID 12, local discovery and admission. Page 5
 compares RQ8 and RQ9 and shows how the timing record stays at 190 bytes.
 Page 9 separates interoperability checks from physical timing qualification.
 [LaTeX source](ptob-1-standard-ble-proposal.tex) and the
-[edition record](editions/standard-ble-1-draft-1.json) accompany this draft.
+[edition record](editions/standard-ble-1-draft-2.json) accompany this draft.
+Page 5 clarifies the T096 local fit limit at RC2. The
+[Draft 1 record](editions/standard-ble-1-draft-1.json) applies at Git revision
+`c8db2b28`.
 The [V14 public review edition](ptob-v14-sig-proposal.pdf) remains unchanged.
 
 **Latest public review draft, 15 December 2026**

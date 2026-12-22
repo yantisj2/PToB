@@ -573,11 +573,24 @@ successful discipline. Do not reinterpret that detail2 as the previous pair.
 The ring's existing overwritten/exhausted/missed fields retain any missing event
 population. These stage snapshots cannot alone establish missing GM RF TX.
 
-On the T096 dynamic RC7 service, `route.experimental_hold_us` reports the
-local correction deadline for the accepted layout. It is 750000 for RC3
-and RC4 and 500000 for shallower layouts. An expiry event reports the actual
-elapsed microseconds since discipline. The local deadline and signed source
-expiry are measured separately.
+<a id="rc7-local-fit-lifetime"></a>
+
+**RC7 local fit lifetime.** On T096, `route.experimental_hold_us` reports
+the configured limit for the admitted layout. An extending relay uses its own
+depth. A receiver that does not extend the path uses its publisher’s depth.
+
+| Effective depth | Reported limit (µs) | Local fit expires at |
+| --- | ---: | ---: |
+| Below RC2 | 500000 | 500 ms |
+| RC2 through RC4 | 750000 | 750 ms |
+
+An expiry event reports elapsed microseconds since the last accepted
+discipline update. The fit must be younger than the limit. A same-path
+admission renewal leaves the timer unchanged. Check authenticated admission,
+signed source expiry, accumulated correction age and output quality separately.
+Any of those checks can stop service while the local fit is still current.
+See the [depth policy](../../protocol/rc7-depth/README.md) and the
+[layout and validity checks](../../firmware/t096/src/rc_dynamic_service.c).
 
 Version0.15.66 publishes a newly disciplined USB map immediately, before
 read-only witness/audit work, GATT/control polling and owner sleep. The offer

@@ -1,5 +1,10 @@
 # Manuscript history
 
+## 2026-12-22 — PToB 1.0 Standard BLE wire proposal, author review draft 2
+
+- Align the [proposal](ptob-1-standard-ble-proposal.pdf), [depth note](../protocol/rc7-depth/README.md) and [T096 diagnostics](../docs/t096/diagnostics.md#rc7-local-fit-lifetime) with the implementation. The local fit expires at 750 ms for RC2 through RC4 and 500 ms below RC2. Admission, signed source expiry and cumulative age still limit service independently.
+- The [Draft 2 record](editions/standard-ble-1-draft-2.json) binds the revised source and PDF. Draft 1 remains at `c8db2b28`. The correction changes no firmware and adds no hardware evidence.
+
 ## 2026-12-22 — PToB 1.0 Standard BLE wire proposal, author review draft 1
 
 - Add the [ten-page proposal](ptob-1-standard-ble-proposal.pdf), [source](ptob-1-standard-ble-proposal.tex) and [edition record](editions/standard-ble-1-draft-1.json). Preserve the 6 November V14 public review edition.

@@ -5,14 +5,14 @@
 \hypersetup{colorlinks=true,urlcolor=blue!45!black,citecolor=blue!45!black,linkcolor=black,pdfauthor={Jonathan Yantis},pdftitle={Passive Precision Time over BLE: PToB 1.0 Standard BLE Wire Proposal}}
 \setlength{\parindent}{1em}\setlength{\parskip}{4pt}\setlength{\headheight}{14pt}\setlength{\emergencystretch}{2em}
 \widowpenalty=10000\clubpenalty=10000
-\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small PToB 1.0 Standard BLE --- author review draft 1}\fancyhead[R]{\small 22 December 2026}\fancyfoot[C]{\small\thepage}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small PToB 1.0 Standard BLE --- author review draft 2}\fancyhead[R]{\small 22 December 2026}\fancyfoot[C]{\small\thepage}
 \newcolumntype{L}[1]{>{\RaggedRight\arraybackslash}p{#1}}
 \newcommand{\must}{\textsc{must}}\newcommand{\mustnot}{\textsc{must not}}\newcommand{\should}{\textsc{should}}\newcommand{\code}[1]{\texttt{#1}}\newcommand{\page}{\clearpage}
 \begin{document}\thispagestyle{plain}
 \begin{center}
 {\LARGE\bfseries Passive Precision Time over BLE\\PToB 1.0 Standard BLE Wire Proposal\par}
 \vspace{8pt}Jonathan Yantis\par
-{\small\bfseries Author review draft 1 --- 22 December 2026}
+{\small\bfseries Author review draft 2 --- 22 December 2026}
 \end{center}
 \begin{abstract}
 Passive Precision Time over BLE (PToB) transfers shared time to heterogeneous Bluetooth Low Energy receivers. Periodic advertisements identify physical transmissions; later corrections let receivers discipline local clocks without a transaction for each timestamp. This proposal binds the 16 Hz Standard BLE profile to G7V4 control, GR3 root timing, RC7/profile 5 relay timing and JOIN5. It specifies how two admission revisions support different path depths while retaining the same timing record. It defines when a source may serve, when a HOT successor may take over, and when a receiver must withdraw time. Byte compatibility, physical failover, and calibrated output accuracy are separate review gates.
@@ -144,7 +144,7 @@ Request and response & Place the admitted path MAC at 112 and zeros in $[128:196
 The root uses phase zero. RC1 may use phases 1 through 3. To leave a later phase for RC2, a new RC1 publisher should choose 1 or 2. RC2 must use a higher phase. RC3 and RC4 can wrap to a lower phase while avoiding zero and the immediate parent's phase. For example, a route using phases $0,1,2,1,2$ needs RQ8 at its first two relays and RQ9 at its last two. Repeated phases can still contend on air. The example makes no delivery guarantee.
 
 \subsection*{Expiry remains independent}
-In this T096 snapshot the local fit has a 500 ms hold limit at depth one and 750 ms at depths two through four. The earlier depth note lists 500 ms at depth two. The implementation governs this example \cite{policy}. An extending relay uses its own admitted depth. A leaf uses the publisher's depth. Renewal cannot restart the map timer. Earlier source, session or quality deadlines still win.
+T096 uses a 750 ms local fit limit at RC2 through RC4 and 500 ms at shallower depths \cite{depth,policy}. A relay extending an RC1 path to RC2 uses 750 ms. A leaf following the same RC1 publisher uses 500 ms. The fit expires at the limit, measured from the last accepted discipline update. Renewing the same path leaves that timer unchanged. Timing still requires authenticated admission, an unexpired signed source and compliance with cumulative age and quality limits.
 
 \page
 \section{G7V4 grandmaster record}

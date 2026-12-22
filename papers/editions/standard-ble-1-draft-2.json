@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "license": "MIT",
+  "paper_license": "CC-BY-4.0",
+  "author": "Jonathan Yantis",
+  "copyright": "2026 Jonathan Yantis",
+  "title": "Passive Precision Time over BLE — PToB 1.0 Standard BLE Wire Proposal",
+  "edition_date": "2026-12-22",
+  "edition": "Draft 2",
+  "status": "AUTHOR_REVIEW_DRAFT",
+  "page_count": 10,
+  "base_repository_commit": "83d494d691768610b9d1b521421c8aaa227e2a5a",
+  "evidence_cutoff": "2026-12-22T14:55:40Z",
+  "scope": "RC2 documentation correction only. Firmware snapshot and evidence cutoff unchanged. No new measurements or public review approval.",
+  "build": {
+    "compiler": "Tectonic 0.17.0",
+    "command": "SOURCE_DATE_EPOCH=1797951600 tectonic papers/ptob-1-standard-ble-proposal.tex"
+  },
+  "checks": [
+    "Compared layout_path, precision_map_at and hold_ticks against the route diagnostic output for RC2 through RC4 and shallower depths.",
+    "Rebuilt a byte-identical ten-page PDF using Tectonic and inspected Poppler renders. Verified the Draft 1 file hashes against its preserved Git revision."
+  ],
+  "limitations": [
+    "No hardware acceptance, measured availability, GM succession or output accuracy inferred."
+  ],
+  "files": {
+    "papers/ptob-1-standard-ble-proposal.tex": "4a36a8989330f89fce8aa85ebbc52bb48f9f1db3c76a05e9a9ac51c2656f3769",
+    "papers/ptob-1-standard-ble-proposal.pdf": "cfb5d9d9ffb6fa707ddb29d27c443ecf2b7f20efac7443d8d44d44b1ba7f25e1",
+    "papers/ptob-v14-sig-proposal.tex": "520f81510599d6b1eab7d69f996f60baa1c14be9aabb3a435270a81cb9ef2e21",
+    "papers/ptob-v14-sig-proposal.pdf": "58db05711986232d10e2b8bacf7c206355882e6ed29f244c12491d54e7ea7f7f",
+    "tools/check_v1_candidate.py": "6d3aad11e6fba1e214c3283c2fb437d605f59a5c8c7028014b3c5acb808b9625",
+    "tools/check_v1_relay.py": "15cea33588b5d302da8b58dfdc6ab8964f6a71ecd930e859c7548bae3ddacd89",
+    "tools/check_v1_group.py": "a56e020a3f570b1fc2ec9cf710cf28ac6f0e65fa22aadb7147f82582dc2b879b",
+    "protocol/rc7-depth/README.md": "609f3df11a13a7251702164497ac192c1c97524395489ca2fef3053dfc85a328",
+    "firmware/t096/src/rc_dynamic_service.c": "642984cfe872bfbd8f0d528f11d95c33d9a53a95e27a5a6406bc71ac632b3ac1",
+    "firmware/t096/include/rc_phase_policy.h": "60be0d3fec13b115846cff81bfc0774458d2c91961828cf8b660deca10e0eafc",
+    "firmware/t096/include/rc_admission_policy.h": "f58a33e84360219a753bed19f27c7a831f8c067ee4edadc3426aee629ecbb6c1",
+    "firmware/t096/protocol/rc_dynamic.c": "cc3e4bfe303ae186a36b32338f5792a6e99a386f588ab6afaf84961402e096f3",
+    "firmware/t096/protocol/gm7_codec.c": "96259f1597b177559c4c724155b0eb267fd7b0588be8c89a2cc11703215014ee",
+    "firmware/t096/src/gm7_service.c": "dd71191e024c9d68d1ffca2943edb5f7bd4fcbe83edc82e707088b26cf94f370",
+    "firmware/t096/include/gm7_channel_survey.h": "6426395d21ab7888150cc276d1f86e775da0f2e4666759243e84f12ec29e8390",
+    "docs/t096/diagnostics.md": "d845bce7d0852f97e44006f6a7e0f2dad3e5bc0d3b3f0e6f7508fe0eed128c68",
+    "firmware/t096/src/main.c": "bfa4f91b01c314de28ee8b46f01e1f557956b5d7710453bf38d196c93af1bf3a"
+  },
+  "previous_edition": {
+    "commit": "c8db2b28eaf012dee9849d7ab249bfce6003e007",
+    "manifest": "papers/editions/standard-ble-1-draft-1.json",
+    "sha256": "155a194ff1760ff7c487e2c6ea76a64ed58bb0d168e21cc5a14b96d6105a3f0f"
+  }
+}
