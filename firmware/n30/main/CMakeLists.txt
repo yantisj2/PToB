@@ -10,7 +10,7 @@ if(V12_R2_PROFILE)
     set(r2_sources "${w12}/main/native_g1.cpp" "${w12}/main/g1_hci_trace.cpp" "${r2_directory}/group_auth.c" "${r2_directory}/group_join.c" "${r2_directory}/group_precision.c" "${r2_directory}/precision_codec.c" "${r2_directory}/relay_codec.c")
     set(g1_crypto "$ENV{IDF_PATH}/components/bt/host/nimble/nimble/ext/tinycrypt")
     list(APPEND r2_sources "${w12}/main/g1_hmac.c" "${g1_crypto}/src/sha256.c" "${g1_crypto}/src/utils.c")
-    list(APPEND r2_sources "${w12}/main/r2/rc7/protocol/rc_dynamic.c" "${w12}/main/r2/rc7/src/rc_boundary.c" "${w12}/main/r2/rc7/src/rc_slots.c" "${w12}/main/rc9/rc9.cpp")
+    list(APPEND r2_sources "${w12}/main/r2/rc7/protocol/rc_dynamic.c" "${w12}/main/r2/rc7/src/rc_boundary.c" "${w12}/main/r2/rc7/src/rc_slots.c")
     # Keep the full revision 9 control codec in the fixed N30 application slot.
     set_source_files_properties("${w12}/main/r2/rc7/protocol/rc_dynamic.c"
       "${w12}/main/r2/rc7/src/rc_boundary.c" "${w12}/main/r2/rc7/src/rc_slots.c"
@@ -29,8 +29,13 @@ if(V12_R2_PROFILE)
     endif()
   endif()
 endif()
-idf_component_register(SRCS "native_main.cpp" "${w12}/main/fault_watchdog.cpp" "${w12}/main/native_transport.cpp" "inactive_direct.cpp" "bounded_log.cpp" "native_lora.cpp" "lora_core.c" "lora_thermal.c" "lora_diagnostics.cpp" "lora_counter.c"
-  "${w12}/../t096/protocol/lora_passive.c" "${w12}/../t096/src/lora_passive_core.c"
+if(PTOB_N30_STANDARD_BLE)
+  set(radio_sources "inactive_radio.cpp")
+else()
+  set(radio_sources "${w12}/main/rc9/rc9.cpp" "native_lora.cpp" "lora_core.c" "lora_thermal.c" "lora_diagnostics.cpp" "lora_counter.c"
+  "${w12}/../t096/protocol/lora_passive.c" "${w12}/../t096/src/lora_passive_core.c")
+endif()
+idf_component_register(SRCS "native_main.cpp" "${w12}/main/fault_watchdog.cpp" "${w12}/main/native_transport.cpp" "inactive_direct.cpp" "bounded_log.cpp" ${radio_sources}
   "${w12}/main/native_diagnostic_tx.cpp" "${w12}/main/periodic_rx.cpp" "${w12}/main/periodic_tx.cpp" "${w12}/main/s3_clock_reference.c" "${control_source}" ${r2_sources}
   "gnss_absent.cpp" "n30_power.cpp" "display.cpp" "ui_render.cpp" "ui_model.cpp" "timing_diagnostics.cpp" "relative_rate.cpp" "fine_capture.cpp" "window_diagnostics.cpp"
   INCLUDE_DIRS "." "${w12}/main" "${w12}/legacy" "${w12}/legacy/reference" ${r2_includes} "${w12}/../t096/include" "${w12}/../t096/protocol"
@@ -53,7 +58,7 @@ else()
 endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE V12_UNIT="N30"
   V12_SOURCE_REVISION="${V12_SOURCE_REVISION}" W12_UNIT_NAME="PToB N30"
-  W12_COPY_BOARD_PROFILE=${ptob_board} W12_GNSS_VERIFIED_INPUTS=${ptob_gnss} PTOB_N30_LORA_RX_ONLY=1
+  W12_COPY_BOARD_PROFILE=${ptob_board} W12_GNSS_VERIFIED_INPUTS=${ptob_gnss}
   W12_GNSS_RX_PIN=39 W12_GNSS_PPS_PIN=41 W12_GNSS_BAUD=9600
   W12_GNSS_W12_POWER=${ptob_gnss} W12_GNSS_R8_POWER=0)
 if(PTOB_W12_GNSS_FAST_MAP_DIAGNOSTIC)
@@ -123,15 +128,17 @@ endif()
 
 # C3 G1 window image is a physical GPS witness, never a GPS disciplined source.
 if(V12_UNIT STREQUAL "C3" AND V12_R2_PROFILE STREQUAL "r2-g1")
-  target_compile_definitions(${COMPONENT_LIB} PRIVATE V12_GPS_SHADOW_OBSERVER=1 PTOB_GPS_PHYSICAL_REFERENCE_ONLY=1 PTOB_N30_LORA_RX_ONLY=1)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE V12_GPS_SHADOW_OBSERVER=1 PTOB_GPS_PHYSICAL_REFERENCE_ONLY=1)
 endif()
 
-target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_N30=1 PTOB_RC9=1 PTOB_GNSS_DISABLED=1 V12_G1_FAILED_PARENT_RETRY_US=60000000 V12_NO_TIME_SYNC_US=720000000)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_N30=1 PTOB_GNSS_DISABLED=1 V12_G1_FAILED_PARENT_RETRY_US=60000000 V12_NO_TIME_SYNC_US=720000000)
 if(PTOB_GM_SUCCESSOR)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_GM_SUCCESSOR=1)
 endif()
 
-configure_file("${PTOB_LORA_HEADER}" "${CMAKE_CURRENT_BINARY_DIR}/n30_lora_config.h" COPYONLY)
+if(NOT PTOB_N30_STANDARD_BLE)
+  configure_file("${PTOB_LORA_HEADER}" "${CMAKE_CURRENT_BINARY_DIR}/n30_lora_config.h" COPYONLY)
+endif()
 
 # Keep independent CURRENT/wrap guards in the original application slot.
 # No wire, acceptance, buffer, owner-drain or error checks are removed.
@@ -171,9 +178,14 @@ configure_file("${PTOB_FINE_HEADER}" "${CMAKE_CURRENT_BINARY_DIR}/fine_capture_c
 # Current coarse TZ wire; other derived targets retain their selected profile.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_TZ_WIRE=1)
 
+if(PTOB_N30_STANDARD_BLE)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_N30_STANDARD_BLE=1 V12_LORA_FORCED_OFF=1)
+else()
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_RC9=1 PTOB_N30_LORA_RX_ONLY=1)
 # Passive fixed500 namespace; the N30 pipeline has no measured bias prior.
 # Engineering symbol model: (12 + 4.25 + 8) * 2^11 / 500k = 99.328ms.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_PASSIVE_SLOW=1 R2_LORA_FIXED500_EXPERIMENT=1 R2_LORA_FIXED500_EVENT_DELAY_NS=99328000)
+endif()
 
 # N30-only receiver build: preserve all shared G1 source behavior and guards.
 set_source_files_properties("${w12}/main/native_g1.cpp" PROPERTIES COMPILE_OPTIONS "-Os")

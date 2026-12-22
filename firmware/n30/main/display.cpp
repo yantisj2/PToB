@@ -226,8 +226,10 @@ void n30_display_publish(const v12::R2Status& s,const DisplayState& d,uint64_t n
   m.precision.until_us=std::min(m.precision.until_us,ptob_ble::display_until(s));
  }
  clock_selection.select(m,lora,now,n30::ble_locked(s,now));comparison.update(m,now);
+#ifndef PTOB_N30_STANDARD_BLE
  const auto rc9=v12::r2_rc9_status();now=now_us();m.sampled_us=now;
  n30::select_rc9(m,rc9,now,ptob_registry_name(rc9.server),ptob_registry_name(rc9.root));
+#endif
  if(m.source==n30::Source::LoRa||(m.source==n30::Source::None&&lora.requested)){
   const auto* name=ptob_registry_name(lora.root);
   if(name)std::snprintf(m.root,sizeof m.root,"%s",name);else std::snprintf(m.root,sizeof m.root,"%04X",unsigned(lora.root&65535));

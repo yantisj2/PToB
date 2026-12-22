@@ -200,7 +200,11 @@ void pps(const gnss_pps::Observation& edge){
   response.format(" tx_deferred=%" PRIu32,mesh.tx_deferred);
   response.format("\n");
  response.format("W12_V12_STATUS factory=%s source=%s build=%s session=%016" PRIx64 " GPS_inputs=0\n",factory_text,V12_SOURCE_REVISION,V12_BUILD_ID,session);
- if(dual_diagnostic_response)n30_display_dual_frame(response,dual_after,dual_parent_after,begin);else if(rc1_diagnostic_response)n30_display_rc1_frame(response,rc1_after);else if(rc9_diagnostic_response)n30_rc9_diagnostics(response);else if(window_diagnostic_response)n30_window_frame(response,window_edge_response,window_after,window_late_response);else if(fine_diagnostic_response)n30_fine_frame(response,fine_after,begin);else if(timing_diagnostic_response)n30_timing_frame(response,timing_after,begin);else n30_lora_diagnostics(response);
+ if(dual_diagnostic_response)n30_display_dual_frame(response,dual_after,dual_parent_after,begin);else if(rc1_diagnostic_response)n30_display_rc1_frame(response,rc1_after);
+#ifndef PTOB_N30_STANDARD_BLE
+ else if(rc9_diagnostic_response)n30_rc9_diagnostics(response);
+#endif
+ else if(window_diagnostic_response)n30_window_frame(response,window_edge_response,window_after,window_late_response);else if(fine_diagnostic_response)n30_fine_frame(response,fine_after,begin);else if(timing_diagnostic_response)n30_timing_frame(response,timing_after,begin);else n30_lora_diagnostics(response);
  response.format("W12_V12_COMMAND nonce=%016" PRIx64 " action=%s accepted=%u reason=%s admitted_us=%" PRIu64 " NVS=PRESERVED\n",last_command.nonce,last_command.action,unsigned(last_command.accepted),last_command.reason,last_command.admitted_us);
  n30_display_status(response);v12::frame_submit(response);
 }
@@ -538,7 +542,10 @@ void stop_all(){
   }
   else if(!std::strcmp(action,"lora diag")){lora_diagnostic_response=true;last_command={nonce,admitted,true,"LORA_DIAG","READ_ONLY_CRC_SNAPSHOT"};}
   else if(!std::strcmp(action,"lora hold60")){const bool ok=n30_lora_hold60(nonce);last_command={nonce,admitted,ok,"LORA_HOLD60",ok?"REQUESTED":"DISABLED_FAULT_OR_RESOURCE"};}
+#ifndef PTOB_N30_STANDARD_BLE
   else if(!std::strcmp(action,"rc9 diag")){rc9_diagnostic_response=true;last_command={nonce,admitted,true,"RC9_DIAG","READ_ONLY_CRC_SNAPSHOT"};}
+#endif
+
   else if(!std::strncmp(action,"window ",7)){
     const auto request=n30::window::parse(action);window_diagnostic_response=true;window_edge_response=window_late_response=false;window_after=0;
     last_command={nonce,admitted,false,"WINDOW","INVALID_BOUNDS_OR_SYNTAX"};
@@ -614,12 +621,14 @@ void stop_all(){
     const bool ok=v12::r2_set_relay_only(!std::strcmp(action,"upstream relay"));
     last_command={nonce,admitted,ok,"UPSTREAM_MODE",ok?"AUTOMATIC_PARENT_ORIGINAL_2S_REBIND":"MODE_RESOURCE_OR_PENDING"};
   }
+#ifndef PTOB_N30_STANDARD_BLE
   else if(!std::strncmp(action,"rc9-parent ",11)){
     uint64_t target=0;const char* value=action+11;
     const bool parsed=!std::strcmp(value,"auto")||(std::strlen(value)==16&&v12::hex_id(value,target));
     const bool ok=parsed&&v12::r2_rc9_parent(target);
     last_command={nonce,admitted,ok,"RC9_PARENT",ok?"VOLATILE_RC9_PARENT_ORIGINAL_2S_REBIND":"RC9_PARENT_RESOURCE_OR_PENDING"};
   }
+#endif
   else if(!std::strncmp(action,"rc-parent ",10)||!std::strncmp(action,"gm-parent ",10)){
     uint64_t target=0;const char* value=action+10;
     const bool parsed=!std::strcmp(value,"auto")||(std::strlen(value)==16&&v12::hex_id(value,target));
@@ -771,7 +780,11 @@ void stop_all(){
   n30_display_observe_source(mesh,rc1,source_now,ble_refusal);
   n30_lora_control(ble_refusal==0,source_now,lora_app_wanted&&!update_gate.latched()&&!power_off.requested(),ble_ui_off);
   n30_lora_view lora_time;n30_lora_snapshot(lora_time);
+#ifdef PTOB_N30_STANDARD_BLE
+  const v12::Rc9Status rc9_time{};
+#else
   const auto rc9_time=v12::r2_rc9_status();
+#endif
   static n30::NoTimeRetention no_time_retention;
   const auto watchdog_now=micros();
   v12::fault_watchdog_sync_progress(no_time_retention.expected(!ble_ui_off&&mesh.requested&&!update_gate.latched(),mesh.tz_received!=0,lora_time,watchdog_now),n30::synchronized_until(mesh,lora_time,watchdog_now,rc9_time));
@@ -807,12 +820,14 @@ extern "C" bool IRAM_ATTR n30_lora_reference_read(uint64_t* count){
   // Its original counter remains running even when BLE selects MCPWM1.
   return count&&clock_timer&&gptimer_get_raw_count(clock_timer,count)==ESP_OK;
 }
+#ifndef PTOB_N30_STANDARD_BLE
 extern "C" bool n30_lora_reference_bracket(mcpwm_cap_channel_handle_t channel,uint64_t* before,uint64_t* after){
   return n30_lora_counter_bracket(clock_timer,channel,before,after)==ESP_OK;
 }
 extern "C" int n30_lora_reference_current(mcpwm_cap_channel_handle_t channel,uint32_t* raw,uint64_t* sampled_us){
   return n30_lora_counter_current(channel,raw,sampled_us);
 }
+#endif
 extern "C" bool IRAM_ATTR clock_reference_read(uint64_t* count){
   if(n30_fine_backend_selected())return n30_fine_backend_current(count);
   return n30_lora_reference_read(count);

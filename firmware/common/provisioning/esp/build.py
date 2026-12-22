@@ -51,7 +51,12 @@ def main():
     parser.add_argument('board', choices=['n30', 'w12'])
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--radiolib', type=Path)
+    parser.add_argument('--standard-ble', action='store_true',
+                        help='BLE100 RC receiver without RC9, estimated TX or LoRa')
     args = parser.parse_args()
+    standard = args.standard_ble
+    if standard and args.radiolib:
+        parser.error('Standard BLE excludes RadioLib')
     out = args.out.resolve()
     board = args.board
     target = out / 'target'
@@ -59,10 +64,10 @@ def main():
     sdk = Path(os.environ['IDF_PATH']).resolve()
     if ROOT / 'artifacts' / 'local' not in out.parents:
         parser.error('Use a fresh directory under artifacts/local/')
-    if board == 'w12' and not args.radiolib:
+    if board == 'w12' and not standard and not args.radiolib:
         parser.error('W12 requires --radiolib pointing to RadioLib 7.8.1')
     lock = json.loads((ROOT/'firmware'/board/'dependencies.lock.json').read_text())
-    for path, key in [(sdk, 'esp_idf')] + ([(args.radiolib, 'radiolib')] if board == 'w12' else []):
+    for path, key in [(sdk, 'esp_idf')] + ([(args.radiolib, 'radiolib')] if args.radiolib else []):
         if (subprocess.check_output(['git','rev-parse','HEAD'], cwd=path, text=True).strip() != lock[key]['commit']
                 or subprocess.check_output(['git','status','--porcelain'], cwd=path)):
             parser.error('The build requires a clean pinned '+key+' checkout')
@@ -73,7 +78,14 @@ def main():
                    PTOB_REGISTRY_HEADER=HERE/'registry.h', PTOB_FINE_HEADER=HERE/'fine.h',
                    PTOB_LORA_HEADER=HERE/'lora.h', V12_R2_RC7_TX_ESTIMATE_LAB='ON',
                    V12_R2_G1_LISTENING_PERCENT='100', CCACHE_ENABLE='OFF')
-    if board == 'n30':
+    if standard:
+        options.update(V12_R2_RC7_TX_ESTIMATE_LAB='OFF')
+        if board == 'n30':
+            options.update(PTOB_N30_STANDARD_BLE='ON', PTOB_N30_DEFERRED_FOLLOWUPS='OFF',
+                           PTOB_N30_CARRIER_TRACE='off')
+        else:
+            options.update(PTOB_W12_FINE_CLOCK='ON', PTOB_W12_LORA_RX='OFF', PTOB_RC9='OFF')
+    elif board == 'n30':
         options.update(PTOB_N30_DEFERRED_FOLLOWUPS='ON', PTOB_N30_CARRIER_TRACE='rx')
     else:
         options.update(PTOB_W12_FINE_CLOCK='ON', PTOB_W12_LORA_RX='ON', PTOB_RC9='ON',
@@ -87,9 +99,10 @@ def main():
         env.pop(key, None)
     out.mkdir(parents=True)
     receipt = dict(artifact_class=f'PTOB_{board.upper()}_RC', common_image=True, profile='RC',
-                   runtime_modes=['RC'], enrollment_mode='RUNTIME_STORAGE_V1', source_dirty=True,
-                   public_commit=revision, source_sha256=source, estimated_relay=True,
-                   fine_clock=True, rc9=True, lora_rx=True, status='FAILED')
+                   runtime_modes=['RC'], enrollment_mode='RUNTIME_STORAGE_V1', source_dirty=bool(subprocess.check_output(['git','status','--porcelain'], cwd=ROOT)),
+                   public_commit=revision, source_sha256=source, estimated_relay=not standard,
+                   fine_clock=True, rc9=not standard, lora_rx=not standard, standard_ble=standard,
+                   listening_percent=100, status='FAILED')
     try:
         target.mkdir()
         (target/'sdkconfig').write_text('CONFIG_PARTITION_TABLE_CUSTOM=y\n'
@@ -104,7 +117,22 @@ def main():
         if (out/table).read_bytes() != (out/'expected.bin').read_bytes():
             raise ValueError('Unexpected partition table')
         inspect(out, board, app, table, source)
-        names = [app, table, 'manifest.json', 'target/sdkconfig', 'target/v12_build_identity.json',
+        if standard:
+            rows = json.loads((target/'compile_commands.json').read_text())
+            for row in rows:
+                if Path(row['file']).name in ('rc9.cpp', 'native_lora.cpp', 'w12_lora_radio.cpp'):
+                    raise ValueError('Excluded radio source in Standard BLE')
+                if any('-D'+flag in row['command'] for flag in (
+                        'PTOB_RC9', 'PTOB_N30_RC9_SERVER', 'V12_R2_RC7_TX_ESTIMATE_LAB',
+                        'PTOB_W12_LORA_RX', 'PTOB_N30_LORA_RX_ONLY')):
+                    raise ValueError('Excluded radio flag in Standard BLE')
+            for unit in ('native_main.cpp', 'native_g1.cpp'):
+                selected = [r for r in rows if Path(r['file']).name == unit]
+                if len(selected) != 1 or not all(f in selected[0]['command'].split() for f in (
+                        '-DPTOB_ESP_P1=1', '-DV12_LORA_FORCED_OFF=1',
+                        '-DV12_R2_G1_LISTENING_PERCENT=100')):
+                    raise ValueError('Missing Standard BLE configuration for '+unit)
+        names = [app, table, 'target/compile_commands.json', 'manifest.json', 'target/sdkconfig', 'target/v12_build_identity.json',
                  f'target/ptob_{board}.elf', 'build.log']
         receipt.update(application=app, artifacts={n:storage.digest(out/n) for n in names},
                        status='DEVELOPMENT_NOT_FLASHABLE')
