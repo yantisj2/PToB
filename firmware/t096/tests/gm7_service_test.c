@@ -1064,6 +1064,29 @@ static void administrative_yield_fixture(void) {
   publish(b);
 }
 static void administrative_yield(void) {
+  /* A request can enter under the mutex after the worker sampled its
+   * bridge, before publish takes the same mutex. Check the actual age
+   * against an independent 64-bit clock, including a millisecond wrap. */
+  uint32_t seed = 0x71053u;
+  unsigned mismatches = 0;
+  for (unsigned i = 0; i < 4096; ++i) {
+    administrative_yield_fixture();
+    seed = seed * 1664525u + 1013904223u;
+    if (i & 1) fake_kernel = ((uint64_t)UINT32_MAX - 5) * 1000;
+    struct gm7_bridge sample;
+    assert(bridge(&sample));
+    fake_kernel += seed % 12000u;
+    assert(r2_gm7_request_yield() == -EINPROGRESS);
+    uint64_t at = fake_kernel / 1000;
+    unsigned delay = i % 4 == 0 ? 0 : i % 4 == 1 ? 299 : i % 4 == 2 ? 300 : 301;
+    fake_kernel += delay * 1000u;
+    if (i & 8) owner.event_generation++;
+    publish(sample);
+    bool expected = !(i & 8) && fake_kernel / 1000 - at < 300;
+    mismatches += yield_request.pending != expected;
+  }
+  fprintf(stderr,"yield timing mismatches: %u/4096\n",mismatches);
+  assert(!mismatches);
   administrative_yield_fixture();
   assert(r2_gm7_request_yield() == -EINPROGRESS);
   uint32_t requested = yield_request.requested_ms;

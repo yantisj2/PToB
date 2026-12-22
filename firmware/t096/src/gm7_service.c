@@ -958,6 +958,12 @@ static __attribute__((noinline)) void receive(struct gm7_bridge b, uint64_t utc,
     }
   }
 }
+/* The command can arrive after bridge() and before this lock. Measure its
+ * age under the lock. Never schedule it from an earlier owner snapshot. */
+static bool yield_expired(void) {
+  return (uint32_t)(kernel_now() / 1000) - yield_request.requested_ms >= 300;
+}
+
 static __attribute__((noinline)) void publish(struct gm7_bridge b) {
   struct r2_radio_precision_view v;
   struct r2_group_client t, c;
@@ -976,7 +982,7 @@ static __attribute__((noinline)) void publish(struct gm7_bridge b) {
       (yield_request.expected_generation!=owner.event_generation ||
        yield_request.nominee!=owner.nominee ||
        yield_request.nominee_boot!=owner.nominee_boot ||
-       (uint32_t)(b.kernel_hi/1000)-yield_request.requested_ms>=300 ||
+       yield_expired() ||
        !owner.serving || atomic_get(&stopping) || resuming)) {
     yield_request.pending=false;yield_request.result=-ESTALE;
   }
@@ -1877,11 +1883,12 @@ static void cycle(struct k_work *work) {
       }
       bool administrative_yield = false;
       (void)k_mutex_lock(&lock,K_FOREVER);
-      if (yield_request.pending) {
+      if (yield_request.pending &&
+          (uint32_t)(b.kernel_hi/1000) - yield_request.requested_ms < 300) {
         bool current=yield_request.expected_generation==owner.event_generation &&
             yield_request.nominee==owner.nominee &&
             yield_request.nominee_boot==owner.nominee_boot &&
-            (uint32_t)(b.kernel_hi/1000)-yield_request.requested_ms<300 &&
+            !yield_expired() &&
             !atomic_get(&stopping) && !resuming && !resource_fault;
         yield_request.pending=false;
         yield_request.result=(int16_t)(current?
