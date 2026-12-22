@@ -25,6 +25,23 @@ int main(int argc,char** argv){
   }
   std::printf("INTERMITTENT_GM relay_attempt_opportunity_us=%llu\n",(unsigned long long)relay_at);std::fflush(stdout);
   assert(relay_at&&relay_at<=90000000);
+
+  // A failed minute-long trial is advisory while corrected time is live.
+  // Re-observation of the same original cannot restart its 500 ms budget.
+  v12::G1ParentSelection relay{60000000};relay.diagnostic(true);
+  relay.seen(22,true,-65,start);relay.bind(22,122,1,start,true);
+  const auto recovered=start+60000000,expires=recovered+500000;
+  for(auto t=start;t<=recovered;t+=step)relay.locked(false,t);
+  assert(relay.needs_alternative());
+  relay.correction(22,expires);
+  relay.locked(true,recovered+step);
+  relay.seen(33,true,-30,expires-step,true);
+  relay.correction(22,expires);
+  assert(relay.protected_parent(expires-1)&&!relay.choose(expires-1));
+  assert(!relay.protected_parent(expires)&&relay.choose(expires)==33);
+  relay.correction(22,expires+500000);
+  relay.leader_lost();
+  assert(!relay.protected_parent(expires+1)&&relay.diagnostic());
  }else{
   n30::LoRaPolicy p;uint64_t on_at=0;
   for(uint64_t dt=0;dt<=600000000;dt+=step){
