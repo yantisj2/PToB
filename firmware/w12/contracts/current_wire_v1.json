@@ -12,7 +12,9 @@
     "main/r2/rc7/protocol/rc_dynamic.c": "3b7ee07f2c6c3e30d1d4017ae0f214ee79cd214cafd930dc31b425ed908af6c6",
     "main/r2/rc7/protocol/rc_dynamic.h": "67a888ca8f2749d7f6f95c91c2a7525e5e1169f9c0925f1cea98abc04f257c34",
     "main/r2/r2-g1/precision_codec.c": "ca6378fef7424ce8834745bd0594fa0e9cb807f9e6d2aa58ea6436e8441e229c",
-    "main/r2/r2-g1/relay_codec.c": "3fd89655032fa5c444515c58a184aaf1d63d89382271b2facf14ac50bb65a936"
+    "main/r2/r2-g1/relay_codec.c": "3fd89655032fa5c444515c58a184aaf1d63d89382271b2facf14ac50bb65a936",
+    "main/r2/r2-g1/precision_codec.h": "c1a518ac78632f0d779d42f68c81439ff1dacd2b9834c399105d56ce267d8f0e",
+    "main/r2/r2-g1/relay_codec.h": "f5a6798b5e84d1656040f1c757447b0228eb51aaeb6157d4ddfe2e9f2e4aa4f6"
   },
   "source_files": {
     "main/gm7/gm7_codec.c": "e2667b4d79a05379d5eee9d9fd610b0d464a8383c928218a7c3ba697e6b6733d",
@@ -23,7 +25,9 @@
     "main/r2/r2-g1/group_precision.h": "4e986ea2974bd03fb344f37484fe3c11904eeafbe8a43baeeb793a3958b87c7c",
     "main/r2/rc7/protocol/rc_dynamic.c": "61f18cf73cf608e77f434f717da33d1bc8e9d4ddf303c427e95688c71e26bdb0",
     "main/r2/rc7/protocol/rc_dynamic.h": "bb1bd13545ff02936010e9305fcc1f3be95527e371661be3ffce7dbde6b05386",
-    "main/r2/r2-g1/precision_codec.c": "95219672974efd928e9631df363097c8d0fe356af928bf41f55f7c9d894d8426",
-    "main/r2/r2-g1/relay_codec.c": "f2ec09f4db56845556e070b2b6c61acc12ae8c1f918b2393bf40d58a0a2146c4"
+    "main/r2/r2-g1/precision_codec.c": "f988d0e7c50b32710a7c860b1072e4f55fef42f676b868f9685fc23e859a596c",
+    "main/r2/r2-g1/relay_codec.c": "854e4cc304156359fe686fdc1a991dd550d61ea8304265d34bb5874cd9c7cb4e",
+    "main/r2/r2-g1/precision_codec.h": "95f24fd5c74cc5af4e4e41d8e02b89163871bddc96ad5ee815bec13dd0967277",
+    "main/r2/r2-g1/relay_codec.h": "6eb2cdf981124e7f107846d10e2bc702a6a6e0640eff96c261f0232e45fa7e97"
   }
 }

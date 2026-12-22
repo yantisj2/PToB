@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Native relay profile2. Distinct from frozen simulation-only R1. */
+ * GR3 relay state and validation. */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -37,21 +37,5 @@ struct r2_relay_packet {
   struct r2_relay_correction correction[2];
   uint8_t count;
 };
-/* Root signs an immutable envelope, relay copies its tags without root keys.
- * Sender signs full header/envelope/root tags/route/corrections. */
-int r2_relay_origin_sign(uint8_t tags[32], const struct r2_relay_origin *origin,
-                   const uint8_t root_keys[4][16]);
-int r2_relay_encode(uint8_t ad[R2_RELAY_AD_BYTES], const struct r2_relay_packet *packet,
-               const uint8_t origin_tags[32], const uint8_t sender_keys[4][16]);
-int r2_relay_decode(struct r2_relay_packet *packet, const uint8_t *ad, size_t size,
-               unsigned recipient, const uint8_t root_key[16],
-               const uint8_t sender_key[16]);
 uint32_t r2_relay_bound_add(uint32_t upstream, uint32_t hop);
-
-/* Internal: only after versioned origin and transmitter MAC checks. */
-int r2_relay_parse_authenticated(struct r2_relay_packet *,const uint8_t *ad);
-
-/* Canonical packet validation including explicitly signed GRv3 horizon. */
-int r2_relay_validate(const struct r2_relay_packet *);
-/* V14 rev2 signed serving permission; source freshness remains independent. */
 int r2_relay_validate3(const struct r2_relay_packet *);

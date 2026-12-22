@@ -1,5 +1,6 @@
 /* Exact complete wire and independent recipient authentication. */
 #include "precision_codec.h"
+#include "fixtures/precision_pairwise.inc"
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>

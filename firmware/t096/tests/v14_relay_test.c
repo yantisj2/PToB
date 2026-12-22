@@ -21,11 +21,11 @@ int main(void){
  /* Updating only the outer MAC cannot widen the signed root horizon.
   * Shared-PSK holders can also forge root signatures; this is not key isolation. */
  memcpy(bad,wire,sizeof bad);r2_group_put(bad+22,11000000,4);assert(!r2_group_mac(bad+174,&g,"PTOBG3R3",bad,174));assert(r2_group_relay_decode3(&q,bad,sizeof bad,&g,ids));
- /* The 150 ms permission margin changes GR3 only; legacy decoders reject it.
+ /* The 150 ms permission margin changes GR3 only.
   * No held budget or map freshness is changed by the signed permission. */
  struct r2_relay_packet permit=p;permit.origin.hold_horizon_us=permit.origin.hold_budget_ns=0;
  permit.origin.expires_ns=permit.origin.created_ns+1650000000;
- assert(!r2_relay_validate3(&permit));assert(r2_relay_validate(&permit));
+ assert(!r2_relay_validate3(&permit));
  assert(!r2_group_origin_sign3(proof,&permit.origin,&g,ids));
  assert(!r2_group_relay_encode3(wire,&permit,proof,&g,ids));
  assert(!r2_group_relay_decode3(&q,wire,sizeof wire,&g,ids));

@@ -4,7 +4,7 @@
     "baseline": "3e4f1c776384190b682df7df34d06608b816718a",
     "adv_data_retry": "cfb130e77636eedae17b6043cddf907c29a6e0a5",
     "rc7_withdrawal": "d2b91ab2ce53de0cbc7a623b4c61a05c2b595ea9",
-    "codec_manifest_sha256": "5e32d29a5ed9fd178013fc7510a50c4bfb9db13b86412cf5c3d623dae1181d46"
+    "codec_manifest_sha256": "bd15aa27716fc6757a56af1fe4728a8b6916e876089b614f9073d5f1db92fea7"
   },
   "commit": "dc404c3fac34fd0c1c650aa36aeb5e316268b5e3",
   "license": "Preserve each selected file notice (MIT or Apache-2.0)",

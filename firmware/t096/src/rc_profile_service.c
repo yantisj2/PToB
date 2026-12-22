@@ -117,14 +117,16 @@ int r2_service_configure(const struct r2_identity *id,
   bool restored;
   if (r2_watchdog_restore_rc(&restored) && (!e->rc7_leaf || restored))
     target = restored;
+  struct r2_enrollment gm = enrollment;
 #ifdef RC_LOCAL_MESH
+  /* On a scan miss, start ordinary election in the shared credential
+   * domain. Never write an observed BLE group into persistent trust. */
   if (!id->result && id->boot && rx_requested && !target) {
-    int scan = r2_platform_discover(&enrollment.group,strtoull(id->silicon,NULL,16),true);
+    int scan = r2_platform_discover(&gm.group,strtoull(id->silicon,NULL,16),true);
     if (scan) return scan;
   }
-  radio_mesh = enrollment.group.id;
+  radio_mesh = gm.group.id;
 #endif
-  struct r2_enrollment gm = enrollment;
   gm.boundary_field = gm.field_profile = false;
   gm.local_capabilities = 3;
   int rc = r2_normal_service_configure(id, &gm);
@@ -189,6 +191,9 @@ int r2_service_start(uint32_t seconds, uint64_t at) {
 }
 void r2_service_stop(void) {
   pending = resuming = false;
+#ifdef RC_LOCAL_MESH
+  next_mesh=0;
+#endif
   running = false;
   r2_watchdog_enable(false);
   if (r2_switch_rc_active())
@@ -389,9 +394,10 @@ void r2_service_supervise(void) {
   else if(!rx_suspended)
     r2_normal_service_supervise();
 #ifdef RC_LOCAL_MESH
-  if (!pending && running && r2_switch_rc_active()) {
-    uint64_t mesh = r2_dynamic_mesh_request();
-    if (mesh && !transition(true,now_us()/1000)) next_mesh=mesh;
+  if (!pending && running && !failure) {
+    bool rc_mode = r2_switch_rc_active();
+    uint64_t mesh = rc_mode ? r2_dynamic_mesh_request() : r2_gm7_mesh_request();
+    if (mesh && !transition(rc_mode,now_us()/1000)) next_mesh=mesh;
   }
 #endif
   if (!pending)
@@ -466,13 +472,13 @@ void r2_service_supervise(void) {
   if(rc){failure=rc;pending=false;return;}
   rx_suspended=false;
 #ifdef RC_LOCAL_MESH
-  bool requested = target && next_mesh;
+  bool requested = next_mesh != 0;
   uint64_t self = strtoull(physical.silicon,NULL,16);
   struct r2_group_config trial = enrollment.group;
   if (requested) trial.id = next_mesh;
   next_mesh=0;
   if (!target) {
-    rc=r2_platform_discover(&trial,self,false);
+    if (!requested) rc=r2_platform_discover(&trial,self,false);
     if (!rc && now_us()<until) rc=r2_gm7_mesh_select(trial.id);
   }
   if (!rc && now_us()<until && radio_mesh!=trial.id) {

@@ -38,6 +38,7 @@ static inline void rc_mesh_offer(struct rc_mesh_trial *s,uint64_t current,
 
 int r2_platform_discover(struct r2_group_config *, uint64_t self, bool cold);
 int r2_gm7_mesh_select(uint64_t mesh);
+uint64_t r2_gm7_mesh_request(void);
 void r2_dynamic_mesh_begin(void);
 int r2_platform_rebind(const struct r2_group_config *, uint64_t self);
 uint64_t r2_dynamic_mesh_request(void);

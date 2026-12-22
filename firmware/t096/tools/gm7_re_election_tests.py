@@ -18,7 +18,7 @@ inputs=sources+[app/'src/gm7_service.c',app/'tests/gm7_service_test.c',app/'test
 inputs += sorted((app/'include').glob('*.h'))+sorted((app/'protocol').glob('*.h'))
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();bound={str(f):sha(f)for f in inputs}
 cc=os.environ.get('CC')or('/opt/homebrew/opt/llvm/bin/clang'if Path('/opt/homebrew/opt/llvm/bin/clang').exists()else shutil.which('clang'))
-flags=[cc,'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-unused-function','-Wno-unused-variable','-Wno-unused-parameter','-Wno-default-const-init-var-unsafe','-fsanitize=address,undefined','-fno-sanitize-recover=all','-DR2_GM7_NATIVE=1','-DR2_GM5_NATIVE=1',*['-I'+str(f)for f in(app/'include',app/'protocol',app/'tests',tiny/'include',out)]]
+flags=[cc,'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-unused-function','-Wno-unused-variable','-Wno-unused-parameter','-Wno-default-const-init-var-unsafe','-fsanitize=address,undefined','-fno-sanitize-recover=all','-DR2_GM7_NATIVE=1','-DR2_RC_PROFILE=1','-DR2_GM5_NATIVE=1',*['-I'+str(f)for f in(app/'include',app/'protocol',app/'tests',tiny/'include',out)]]
 r=dict(status='INCOMPLETE',class_='ACTUAL_PRODUCTION_CYCLE_SOURCE_OWNER_RESERVATION_FAKE_RF',inputs=bound,commands=[],hardware_operated=False,limits='Static seeded reachable retained scope and fake public kernel/HAL/RF boundaries; actual source extraction, owner policy, cycle, scheduler/reservation and first-ANN completion. Not field-cause, CPU-fix or measured RF/UTC evidence.')
 try:
  for label,cmd in [('compile',flags+list(map(str,sources))+['-o',str(out/'re-election')]),('run',[str(out/'re-election')])]:

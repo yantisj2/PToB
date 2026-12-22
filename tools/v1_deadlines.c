@@ -67,10 +67,57 @@ static void admission(void) {
   }
 }
 #ifdef OWNER
-#include "rc_boundary.h"
+#include "rc_depth_display.h"
+#include "rc_phase_policy.h"
+
+static struct rc5_clock local_clock;
+static struct rc5_state timing;
+static struct rc5_origin current_origin;
+static uint64_t discipline_at, parent_count0_at;
+static struct { bool valid; } fit = {true};
+static bool parent_known = true, holdover_expired;
+#include "precision_map.inc"
+
+static void renewal(void) {
+  struct rc5_admission a = {.parent_boot = 1, .root_boot = 2, .root_epoch = 3,
+      .parent_train = 4, .parent_epoch = 5, .now_tick = 16,
+      .root_lo_ns = 999999999, .root_hi_ns = 1000000000,
+      .root_expires_ns = 2000000000};
+  assert(rc5_bind(&timing, &a));
+  discipline_at = a.now_tick;
+  current_origin.expires = a.root_expires_ns;
+  local_clock = (struct rc5_clock){.count = 1, .head = 1,
+      .parent_boot = 1, .root_boot = 2, .root_epoch = 3, .parent_epoch = 5,
+      .hold_ticks = RC7_DEEP_HOLD_TICKS,
+      .map = {{.effective = 16, .anchor_tick = 16, .anchor_ns = 1000000000,
+               .generation = 1, .continuous = true}}};
+  struct rc5_stamp stamp;
+  assert(precision_map_at(16, &stamp));
+  for (int d = -1; d <= 1; d++) {
+    timing.context_until = 1600;
+    assert(precision_map_at(1600 + d, &stamp) == (d < 0));
+    timing.context_until = 16000;
+    current_origin.expires = 1000000000 + 1000 + d;
+    assert(precision_map_at(32, &stamp) == (d > 0));
+    current_origin.expires = a.root_expires_ns;
+  }
+  const uint64_t stale = discipline_at + 16 * rc5_lock_limit(&timing);
+  a.now_tick = stale;
+  a.publication_floor = 9;
+  assert(rc5_bind(&timing, &a));
+  assert(precision_map_at(stale - 16, &stamp));
+  assert(!precision_map_at(stale, &stamp) && stamp.state == RC5_HELD);
+  assert(rc_depth_display_until(&local_clock, &timing, 1, current_origin.expires,
+      RC_DEPTH_DISPLAY_AGE_US, discipline_at, stale, 1) > 1);
+  assert(!precision_map_at(stale, &stamp));
+  a.now_tick = discipline_at + local_clock.hold_ticks;
+  assert(rc5_bind(&timing, &a));
+  assert(!rc5_clock_capture(&local_clock, &timing, a.now_tick, &stamp));
+}
+
 static void check_map(struct rc5_state *s, unsigned limit) {
   assert(rc5_lock_limit(s) == limit);
-  struct rc5_clock c = {.count = 1, .head = 1, .hold_ticks = 16000000};
+  struct rc5_clock c = {.count = 1, .head = 1, .hold_ticks = RC_FIELD_HOLD_TICKS};
   c.map[0] = (struct rc5_map){.effective = 16,
                               .anchor_tick = 16,
                               .anchor_ns = 1000000000,
@@ -82,6 +129,9 @@ static void check_map(struct rc5_state *s, unsigned limit) {
     assert(rc5_clock_capture(&c, s, 16 + (limit - 200000 + d) * 16, &stamp));
     assert(stamp.age_us == limit + d &&
            stamp.state == (d < 0 ? RC5_LOCKED : RC5_HELD));
+    c.hold_ticks = RC_FIELD_HOLD_TICKS;
+    assert(rc5_clock_capture(&c, s, 16 + c.hold_ticks + d, &stamp) == (d < 0));
+    c.hold_ticks = RC7_DEEP_HOLD_TICKS;
     assert(rc5_clock_capture(&c, s, 16 + c.hold_ticks + d, &stamp) == (d < 0));
   }
 }
@@ -115,6 +165,7 @@ int main(void) {
   admission();
 #ifdef OWNER
   clocks();
+  renewal();
 #endif
   return 0;
 }

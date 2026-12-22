@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -19,8 +20,29 @@ RETIRED = {'r2_group_precision_encode', 'r2_group_precision_decode', 'r2_precisi
            'r2_precision_decode', 'r2_group_relay_decode', 'r2_group_relay_encode',
            'r2_group_relay_decode2', 'r2_group_relay_encode2', 'r2_relay_decode', 'r2_relay_encode',
            'r2_relay_origin_sign', 'r2_relay_parse_authenticated', 'r2_relay_validate',
-           'r2_precision_parse_authenticated'}
+           'r2_precision_parse_authenticated', 'r2_group_origin_sign', 'r2_group_origin_sign2'}
 EXCLUDED = {'PTOB_RC9', 'PTOB_N30_RC9_SERVER', 'R2_RC_DIVERSITY'}
+
+
+def source_problems(root=ROOT):
+    # Scan before preprocessing so a host-only guard cannot hide a retired codec.
+    issues = []
+    for target in ('w12', 'ss3', 'n30'):
+        app = root / 'firmware' / target / 'main'
+        selectors = (app / 'CMakeLists.txt').read_text()
+        if any(token in selectors for token in ('r2-p1', 'r2-a5', 'r2/precision_codec.c')):
+            issues.append(f'{target}: retired profile selector')
+        if any((app / 'r2').glob('precision_codec.*')):
+            issues.append(f'{target}: retired fallback codec')
+    for directory in ('t096/protocol', 'w12/main/r2/r2-g1', 'ss3/main/r2/r2-g1'):
+        base = root / 'firmware' / directory
+        for path in sorted(base.rglob('*')):
+            if path.suffix not in ('.c', '.h', '.inc', '.cpp', '.hpp'):
+                continue
+            identifiers = set(re.findall(r'\w+', path.read_text()))
+            for symbol in sorted(RETIRED & identifiers):
+                issues.append(f'{path.relative_to(root)}: retired {symbol}')
+    return issues
 
 
 def sha(path):
@@ -49,10 +71,14 @@ def audit(folder, nm, revision):
         if sha(folder / f) != r['artifacts'][f]:
             raise ValueError('receipt mismatch for ' + f)
     rows = json.loads((folder / 'target/compile_commands.json').read_text())
-    units = {'rc_dynamic.c', 'group_join.c', 'gm7_codec.c', 'group_precision.c'}
+    units = {'rc_dynamic.c', 'group_join.c', 'gm7_codec.c', 'group_precision.c',
+             'precision_codec.c', 'relay_codec.c'}
     seen = set()
     for row in rows:
         src = Path(row['file']).name
+        if (src in ('precision_codec.c', 'relay_codec.c') and
+                Path(row['file']).parent.name != ('protocol' if nordic else 'r2-g1')):
+            problems.append('unexpected codec source ' + row['file'])
         command = row['command']
         if src not in units and not any(flag in command for flag in EXCLUDED):
             continue
@@ -89,9 +115,10 @@ def main():
             results.append(audit(folder, args.nm, revision))
         except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
             results.append(dict(problems=[str(error)]))
-    ok = not dirty and all(not row['problems'] for row in results)
+    source_issues = source_problems()
+    ok = not dirty and not source_issues and all(not row['problems'] for row in results)
     print(json.dumps(dict(scope='supplied Standard BLE images only', revision=revision,
-                          dirty=dirty, passed=ok, images=results), indent=2))
+                          dirty=dirty, source_problems=source_issues, passed=ok, images=results), indent=2))
     return 0 if ok else 1
 
 

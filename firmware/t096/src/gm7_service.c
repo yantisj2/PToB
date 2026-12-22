@@ -199,6 +199,16 @@ static void supervisor_owner(void *a, void *b, void *c) {
   }
 }
 K_MUTEX_DEFINE(lock);
+#if defined(R2_GM7_NATIVE) && defined(R2_RC_PROFILE)
+#include "rc_mesh.h"
+static uint64_t discovered_group;
+uint64_t r2_gm7_mesh_request(void) {
+  (void)k_mutex_lock(&lock, K_FOREVER);
+  uint64_t mesh = atomic_get(&stopping) ? 0 : discovered_group;
+  (void)k_mutex_unlock(&lock);
+  return mesh;
+}
+#endif
 K_THREAD_STACK_DEFINE(owner_stack, 8192);
 static struct k_work_q owner_queue;
 static uint64_t kernel_now(void) {
@@ -855,8 +865,19 @@ static __attribute__((noinline)) void receive(struct gm7_bridge b, uint64_t utc,
       continue;
     uint64_t rx = (hi + 15) / 16;
     struct gm7_packet packet;
-    if (gm7_ad_decode(&packet, r.ad, r.length, &group))
+    if (gm7_ad_decode(&packet, r.ad, r.length, &group)) {
+#if defined(R2_GM7_NATIVE) && defined(R2_RC_PROFILE)
+      if (physical_aligned) {
+        uint64_t mesh = gm7_discover_group(&owner, r.ad, r.length, rx, b.hf, utc);
+        if (mesh) {
+          (void)k_mutex_lock(&lock, K_FOREVER);
+          if (!discovered_group) discovered_group = mesh;
+          (void)k_mutex_unlock(&lock);
+        }
+      }
+#endif
       continue;
+    }
     management_count(&management_mac);
     if (!bridge(&b) || b.epoch != clock_epoch)
       return;
@@ -2130,6 +2151,9 @@ static int start(uint64_t arrival, uint32_t seconds) {
   gm7_scheduler_init(&scheduler, b.hf);
   status_tx = (struct status_trace){0};
   (void)k_mutex_lock(&lock,K_FOREVER);
+#if defined(R2_GM7_NATIVE) && defined(R2_RC_PROFILE)
+  discovered_group = 0;
+#endif
   memset(&yield_request,0,sizeof yield_request);
   yield_request.published_generation=owner.event_generation;
   yield_request.result=-ENODATA;

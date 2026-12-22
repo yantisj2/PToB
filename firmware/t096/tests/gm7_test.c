@@ -116,6 +116,41 @@ static void receipt_horizons(void){
 static int receive(struct gm7_owner *o,struct gm7_packet p,uint64_t now){
  uint8_t ad[GM7_MAX_AD_BYTES];assert(!gm7_ad_encode(ad,sizeof ad,&p,&o->group));return gm7_owner_receive(o,ad,gm7_wire_size(p.kind)+4,NULL,now,now);
 }
+static void late_discovery(void) {
+  struct r2_group_config a=group(), b=a;
+  b.id++;
+  struct gm7_owner o;
+  assert(!gm7_owner_init(&o,&a,81,97,true,0));
+  struct gm7_packet p=fixture("announce");
+  p.group=b.id;
+  uint8_t ad[GM7_MAX_AD_BYTES];
+  assert(!gm7_ad_encode(ad,sizeof ad,&p,&b));
+  const uint64_t now=2*GM7_BLACKOUT_US, utc=p.body.control.sent_utc_us;
+  assert(!gm7_discover_group(&o,ad,sizeof ad,now-1,now,utc));
+  assert(!gm7_discover_group(&o,ad,sizeof ad,now,now,utc+p.body.control.source_valid_us));
+  assert(!gm7_discover_group(&o,ad,sizeof ad,now,now,0));
+  o.group.epoch++;
+  assert(!gm7_discover_group(&o,ad,sizeof ad,now,now,utc));
+  o.group=a;
+  ad[sizeof ad-1]^=1;
+  assert(!gm7_discover_group(&o,ad,sizeof ad,now,now,utc));
+  ad[sizeof ad-1]^=1;
+  assert(gm7_discover_group(&o,ad,sizeof ad,now,now,utc)==b.id);
+  assert(gm7_owner_receive(&o,ad,sizeof ad,NULL,now,now));
+  assert(!o.scope.active&&!o.selected_until&&!o.serving&&!o.armed&&o.group.id==a.id);
+  o.serving=true;
+  o.scope=(struct gm7_scope){.active=81,.boot=97,.birth=p.body.control.birth_us-1};
+  assert(!gm7_discover_group(&o,ad,sizeof ad,now,now,utc));
+  o.scope.birth+=2;
+  assert(gm7_discover_group(&o,ad,sizeof ad,now,now,utc)==b.id);
+  assert(!gm7_owner_init(&o,&b,81,98,true,now+1));
+  assert(!o.selected_until&&!o.serving&&!o.armed&&!o.scope.active&&!o.admitted_once);
+  p.body.control.sequence++;
+  assert(!receive(&o,p,now+2));
+  gm7_owner_update(&o,&(struct gm7_source){0},&(struct gm7_preparation){0},now+3);
+  assert(o.selected.sequence==p.body.control.sequence&&!gm7_owner_output(&o,now+3));
+  puts("PASS missed scan, authenticated late group discovery, older lineage and fresh control after restart");
+}
 static void ordinary_inventory(void){
  struct r2_group_config g=group();struct gm7_owner o;assert(!gm7_owner_init(&o,&g,81,97,true,1000000));
  struct gm7_packet p=fixture("announce");p.body.control.sequence=10;p.body.control.term=2;p.body.control.sent_mono_us=10000000;
@@ -293,8 +328,12 @@ static void independent_role(void){
   struct gm7_owner o;assert(!gm7_owner_init(&o,&g,81,97,true,1000000));
   o.serving=true;o.eligible=true;o.scope=(struct gm7_scope){.birth=v->birth_us+(tie?0:1),.founder=tie==1?502:501,.term=1,.active=81,.boot=97};
   o.reserved=true;o.event.valid=true;o.event.negative=false;
+  o.selected_until=2000000;o.nominee=99;o.nominee_boot=33;o.nominee_ready_at=999999;
+  o.remote_yield_sequence=9;o.remote_yield_after=1500000;
   assert(!receive(&o,r,1000100)&&!o.serving&&!o.reserved&&!o.event.valid&&o.reason==GM7_R_MERGE);
   assert(!o.selected.active&&!o.armed&&o.scope.active==501);
+  assert(!o.selected_until&&!o.nominee&&!o.nominee_boot&&!o.nominee_ready_at);
+  assert(!o.remote_yield_sequence&&!o.remote_yield_after&&!gm7_owner_output(&o,1000100));
   uint64_t until=o.peer[0].reported.until;
   assert(receive(&o,r,1000200)==-ESTALE&&o.peer[0].reported.until==until);
   v->sequence++;v->sampled_mono_us++;v->source_gen++;v->capture_gen++;v->train_gen++;
@@ -353,4 +392,4 @@ static void lora_handoff_receipt(void){
  assert(admitted&&o.serving&&!o.selected.sender&&gm7_owner_output(&o,t+11400));
  puts("PASS LoRa exact-primary authenticated WITHDRAW receipt, wrong-scope/duplicate/expiry negatives, failed commit and new committed epoch admission");
 }
-int main(void){printf("sizeof owner=%zu peer=%zu control=%zu scheduler=%zu\n",sizeof(struct gm7_owner),sizeof(struct gm7_peer),sizeof(struct gm7_peer_control),sizeof(struct gm7_scheduler));codec();receipt_horizons();ordinary_inventory();newcomer_during_announce_loss();ordinary_schedule();capacity_pressure();terminal_dominance();requalification();birth_and_ties();independent_role();phase_policy();promote();lora_handoff_receipt();return 0;}
+int main(void){printf("sizeof owner=%zu peer=%zu control=%zu scheduler=%zu\n",sizeof(struct gm7_owner),sizeof(struct gm7_peer),sizeof(struct gm7_peer_control),sizeof(struct gm7_scheduler));codec();receipt_horizons();late_discovery();ordinary_inventory();newcomer_during_announce_loss();ordinary_schedule();capacity_pressure();terminal_dominance();requalification();birth_and_ties();independent_role();phase_policy();promote();lora_handoff_receipt();return 0;}

@@ -1,5 +1,6 @@
 /* Public deterministic fixture keys; no production enrollment. */
 #include "relay_codec.h"
+#include "fixtures/relay_pairwise.inc"
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>

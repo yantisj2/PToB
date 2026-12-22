@@ -73,6 +73,9 @@ def archive_shared(root, ref, paths):
  data=subprocess.check_output(['git','-C',str(REPO),'archive',ref,*paths])
  with tarfile.open(fileobj=io.BytesIO(data)) as archive:
   for item in archive:
+   # The historical receiver archive includes an unrelated 32 Hz fallback.
+   if item.name in ('firmware/w12/main/r2/precision_codec.c', 'firmware/w12/main/r2/precision_codec.h'):
+    continue
    name=Path(item.name)
    if name.is_absolute() or '..' in name.parts:raise ValueError('Unsafe source archive path')
    p=root/name

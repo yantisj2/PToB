@@ -22,11 +22,3 @@ struct r2_precision_packet {
   uint8_t root, flags, count;
   struct r2_precise_correction correction[2];
 };
-int r2_precision_encode(uint8_t ad[R2_PRECISION_AD_BYTES],
-                        const struct r2_precision_packet *p,
-                        const uint8_t keys[4][16]);
-int r2_precision_decode(struct r2_precision_packet *p, const uint8_t *ad,
-                        size_t size, unsigned recipient, const uint8_t key[16]);
-
-/* Internal: only after a versioned complete-body MAC check. */
-int r2_precision_parse_authenticated(struct r2_precision_packet *,const uint8_t *ad);

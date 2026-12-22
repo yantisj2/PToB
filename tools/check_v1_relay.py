@@ -18,12 +18,25 @@ def build(out, target, sdk, firmware):
                crypto / 'src/hmac.c' if target == 't096' else base / 'main/g1_hmac.c']
     exe = out / target
     subprocess.run([os.getenv('CC', 'clang'), '-std=c11', '-DR2_TZ_WIRE=1',
+                    *(['-DW12'] if target == 'w12' else []),
                     *(['-DSHALLOW_ONLY'] if target == 'ss3' else []),
                     '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                     *['-I' + str(p) for p in (rc / 'protocol', rc / 'include', group,
                                               crypto / 'include', base / 'main')],
                     Path(__file__).with_name('v1_relay.c'), *sources, '-o', exe],
                    check=True, timeout=60)
+    if target != 't096':
+        cxx = os.getenv('CXX', str(Path(os.getenv('CC', 'clang')).with_name('clang++')))
+        flags = (['-DPTOB_SS3_SERVO'] if target == 'ss3' else
+                 ['-DPTOB_W12_BLE_RECOVERY', '-DPTOB_W12_FINE_CLOCK'])
+        test = out / 'forwarding'
+        subprocess.run([cxx, '-std=c++17', '-DR2_TZ_WIRE=1', *flags,
+                        '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+                        '-I' + str(base / 'main'), '-I' + str(group),
+                        Path(__file__).with_name('v1_forwarding.cpp'), '-o', test],
+                       check=True, timeout=60)
+        subprocess.run([test], check=True, timeout=15)
+        print('PASS local forwarding age <500000 us and signed grant', target, *flags)
     return exe
 
 
@@ -35,7 +48,10 @@ def run(out, args):
         for sender, exe in apps.items():
             if depth <= limits[sender]:
                 records[sender] = subprocess.check_output([exe, 'emit', str(depth)], timeout=15)
-        if len(set(records.values())) != 1 or len(next(iter(records.values()))) != 986:
+            else:
+                print(f'D{depth} UNSUPPORTED {sender} producer ->',
+                      ', '.join(k for k in apps if k != sender))
+        if len(set(records.values())) != 1 or len(next(iter(records.values()))) != 1176:
             raise ValueError(f'depth {depth} encoder disagreement or malformed output')
         for sender, wire in records.items():
             for receiver, exe in apps.items():

@@ -49,6 +49,43 @@ static void current_peer(bool incumbent) {
   c->accuracy = 255;
   c->variance = 65535;
 }
+static unsigned roster_updates;
+void r2_radio_service_roster(const struct r2_enrollment *path) {
+  assert(path->group.id==group.id && path->identity[0]==identity && !path->identity[1]);
+  ++roster_updates;
+}
+void r2_relay_service_roster(const struct r2_enrollment *path) {
+  r2_radio_service_roster(path);
+}
+static void missed_scan(void) {
+  re_election_setup(false);
+  owner.quiet=false;
+  struct r2_group_config other=group;
+  other.id++;
+  struct gm7_packet p={.group=other.id,.key_epoch=other.epoch,
+      .kind=GM7_ANNOUNCE,.flags=GM7_ELIGIBLE,
+      .body.control={.sender=99,.active=99,.boot=77,.active_boot=77,
+          .birth_us=UINT64_C(1792800000000000),.founder=99,.term=1,
+          .timing_epoch=8,.source_gen=8,.capture_gen=4,.train_gen=8,
+          .sequence=1,.sent_mono_us=fake_hf-10000,
+          .sent_utc_us=UINT64_C(1792800000000000)+fake_hf-10000,
+          .max_age_us=2750000,.source_valid_us=1500000,.clock_class=2}};
+  fake_rx_count=1;
+  fake_rx[0]=(struct r2_gm7_rx){.raw=(uint32_t)((fake_hf-10)*16),
+                              .epoch=4,.length=GM7_CONTROL_BYTES+4};
+  assert(!gm7_ad_encode(fake_rx[0].ad,sizeof fake_rx[0].ad,&p,&other));
+  cycle(&service_work);
+  assert(r2_gm7_mesh_request()==other.id && group.id!=other.id);
+  assert(!owner.selected_until && !owner.scope.active && !fake_join.serving);
+  assert(r2_gm7_mesh_select(other.id)==-EBUSY && !roster_updates);
+  r2_service_stop();
+  assert(!r2_gm7_mesh_request());
+  fake_ble_closed=fake_pt_closed=fake_relay_closed=true;
+  /* The fake controller completes its final cancellation. */
+  memset(fake_native_live,0,sizeof fake_native_live);
+  assert(!r2_gm7_mesh_select(other.id) && roster_updates==2 && group.id==other.id);
+  puts("PASS missed startup scan, late authenticated GM7 discovery and closed-owner rebind");
+}
 int main(void) {
   re_election_setup(false);
   cycle(&service_work);
@@ -117,6 +154,7 @@ int main(void) {
 
   /* Existing actual production RF/HOT and negative-copy cases retain their
    * original scopes, native admission/end windows and fixed deadlines. */
+  missed_scan();
   prospective_blackout();
   negative_phase_cases();
   puts("PASS existing HOT blackout and bounded negative-phase scheduling");

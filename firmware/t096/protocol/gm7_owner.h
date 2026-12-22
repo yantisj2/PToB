@@ -170,6 +170,9 @@ static inline bool gm7_can_promote_pps(const struct gm7_source *s) {
 #endif
 }
 int gm7_quality_compare(struct gm7_quality, struct gm7_quality);
+/* Discovery only. Caller must drain and require fresh admission. */
+uint64_t gm7_discover_group(const struct gm7_owner *, const uint8_t *ad,
+                            size_t length, uint64_t rx, uint64_t now, uint64_t utc);
 bool gm7_scope_same(struct gm7_scope, struct gm7_scope);
 bool gm7_calendar_clear(uint64_t utc_us);
 int gm7_owner_init(struct gm7_owner *, const struct r2_group_config *,

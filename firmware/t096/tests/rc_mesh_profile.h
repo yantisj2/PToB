@@ -34,15 +34,17 @@ static uint64_t now_us(void) { return now; }
 #define atomic_clear(p) (*(p)=0)
 #define r2_dynamic_service_run(at) (++starts,0)
 #define r2_normal_service_resume_gm(boot,n) (++starts,0)
-static uint64_t test_parent;
+static uint64_t test_parent, gm_proposal, expected_mesh=303;
+uint64_t r2_gm7_mesh_request(void) { return gm_proposal; }
 void r2_dynamic_mesh_begin(void) { ++begun; }
 int r2_platform_discover(struct r2_group_config *g,uint64_t self,bool cold) {
     assert(!cold && self==10 && quiet && !close_result);
-    g->id=303;
+    assert(g->id==101); /* Always begin with trust, never the previous observation. */
+    if (!scans) g->id=303; /* The second scan returns no reports. */
     ++scans;
     return 0;
 }
-int r2_gm7_mesh_select(uint64_t mesh) { assert(mesh==303); return 0; }
+int r2_gm7_mesh_select(uint64_t mesh) { assert(mesh==expected_mesh); gm_proposal=0; return 0; }
 int r2_platform_rebind(const struct r2_group_config *g,uint64_t self) {
     assert(!close_result && quiet && withdrawals && self==10 && g->id!=radio_mesh);
     ++rebinds;
@@ -68,17 +70,34 @@ static void profile_tests(void) {
     assert(scans==1 && radio_mesh==303 && resuming && !rc_active);
     r2_service_supervise();
     assert(!pending && changes==2 && !failure);
+    /* A fresh GM restart misses G1. Retire the earlier 303 selection,
+     * then accept a late authenticated discovery through the same drain. */
+    expected_mesh=101;
+    assert(!transition(false,now/1000));
+    r2_service_supervise();
+    assert(scans==2 && radio_mesh==101 && resuming && !rc_active);
+    r2_service_supervise();
+    assert(!pending && changes==3 && !failure && !next_mesh);
+    expected_mesh=gm_proposal=404;
+    close_result=-EAGAIN;
+    r2_service_supervise();
+    assert(pending && !target && starts==3 && radio_mesh==101);
+    close_result=0;
+    r2_service_supervise();
+    assert(resuming && scans==2 && radio_mesh==404 && enrollment.group.id==101);
+    r2_service_supervise();
+    assert(!pending && !failure && changes==4 && !rc_active);
     assert(!transition(true,now/1000));
     quiet=false;
     r2_service_supervise();
-    assert(failure==-EBUSY && rebinds==2 && starts==2);
+    assert(failure==-EBUSY && rebinds==4 && starts==4);
     failure=0; quiet=true;
     assert(!transition(true,now/1000));
     now=until;
     r2_service_supervise();
-    assert(failure==-ETIMEDOUT && rebinds==2 && starts==2);
+    assert(failure==-ETIMEDOUT && rebinds==4 && starts==4);
     failure=0; radio_error=-EIO;
     assert(!transition(true,now/1000));
     r2_service_supervise();
-    assert(failure==-EIO && rebinds==3 && starts==2 && radio_mesh==303);
+    assert(failure==-EIO && rebinds==5 && starts==4 && radio_mesh==404);
 }

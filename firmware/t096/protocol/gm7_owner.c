@@ -131,6 +131,32 @@ static int lineage_order(struct gm7_scope a, struct gm7_scope b) {
     return a.active < b.active ? -1 : 1;
   return a.boot == b.boot ? 0 : a.boot < b.boot ? -1 : 1;
 }
+/* Recover from a missed G1 scan without feeding foreign packets into the
+ * current election. Use the G7V4 group field only as a trial MAC context.
+ * A local physical UTC projection bounds replay. Leave a live follower or
+ * HOT handoff alone. An isolated ACTIVE can merge only toward older lineage.
+ * Allow a new owner two blackout intervals to hear its selected group first. */
+uint64_t gm7_discover_group(const struct gm7_owner *o, const uint8_t *ad,
+                            size_t length, uint64_t rx, uint64_t now, uint64_t utc) {
+  if (!o || !ad || length != GM7_CONTROL_BYTES + 4 || ad[4+5] != GM7_ANNOUNCE ||
+      o->stopped || o->failed || o->armed || o->reserved || o->yield_deadline ||
+      (o->scope.active && !o->serving) || rx > now || !gm7_utc_valid(utc) ||
+      rx < o->boot_at || rx - o->boot_at < 2 * GM7_BLACKOUT_US)
+    return 0;
+  struct r2_group_config trial = o->group;
+  trial.id = __builtin_bswap64(r2_group_get(ad + 4 + 12, 8));
+  struct gm7_packet packet;
+  if (!trial.id || trial.id == o->group.id ||
+      gm7_ad_decode(&packet, ad, length, &trial) || (packet.flags & GM7_YIELD))
+    return 0;
+  const struct gm7_control *c = &packet.body.control;
+  if (c->sender == o->identity || (c->clock_class != 1 && c->clock_class != 2) ||
+      now - rx >= c->max_age_us || utc < c->sent_utc_us ||
+      utc - c->sent_utc_us >= c->source_valid_us ||
+      (o->scope.active && lineage_order(scope_of(c,c->timing_epoch),o->scope) >= 0))
+    return 0;
+  return trial.id;
+}
 static struct gm7_retained *floor_for(struct gm7_owner *o, uint64_t birth,
                                       uint64_t founder, bool allocate) {
   struct gm7_retained *free = NULL;
@@ -406,6 +432,11 @@ int gm7_owner_receive(struct gm7_owner *o, const uint8_t *ad, size_t size,
           o->scope.capture_gen=r->capture_gen;
           o->scope.train=r->train_gen;
           o->selected=(struct gm7_control){0};
+          /* A self-ACTIVE observation may suppress duplicate service,
+           * but inherits no ANN deadline or successor from the loser. */
+          o->selected_until=0;
+          o->remote_yield_sequence=o->remote_yield_after=0;
+          o->nominee=o->nominee_boot=o->nominee_ready_at=0;
           o->selected_contact=rx;
         }
         if (o->scope.active && lineage_order(seen,o->scope)==0)
