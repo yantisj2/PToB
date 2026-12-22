@@ -66,3 +66,22 @@ or assets, missing files and truncated downloads.
 
 Start browser integration with the [synthetic T096 P4 transcripts](../firmware/common/provisioning/web_p4.md).
 Test setup on an already installed image separately from loader support.
+
+## Scope of the ESP integration check
+
+The host tested the three exact application previews from commit
+`0c804e94811ace20d5b30c3326d381e8f29e9956`. One device per target passed
+application readback, protected storage checks, reboot, live P4 identification
+and reconnect. All three reported sync in the final sample. W12 and experimental
+N30 retained prior enrollment and maps. N30 also retained preferences.
+HV4 RC used an authorized host migration from the two-slot OTA layout,
+followed by first enrollment and a separate map. The host verified the
+configuration bytes after reboot and compared the journal with its archive.
+The common RC image does not capture new journal entries.
+
+The JavaScript client replayed the three identify and reboot exchanges.
+Chrome exercised a synthetic T096 session, verified all three local ESP
+assets with a temporary key and rejected altered copies. No physical browser install,
+deployed-origin download, rollback or power interruption was tested.
+These checks do not measure continuity, failover or timing accuracy.
+Keep live installation disabled until the approval gates above pass.

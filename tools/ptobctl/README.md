@@ -134,3 +134,39 @@ The [record codec](../../firmware/common/provisioning/codec.py) supplies
 128 bytes for T096 enrollment and 4,092 bytes for T096 maps or HT1 snapshots.
 Only the device programs the commit word. Acknowledgments contain no key.
 The host checks the resulting generations with a second identify request.
+
+## Browser integration checks
+
+The [browser module](browser.mjs) encodes P1 records for T096, HT1, HV4 RC,
+W12 and experimental N30. It uses fixed-width lowercase hexadecimal strings
+for group and silicon IDs, BigInt for generations, a Map for names and a
+32-byte Uint8Array for the enrollment key. Use a browser with Web Crypto
+and JSON.parse reviver source support. No device or credential storage is
+provided.
+
+Use `identify` with an independently established target, silicon ID and build.
+The caller owns port permission, exclusive access, the setup boot and all
+deadlines. `provisionBlank` is limited to first enrollment on empty banks.
+It expects an async exchange of one ASCII line including LF for one reply
+within the supplied millisecond limit. Never interleave status polls. Reject
+partial reads and disconnects. On any error close the transport, reconnect
+and inspect every bank before deciding what to do. Never retry a commit.
+A reboot reply still requires reconnection, a fresh boot and verification
+of effective state. No method in these modules installs firmware.
+
+Run the synthetic transcript and cross-target record checks from the root
+with Node 22 and Python 3.11 or newer.
+
+```sh
+node tools/ptobctl/test_browser.mjs
+python3.11 -B -m unittest discover -s tools/ptobctl -p test_browser_records.py
+```
+
+The [release preview verifier](release.mjs) accepts only a non-installable
+preview, a detached test signature and a complete asset. Supply an independent
+pin for tag, channel, target board, firmware version, layout, commit and digest.
+Supply a trusted exportable Ed25519 public verification key and a revocation
+set of tags, asset digests and SHA-256 fingerprints of public SPKI bytes.
+The [offline test](../../firmware/common/provisioning/test_release_download.mjs)
+uses ephemeral keys and simulated pins. See the [release guide](../../docs/web-flasher-releases.md)
+for the remaining production approvals.

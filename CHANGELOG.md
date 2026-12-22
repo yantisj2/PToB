@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased · Web flasher integration
+
+- [Manual firmware previews](docs/web-flasher-releases.md) select one or more
+  targets. No tag, upload or install follows a normal build.
+- [Browser setup](tools/ptobctl/README.md#browser-integration-checks) adds
+  record encoders, first-time setup framing and offline verification.
+- The common HV4 RC profile preserves both OTA slots and the diagnostic
+  partition. W12, experimental N30 and HV4 RC now support separate public
+  review packages without a registry or device binding.
+
 ## PToB v1.0RC1 — protocol release candidate
 
 - The [PToB 1.0 Standard BLE candidate](protocol/standard-ble/README.md)

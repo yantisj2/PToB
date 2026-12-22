@@ -4,6 +4,11 @@
 [W12 public SDK lock](../../firmware/w12/dependencies.lock.json) ·
 [Artifact retention](../firmware-storage.md)
 
+For the common BLE100 receiver, use the [P1 review builder](../../firmware/common/provisioning/README.md#esp-public-review).
+It requires the HV4 OTA layout with app0 selected and six configuration
+sectors after the journal. A W12 factory image is incompatible. The instructions
+below cover the separate board-specific builds.
+
 ## Board selection
 
 The target supports the 16 MB flash, 2 MB PSRAM ESP32-S3R2 assembly.

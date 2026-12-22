@@ -8,6 +8,11 @@ or measure a received clock against GNSS.
 
 [Build and configure](../../docs/hv4/build.md) · [Group setup](../../docs/GETTING_STARTED.md) · [Fault diagnostics](../../docs/hv4/diagnostics.md)
 
+The [common RC review image](../common/provisioning/README.md#esp-public-review)
+uses P4 setup on the HV4 OTA layout. It omits GNSS, GM switching, battery
+measurement, LoRa and journal capture. The primary features below apply to
+the corresponding device-bound builds.
+
 | Grandmaster · ACTIVE | Receiver · BLE |
 | :---: | :---: |
 | ![GNSS grandmaster serving time](../../docs/hv4/gm-active.png) | ![Relay clock showing its BLE parent and timing quality](../../docs/hv4/clock.png) |

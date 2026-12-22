@@ -14,7 +14,12 @@ commands from the repository root.
 | [W12](w12/build.md) | Standard BLE100 receiver | Existing P1 factory layout, configuration at `0x400000` |
 | [N30](n30/build.md) | Experimental BLE100 receiver | Existing P1 OTA layout, app0, configuration at `0x33a000` |
 | [CoreS3-SE](corese/build.md), [StickS3](ss3/build.md) | Device-bound receiver | Add `--standard-ble` to the board build |
-| [HV4](hv4/build.md), [T-Watch](twatch/build.md) | Device-bound | Use board-specific inputs and controls |
+| [HV4](hv4/build.md) | Common RC or device-bound primary | RC uses P1 OTA app0 with storage at `0x400000`. Keep GM/RC primary installations separate |
+| [T-Watch](twatch/build.md) | Device-bound | Use board-specific inputs and controls |
+
+For the web flasher, [prepare an offline release preview](web-flasher-releases.md).
+The browser modules verify downloads and generate setup records. Browser
+installation remains disabled.
 
 ## Prepare private inputs
 
