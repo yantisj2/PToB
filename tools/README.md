@@ -1,5 +1,23 @@
 # Reproduction tools
 
+## Standard BLE candidate
+
+In a clean checkout, use the Nordic build environment with pyelftools,
+Clang and the pinned SDKs. Pass retained build directories from that commit.
+
+```sh
+CC=clang CXX=clang++ artifacts/deps/venv/bin/python -B tools/check_v1_candidate.py \
+  --matrix all --deps artifacts/deps --sdk "$IDF_PATH" --nm "$NM" \
+  --out artifacts/new-candidate "$t096" "$ht1" "$corese" "$ss3" "$w12" "$n30"
+```
+
+Set NM to a symbol reader supporting the ESP ELF files. The full check includes
+Nordic memory budgets and setup, confirms the four ESP builds agree on names,
+and exercises receiver permission expiry. The default matrix covers the first
+four boards. Use `--matrix p1` for W12 and N30 alone. Matching build inputs
+still require comparison with the current deployment registry and device
+readback. The receipt covers offline checks only.
+
 Verify the approved seven-page Pi/M-HAT draft from its publication revision.
 The verifier checks the 600-pulse/600-snapshot population, all tails, protocol
 health and the original publication file hashes. Export the revision to a

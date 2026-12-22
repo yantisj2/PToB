@@ -122,8 +122,18 @@ def main():
             raise ValueError("Image audit failed or stale")
         check_matrix(data["images"], args.builds, profile["roles"], revision)
         record["images"] = data["images"]
+        by_target = {image["target"]: folder for image, folder in zip(data["images"], args.builds)}
+        if args.matrix == "all":
+            # The P1 pair shares one receipt-bound registry. Check both other
+            # ESP images against its contents, including the compiled tables.
+            for target in ("corese", "ss3"):
+                run(target + "_map", "tools/check_device_map.py", "--bundle",
+                    by_target[target], "--registry", by_target["w12"] / "registry.json")
+        if "t096" in by_target:
+            run("common", "firmware/common/provisioning/check_common.py",
+                "--deps", args.deps, by_target["t096"], by_target["ht1"])
         if "ss3" in profile["roles"]:
-            ss3 = args.builds[[i["target"] for i in data["images"]].index("ss3")]
+            ss3 = by_target["ss3"]
             run("ss3_identity", "firmware/ss3/tools/inspect_build.py", ss3)
         for name in ("group", "relay"):
             run(name, f"tools/check_v1_{name}.py", "--sdk", args.sdk)
@@ -145,6 +155,9 @@ def main():
             if not cohort["final_converged"] or cohort["final_hold_us"] < 5000000:
                 raise ValueError(f"{label} did not sustain convergence for five simulated seconds")
         if "w12" in profile["roles"]:
+            run("permissions", "firmware/w12/tools/rc7_permission_e2e.py",
+                "--tz", "--model-only", "--cc", os.environ.get("CC", "clang"),
+                "--sdk", args.sdk, "--out", out/"permissions")
             run("w12", "firmware/w12/tools/g1_host_tests.py", "--out", out/"w12")
         if "ss3" in profile["roles"]:
             run("ss3", "firmware/ss3/tools/test.py", "--out", out/"ss3")
