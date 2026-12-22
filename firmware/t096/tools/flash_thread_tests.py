@@ -40,6 +40,10 @@ def enqueue(s,kind):
 for version,s in [('old',stock),('new',guarded)]:
  for kind in ('start','stop'):
   block=enqueue(s,kind);prefix='static uint32_t flash_'+kind+'_'+version+'(void) {uint8_t instance_index=0,ticker_id=8;uint32_t ret;void *op_desc=&flash_context;\n'
+  # Only enqueue preemption is modeled here. Supply the tick sampled
+  # before entering the extracted section in current Zephyr.
+  if kind=='start' and re.search(r'\bticks_now\b',block):
+   prefix+='uint32_t ticks_now=ticker_ticks_now_get();\n'
   (out/('flash_'+kind+'_'+version+'.inc')).write_text(prefix+block+'\n(void)op_desc;return ret;}\n')
 # The guard encloses only thread enqueues. Every ULL callback remains byte-identical.
 assert stock[:stock.index('int nrf_flash_sync_exe')].replace('#include "soc_flash_nrf.h"','#include "soc_flash_nrf.h"\n#include "gm7_controller.h"')==guarded[:guarded.index('int nrf_flash_sync_exe')]
