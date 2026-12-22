@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "license": "MIT",
+  "copyright": "2026 Jonathan Yantis",
+  "paper_license": "CC-BY-4.0",
+  "author": "Jonathan Yantis",
+  "title": "Passive Precision Time over BLE — PToB 1.0 Standard BLE Wire Proposal",
+  "edition_date": "2026-12-22",
+  "reviewed_version": "Draft 2",
+  "approval_date": "2026-12-22",
+  "status": "APPROVED_FOR_PUBLIC_DRAFT_REVIEW",
+  "publication_scope": "Approved for future publication as a research draft. Publication and deployment are deferred. The source, PDF and edition record retain their author-review labels and exactly match the reviewed files.",
+  "reviewed_commit": "3d48964d2d926d8b7bb9c071545943b11fceb4f0",
+  "edition": "papers/editions/standard-ble-1-draft-2.json",
+  "edition_sha256": "4722dd09b822d3a0ee1ba9535053ee27a8005a5d8e771ba3ae56049ec5d615c7",
+  "canonical_source": "papers/ptob-1-standard-ble-proposal.tex",
+  "canonical_pdf": "papers/ptob-1-standard-ble-proposal.pdf",
+  "reviewed_source_sha256": "4a36a8989330f89fce8aa85ebbc52bb48f9f1db3c76a05e9a9ac51c2656f3769",
+  "reviewed_pdf_sha256": "cfb5d9d9ffb6fa707ddb29d27c443ecf2b7f20efac7443d8d44d44b1ba7f25e1",
+  "page_count": 10,
+  "evidence_cutoff": "2026-12-22T14:55:40Z"
+}

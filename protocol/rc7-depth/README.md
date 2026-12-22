@@ -29,11 +29,17 @@ can extend the path. If both phases are heard, the local survey prefers the
 weaker observed contender. Phase 3 from an existing RC1 publisher remains
 valid for receive-only timing under the original RC2 ordering rule.
 
-The T096 dynamic RC7 service holds its last corrected map for up to 750 ms
-at RC3 and RC4. An extending relay uses its own admitted depth. A
-receive-only endpoint uses its publisher’s depth. The local hold is 500 ms
-at shallower depths. A fresh same-path admission does not restart this
-timer. Downstream timing still requires a live session and signed source.
+The T096 dynamic RC7 service uses a **750 ms local fit limit at RC2,
+RC3 and RC4** and 500 ms at shallower depths. An extending relay uses
+its own admitted depth. A receive-only endpoint uses its publisher’s
+depth. For example, an RC2 relay extending an RC1 path uses 750 ms,
+while a leaf following that same RC1 publisher uses 500 ms.
+
+The local fit expires when elapsed time since the last accepted discipline
+update reaches the limit. Renewing the same path cannot restart this timer.
+Downstream timing still requires current authenticated admission, an unexpired
+signed source and compliance with the applicable cumulative correction-age
+and quality limits. See [T096 receiver diagnostics](../../docs/t096/diagnostics.md#rc7-local-fit-lifetime).
 
 These layouts establish interoperability in the host tests. RF occupancy,
 corrected delivery at depth, and physical timing require separate evidence.

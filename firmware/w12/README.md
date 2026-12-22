@@ -2,11 +2,10 @@
 
 [Install and configure the firmware](../../docs/firmware-setup.md)
 
-PToB firmware for the **Meshnology W12**: receive authenticated mesh time,
-inspect clock quality on an OLED and retain a local clock estimate through
-short source gaps. Optional LoRa reception provides coarse fallback for the
-same local clock. W12 supports **RC (receiver/relay clock)**, with no GM
-profile or USB timing stream.
+The **Meshnology W12** receives authenticated mesh time and keeps a local
+estimate through short gaps. The PToB 1.0 Standard BLE image is a BLE100
+receiver. Separate profiles offer estimated relay TX and LoRa fallback.
+W12 has no GM profile or USB timing stream.
 
 [Build and set up](../../docs/w12/build.md) ·
 [Understand holdover](../../docs/w12/holdover.md) ·
@@ -67,9 +66,10 @@ these exchanges.
    Keep credentials separate from runtime discovery and authenticate afresh
    after a mesh context change. Current W12 uses the
    [coarse TZ wire](../../docs/esp32-time-zones.md); match the source's profile.
-3. **Build and check offline.** Follow the [build guide](../../docs/w12/build.md)
-   for public dependencies, BLE50/BLE100 selection, optional modules and tests.
-   Enrolled builds contain secrets and stay in ignored local output.
+3. **Build and check offline.** Use the [P1 procedure](../../docs/firmware-setup.md#w12-and-n30-on-existing-p1-storage)
+   for an existing P1 board. For device-bound profiles use the [build guide](../../docs/w12/build.md).
+   P1 updates preserve all six configuration sectors on the device.
+   Keep enrolled images private.
 4. **Install and inspect.** Follow the guide's exact-device app-only procedure
    with verified recovery and readback. Start near a compatible source, confirm
    the selected parent and fresh timing, then inspect clock quality and holdover.

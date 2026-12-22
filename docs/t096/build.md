@@ -10,8 +10,8 @@ For profile choices and controls, see the [T096 README](../../firmware/t096/READ
 Release-by-release implementation and validation notes are in the
 [T096 changelog](../../firmware/t096/CHANGELOG.md).
 
-For a single Fixed500 image with **GM** and **RC** as runtime modes,
-use the [common image and node configuration guide](../../firmware/common/provisioning/README.md#one-image-per-nordic-board).
+For PToB 1.0 Standard BLE, build one Fixed500 image with **GM** and **RC**.
+Use the [common image and node configuration guide](../../firmware/common/provisioning/README.md#one-image-per-nordic-board).
 The common build reads enrollment at boot. See the [USB setup and first
 test procedure](../../tools/ptobctl/README.md) for offline checks and hardware gates.
 The device-bound commands below retain their explicit boot defaults.

@@ -18,7 +18,8 @@ one second to enter portrait.
 
 ## Get started
 
-1. Set up [private enrollment and a shared registry](../../docs/GETTING_STARTED.md#2-create-private-enrollment-and-a-shared-map), then follow the [HT1 device-bound build guide](../../docs/ht1/build.md#device-bound-review).
+1. [PToB 1.0 common GM/RC](../../docs/ht1/build.md) uses [USB](../../tools/ptobctl/README.md)
+   for enrollment and names. Saved roles override boot settings.
 2. Hold a front button for 3 seconds to open the menu. Tap to advance and hold for 1.5 seconds to select **GM**, **RC** or [settings](../../docs/ht1/operation.md#controls-and-screens).
 3. Check source and PPS on **Precision**. In RC mode, check the BLE parent on **Clock**.
 

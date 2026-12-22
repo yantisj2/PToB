@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "license": "MIT",
+  "paper_license": "CC-BY-4.0",
+  "figure_license": "CC-BY-4.0",
+  "author": "Jonathan Yantis",
+  "copyright": "2026 Jonathan Yantis",
+  "title": "Boundary Clocks over BLE: Phase Error and Service Availability",
+  "edition_date": "2026-12-22",
+  "edition": "Draft 1",
+  "status": "AUTHOR_REVIEW_DRAFT",
+  "page_count": 6,
+  "base_repository_commit": "3d48964d2d926d8b7bb9c071545943b11fceb4f0",
+  "evidence_cutoff": "2026-12-15",
+  "scope": "Retrospective treatment of selected existing records only. No new hardware run, private logs or combined estimate. December 22 protocol context is separate from measurement dates.",
+  "previous_edition": "papers/ptob-v14-preprint.pdf and .tex preserved unchanged. The 12 October 2026 validation retains its original prospective design. The new threshold bands and age stratification are descriptive.",
+  "sources": [
+    {
+      "collection": "evidence/v14/2026-10-12",
+      "cutoff": "2026-10-12T18:26:44.293859Z",
+      "application": "0.14.43",
+      "firmware": "566ea2029c7ffc84a7d321df427c5c811fac2730",
+      "specification": "7995249",
+      "figure": "phase-availability-inline.tex reproduced verbatim in Figure 1, Jonathan Yantis, CC BY 4.0",
+      "coverage": "436 valid causal, 65 reference-invalid causal, 3 expired, 98 conservative unobserved. Calibration training rows unavailable. Fractional phase only."
+    },
+    {
+      "collection": "evidence/ble-relays/2026-12-04",
+      "selection": "four_board_comparisons, six attempts. Excludes the separate W12 relay-only run.",
+      "rc3_source": "df1a89ec1cb2036b3cbf2a29a4408daaa5a71534e386cb4de8951d8364c89515",
+      "rc4_source": "1b9d7996893058580f24b9998b665a75cf78927f5cff54ef3553681eadcf51f9",
+      "coverage": "Three comparisons passed, two windows never started and one failed. The aggregate export has no independent output phase."
+    },
+    {
+      "collection": "papers/ble-correction-age",
+      "selection": "15 December replacement route, five complete 180 s windows. See edition.json for the original selected inputs and replay hashes.",
+      "coverage": "11,924 paired decisions share 900 pulses. The sixth window lost GM monitoring and is excluded. Earlier transport-only windows and dry runs are separate."
+    },
+    {
+      "collection": "papers/editions/standard-ble-1-draft-2.json",
+      "selection": "Design comparison only. No historical run certifies the PToB 1.0 proposal."
+    }
+  ],
+  "build": {
+    "compiler": "Tectonic 0.17.0",
+    "command": "SOURCE_DATE_EPOCH=1797951600 tectonic papers/ptob-boundary-clocks.tex"
+  },
+  "checks": [
+    "python3 -B tools/verify_boundary_clocks.py",
+    "python3 -B tools/verify_v14.py",
+    "cd papers/ble-correction-age && python3 -B verify.py"
+  ],
+  "files": {
+    "papers/ptob-boundary-clocks.tex": "2828c18056e1b3da76438571f23c277694e4066c836a21aa3cb1027d23616146",
+    "papers/ptob-boundary-clocks.pdf": "9bb43489851e39dcac655c31cd3c00c64fcb7097ed81891f1d57ee310d291a64",
+    "tools/verify_boundary_clocks.py": "c9bd1080ce8b298394eb7b7262de2d395fde41a9334797e83d84c39b1735813e",
+    "papers/ptob-v14-preprint.tex": "bea2c7ea55b2842296871de9073554e0ad0bca84b3780afd966145b263365abe",
+    "papers/ptob-v14-preprint.pdf": "892fe477bfa8d01183711e7dc530d442dabd47a58e172dd5f77f51311e71fd7a",
+    "papers/imports/v14-2026-10-13.json": "6893d6f26297d1fa09b0e3e45cb1b561bafd8d16cb1ee22f63d76dcc0b1804d7",
+    "tools/verify_v14.py": "15aa6af8d9f6f106b16cd918081b03f24a830a35c72f867558e8481628973745",
+    "evidence/v14/2026-10-12/README.md": "fed662aa81e3e36fcbe90627df0e7c4e53dc7c59a5a3600617cc2e7fd5271361",
+    "evidence/v14/2026-10-12/phase-availability-inline.tex": "4fcac338a2da25e2a8ddf7b027a90159132a0d51f028b515649c1bfa46e09147",
+    "evidence/v14/2026-10-12/summary.json": "a4ecdefdd9e8f08f266a15ce3ab09bc5419d535cbf02633bd6d7fcd10aca4e4b",
+    "evidence/v14/2026-10-12/pps-sanitized.csv": "55139bf0cfe729064b5942fccb94a36b1ea6ff36c5414bf2d1a9eceb006b103f",
+    "evidence/v14/2026-10-12/diagnostic-sanitized.csv": "68acc8d2a70e9211a54968107caee5043c73c86c070c98e56b5da400d823d436",
+    "evidence/v14/2026-10-12/ptob-v14-evidence.json": "7474437ed23e64ed7a16599e082de95024a38d67927113fafa814de2c0666562",
+    "evidence/ble-relays/2026-12-04/README.md": "d52a41c7feefa13357f568a7ca7b3e8621ef4ce89483eb8db1706df15b991619",
+    "evidence/ble-relays/2026-12-04/observations.json": "5fc7c03bed9677116392f312055495f6823398822f370568d5173296a070793b",
+    "docs/w12/long-timing-chains.md": "d48909eaa257304ea55134e62695658946c1ec6fc3eaf49a708306472ddb512b",
+    "papers/ble-correction-age/README.md": "fa97cf090cb43d3036219da1d6a225d788b691152dc820b2447f1bc074e5a3f4",
+    "papers/ble-correction-age/data/pps/windows.csv": "2cb183a9c49082da75e1628ecf5eb18a64b3736ecf49fdc5ac87cab264455ed9",
+    "papers/ble-correction-age/endpoints.json": "7100ea0f5314cc3a6a8b6894c12d276ad1ad5c21ee6e486477a8845458e9761f",
+    "papers/ble-correction-age/endpoints.py": "2db93ec7e3ecebb9bd34465fcc15d572d9872a519c053b8b177269a9827f7831",
+    "papers/ble-correction-age/verify.py": "8f111d264423457815670c8188d05ab1e914bb7bc2d988bb590ee57447cb128f",
+    "papers/ble-correction-age/edition.json": "2fa11901d3d9671ddd523214d56628fecc528f5504b66b5fa5c79115267ad602",
+    "papers/ble-correction-age/when-is-a-ble-timing-correction-too-late.tex": "ec84005f1a18799c6fd258e64e8602e6d253026d82dafd714608cf4b513fe882",
+    "papers/editions/standard-ble-1-draft-2.json": "4722dd09b822d3a0ee1ba9535053ee27a8005a5d8e771ba3ae56049ec5d615c7",
+    "papers/ptob-1-standard-ble-proposal.tex": "4a36a8989330f89fce8aa85ebbc52bb48f9f1db3c76a05e9a9ac51c2656f3769",
+    "papers/ptob-1-standard-ble-proposal.pdf": "cfb5d9d9ffb6fa707ddb29d27c443ecf2b7f20efac7443d8d44d44b1ba7f25e1",
+    "protocol/rc7-depth/README.md": "609f3df11a13a7251702164497ac192c1c97524395489ca2fef3053dfc85a328",
+    "docs/t096/diagnostics.md": "d845bce7d0852f97e44006f6a7e0f2dad3e5bc0d3b3f0e6f7508fe0eed128c68"
+  }
+}

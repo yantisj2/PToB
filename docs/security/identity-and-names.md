@@ -23,11 +23,11 @@ revoke membership. The public implementation must verify these limits anew.
 
 The [shared registry](../../registry/README.md) defines one schema for all targets.
 Its [example](../../registry/example.json) uses synthetic IDs. Keep the actual
-map in an ignored local file and supply `--registry` to each target builder.
-T096, W12 and SS3 compile all entries into read-only display metadata. T096 prefers
-authenticated non-default names, then registry aliases and an ID suffix. W12 and SS3
-use registry aliases and then a bounded hexadecimal fallback. Updating this
-map currently requires a rebuild.
+map private. Device-bound builds use `--registry`. Common T096 and HT1 images
+take `--name-map` through [USB setup](../../tools/ptobctl/README.md). W12
+and N30 [P1 upgrades](../firmware-setup.md#w12-and-n30-on-existing-p1-storage)
+verify the registry against existing storage. A changed build snapshot
+cannot update stored aliases.
 
 Store entries by ID, not name. Duplicate aliases are allowed; duplicate IDs and
 optional UUIDs are rejected. A reverse name lookup cannot authorize a write.
@@ -36,8 +36,8 @@ An optional UUID is separately assigned metadata, not a reinterpretation of the
 source quality or enrollment is granted by an entry. The macOS build generates Swift aliases from the same validator and records
 the map in its local build receipt.
 
-The selected W12 and SS3 RC adapters derive its 64-bit ID from `0000` followed by the
-complete 48-bit factory MAC, in hexadecimal display order. Its local device input
+W12, N30 and SS3 derive their 64-bit ID from `0000` followed by the
+complete 48-bit factory MAC, in hexadecimal display order. Each local device input
 must match that mapping and the actual factory probe. This is a separate board
 adapter from T096 hwinfo; an alias or optional UUID cannot replace either rule.
 

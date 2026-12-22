@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "license": "MIT",
+  "copyright": "2026 Jonathan Yantis",
+  "paper_license": "CC-BY-4.0",
+  "author": "Jonathan Yantis",
+  "title": "Boundary Clocks over BLE: Phase Error and Service Availability",
+  "edition_date": "2026-12-22",
+  "reviewed_version": "Draft 1",
+  "approval_date": "2026-12-22",
+  "status": "APPROVED_FOR_PUBLIC_DRAFT_REVIEW",
+  "publication_scope": "Approved for future publication as a research draft. Publication and deployment are deferred. The source, PDF and edition record retain their author-review labels and exactly match the reviewed files.",
+  "reviewed_commit": "99370e34aa695e2c2b33ccbaa41340423f9c5b6b",
+  "edition": "papers/editions/boundary-clocks-2026-12-22.json",
+  "edition_sha256": "4df1d58fb0fece50db37e5d47d00090d7df90536166337c3b5fd2afb63dff23f",
+  "canonical_source": "papers/ptob-boundary-clocks.tex",
+  "canonical_pdf": "papers/ptob-boundary-clocks.pdf",
+  "reviewed_source_sha256": "2828c18056e1b3da76438571f23c277694e4066c836a21aa3cb1027d23616146",
+  "reviewed_pdf_sha256": "9bb43489851e39dcac655c31cd3c00c64fcb7097ed81891f1d57ee310d291a64",
+  "page_count": 6,
+  "evidence_cutoff": "2026-12-15"
+}

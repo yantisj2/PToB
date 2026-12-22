@@ -1,9 +1,9 @@
 # StickS3 · mesh health and relay diagnostics
 
-PToB firmware for the **M5Stack StickS3 (K150)**: survey nearby clocks, inspect
-mesh health and reported GNSS quality, or follow time as a BLE receiver with
-an experimental estimated-TX relay. The default **Time Diagnostics (TD)** mode
-surveys the network without admitting a timing source.
+The **M5Stack StickS3 (K150)** starts in passive **Time Diagnostics (TD)**.
+Survey nearby clocks and GNSS quality before selecting RC. For PToB 1.0
+Standard BLE, build with `--standard-ble` to receive through RC2 without
+estimated transmit timing. Deeper routes require a receiver with RQ9 admission support.
 
 [Build and set up](../../docs/ss3/build.md) ·
 [Group setup](../../docs/GETTING_STARTED.md) ·
@@ -24,7 +24,7 @@ an earlier layout. These are not hardware captures or accuracy measurements.
 | --- | --- |
 | Hardware | M5Stack StickS3 **K150**, ESP32-S3; **8 MiB flash** build configuration and PSRAM-backed LCD storage. |
 | Display | **135 × 240** portrait color LCD with main/side-button navigation. |
-| Profiles | **RC at BLE100** and passive TD startup. Optional receiver/relay operation uses estimated transmit timing with an unknown bound. No GM or local election. |
+| Profiles | **RC at BLE100** and passive TD startup. The default build includes experimental relay TX with unknown bounds. No GM or local election. |
 | Diagnostics | Nine TD pages: receiver/relay health, stream quality, RF, sample detail, source health, epoch and reference. |
 | Management wire | Receive-only **GM7 revision 4 with TZ** plus legacy GS/GD1/GD2. The selected codec is fixed by [provenance](contracts/gm7_diagnostics_provenance.json). |
 | Reference inputs | Remote GM reports only. No local GNSS, external PPS, LoRa, Wi-Fi or PTS service. |

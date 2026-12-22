@@ -1,5 +1,28 @@
 # Manuscript history
 
+## 2026-12-22 — Approval for future publication
+
+- Record approval of [Standard BLE Wire Proposal, Draft 2](editions/standard-ble-1-draft-2-publication.json) at `3d48964d` and [Boundary Clocks over BLE, Draft 1](editions/boundary-clocks-2026-12-22-publication.json) at `99370e34`.
+- Preserve the reviewed source, PDF and edition bytes, including the draft labels. Both papers remain drafts. Publication and website deployment are deferred.
+
+## 2026-12-22 — Boundary clocks over BLE, author review draft 1
+
+- Add the [six-page study](ptob-boundary-clocks.pdf), [LaTeX](ptob-boundary-clocks.tex), [edition record](editions/boundary-clocks-2026-12-22.json) and [table verifier](../tools/verify_boundary_clocks.py). Preserve the October study, its evidence and the wire proposal.
+- Recount phase bands and local update age in the October pulse rows. Retain reference-invalid, expired and unobserved opportunities. Compare polling and expiry counters across six December attempts and examine five separate eligibility windows.
+- The PToB 1.0 profile supplies design context. The retrospective analysis adds no measurements, current hardware acceptance or independent output calibration.
+
+## 2026-12-22 — PToB 1.0 Standard BLE wire proposal, author review draft 2
+
+- Align the [proposal](ptob-1-standard-ble-proposal.pdf), [depth note](../protocol/rc7-depth/README.md) and [T096 diagnostics](../docs/t096/diagnostics.md#rc7-local-fit-lifetime) with the implementation. The local fit expires at 750 ms for RC2 through RC4 and 500 ms below RC2. Admission, signed source expiry and cumulative age still limit service independently.
+- The [Draft 2 record](editions/standard-ble-1-draft-2.json) binds the revised source and PDF. Draft 1 remains at `c8db2b28`. The correction changes no firmware and adds no hardware evidence.
+
+## 2026-12-22 — PToB 1.0 Standard BLE wire proposal, author review draft 1
+
+- Add the [ten-page proposal](ptob-1-standard-ble-proposal.pdf), [source](ptob-1-standard-ble-proposal.tex) and [edition record](editions/standard-ble-1-draft-1.json). Preserve the 6 November V14 public review edition.
+- Describe the T096 cold-start channel survey. Specify the 16 Hz bearer, depth-dependent admission and phase reuse, and separate direct and relay renewal. Flag the RC2 local fit lifetime discrepancy between the depth note and the reference implementation.
+- Define role-specific admission, steady-service and recovery checks. No new experimental population, hardware acceptance or output calibration accompanies the draft.
+
+
 ## 2026-12-15 — Public review of the BLE correction-age study
 
 - Add the [reviewed draft](ble-correction-age/when-is-a-ble-timing-correction-too-late.pdf) and [publication record](ble-correction-age/publication.json). The PDF and LaTeX retain their reviewed bytes. The prior edition is at cdf86a69.

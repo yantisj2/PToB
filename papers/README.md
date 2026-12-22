@@ -4,7 +4,46 @@ The [PToB research library](https://ptob.dev/research/#paper-library) collects
 paper summaries, PDFs and related experiments. This index records the draft
 editions, source files and reproduction instructions.
 
-**Latest public review draft, 15 December 2026**
+The two 22 December drafts are approved for future publication. Their sources,
+PDFs and edition records retain the exact author-review text. The publication
+records below document the subsequent approvals. Both releases are deferred.
+
+**Approved draft 1, 22 December 2026**
+[Boundary Clocks over BLE: Phase Error and Service Availability](ptob-boundary-clocks.pdf)
+recounts the October one-relay validation. Of 436 usable edges, 391 were
+within 100 ns of the witness. Those 391 represent 64.95% of the 602 nominal
+opportunities. The illustrative band was selected after collection.
+December relay polls and receiver eligibility windows remain separate.
+[LaTeX](ptob-boundary-clocks.tex) · [Edition record](editions/boundary-clocks-2026-12-22.json) ·
+[Publication approval](editions/boundary-clocks-2026-12-22-publication.json) ·
+[Original study](ptob-v14-preprint.pdf).
+
+Recompute the four tables from the archived selections with Python 3.9+
+using `python3 -B tools/verify_boundary_clocks.py`. For the underlying
+checks, run `python3 -B tools/verify_v14.py` and the
+[correction-age replay](ble-correction-age/README.md#reproduce).
+Rebuild with Tectonic 0.17.0 from the repository root in a fresh output directory.
+
+```sh
+mkdir -p artifacts/papers
+SOURCE_DATE_EPOCH=1797951600 tectonic --outdir artifacts/papers papers/ptob-boundary-clocks.tex
+```
+
+**Approved draft 2, 22 December 2026**
+[PToB 1.0 Standard BLE Wire Proposal](ptob-1-standard-ble-proposal.pdf)
+specifies 16 Hz timing on SID 12, local discovery and admission. Page 5
+compares RQ8 and RQ9 and shows how the timing record stays at 190 bytes.
+Page 9 separates interoperability checks from physical timing qualification.
+[LaTeX source](ptob-1-standard-ble-proposal.tex) and the
+[edition record](editions/standard-ble-1-draft-2.json) accompany this draft.
+[Publication approval](editions/standard-ble-1-draft-2-publication.json)
+binds the reviewed files.
+Page 5 clarifies the T096 local fit limit at RC2. The
+[Draft 1 record](editions/standard-ble-1-draft-1.json) applies at Git revision
+`c8db2b28`.
+The [V14 public review edition](ptob-v14-sig-proposal.pdf) remains unchanged.
+
+**Public review draft, 15 December 2026**
 [When Is a BLE Timing Correction Too Late?](ble-correction-age/when-is-a-ble-timing-correction-too-late.pdf)
 compares receiver eligibility, quartz projections and 11,924 paired decisions
 at local GNSS pulse edges. [Selected data and replay](ble-correction-age/README.md)

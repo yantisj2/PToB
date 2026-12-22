@@ -38,11 +38,13 @@ its independent LoRa fallback and HOLD display.
 
 ## Get started
 
-1. **Prepare compatible firmware.** Follow the [build guide](../../docs/t096/build.md)
-   with verified device identity, private trust enrollment and a shared
-   [name registry](../../registry/README.md). Keep trusted credentials separate
-   from local mesh discovery; a context change requires fresh authentication.
-   Enrolled images stay local. Use matching coarse-wire profiles across the group.
+1. **Prepare PToB 1.0 Standard BLE.** Build the [common GM/RC image](../../docs/t096/build.md).
+   Configure each verified device over [USB](../../tools/ptobctl/README.md).
+   Enrollment and [names](../../registry/README.md) have separate generations.
+   Discover the mesh locally and authenticate afresh on context changes.
+   Keep device-bound alternatives private.
+   To rename peers, update the display map using current stored generations.
+   Existing valid enrollment survives a routine application update.
 2. **Start the source.** Select GM and give GNSS a clear view of the sky. Check
    fix, PPS and source readiness on the precision screen. For several
    GMs, follow the [GM coordination guide](../../docs/t096/gm7-implementation.md)
@@ -100,11 +102,11 @@ does not establish an absolute UTC error bound.
 | USB | Hardware-captured USB frame boundaries; RC exports BLE time, DC exports local GNSS time to the macOS client. |
 | Local holdover | BLE-only guarded rate consensus, paired frozen shadow clocks and a 120 s local watch estimate; [policy and verification](../../docs/t096/holdover.md). |
 | Time zone | Offline US and EU zone selection on the GM using GNSS and pinned IANA calendars, with manual-zone/fixed-offset overrides. The clock face and analog screensaver show seasonal abbreviations. The display retains its learned zone for the current boot. |
-| Development | Zephyr-based native builds with pinned public dependencies; private device binding and GM/RC enrollment. No enrolled binary is distributed. |
+| Development | Pinned Zephyr builds. Common images read stored settings at boot. Device-bound builds contain private inputs. |
 
-W12, N30 and CoreS3-SE consume the current coarse TZ profile; StickS3 retains
-its own selected profile. Check each target's guide before pairing images.
-Precision payload names alone do not establish coarse-wire compatibility.
+Direct clients use JOIN5. Relay publishers use RQ8 at RC1 and RC2,
+then [RQ9](../../protocol/rc7-depth/README.md) at RC3 and RC4.
+Check receiver depth support before pairing.
 [Wire contract](../../protocol/time-zone-v1/README.md) ·
 [W12/N30 TZ behavior](../../docs/esp32-time-zones.md) ·
 [Automatic time zones and DST](../../docs/t096/auto-time-zone-plan.md).

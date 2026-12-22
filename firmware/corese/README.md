@@ -1,9 +1,9 @@
 # CoreS3-SE · precision diagnostics instrument
 
-Turn the **M5Stack CoreS3-SE (K128-SE)** into a portable front panel for PToB:
-inspect local receiver quality, the timing path, mesh roles and the grandmaster's
-reported GNSS reference on a touchscreen. CoreSE receives time and diagnostics;
-it does not act as a grandmaster or relay.
+The **M5Stack CoreS3-SE (K128-SE)** shows receiver quality, the timing path,
+mesh roles and the GM's reported GNSS reference. For PToB 1.0 Standard BLE,
+build with `--standard-ble`. CoreSE receives timing through RC4 and never
+acts as a GM or relay.
 
 [Set up and build](../../docs/corese/build.md) ·
 [Understand the readouts](../../docs/corese/diagnostics.md) ·
@@ -23,7 +23,7 @@ They are framebuffer captures, not photographs or calibrated accuracy results.
 | --- | --- |
 | Board | M5Stack CoreS3-SE K128-SE; ESP32-S3, **16 MiB flash**, **8 MiB quad PSRAM**. |
 | Display | **320 × 240** landscape ILI9342C color LCD with FT6336U touch; instrument, time register, Reference Watch and Epoch Counter faces. |
-| Timing inputs | Authenticated G1/RC7 BLE reception from a GM or RC1 through RC4. Separate RC9 functional UTC reception with unknown precision bounds. |
+| Timing inputs | Authenticated G1/RC7 BLE reception from a GM or RC1 through RC4. Optional RC9 functional UTC on separate builds, with unknown precision bounds. |
 | Fine counter | **80 MHz**, **12.5 ns ticks**, delivered on a **50 ns grid**. Fixed GPIO6/7 route; both pads must be free on a bare board. |
 | Mesh diagnostics | Passive GM7 ANN, STATUS, ROLE, GNSS and WITHDRAW reception; legacy GS/GD reports remain readable. |
 | Holdover diagnostics | BLE-trained frozen shadow clocks; sampled P95/P99/MAX error and P99 sub-1 µs hold duration. Shadow trials do not steer delivered time. |
@@ -101,7 +101,7 @@ absolute UTC or physical PPS accuracy. Gaps between BLE witnesses remain
 unmeasured. RC9 can provide functional UTC, but cannot populate local fine RMS,
 relative offset or precision lock.
 
-The RC9 receiver accepts authenticated TIME v1 and passive TIME v2 from a
+On builds with RC9, the receiver accepts authenticated TIME v1 and passive TIME v2 from a
 compatible publisher. See the [RC9 contract](../w12/main/rc9/README.md).
 
 Reference values describe the reporting GM. HDOP is satellite geometry, not

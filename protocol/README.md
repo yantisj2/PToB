@@ -1,10 +1,11 @@
 # Protocol contracts
 
-The [V14 release candidate](../papers/ptob-v14-sig-proposal.pdf) is open for
-public review as of 6 November 2026. It specifies G7V4 grandmaster control,
-GR3 and RC7 timing, authenticated admission and civil-time metadata. Its
-[public review manifest](../papers/editions/v14-rc-2026-11-06-publication.json) pins the reference source
-and records the physical qualification limits.
+The [PToB 1.0 Standard BLE proposal](../papers/ptob-1-standard-ble-proposal.pdf)
+uses SID 12, LE 1M and 16 Hz. Timing uses 190-byte GR3 or RC7/profile 5
+records. Direct clients use JOIN5. Relay publishers use RQ8 at depths one
+and two, and [RQ9](rc7-depth/README.md) at depths three and four where
+supported. See the [earlier V14 edition](../papers/ptob-v14-sig-proposal.pdf)
+for its own compatibility limits.
 
 The [T096 GM7 implementation guide](../docs/t096/gm7-implementation.md) describes
 source **0.15.209**, profile **GM7v4+S2+C1+TZ1**. Root timing uses GR3; relay timing
@@ -12,7 +13,7 @@ uses RC7 version 7/profile 5. Public [GM codecs](../firmware/t096/protocol/gm7_c
 and [RC7 codecs](../firmware/t096/protocol/rc_dynamic.h) provide their detailed bindings.
 
 The [coarse TZ contract](time-zone-v1/README.md) specifies GM revision 4,
-JOIN revision 5 and RC control/capability revision 8, including exact lengths,
+JOIN revision 5 and shallow RC control/capability revision 8, including exact lengths,
 authentication domains and four-byte zone/offset metadata. Precision layouts
 and UTC coordinates remain unchanged. The [TZ overview](../docs/time-zones.md),
 [T096 automatic selector/results](../docs/t096/auto-time-zone-plan.md) and

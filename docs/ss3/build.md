@@ -5,17 +5,14 @@ Copyright (c) 2026 Jonathan Yantis. MIT.
 Native builds [clean compiler output and retain the latest two image bundles](../firmware-storage.md)
 per device/profile, with installed/recovery pins preserved.
 
-PToB owns normal SS3 native G1/RC7 development. The selected M5Stack StickS3
-K150 ESP32-S3 target is **RC, BLE100**, with an experimental estimated-TX relay.
-It has no GM, local election or GNSS input. LoRa, WiFi, PTS and external PPS are
-disabled. Programmed TX estimates carry an unknown bound; actual TX capture,
-physical RF timing and output precision remain unqualified.
+The M5Stack StickS3 K150 supports **RC, BLE100**. For PToB 1.0 use
+`--standard-ble` for reception through RC2. Omitting the flag selects
+the experimental estimated-TX relay with unknown RF timing. No GM, local
+election, GNSS, LoRa, Wi-Fi, PTS or external PPS is enabled.
 
-The current selected source is the local public SS3 tree; each build records its
-exact Git revision, frozen source hashes and runtime identity. Historical imports
-remain documented by the linked manifests and Git. Source version 0.1.7 selects
-current coarse TZ codecs (GM7 revision4, JOIN revision5, RC control/capability
-revision8), while precision payloads remain unchanged.
+The receiver uses GM7 revision 4, JOIN5, RQ8, GR3 and RC7/profile 5.
+It rejects unsupported deeper paths. Each build records the source revision,
+hashes and runtime identity.
 
 The software servo matches W12's bounded 64-point repeated-channel fit, 2 s
 acquisition minimum, 62.5 ms physical point spacing, causal pre-update scoring,
@@ -161,15 +158,20 @@ field, not authenticated membership. Use the shared schema-1 registry for names:
 
 ```sh
 python firmware/ss3/tools/build.py --idf "$IDF_PATH" \
-  --out artifacts/ss3-rc-01 --profile RC \
+  --out artifacts/ss3-rc-01 --profile RC --standard-ble \
   --enrollment artifacts/local/enrollment.json \
   --device-config artifacts/local/ss3.json --registry artifacts/local/registry.json
 ```
 
-The default registry is the synthetic public example. The selected builder always
-includes BLE100 estimated relay, zero output correction and TD startup. It binds
-source, SDK, effective configuration, factory binding, enrollment, registry and
-compiler into a private receipt and runtime identity. A clean SS3/registry-generator source scope is required (unrelated working changes
+The default registry is synthetic. Both profiles use TD startup and zero
+output correction. The private receipt binds source, SDK, effective configuration,
+factory binding, enrollment, registry and compiler to the runtime identity.
+Check `estimated_relay: false` before including a Standard BLE receiver in
+the [four-board verification](../../tools/check_v1_candidate.py). The check
+uses clean T096 and HT1 common images alongside SS3 and CoreS3-SE receivers
+from the same source revision. It cannot establish hardware acceptance.
+
+A clean SS3/registry-generator source scope is required (unrelated working changes
 are separately recorded in `repository_dirty`). A clean commit is required
 for a candidate; `--development` marks a dirty build unflashable. Generated
 headers and images contain the group PSK. Output is owner-only under ignored

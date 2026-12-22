@@ -50,11 +50,11 @@ Enrollment supplies the trusted PSK. The receiver starts with no selected
 group and learns the group ID and epoch from a local G1 locator with a keyed
 canonical address or a fully authenticated GM7 announcement. Timing requires a
 fresh nonce-bound JOIN. An owned ACL or periodic sync, including the standby
-sync, defers a context change until bounded cleanup completes. A cold receiver
-needs a G1 locator or GM announcement in radio range.
+sync, defers a context change until bounded cleanup completes. Use `--standard-ble` for
+PToB 1.0 reception through RC4. Omit it to include the separate RC9 service.
 
 ```sh
-python firmware/corese/tools/live_build.py \
+python firmware/corese/tools/live_build.py --standard-ble \
   --idf artifacts/corese-sdk/esp-idf \
   --dependencies artifacts/corese-deps \
   --out artifacts/corese-client \

@@ -1,11 +1,11 @@
-# N30 · BLE clock with LoRa fallback
+# N30 · BLE clock with optional LoRa fallback
 
 [Install and configure the firmware](../../docs/firmware-setup.md)
 
-PToB firmware for the **Meshnology N30 / Heltec WiFi LoRa32 V3**: receive
-mesh time, view a portrait clock and compare BLE with an independent passive
-LoRa timing input. N30 supports **RC (receiver/relay clock)** only. It has no
-GNSS input, and Wi-Fi is disabled.
+The **Meshnology N30 / Heltec WiFi LoRa32 V3** displays mesh time in portrait.
+The PToB 1.0 Standard BLE image is a BLE100 receiver. Separate RC profiles
+offer passive LoRa and estimated relay TX. N30 has no GNSS or GM mode.
+Wi-Fi is disabled. P1 stores the display orientation.
 
 [Build and set up](../../docs/n30/build.md) ·
 [Group setup](../../docs/GETTING_STARTED.md) ·
@@ -43,10 +43,10 @@ These values are not specifications or independent output accuracy.
    with a T096 GM or compatible relay. Match the current
    [coarse TZ wire](../../docs/esp32-time-zones.md). Keep trust enrollment separate
    from runtime discovery; a context change needs fresh authenticated admission.
-3. **Build and preview offline.** Follow the [build guide](../../docs/n30/build.md)
-   for public dependencies, board configuration, both portrait rotations and
-   tests. Enable estimated relay or fine capture only through their explicit
-   profiles. Keep enrollment, device bindings and images in ignored local files.
+3. **Build and preview offline.** Follow the [P1 procedure](../../docs/firmware-setup.md#w12-and-n30-on-existing-p1-storage)
+   for a matching OTA layout. Use the [build guide](../../docs/n30/build.md)
+   for device-bound profiles and both portrait previews. Keep private inputs
+   and images in ignored local files.
 4. **Use the exact-device installation path.** Default builds are offline
    preparation. Commissioning needs verified recovery, physical layout checks,
    bounded owner drain, app-only write bounds and actual readback. Then check
