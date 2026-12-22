@@ -1,6 +1,9 @@
 # PToB — Precision Time over BLE
 
-[Install and configure the firmware](docs/firmware-setup.md)
+**Protocol v1.0RC1** · [Standard BLE contract](protocol/standard-ble/README.md) · [Install and configure firmware](docs/firmware-setup.md)
+
+The protocol stays at 1.0 until the wire format changes. Each firmware
+target keeps its own version.
 
 The [PToB 1.0 Standard BLE proposal](papers/ptob-1-standard-ble-proposal.pdf)
 uses 16 Hz timing on SID 12. Relays preserve source identity and expiry.

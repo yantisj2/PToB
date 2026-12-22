@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## PToB v1.0RC1 — protocol release candidate
 
 - The [PToB 1.0 Standard BLE candidate](protocol/standard-ble/README.md)
   defines the common wire profile, receiver depths and compatibility rules.

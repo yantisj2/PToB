@@ -1,8 +1,13 @@
-# PToB 1.0 Standard BLE · freeze review
+# PToB v1.0RC1 · Standard BLE
+
+RC1 is the first release candidate for protocol 1.0. The protocol version
+remains 1.0 until the wire format changes. Each target versions its firmware
+independently. Firmware updates that preserve the wire format keep the
+same protocol version.
 
 Implementation contract for firmware `a9375a0f`. [Wire Draft 2](../../papers/ptob-1-standard-ble-proposal.pdf)
 describes the byte layouts and authentication inputs at its own reference
-revision. This checklist defines what peers must agree on for review.
+revision. This contract defines what peers must agree on for interoperability.
 Hardware acceptance and the final freeze remain open.
 
 ## Identify the service
