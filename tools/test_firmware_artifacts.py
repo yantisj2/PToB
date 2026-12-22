@@ -23,7 +23,7 @@ class RetentionTests(unittest.TestCase):
         r = dict(common_image=True, enrollment_mode='RUNTIME_STORAGE_V1',
                  profile='RC', status='DEVELOPMENT_NOT_FLASHABLE', source_dirty=True)
         groups = []
-        for kind in ('PTOB_N30_RC', 'PTOB_W12_RC'):
+        for kind in ('PTOB_N30_RC', 'PTOB_W12_RC', 'PTOB_HV4_RC'):
             r['artifact_class'] = kind
             group = storage.grouping(root, r)
             groups.append(group)
@@ -33,7 +33,14 @@ class RetentionTests(unittest.TestCase):
                              dict(status='BUILD_COMPLETE_PHYSICAL_UNKNOWN')):
                 with self.assertRaises(ValueError):
                     storage.grouping(root, dict(r, **override))
-        self.assertNotEqual(*groups)
+            public = dict(r, status='PUBLIC_REVIEW_ONLY', public_review=True,
+                          standard_ble=True, source_dirty=False)
+            self.assertNotEqual(group, storage.grouping(root, public))
+            for override in (dict(source_dirty=True), dict(registry_sha256='a'*64),
+                             dict(commissioning=True), dict(standard_ble=False)):
+                with self.assertRaises(ValueError):
+                    storage.grouping(root, dict(public, **override))
+        self.assertEqual(len(set(groups)), 3)
 
     def test_reference_examples_have_distinct_generic_and_device_groups(self):
         generic = self.build(profile='FOLLOWER')

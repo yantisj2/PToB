@@ -98,6 +98,8 @@ bool ptob_boot(const char *source)
 {
 #ifdef PTOB_N30
     const enum ps_target target=PS_N30;
+#elif defined(PTOB_HV4)
+    const enum ps_target target=PS_HV4;
 #else
     const enum ps_target target=PS_W12;
 #endif

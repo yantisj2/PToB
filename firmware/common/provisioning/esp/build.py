@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -19,7 +20,7 @@ from codec import projection
 
 def source_digest():
     paths = ['firmware/' + part for part in (
-        'n30', 'w12', 'common/provisioning', 't096/include', 't096/src', 't096/protocol')]
+        'n30', 'w12', 'hv4', 'common/provisioning', 't096/include', 't096/src', 't096/protocol')]
     names = subprocess.check_output(['git', 'ls-files', '--cached', '--others',
                                      '--exclude-standard', '-z', '--', *paths], cwd=ROOT)
     files = {os.fsdecode(n): storage.digest(ROOT/os.fsdecode(n))
@@ -36,13 +37,22 @@ def inspect(out, board, app, table, source):
     for key in ('PARTITION_TABLE_CUSTOM', 'LIBC_STDIN_LINE_ENDING_LF', 'LIBC_STDOUT_LINE_ENDING_LF'):
         if f'CONFIG_{key}=y' not in cfg:
             raise ValueError('Unexpected effective configuration for '+key)
-    row = dict(board=board, layout='N30_OTA_P1' if board=='n30' else 'W12_FACTORY_P1', file=app, sha256=storage.digest(out/app),
+    row = dict(board=board, layout='N30_OTA_P1' if board=='n30' else board.upper()+'_FACTORY_P1', file=app, sha256=storage.digest(out/app),
                size_bytes=size, load_address=0x10000, application_end_exclusive=0x110000,
                required_partition_table_sha256=storage.digest(out/table), runtime_modes=['RC'])
     row.update(slot='app0' if board=='n30' else 'factory', preserve_partition_table=True,
                configuration_address=0x33a000 if board=='n30' else 0x400000,
                configuration_bytes=0x6000, full_erase_allowed=False)
-    manifest = dict(format=1, provisioning='P1', status='development-not-flashable',
+    table_bytes = (out/table).read_bytes()
+    if len(table_bytes) != 3072:
+        raise ValueError('Unexpected partition table length')
+    row['required_partition_sector_sha256'] = hashlib.sha256(table_bytes.ljust(4096, b'\xff')).hexdigest()
+    identity = ((out/'target/build_id.txt').read_text().strip() if board == 'hv4' else
+                json.loads((out/'target/v12_build_identity.json').read_text())['build_id'])
+    if not re.fullmatch('[0-9a-f]{64}', identity) or identity.encode() not in (out/app).read_bytes():
+        raise ValueError('Missing P4 build identity in application')
+    row.update(build_id=identity, version=json.loads((out/'target/project_description.json').read_text())['project_version'])
+    manifest = dict(format=1, setup='P4', provisioning='P1', status='development-not-flashable',
                     release_approved=False, supported_upgrades=[], supported_downgrades=[],
                     source_sha256=source, images=[row])
     (out/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
@@ -89,7 +99,7 @@ def bind_upgrade(out, board, current, registry, revision):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('board', choices=['n30', 'w12'])
+    parser.add_argument('board', choices=['n30', 'w12', 'hv4'])
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--radiolib', type=Path)
     parser.add_argument('--standard-ble', action='store_true',
@@ -97,12 +107,20 @@ def main():
     parser.add_argument('--name-map', type=Path, help='Registry snapshot for unified setup')
     parser.add_argument('--p1-upgrade-from', type=Path,
                         help='Verified installed P1 catalog for exact-device lab commissioning')
+    parser.add_argument('--public-review', action='store_true',
+                        help='Build a clean common RC application with no device or registry inputs')
     args = parser.parse_args()
+    if args.public_review and (not args.standard_ble or args.name_map or args.p1_upgrade_from):
+        parser.error('Public review requires --standard-ble without registry or device inputs')
+    if args.public_review and subprocess.check_output(['git','status','--porcelain'], cwd=ROOT):
+        parser.error('Public review requires a clean revision')
     if args.p1_upgrade_from and (not args.standard_ble or
             subprocess.check_output(['git','status','--porcelain'], cwd=ROOT)):
         parser.error('P1 upgrades require a clean Standard BLE build')
     standard = args.standard_ble
-    if standard and not args.name_map:
+    if args.board == 'hv4' and not standard:
+        parser.error('HV4 common images require Standard BLE RC')
+    if standard and not (args.name_map or args.public_review):
         parser.error('Standard BLE requires --name-map')
     if args.name_map:
         registry = args.name_map.read_bytes()
@@ -120,7 +138,7 @@ def main():
         parser.error('Use a fresh directory under artifacts/local/')
     if board == 'w12' and not standard and not args.radiolib:
         parser.error('W12 requires --radiolib pointing to RadioLib 7.8.1')
-    lock = json.loads((ROOT/'firmware'/board/'dependencies.lock.json').read_text())
+    lock = json.loads((ROOT/'firmware'/('w12' if board == 'hv4' else board)/'dependencies.lock.json').read_text())
     for path, key in [(sdk, 'esp_idf')] + ([(args.radiolib, 'radiolib')] if args.radiolib else []):
         if (subprocess.check_output(['git','rev-parse','HEAD'], cwd=path, text=True).strip() != lock[key]['commit']
                 or subprocess.check_output(['git','status','--porcelain'], cwd=path)):
@@ -132,6 +150,9 @@ def main():
                    PTOB_REGISTRY_HEADER=HERE/'registry.h', PTOB_FINE_HEADER=HERE/'fine.h',
                    PTOB_LORA_HEADER=HERE/'lora.h', V12_R2_RC7_TX_ESTIMATE_LAB='ON',
                    V12_R2_G1_LISTENING_PERCENT='100', CCACHE_ENABLE='OFF')
+    if board == 'hv4':
+        options.update(HV4_RX=39, HV4_GM='OFF', HV4_PRIMARY='OFF', HV4_FEM=0,
+                       PTOB_W12_GNSS_INDICATORS='OFF')
     if standard:
         options.update(V12_R2_RC7_TX_ESTIMATE_LAB='OFF')
         if board == 'n30':
@@ -153,7 +174,7 @@ def main():
         env.pop(key, None)
     out.mkdir(parents=True)
     receipt = dict(artifact_class=f'PTOB_{board.upper()}_RC', common_image=True, profile='RC',
-                   runtime_modes=['RC'], enrollment_mode='RUNTIME_STORAGE_V1', source_dirty=bool(subprocess.check_output(['git','status','--porcelain'], cwd=ROOT)),
+                   public_review=args.public_review, runtime_modes=['RC'], enrollment_mode='RUNTIME_STORAGE_V1', source_dirty=bool(subprocess.check_output(['git','status','--porcelain'], cwd=ROOT)),
                    public_commit=revision, source_sha256=source, estimated_relay=not standard,
                    fine_clock=True, rc9=not standard, lora_rx=not standard, standard_ble=standard,
                    listening_percent=100, status='FAILED')
@@ -176,12 +197,13 @@ def main():
             for row in rows:
                 unit = Path(row['file']).name
                 # W12 native_lora.cpp is the forced-off implementation only.
-                if unit == 'native_lora.cpp' and (board != 'w12' or
+                if unit == 'native_lora.cpp' and (board == 'n30' or
                         '-DV12_LORA_FORCED_OFF=1' not in row['command'].split()):
                     raise ValueError('Unexpected LoRa worker')
                 if unit in ('rc9.cpp', 'w12_lora_radio.cpp', 'lora_core.c', 'lora_passive.c'):
                     raise ValueError('Excluded radio source in Standard BLE')
                 if any('-D'+flag in row['command'] for flag in (
+                        'PTOB_HV4_GM', 'PTOB_HV4_PRIMARY', 'W12_GNSS_VERIFIED_INPUTS=1',
                         'PTOB_RC9', 'PTOB_N30_RC9_SERVER', 'V12_R2_RC7_TX_ESTIMATE_LAB',
                         'PTOB_W12_LORA_RX', 'PTOB_N30_LORA_RX_ONLY')):
                     raise ValueError('Excluded radio flag in Standard BLE')
@@ -191,7 +213,10 @@ def main():
                         '-DPTOB_ESP_P1=1', '-DV12_LORA_FORCED_OFF=1',
                         '-DV12_R2_G1_LISTENING_PERCENT=100')):
                     raise ValueError('Missing Standard BLE configuration for '+unit)
-        names = [app, table, 'target/compile_commands.json', 'manifest.json', 'target/sdkconfig', 'target/v12_build_identity.json',
+                if board == 'hv4' and not all(f in selected[0]['command'].split() for f in (
+                        '-DPTOB_HV4=1', '-DW12_GNSS_VERIFIED_INPUTS=0', '-DPTOB_W12_FINE_CLOCK=1')):
+                    raise ValueError('Missing HV4 RC configuration for '+unit)
+        names = [app, table, 'target/compile_commands.json', 'manifest.json', 'target/sdkconfig', 'target/build_id.txt' if board == 'hv4' else 'target/v12_build_identity.json',
                  f'target/ptob_{board}.elf', 'build.log']
         if args.name_map:
             snapshot = out/'registry.json'
@@ -203,8 +228,18 @@ def main():
         if args.p1_upgrade_from:
             bind_upgrade(out, board, args.p1_upgrade_from, snapshot, revision)
             receipt['commissioning'] = True
+        status = 'BUILD_COMPLETE_PHYSICAL_UNKNOWN' if args.p1_upgrade_from else 'DEVELOPMENT_NOT_FLASHABLE'
+        if args.public_review:
+            if (receipt['source_dirty'] or subprocess.check_output(['git','status','--porcelain'], cwd=ROOT)
+                    or subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip() != revision):
+                raise ValueError('Public review requires an unchanged clean revision')
+            path = out/'manifest.json'
+            manifest = json.loads(path.read_text())
+            manifest.update(status='public-review-only', public_commit=revision)
+            path.write_text(json.dumps(manifest, indent=2)+'\n')
+            status = 'PUBLIC_REVIEW_ONLY'
         receipt.update(application=app, artifacts={n:storage.digest(out/n) for n in names},
-                       status='BUILD_COMPLETE_PHYSICAL_UNKNOWN' if args.p1_upgrade_from else 'DEVELOPMENT_NOT_FLASHABLE')
+                       status=status)
     finally:
         (out/'receipt.json').write_text(json.dumps(receipt, indent=2)+'\n')
 

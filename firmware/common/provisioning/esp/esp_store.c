@@ -50,7 +50,7 @@ static const esp_partition_t *config_partition(void)
 
 bool ps_esp_open(struct ps_esp *e, enum ps_target board)
 {
-    if (!e || e->partition || (board != PS_N30 && board != PS_W12)) return false;
+    if (!e || e->partition || (board != PS_N30 && board != PS_W12 && board != PS_HV4)) return false;
     const esp_partition_t *p = config_partition();
     uint8_t mac[6];
     if (!p || esp_efuse_mac_get_default(mac) != ESP_OK || (mac[0] & 1)) return false;

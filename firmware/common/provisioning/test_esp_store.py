@@ -15,7 +15,7 @@ class EspStorage(unittest.TestCase):
         here = Path(__file__).resolve().parent
         tests = here/'esp/tests'
         pages = []
-        for target in (Target.N30, Target.W12):
+        for target in (Target.HV4, Target.N30, Target.W12):
             for gen in (1, 2):
                 text = 'name = "Desk"'
                 if target == Target.N30 and gen == 2:
@@ -44,8 +44,8 @@ class EspStorage(unittest.TestCase):
         tests = here/'esp/tests'
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/'p4'
-            for board in ('n30', 'w12'):
-                flags = ['-DPTOB_N30=1'] if board == 'n30' else []
+            for board in ('n30', 'w12', 'hv4'):
+                flags = ['-DPTOB_'+board.upper()+'=1']
                 subprocess.run([os.getenv('CC', 'cc'), '-std=c11', '-Wall', '-Werror', *flags,
                                 '-I'+str(here), '-I'+str(tests), tests/'p4.c', here/'store.c',
                                 '-o', exe, *([] if sys.platform == 'darwin' else ['-lcrypto'])], check=True)
