@@ -58,7 +58,9 @@ python3.11 -B tools/ptobctl status --target t096 --bundle artifacts/mesh-t096 \
 
 4. For **empty banks with both generations zero**, the first setup command is
    shown below. Replace both generation values with those from status for
-   subsequent operations. No name map is required on first enrollment.
+   subsequent operations. Supply the current registry even on first enrollment.
+   It must include this factory ID and board family. Reserve explicit
+   `--empty-map` for a reviewed recovery without aliases.
 
 ```sh
 python3.11 -B tools/ptobctl provision --target t096 --bundle artifacts/mesh-t096 \

@@ -39,8 +39,38 @@ class CommandLine(unittest.TestCase):
         self.key.chmod(0o600)
         self.args = SimpleNamespace(action='provision',target='t096',silicon='0000000000000001',
                                     config=self.config,enrollment=self.key,generation=0,map_generation=0,
-                                    name_map=None,empty_map=False)
+                                    name_map=None,empty_map=True)
         self.client = Client()
+
+    def test_registry_required_before_enrollment(self):
+        self.args.empty_map=False
+        for target in ('t096','ht1'):
+            self.args.target=target
+            for rows in (None, {}, {'0000000000000002':dict(target=target,alias='Other')},
+                         {self.args.silicon:dict(target='ss3',alias='Wrong')}):
+                self.args.name_map=None
+                if rows is not None:
+                    self.args.name_map=self.key.with_name('registry.json')
+                    self.args.name_map.write_text(json.dumps(dict(schema=1,devices=rows)))
+                with self.assertRaises(Refused):
+                    cli['execute'](self.args,self.client)
+                self.assertFalse(self.client.sent)
+
+    def test_registry_includes_peer_on_first_enrollment(self):
+        self.args.empty_map=False
+        self.args.name_map=self.key.with_name('registry.json')
+        for target in ('t096','ht1'):
+            self.client=Client()
+            self.args.target=target
+            devices={self.args.silicon:dict(target=target,alias='Local'),
+                     '0000000000000002':dict(target='ss3',alias='Peer')}
+            self.args.name_map.write_text(json.dumps(dict(schema=1,devices=devices)))
+            cli['execute'](self.args,self.client)
+            self.assertEqual(self.client.sent[-1][0],'M' if target=='t096' else 'E')
+            names={1:'Local',2:'Peer'}
+            expected=(display(Target.T096,Kind.MAP,1,1,1,names=names) if target=='t096'
+                      else enrollment(Target.HT1,Record(1,1,7,1,1,1,'Roof',bytes.fromhex('ab'*32)),names=names))
+            self.assertEqual(expected,self.client.sent[-1][2])
 
     def test_option_mapping_and_no_key_output(self):
         for target in ('t096','ht1'):

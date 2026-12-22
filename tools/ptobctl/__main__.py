@@ -18,7 +18,7 @@ import tty
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT/'firmware/common/provisioning'), str(ROOT/'firmware/t096/tools'),
                 str(ROOT/'tools')]
-from codec import Kind, Target, Record, enrollment, display, projection
+from codec import Kind, Target, Record, enrollment, display, load_registry
 from node_config import parse, stage
 from console_capture import resolve, close_serial, OwnershipError
 from firmware_artifacts import verify_bundle
@@ -110,8 +110,13 @@ def execute(args, client):
         raise Refused('Provide --config')
     text=args.config.read_text(encoding='utf-8')
     prefs=parse(text,target)
-    names=projection(args.name_map) if args.name_map else {}
-    if not names and not args.empty_map and (generation or args.action=='map'):
+    names={}
+    if args.name_map:
+        devices=load_registry(args.name_map)['devices']
+        if devices.get(args.silicon,{}).get('target')!=args.target:
+            raise Refused('Name map must include this factory ID and target')
+        names={int(k,16):v['alias'] for k,v in devices.items()}
+    elif not args.empty_map:
         raise Refused('Supply --name-map or explicitly choose --empty-map')
     if target==Target.T096:
         if mg!=status['map_generation'] or status['map_state'] not in (1,3,4):

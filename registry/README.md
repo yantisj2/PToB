@@ -7,7 +7,21 @@ The same schema supports N30, HT1 and HV4. Every ID is synthetic. Keep a real de
 local file. Use `--registry` with device-bound builders that support it. On macOS run
 `sh clients/macos/build.sh --registry FILE` from the repository root.
 Common T096 and HT1 applications accept `--name-map` through
-[USB setup](../tools/ptobctl/README.md). Keep credentials separate.
+[USB setup](../tools/ptobctl/README.md). Include the exact silicon ID and target from first enrollment.
+Keep credentials separate.
+
+Before each device-bound CoreSE, SS3, HV4 or T-Watch deployment, compare
+the retained bundle with the current registry outside the bundle.
+
+```sh
+python3.11 -B tools/check_device_map.py --bundle "$bundle" --registry "$registry"
+```
+
+Stop on mismatch. Rebuild stale maps from the authoritative registry.
+The check verifies the device binding, full snapshot, generated header and
+presence of ID, offset and alias arrays in the application. Compiler layout
+changes may require review. Verify installation and displayed names separately.
+Offline-only and development builds remain ineligible for deployment.
 
 Heltec WiFi LoRa 32 V4 uses target `hv4` for both base and GNSS assemblies.
 Add only verified factory identities. See [HV4 setup](../docs/hv4/build.md).
