@@ -65,28 +65,58 @@ void dual_timing_update(const v12::R2Status& b,const w12_lora_view& l,uint64_t b
  }
  latest.until=live?lu:0;
  ClockInput ble;
- uint64_t rc1_scope=0,rc1_until=0;
+ uint64_t hold_scope=0,hold_until=0;
+#if defined(PTOB_W12_PORTRAIT) && !defined(PTOB_HV4)
+  struct Link {
+   uint64_t peer,boot,root,root_boot;
+   uint32_t epoch;
+   bool bound;
+   bool operator==(const Link&)const=default;
+  };
+  static Link previous_link{};
+  const Link link{b.joined_peer,b.joined_boot,b.root_identity,b.root_boot,b.source_epoch,b.rc7_bound};
+#endif
  if(b.group_member&&b.root_identity==b.g1_clock_origin){
   const auto scope=(uint64_t(b.g1_relative_quality.scope_generation)<<32)|b.publication;
   if(ble_ready){
    const auto utc=b.g1_clock_model.at(tick);
    if(utc>0)ble={uint64_t(utc),deadline(std::min({b.g1_corrected_until_us,b.g1_anchor_deadline_us,b.service_until_us,b.follower_snapshot_us+250000}),now,before),
     b.g1_corrected_original20,scope,int32_t(std::lround(b.g1_clock_model.rate))};
-  }else if(b.rc7_bound&&b.rc7_depth==1&&b.rc7_lease_until_us>now&&b.g1_corrected_until_us&&
+  }
+#if defined(PTOB_W12_PORTRAIT) && !defined(PTOB_HV4)
+  // Local actuator only. The original segment deadline is shortened at
+  // first refusal and caps all subsequent observations of the same gap.
+  const auto& prior=clock.segment(tick);
+  if(!ble.live(tick)&&link==previous_link&&prior.mode==ClockMode::Ble&&prior.until&&
+     b.requested&&!b.fault&&!b.rx_capture.fault&&!b.rc7_upstream_mode_pending&&
+     !b.rc_parent.pending()&&b.rc_parent.state!=4&&b.g1_anchor_deadline_us>now&&
+     (!b.rc7_bound||b.rc7_lease_until_us>now)){
+   constexpr uint64_t gap_ticks=250000*20;
+   const auto limit=std::min(b.g1_anchor_deadline_us,b.rc7_bound?b.rc7_lease_until_us:UINT64_MAX);
+   hold_scope=scope;
+   hold_until=std::min(deadline(limit,now,before),std::min(prior.until,tick)+gap_ticks);
+  }
+#else
+  if(!ble_ready&&b.rc7_bound&&b.rc7_depth==1&&b.rc7_lease_until_us>now&&b.g1_corrected_until_us&&
            now>=b.g1_corrected_until_us&&now-b.g1_corrected_until_us<ptob_ble::SnapshotMaxUs&&
            ptob_ble::ble_lock_refusal(b,now)==ptob_ble::BleCorrectedExpiry){
    const auto left=std::min({ptob_ble::SnapshotMaxUs-(now-b.g1_corrected_until_us),
       ptob_ble::SnapshotMaxUs-(now-b.follower_snapshot_us),b.g1_anchor_deadline_us-now,
       b.service_until_us-now,b.rc7_lease_until_us-now});
-   rc1_scope=scope;
-   rc1_until=deadline(now+left,now,before);
+   hold_scope=scope;
+   hold_until=deadline(now+left,now,before);
   }
+#endif
  }
- clock.update(tick,ble,{latest.at(tick),latest.until,latest.id,latest.epoch,latest.rate},rc1_scope,rc1_until);
+ clock.update(tick,ble,{latest.at(tick),latest.until,latest.id,latest.epoch,latest.rate},hold_scope,hold_until);
+#if defined(PTOB_W12_PORTRAIT) && !defined(PTOB_HV4)
+ if(ble.live(tick)&&clock.segment(tick).mode_at(tick)==ClockMode::Ble)
+  previous_link=link;
+#endif
 }
 
 const ClockSegment& dual_timing_segment(uint64_t tick){return clock.segment(tick);}
-bool dual_timing_rc1_hold(uint64_t tick){return clock.rc1_hold(tick);}
+bool dual_timing_ble_hold(uint64_t tick){return clock.ble_hold(tick);}
 
 void dual_timing_diag(v12::ConsoleFrame& frame,uint64_t tick){
  const auto& c=clock.segment(tick);

@@ -279,6 +279,8 @@ void render(const DisplayState& s){
   if(!saving){
    rect(19,30,44,13,false);
    clock_digits(30,local_day_second(s),s.valid);
+   // The dial is retained for a brief handoff, not the BLE lock indicator.
+   if(!std::strcmp(s.role,"FOLLOW")&&!s.r2_relative_lock)rect(22,99,6,11,false);
   }
   const int strip=saving?top:17;
   rect(19,strip,24,10,false);label(20,strip+3,shown_zone(s),true);

@@ -93,6 +93,12 @@ upstream BLE signal strength. Dashes mark unavailable readings.
 
 [See RC3 and RC4 on Clock and Precision, plus WAIT and HOLD](../../docs/images/w12-deep-chain.png).
 
+During a BLE interruption shorter than **250 ms**, the clock can coast
+on its last BLE rate. The padlock goes out while digital time advances.
+The parent, RMS and dial stay in place. Switching parents or losing the
+authenticated context ends this grace period. The local estimate grants
+no extra permission to serve corrections. Longer gaps allow normal fallback.
+
 Tap GPIO0 to advance through available pages. Hold **2 s** to open the menu,
 then release. Tap to move through the upstream policy, Power Off, BLE RX, LoRa
 RX and Exit actions available on the profile. Hold **2 s** again to apply the

@@ -10,7 +10,7 @@ namespace gnss_pps {struct Observation;}
 namespace w12 {
 void dual_timing_update(const v12::R2Status&,const w12_lora_view&,uint64_t before,uint64_t now,bool ble_ready);
 const ClockSegment& dual_timing_segment(uint64_t tick);
-bool dual_timing_rc1_hold(uint64_t tick);
+bool dual_timing_ble_hold(uint64_t tick);
 void dual_timing_diag(v12::ConsoleFrame&,uint64_t tick);
 #if W12_GNSS_VERIFIED_INPUTS
 #ifdef PTOB_HV4

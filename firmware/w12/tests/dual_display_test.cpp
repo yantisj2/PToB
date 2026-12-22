@@ -120,6 +120,20 @@ int main([[maybe_unused]] int argc,[[maybe_unused]] char** argv){
  now+=100000;radio.sampled_us=now;feed();s={};s.rms_ns=49;apply(s,mesh);
  assert(!s.precision_lora&&s.precision_live&&s.rms_ns==49&&s.timing_source==DisplayState::Ble);
 
+#ifdef PTOB_W12_PORTRAIT
+ // A direct gap must coast at the prior BLE rate, even with warm LoRa.
+ mesh.joined_peer=1;mesh.joined_boot=2;
+ now+=20000;radio.sampled_us=now;feed(40000);
+ now+=40000;radio.sampled_us=mesh.follower_snapshot_us=now;observe(mesh);
+ s={};apply(s,mesh);
+ assert(s.portrait_hold&&!s.r2_relative_lock&&!s.precision_lora&&!s.precision_live);
+ const auto coast=w12::dual_timing_segment(ticks()).at(ticks());
+ now+=230000;radio.sampled_us=mesh.follower_snapshot_us=now;observe(mesh);
+ assert(w12::dual_timing_ble_hold(ticks()));
+ assert(w12::dual_timing_segment(ticks()).at(ticks())==coast+230000000);
+ now+=20000;radio.sampled_us=now;feed();s={};apply(s,mesh);
+ assert(!s.portrait_hold&&!s.precision_lora&&s.precision_live);
+#endif
  // Current RC1 coarse time remains live through its 300 ms precision edge.
  // With warm LoRa, a bounded age-only gap neither changes the RC1 face
  // nor grants precision while waiting for a newer mapped physical original.
@@ -128,16 +142,16 @@ int main([[maybe_unused]] int argc,[[maybe_unused]] char** argv){
  now+=80000;mesh.follower_snapshot_us=now;mesh.g1_relative_quality.evaluated20=ticks();radio.sampled_us=now;
  assert(w12::ble_lock_refusal(mesh,now)==ptob_ble::BleCorrectedExpiry);
  observe(mesh);s={};s.followed_clock="RC1 PARENT";s.r2_relative_lock=true;s.r2_lock_seconds=30;apply(s,mesh);
- assert(w12::dual_timing_rc1_hold(ticks())&&w12::dual_timing_segment(ticks()).mode_at(ticks())==w12::ClockMode::Hold);
+ assert(w12::dual_timing_ble_hold(ticks())&&w12::dual_timing_segment(ticks()).mode_at(ticks())==w12::ClockMode::Hold);
  assert(s.valid&&!s.precision_live&&!s.r2_relative_lock&&!s.r2_lock_seconds&&!std::strcmp(s.role,"FOLLOW"));
  assert(!std::strcmp(s.followed_clock,"RC1 PARENT"));
  now+=100000;radio.sampled_us=now;feed(100000);s={};apply(s,mesh);
- assert(!w12::dual_timing_rc1_hold(ticks())&&s.timing_source==DisplayState::Ble);
+ assert(!w12::dual_timing_ble_hold(ticks())&&s.timing_source==DisplayState::Ble);
  now+=100000;mesh.follower_snapshot_us=now;mesh.g1_relative_quality.evaluated20=ticks();radio.sampled_us=now;
- observe(mesh);assert(w12::dual_timing_rc1_hold(ticks()));
+ observe(mesh);assert(w12::dual_timing_ble_hold(ticks()));
  now+=250000;mesh.follower_snapshot_us=now;mesh.g1_relative_quality.evaluated20=ticks();radio.sampled_us=now;
  observe(mesh);s={};apply(s,mesh);
- assert(!w12::dual_timing_rc1_hold(ticks())&&s.precision_lora);
+ assert(!w12::dual_timing_ble_hold(ticks())&&s.precision_lora);
  now+=20000;radio.sampled_us=now;feed();
 #ifdef PTOB_RC9
  assert(!s.rc9_serving&&s.rc9_clients==1);

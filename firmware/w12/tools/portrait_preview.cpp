@@ -13,6 +13,7 @@
 #include <string>
 
 namespace {
+bool lit(int x,int y){return bool(fb[(x/8)*128+127-y] & (1u<<(x%8)));}
 void save(const std::string& out, const char* name, const DisplayState& frame) {
     display_show(frame);
     std::ofstream file(out + "/" + name + ".bin", std::ios::binary);
@@ -120,7 +121,6 @@ void verify_lock_footer() {
     portrait::elapsed_lock(duration,5999); assert(std::strcmp(duration,"99:59")==0);
     portrait::elapsed_lock(duration,6000); assert(std::strcmp(duration,"100:00")==0);
     portrait::elapsed_lock(duration,UINT64_MAX); assert(std::strcmp(duration,"999999m+")==0);
-    auto lit = [](int x,int y){return bool(fb[(x/8)*128+127-y] & (1u<<(x%8)));};
     display_show(s);
     assert(lit(23,99) && lit(22,103));
     s.r2_relative_lock=false;
@@ -141,6 +141,21 @@ void verify_hold_region(){
         std::array<uint8_t,sizeof(fb)> before{};
         std::copy(std::begin(fb),std::end(fb),before.begin());
         auto held=live;
+        held.role="FOLLOW";
+        held.r2_relative_lock=false;
+        held.portrait_hold=true;
+        display_show(held);
+        // A transient BLE loss changes only the lock, including at 82 ns.
+        if(position<0)assert(!lit(23,99)&&!lit(22,103));
+        for(unsigned i=0;i<before.size();++i){
+            const unsigned delta=before[i]^fb[i];
+            for(unsigned bit=0;bit<8;++bit)if(delta&(1u<<bit)){
+                const int x=8*(i/128)+bit,y=127-int(i%128);
+                assert(position<0&&x>=22&&x<28&&y>=99&&y<110);
+            }
+        }
+        display_show(live);
+        assert(std::equal(before.begin(),before.end(),std::begin(fb)));
         held.role=held.r2_connection="HOLD";held.followed_clock="NONE";
         held.ble_model_live=held.r2_relative_lock=false;
         held.timing_source=DisplayState::NoSource;
