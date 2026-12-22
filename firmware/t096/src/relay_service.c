@@ -109,7 +109,7 @@ int r2_relay_service_path(uint64_t root_id,uint64_t relay_id,uint64_t local_id,u
 }
 int r2_relay_service_start(uint64_t now){
  struct r2_capture current;
- if(selected||root>=enrollment.count||relay>=enrollment.count||leaf>=enrollment.count||
+ if(!r2_group_valid(&enrollment.group)||selected||root>=enrollment.count||relay>=enrollment.count||leaf>=enrollment.count||
     (own!=root&&own!=relay&&own!=leaf)||!r2_capture_now(&current)||!current.epoch||current.epoch>UINT32_MAX)return -EACCES;
  int rc=r2_radio_capture_flush();if(rc<0)return rc;flushed+=rc;
  k_spinlock_key_t k=k_spin_lock(&lock);selected=active=true;k_spin_unlock(&lock,k);++lifecycle;
@@ -237,12 +237,12 @@ static bool prepare(const struct r2_source_clock *source,struct r2_capture now,
   /* Only the signed V14 serving permit gets 150 ms grace. The actual source
    * read, authority and physical TX still require their original freshness. */
   if(timing.v14){if(expires>INT64_MAX-150000000)return false;expires+=150000000;}
-  if(!r2_relay_precision_root(&timing,now,authority.source_epoch,ns,expires,utc,revision,enrollment.key[root]))return false;
+  if(!r2_relay_precision_root(&timing,now,authority.source_epoch,ns,expires,utc,revision))return false;
  }
  if((new_train&&(timing.train==UINT32_MAX||timing.map_generation==UINT32_MAX))||
     (!new_train&&timing.publication==UINT32_MAX)){fault(-EOVERFLOW);return false;}
  if(!r2_relay_precision_prepare(&timing,now,us,new_train,q))return false;
- int rc=enrollment.group.id?r2_group_relay_encode3(ad,&q->packet,q->proof,&enrollment.group,enrollment.identity):r2_relay_encode(ad,&q->packet,q->proof,enrollment.key[own]);
+ int rc=r2_group_relay_encode3(ad,&q->packet,q->proof,&enrollment.group,enrollment.identity);
  fault(rc);return !rc;
 }
 static bool install(const struct r2_relay_prepared *q,const uint8_t ad[190],struct r2_radio_scope authority){
@@ -457,8 +457,10 @@ void r2_relay_service_tick(struct r2_radio_scope authority,const struct r2_sourc
 #endif
    ++cost_refusals;fault(-ERANGE);break;
   }
-  unsigned sender=enrollment.group.id?(unsigned)r2_group_slot(enrollment.identity,r2_group_get(r.ad+90,8)):r.ad[88];if(sender>=enrollment.count||(enrollment.group.id?r2_group_relay_decode3(&p,r.ad,190,&enrollment.group,enrollment.identity):r2_relay_decode(&p,r.ad,190,own,enrollment.key[root][own],enrollment.key[sender][own]))){r2_math_inc(&timing.rejected);continue;}
-  if(enrollment.group.id)p.origin.relay=relay; /* Local timing path, never GM roster. */
+  if(r2_group_relay_decode3(&p,r.ad,190,&enrollment.group,enrollment.identity)||
+     p.route.transmitter>=enrollment.count){r2_math_inc(&timing.rejected);continue;}
+  unsigned sender=p.route.transmitter;
+  p.origin.relay=relay; /* Local timing path, never GM roster. */
   if(r.tx){
    if(!pa||!pa_started||sender!=own||p.route.train!=timing.train)continue;
    if(tx_owner&&tx_owner!=r.owner){fault(-EFAULT);break;}tx_owner=r.owner;
@@ -495,7 +497,7 @@ void r2_relay_service_tick(struct r2_radio_scope authority,const struct r2_sourc
    extern bool r2_auto_route_fixture_rx(uint16_t event,uint64_t now,bool direct);
    if(!r2_auto_route_fixture_rx(r.event,us,own==relay))continue;
 #endif
-   uint8_t proof[32]={0};memcpy(proof,r.ad+(enrollment.group.id?74:56),enrollment.group.id?16:32);
+   uint8_t proof[32]={0};memcpy(proof,r.ad+74,16);
    if(p.route.boot==upstream_quality.boot&&physical.epoch==now.epoch&&
       now.tick>=physical.tick&&now.tick-physical.tick<=2000000)
     r2_link_quality_rx(&upstream_quality,p.route.train,r.event,us);

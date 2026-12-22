@@ -114,6 +114,13 @@ void rc_discovery(){
 
 
 def main():
+    current=json.loads((APP/'contracts/current_wire_v1.json').read_text())
+    names={'main/'+name+'.'+ext for name in ('gm7/gm7_codec','r2/r2-g1/group_join',
+           'r2/r2-g1/group_precision','r2/rc7/protocol/rc_dynamic') for ext in ('c','h')}
+    assert current['schema']==1 and current['scope']=='CURRENT_WIRE_CODECS'
+    names.update({'main/r2/r2-g1/precision_codec.c','main/r2/r2-g1/relay_codec.c'})
+    assert set(current['base_source_files'])==set(current['source_files'])==names
+    for name,digest in current['source_files'].items():assert sha(APP/name)==digest,name
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--sdk', type=Path, default=SDK_DEFAULT)

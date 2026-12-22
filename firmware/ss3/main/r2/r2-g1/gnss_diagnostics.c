@@ -42,12 +42,11 @@ int r2_gnss_encode(uint8_t out[R2_GNSS_AD_BYTES],const struct r2_gnss_record *r,
  return r2_group_mac(out+R2_GNSS_AD_BODY,g,"R2GNDG02",out,R2_GNSS_AD_BODY);
 }
 int r2_gnss_decode(struct r2_gnss_record *r,const uint8_t *w,size_t size,const struct r2_group_config *g){
- bool legacy=size==R2_GNSS_LEGACY_AD_BYTES;
- if(!r||!w||(!legacy&&size!=R2_GNSS_AD_BYTES)||!r2_group_valid(g)||
+ if(!r||!w||size!=R2_GNSS_AD_BYTES||!r2_group_valid(g)||
     w[0]!=size-1||w[1]!=0xff||w[2]!=0xff||w[3]!=0xff||
-    w[4]!='G'||w[5]!='D'||w[6]!=(legacy?1:2)||w[7]||(legacy&&(w[56]&~31u))||
+    w[4]!='G'||w[5]!='D'||w[6]!=2||w[7]||
     r2_group_get(w+8,8)!=g->id||r2_group_get(w+16,4)!=g->epoch||
-    !r2_group_verify(w+size-16,g,legacy?"R2GNDG01":"R2GNDG02",w,size-16))return -EACCES;
+    !r2_group_verify(w+size-16,g,"R2GNDG02",w,size-16))return -EACCES;
  struct r2_gnss_record v={
   .root=r2_group_get(w+20,8),.root_boot=r2_group_get(w+28,8),
   .mesh_epoch=r2_group_get(w+36,4),.sequence=r2_group_get(w+40,4),
@@ -57,7 +56,7 @@ int r2_gnss_decode(struct r2_gnss_record *r,const uint8_t *w,size_t size,const s
   .gga_age_ms=(uint16_t)r2_group_get(w+64,2),
   .priority1=w[66],.clock_class=w[67],.accuracy=w[68],.priority2=w[69],
   .variance=(uint16_t)r2_group_get(w+70,2),
-  .hdop_centi=legacy?R2_GNSS_HDOP_UNKNOWN:(uint16_t)r2_group_get(w+72,2)};
+  .hdop_centi=(uint16_t)r2_group_get(w+72,2)};
  if(!valid(&v))return -EINVAL;
  *r=v;return 0;
 }

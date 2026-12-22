@@ -97,7 +97,7 @@ static void handoff_fixture(const struct r2_radio_precision *history){
 }
 int main(int argc,char **argv){
  assert(argc==2||argc==3);mode=(unsigned)strtoul(argv[1],NULL,10);
- struct r2_enrollment roster={.count=2};assert(!r2_radio_service_init(0,&roster));
+ struct r2_enrollment roster={.count=2,.group={.id=7,.epoch=1,.psk={1}}};assert(!r2_radio_service_init(0,&roster));
 #ifdef R2_GM7_NATIVE
  if(mode==61){
   fake_time=capture_us=1000000;capture_tick=capture_us*16;pt_input.stopped=false;
@@ -431,14 +431,24 @@ int main(int argc,char **argv){
   /* Actual decoded/captured receive path, independent of servo/map readiness. */
   struct r2_radio_scope grant={.root=1,.boot=9,.source_epoch=3,.publication_epoch=1,.follower=true,.until_us=1500000};
   pt_input.stopped=false;pt_input.grant=grant;pt_input.utc=1000000000;
-  struct r2_precision_packet p={.root=1,.boot=9,.source_epoch=3,.train=1,.publication=1,.capture_epoch=1,.flags=1,.created_ns=1000000000,.expires_ns=2000000000};
-  packet=(struct r2_radio_record){.raw=15999900,.epoch=1,.length=R2_PRECISION_AD_BYTES,.event=1,.channel=1};
-  assert(!r2_precision_encode(packet.ad,&p,roster.key[1]));queued=true;
+  roster.identity[0]=11;roster.identity[1]=22;
+  pt_input.roster=roster;
+  struct r2_relay_packet p={.origin={.root=1,.relay=0,.boot=9,.source_epoch=3,
+    .frame_ns=1000000000,.created_ns=1000000000,.expires_ns=2000000000},
+    .route={.transmitter=1,.parent=1,.boot=9,.train=1,.publication=1,.capture_epoch=1,.map_generation=1}};
+  packet=(struct r2_radio_record){.raw=15999900,.epoch=1,.length=R2_RELAY_AD_BYTES,.event=1,.channel=1};
+  uint8_t proof[32];
+  assert(!r2_group_origin_sign3(proof,&p.origin,&roster.group,roster.identity));
+  assert(!r2_group_relay_encode3(packet.ad,&p,proof,&roster.group,roster.identity));queued=true;
   precision_step(1000010);assert(timing_lamp_events==1&&!timing_lamp_tx&&!timing_lamp_corrections);
-  p.boot=8;assert(!r2_precision_encode(packet.ad,&p,roster.key[1]));queued=true;
+  p.origin.boot=p.route.boot=8;
+  assert(!r2_group_origin_sign3(proof,&p.origin,&roster.group,roster.identity));
+  assert(!r2_group_relay_encode3(packet.ad,&p,proof,&roster.group,roster.identity));queued=true;
   precision_step(1000020);assert(timing_lamp_events==1);
-  p.boot=9;p.count=1;p.correction[0]=(struct r2_precise_correction){.publication=1,.event=1,.channel=1,.ticks=16000000,.generation=1,.expires_ns=2000000000};
-  assert(!r2_precision_encode(packet.ad,&p,roster.key[1]));queued=true;
+  p.origin.boot=p.route.boot=9;p.count=1;p.route.publication=2;
+  p.correction[0]=(struct r2_relay_correction){.publication=1,.event=1,.channel=1,.ticks=16000000,.generation=1};
+  assert(!r2_group_origin_sign3(proof,&p.origin,&roster.group,roster.identity));
+  assert(!r2_group_relay_encode3(packet.ad,&p,proof,&roster.group,roster.identity));queued=true;
   precision_step(1000030);assert(timing_lamp_events==2&&timing_lamp_corrections&&!timing_lamp_tx);
   packet.ad[20]^=1;queued=true;precision_step(1000040);assert(timing_lamp_events==2);
   puts("PASS actual captured original/correction lamps; stale boot/bad authentication refuse activity");return 0;

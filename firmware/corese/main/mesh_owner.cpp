@@ -21,11 +21,11 @@ void advertisement(const uint8_t* data,unsigned size,uint8_t sid,const uint8_t a
  for(unsigned off=0;off<size;){const unsigned n=data[off];if(!n||off+n>=size)return;
   const auto* w=data+off;
   const bool gs=sid==12&&n+1==R2_ROLE_AD_BYTES&&w[1]==0xff&&w[4]=='G'&&w[5]=='S';
-  const bool gd=sid==12&&(n+1==R2_GNSS_AD_BYTES||n+1==R2_GNSS_LEGACY_AD_BYTES)&&w[1]==0xff&&w[4]=='G'&&w[5]=='D';
+  const bool gd=sid==12&&n+1==R2_GNSS_AD_BYTES&&w[1]==0xff&&w[4]=='G'&&w[5]=='D';
   const bool g7=sid==14&&n>=35&&w[1]==0xff&&!std::memcmp(w+4,"G7V4",4);
   if(gs||gd||g7){
    uint64_t id=0;
-   if(g7){for(unsigned i=28;i<36;++i)id=(id<<8)|w[i];} // GM7 is big endian; legacy GS/GD is little endian.
+   if(g7){for(unsigned i=28;i<36;++i)id=(id<<8)|w[i];} // GM7 is big endian; GS/GD2 is little endian.
    else id=r2_group_get(w+20,8);
    uint8_t key[16];
    r2_group_pair_key(key,&group,id,id);key[5]|=0xc0;

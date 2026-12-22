@@ -872,6 +872,7 @@ int main(void)
   int watchdog_rc=r2_watchdog_boot(&identity);
   if(watchdog_rc)identity.result=watchdog_rc;
 #ifdef R2_NATIVE_BLE
+  event(11,r2_diag_init(&identity));
   int enrollment_rc=r2_service_configure(&identity,config);
 #ifdef R2_COMMON_IMAGE
   if (enrollment_rc) r2_setup(&identity,NULL,PS_QUARANTINE);
@@ -881,7 +882,6 @@ int main(void)
   uint64_t lora_factory=0,lora_transmitter=(uint64_t)R2_LORA_TRANSMITTER_FACTORY;
   (void)r2_factory_parse(identity.silicon,&lora_factory);
 #endif
-  event(11,r2_diag_init(&identity));
 #ifdef R2_TIMING_CHECKPOINT
   if(!identity.result&&!R2_SOURCE_DIRTY)r2_timing_checkpoint_init(identity.boot);
 #endif

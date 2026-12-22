@@ -92,7 +92,7 @@ static bool scope(struct r2_relay_precision *s,const struct r2_relay_packet *p){
  }
  s->remote=p->route;s->origin_highwater=p->origin.created_ns;return true;
 }
-static struct r2_precision_packet legacy(const struct r2_relay_packet *p){
+static struct r2_precision_packet timing_sample(const struct r2_relay_packet *p){
  struct r2_precision_packet out={.boot=p->origin.boot,.created_ns=p->origin.created_ns,
   .expires_ns=held_until(&p->origin),.utc_offset_ns=p->origin.utc_offset_ns,
   .source_epoch=p->origin.source_epoch,.train=p->route.train,
@@ -158,7 +158,7 @@ bool r2_relay_precision_rx(struct r2_relay_precision *s,const struct r2_relay_pa
  struct r2_radio_scope auth={.boot=p->origin.boot,.until_us=now+250000,
   .source_epoch=p->origin.source_epoch,.publication_epoch=p->route.train,.root=s->root,.follower=true};
  r2_radio_precision_scope(&s->upstream,auth,s->epoch);
- struct r2_precision_packet input=legacy(p);filter_replay(s,&input,available.tick);
+ struct r2_precision_packet input=timing_sample(p);filter_replay(s,&input,available.tick);
  if(s->failed)return reject(s);
  bool received=p->origin.hold_horizon_us?r2_radio_precision_rx_held_origin(&s->upstream,&input,rx,event,channel,available,now,expected,p->origin.hold_horizon_us):(s->v14?r2_radio_precision_rx_serving_origin(&s->upstream,&input,rx,event,channel,available,now,expected):r2_radio_precision_rx_immutable_origin(&s->upstream,&input,rx,event,channel,available,now,expected));
  if(received&&r2_radio_precision_step(&s->upstream,available,now)){
@@ -230,8 +230,8 @@ bool r2_relay_precision_read(const struct r2_relay_precision *s,struct r2_captur
  *relative=ns;return true;
 }
 bool r2_relay_precision_root(struct r2_relay_precision *s,struct r2_capture now,
- uint32_t source_epoch,uint64_t ns,uint64_t expires,int64_t utc,uint64_t revision,const uint8_t keys[4][16]){
- if(s->failed||s->self!=s->root||now.epoch!=s->epoch||!source_epoch||!ns||ns>INT64_MAX||
+ uint32_t source_epoch,uint64_t ns,uint64_t expires,int64_t utc,uint64_t revision){
+ if(!r2_group_valid(&s->group)||s->failed||s->self!=s->root||now.epoch!=s->epoch||!source_epoch||!ns||ns>INT64_MAX||
     expires<=ns||expires-ns>(s->v14?1650000000:1500000000)||utc<0||!revision)return reject(s);
  bool change=s->source_epoch!=source_epoch;
  if(change){
@@ -253,11 +253,11 @@ bool r2_relay_precision_root(struct r2_relay_precision *s,struct r2_capture now,
   /* A tighter deadline does not change any physical capture. Re-sign the
    * restriction, retaining creation/frame/UTC and eligible correction tuples. */
   s->origin.expires_ns=expires;
-  if(s->group.id?r2_group_origin_sign3(s->proof,&s->origin,&s->group,s->identities):r2_relay_origin_sign(s->proof,&s->origin,keys))return reject(s);
+  if(r2_group_origin_sign3(s->proof,&s->origin,&s->group,s->identities))return reject(s);
  }else if(!s->origin_valid||s->origin.frame_ns!=s->frame_ns||ns<s->origin.created_ns||
     ns>=s->origin.expires_ns||(s->origin.expires_ns-ns<=500000000&&expires>s->origin.expires_ns)||expires<s->origin.expires_ns){
   s->origin=(struct r2_relay_origin){s->root,s->relay,s->boot,source_epoch,ns,expires,s->frame_ns,utc-(int64_t)ns,s->hold_horizon_us,s->hold_budget_ns};
-  if(s->group.id?r2_group_origin_sign3(s->proof,&s->origin,&s->group,s->identities):r2_relay_origin_sign(s->proof,&s->origin,keys))return reject(s);
+  if(r2_group_origin_sign3(s->proof,&s->origin,&s->group,s->identities))return reject(s);
   s->origin_valid=true;memset(s->sent,0,sizeof s->sent);s->sent_count=0;
  }
  s->revision=revision;s->bound=r2_hold_error(&s->hold_bound,0,0);

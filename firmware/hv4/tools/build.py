@@ -168,7 +168,7 @@ def main():
         args.estimated_relay, args.listening_percent], sort_keys=True).encode()).hexdigest()
     (local / 'r2-enrollment.h').write_text(
         '/* HV4 ' + digest + ' */\nstatic const r2_group_enrollment provision={{{' +
-        ','.join(map(str, key)) + '},UINT64_C(0x' + enrollment['group_id'] + '),' +
+        ','.join(map(str, key)) + '},UINT64_C(0x' + (enrollment['group_id'] if gm else '0000000000000000') + '),' +
         str(enrollment['key_epoch']) + '},UINT64_C(0x' + device['device_id'] + '),' +
         json.dumps(device['label']) + ',40000};\n')
     revision = w12.git(REPO, 'rev-parse', 'HEAD')

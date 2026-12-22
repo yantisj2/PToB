@@ -11,6 +11,20 @@ APP = Path(__file__).resolve().parents[1]
 def precision(root):
     root = Path(root)
     manifest = json.loads((APP / 'tools/precision_sources.json').read_text())
+    # Apply only the reviewed codec delta to the historical receiver.
+    contract = (APP.parent / 'w12/contracts/current_wire_v1.json').read_bytes()
+    if hashlib.sha256(contract).hexdigest() != manifest['receiver']['codec_manifest_sha256']:
+        raise ValueError('CoreSE receiver codec manifest changed')
+    codecs = json.loads(contract)
+    for name, digest in codecs['source_files'].items():
+        target = root / 'firmware/w12' / name
+        if hashlib.sha256(target.read_bytes()).hexdigest() != codecs['base_source_files'][name]:
+            raise ValueError('Unexpected receiver codec baseline: ' + name)
+        data = (APP.parent / 'w12' / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError('Selected receiver codec changed: ' + name)
+        target.write_bytes(data)
+
     for name, record in manifest['files'].items():
         data = subprocess.check_output(['git', '-C', str(APP.parents[1]), 'show', manifest['commit'] + ':' + name])
         if hashlib.sha256(data).hexdigest() != record['sha256']:
@@ -24,6 +38,22 @@ def precision(root):
         if source.count(old) != 1:
             raise ValueError('CoreSE receiver anchor changed: ' + old[:100])
         path.write_text(source.replace(old, new))
+
+    # Restore only the authenticated withdrawal receive path and terminal
+    # rebind fence. Keep the baseline admission timing and no relay owner.
+    withdrawal = manifest['receiver']['rc7_withdrawal']
+    donor = subprocess.check_output(['git', '-C', str(APP.parents[1]), 'show',
+                                     withdrawal + ':firmware/w12/main/native_g1.cpp'], text=True)
+    start = donor.index("#ifdef V12_R2_RX_SHADOW\n    if(row.length==190 && row.bytes[4]=='R' && row.bytes[5]=='W'){")
+    packet = '    rc7_packet p{};'
+    stop = donor.index(packet, start)
+    edit('native_g1.cpp', 'extern "C" {\n}\nnamespace v12 {',
+         'extern "C" {\n#include "rc7_withdrawal_trial.h"\n}\nnamespace v12 {')
+    edit('native_g1.cpp', packet, donor[start:stop] + packet)
+    edit('rc7_client.hpp', '  rc7_receiver receiver{};',
+         '  rc7_path terminal_path{};\n  rc7_receiver receiver{};')
+    bind = '  bool bind(const rc7_control& c,uint64_t now,uint64_t actual20){'
+    edit('rc7_client.hpp', bind, bind + '\n    if(rc7_path_same(&terminal_path,&c.path))return false;')
 
     edit('native_r2.hpp', '#include <cstdint>',
          '#include <cstdint>\n#include "holdover_view.hpp"\n#include "rc7_path_snapshot.hpp"')
@@ -64,13 +94,29 @@ def precision(root):
                       cleanup.replace('#ifdef PTOB_TWATCH', watch_or_corese) +
                       'bool reset_aux_quiet()' + suffix)
 
+    # Remove superseded direct timing from both callbacks and both consumers.
+    for name, gate, current, end, replacement in (
+        ('native_g1.cpp', '(p.data_length!=158&&p.data_length!=190)', 'p.data_length!=190',
+         '  }else if(row.length==190){', '  if(row.length==190){'),
+        ('watch_standby_native.inc', '(p.data_length==158||p.data_length==190)', 'p.data_length==190',
+         '  r2_relay_packet p{};', '  r2_relay_packet p{};'),
+    ):
+        edit(name, gate, current)
+        source = (root / 'firmware/w12/main' / name).read_text()
+        start = source.index('  if(row.length==158){')
+        stop = source.index(end, start) + len(end)
+        edit(name, source[start:stop], replacement)
+
+    source = (root / 'firmware/w12/main/native_g1.cpp').read_text()
+    edit('native_g1.cpp', source[source.index('void renew_permission('):source.index('unsigned periodic_poll(')], '')
+
     # Every decode and retry is bound to the actively discovered context.
     for name in ('native_g1.cpp', 'rc9_client_native.inc', 'watch_standby_native.inc'):
         path = root / 'firmware/w12/main' / name
         path.write_text(path.read_text().replace('provision.group', 'corese_group'))
     edit('native_g1.cpp', '#include "r2_bench_enrollment.h"', '''#include "r2_bench_enrollment.h"
 r2_group_config corese_group=[](){auto group=provision.group;group.id=0;return group;}();''')
-    edit('native_g1.cpp', '!r2_group_valid(&corese_group)', '!r2_group_valid(&provision.group)')
+    edit('native_g1.cpp', '!r2_group_valid(&corese_group)', '!corese::trusted_key(provision.group)')
     edit('native_g1.cpp', 'own_address=canonical(id);',
          'own_address.type=BLE_ADDR_RANDOM;esp_fill_random(own_address.val,6);own_address.val[5]|=0xc0;')
     edit('native_g1.cpp', '#include "g1_corrected_clock.hpp"', '''#include "g1_corrected_clock.hpp"
@@ -106,9 +152,6 @@ void corese_pair(uint64_t local,uint64_t remote,uint64_t available,uint8_t chann
          '    control_tick>=gm_control_capture20?(control_tick-gm_control_capture20)/20:UINT64_MAX,control_utc);\n'
          '  corese::owner::scan_state(control_scan,gm_control_scan.deadline(),gm_control_scan.windows(),control_now,\n'
          '    gm_control_scan.primary_windows(),gm_control_scan.status_windows(),gm_control_scan.guard_refused(),gm_control_scan.pa_phase());')
-    edit('native_g1.cpp', 'continue;}inc(p1_ok);',
-         'continue;}inc(p1_ok);\n'
-         '    if(row.capture.epoch==sync_capture_epoch&&row.capture.actual&&row.capture.association_observed)gm_control_capture20=row.capture.tick20;')
     edit('native_g1.cpp', 'inc(join_accepts);inc(diagnostic.peer(r.sender).accepts);',
          'corese::owner::capabilities(r.sender,r.sender_boot,r.capabilities,row.at,peer.exchange.until);\n'
          '    inc(join_accepts);inc(diagnostic.peer(r.sender).accepts);')

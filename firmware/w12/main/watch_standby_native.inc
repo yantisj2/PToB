@@ -182,13 +182,6 @@ bool watch_standby_authenticate(const Periodic& row,uint64_t now,uint32_t& seria
     serial=p.publication;correction=watch_standby_correction(p);return true;
   }
   const uint64_t ids[4]={c.id,0,0,0};
-  if(row.length==158){
-    r2_precision_packet p{};
-    if(r2_group_precision_decode(&p,row.bytes,158,&provision.group,ids)||p.boot!=anchor.boot||
-       p.source_epoch!=anchor.source_epoch||p.train!=anchor.publication||
-       !fresh_envelope(p.created_ns,p.expires_ns,p.utc_offset_ns,now))return false;
-    serial=p.publication;correction=watch_standby_correction(p);return true;
-  }
   r2_relay_packet p{};
   if(row.length!=190||r2_group_relay_decode3(&p,row.bytes,190,&provision.group,ids)||
      p.route.depth||p.route.slot||p.route.transmitter||p.route.parent||p.origin.root||
@@ -250,7 +243,7 @@ int watch_standby_gap(ble_gap_event* e,void* arg){
     else if(e->type==BLE_GAP_EVENT_PERIODIC_REPORT&&!w.draining){
       const auto& p=e->periodic_report;
       if(p.sync_handle==w.handle&&p.data&&p.data_status==BLE_HCI_PERIODIC_DATA_STATUS_COMPLETE&&
-         (p.data_length==158||p.data_length==190)){
+         p.data_length==190){
         Periodic row{};row.identity=w.current.id;row.at=micros();row.length=uint8_t(p.data_length);
         std::memcpy(row.bytes,p.data,p.data_length);w.reports.push(row);
       }

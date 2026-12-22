@@ -111,8 +111,60 @@ void fresh_direct(uint64_t identity,uint64_t boot,uint32_t source,uint32_t train
   else assert(state.following&&state.root_identity==identity&&state.root_boot==boot&&state.source_epoch==source&&state.publication==train);
 }
 int main(int argc,char** argv){assert(argc==2);std::string which=argv[1];
+ if(which=="local-mesh"||which=="local-mesh-relay")v12::provision.group.id=0;
   const uint8_t c1[]={2,0,0,0,0,5},c2[]={2,0,0,0,0,6},c3[]={2,0,0,0,0,7};
   const bool is_c3=!std::strcmp(V12_UNIT,"C3"),is_c2=!std::strcmp(V12_UNIT,"C2");const auto expected=is_c3?c3:is_c2?c2:c1;assert(!v12::r2_init(22,is_c3||is_c2?c1:c3));assert(v12::r2_init(22,expected));assert(!std::strcmp(v12::native_device_binding()->label,is_c3?"C-3":is_c2?"C-2":"C-1"));assert(v12::r2_host_init());
+  if(which=="local-mesh"||which=="local-mesh-relay"){
+    assert(!v12::provision.group.id);
+    v12::Periodic old{};old.length=158;old.at=fake_now;
+    assert(v12::periodic.push(old));v12::periodic_poll(fake_now);
+    assert(v12::p1_bad&&!v12::p1_ok&&!v12::relay_ok&&!v12::member);
+    v12::Discovery relay{};relay.sid=13;relay.props=1;relay.length=185;
+    relay.bytes[0]=2;relay.bytes[1]=1;relay.bytes[2]=6;relay.bytes[3]=17;relay.bytes[4]=7;
+    std::memcpy(relay.bytes+5,v12::rc_service.value,16);
+    relay.bytes[21]=149;relay.bytes[22]=255;
+    const uint8_t m1[]={13,255,255,255,'M','1'};std::memcpy(relay.bytes+171,m1,sizeof m1);
+    auto scope=v12::provision.group;scope.id=83;r2_group_put(relay.bytes+177,scope.id,8);
+    rc7_control cap{};cap.type=RC7_CAPABILITY;cap.sender=21;cap.sender_boot=31;cap.next_challenge=43;
+    cap.path.source_epoch=7;cap.path.depth=1;
+    cap.path.node[0]={10,30,1,101,0,0};cap.path.node[1]={21,31,2,102,1,1};
+    assert(!rc7_capability_encode(relay.bytes+23,&cap,&scope));
+    assert(v12::local_mesh(relay)==83);
+    relay.bytes[177]^=1;assert(!v12::local_mesh(relay));relay.bytes[177]^=1;
+    relay.length=171;assert(!v12::local_mesh(relay));
+    if(which=="local-mesh-relay"){
+      relay.length=185;relay.at=fake_now;
+      assert(v12::select_local_mesh(relay,fake_now)&&v12::provision.group.id==83);
+      assert(!v12::member&&!v12::rc_bound()&&!v12::following(fake_now));
+      return 0;
+    }
+    v12::Discovery d{};d.props=1;d.length=25;d.sid=12;
+    d.bytes[0]=24;d.bytes[1]=255;auto* p=d.bytes+2;p[0]='G';p[1]='1';p[2]=1;
+    auto trial=v12::provision.group;trial.id=81;
+    r2_group_put(p+3,trial.id,8);r2_group_put(p+11,trial.epoch+1,4);r2_group_put(p+15,501,8);
+    d.address=v12::canonical(501,trial);
+    assert(!v12::select_local_mesh(d,fake_now)&&!v12::provision.group.id);
+    r2_group_put(p+11,trial.epoch,4);d.address.val[0]^=1;
+    assert(!v12::select_local_mesh(d,fake_now)&&!v12::provision.group.id);
+    d.address.val[0]^=1;assert(v12::select_local_mesh(d,fake_now));
+    assert(v12::provision.group.id==81&&!v12::member&&!v12::following(fake_now));
+    v12::joined_peer=501;v12::member=true;
+    trial.id=82;r2_group_put(p+3,trial.id,8);d.address=v12::canonical(501,trial);
+    assert(v12::select_local_mesh(d,fake_now)&&v12::provision.group.id==81);
+    fake_now+=90000000;assert(v12::select_local_mesh(d,fake_now));
+    assert(v12::provision.group.id==82&&!v12::member&&!v12::joined_peer&&!v12::following(fake_now));
+    assert(v12::same_address(v12::own_address,v12::canonical(v12::provision.identity)));
+    // A cached locator cannot initiate an old exchange while the relay drains.
+    v12::mesh_draining=true;v12::locator_ids[0]=501;v12::locators[0]=d;
+    v12::connect(d,501,fake_now);
+    assert(!v12::peer.connecting&&!connected&&v12::mesh_draining);
+    v12::sync_cleanup_queued=true;v12::active_poll(fake_now);
+    assert(v12::mesh_draining&&v12::provision.group.id==82&&!connected);
+    v12::sync_cleanup_queued=false;v12::active_poll(fake_now);
+    assert(!v12::mesh_draining&&!v12::provision.group.id&&!v12::locator_ids[0]&&!connected);
+    assert(v12::select_local_mesh(d,fake_now)&&!v12::member&&!v12::following(fake_now));
+    return 0;
+  }
   if(which=="cancel")v12::r2_stop();if(which=="blocked")rx_blocked=true;assert(v12::r2_host_sync()==(which!="blocked"));
   if(which=="late"){fake_now=v12::client.start_deadline_us;v12::r2_observe(fake_now);}
   if(which=="scan-transient"||which=="scan-timeout")scan_error=BLE_HS_EBUSY;
@@ -940,18 +992,24 @@ int main(int argc,char** argv){assert(argc==2);std::string which=argv[1];
       const uint64_t ids[4]={v12::anchor.root,v12::joined_peer,0,0};r2_relay_packet p{};
       p.origin={0,1,55,2,1000000,1001000000,1000000,INT64_C(1699999999999000000)};
       p.route={1,0,1,1,66,7,8,9,10,UINT32_MAX};uint8_t proof[32]{};
-      assert(!r2_group_origin_sign(proof,&p.origin,&v12::provision.group,ids));
-      assert(!r2_group_relay_encode(row.bytes,&p,proof,&v12::provision.group,ids));
+      assert(!r2_group_origin_sign3(proof,&p.origin,&v12::provision.group,ids));
+      assert(!r2_group_relay_encode3(row.bytes,&p,proof,&v12::provision.group,ids));
       v12::periodic.push(row);v12::periodic_poll(fake_now);assert(v12::relay_bad==1&&v12::relay_train==0&&v12::anchor.until==fake_now+100000);
       row.bytes[175]^=1;v12::periodic.push(row);v12::periodic_poll(fake_now);assert(v12::relay_bad==2);
     }else{
-      row.length=158;const uint64_t ids[4]={v12::anchor.root,0,0,0};r2_precision_packet p{};
-      p.root=0;p.boot=which=="source-scope"?56:55;p.source_epoch=2;p.train=3;p.publication=p.capture_epoch=1;p.flags=1;
-      p.created_ns=1000000;p.expires_ns=1001000000;p.utc_offset_ns=INT64_C(1699999999999000000);
-      assert(!r2_group_precision_encode(row.bytes,&p,&v12::provision.group,ids));
-      v12::periodic.push(row);v12::periodic_poll(fake_now);assert(v12::p1_ok==1);
+      v12::joined_peer=row.identity;v12::joined_boot=55;
+      row.length=158;
+      v12::periodic.push(row);v12::periodic_poll(fake_now);
+      assert(v12::p1_bad==1&&!v12::p1_ok&&!v12::relay_ok&&v12::anchor.until==fake_now+100000);
+      row.length=190;const uint64_t ids[4]={row.identity,0,0,0};r2_relay_packet p{};
+      const uint64_t boot=which=="source-scope"?56:55;
+      p.origin={0,1,boot,2,1000000,1001000000,1000000,INT64_C(1699999999999000000)};
+      p.route={0,0,0,0,boot,3,8,9,3,UINT32_MAX};uint8_t proof[32]{};
+      assert(!r2_group_origin_sign3(proof,&p.origin,&v12::provision.group,ids));
+      assert(!r2_group_relay_encode3(row.bytes,&p,proof,&v12::provision.group,ids));
+      v12::periodic.push(row);v12::periodic_poll(fake_now);assert(v12::relay_ok==1);
       if(which=="source-scope")assert(!v12::anchor.source&&!v12::following(fake_now));
-      else{assert(v12::anchor.until>fake_now+100000&&v12::following(fake_now));fake_now=v12::anchor.until;assert(!v12::following(fake_now)&&v12::anchor.valid(fake_now));}
+      else{assert(v12::anchor.until==fake_now+100000&&v12::following(fake_now));fake_now=v12::anchor.until;assert(!v12::following(fake_now)&&v12::anchor.valid(fake_now));}
     }
     v12::r2_stop();step(2);assert(v12::r2_status().off_ack);return 0;
   }

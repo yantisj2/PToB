@@ -1,4 +1,3 @@
-#define RC_DYNAMIC_CODEC_IMPLEMENTATION
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "rc_dynamic.h"
 #include <errno.h>
@@ -169,11 +168,10 @@ static bool control_valid(const struct rc7_control *c) {
 static void control_header_write(uint8_t *ad, const struct rc7_control *c,
                                  const struct r2_group_config *g) {
   memset(ad, 0, 112);
-  ad[0] = 211;
+
   ad[1] = ad[2] = ad[3] = 255;
   ad[4] = 'R';
   ad[5] = 'Q';
-  ad[6] = 7;
   ad[7] = c->type;
   ad[8] = 5;
   ad[9] = c->ready | (c->publishing << 1);
@@ -195,15 +193,6 @@ static void control_header_write(uint8_t *ad, const struct rc7_control *c,
   PUT(ad + 96, c->root_hi_ns, 8);
   PUT(ad + 104, c->source_expires_ns, 8);
 }
-int rc7_control_encode(uint8_t ad[212], const struct rc7_control *c,
-                       const struct r2_group_config *g) {
-  if (!ad || !r2_group_valid(g) || !control_valid(c) ||
-      c->path.depth > RC7_LEGACY_DEPTH)
-    return -EINVAL;
-  control_header_write(ad, c, g);
-  path_write(ad + 112, &c->path, LegacyPathBytes);
-  return r2_group_mac(ad + 196, g, "RC7LOCAL", ad, 196);
-}
 static void control_header_read(struct rc7_control *c, const uint8_t *ad) {
   *c = (struct rc7_control){.type = ad[7],
                             .ready = ad[9] & 1,
@@ -224,56 +213,6 @@ static void control_header_read(struct rc7_control *c, const uint8_t *ad) {
                             .source_expires_ns = GET(ad + 104, 8)};
   c->path.depth = ad[10];
   c->path.source_epoch = GET(ad + 80, 4);
-}
-int rc7_control_decode(struct rc7_control *c, const uint8_t *ad, size_t n,
-                       const struct r2_group_config *g) {
-  if (!c || !ad || !r2_group_valid(g) || n != 212 || ad[0] != 211 ||
-      ad[1] != 255 || ad[2] != 255 || ad[3] != 255 || ad[4] != 'R' ||
-      ad[5] != 'Q' || ad[6] != 7 || ad[8] != 5 || (ad[9] & ~3u) ||
-      GET(ad + 12, 4) != g->epoch)
-    return -EINVAL;
-  if (!r2_group_verify(ad + 196, g, "RC7LOCAL", ad, 196))
-    return -EACCES;
-  control_header_read(c, ad);
-  if (c->path.depth > RC7_LEGACY_DEPTH)
-    return -EINVAL;
-  for (unsigned i = 0; i < LegacyPathBytes / NodeBytes; ++i)
-    if (!node_read(&c->path.node[i], ad + 112 + NodeBytes * i))
-      return -EINVAL;
-  return control_valid(c) ? 0 : -EINVAL;
-}
-static const unsigned cap_offset[4] = {0, 32, 72, 112};
-static const unsigned cap_length[4] = {24, 8, 12, 100};
-int rc7_capability_encode(uint8_t out[144], const struct rc7_control *c,
-                          const struct r2_group_config *g) {
-  uint8_t canonical[212];
-  if (!out || !c || c->type != RC7_CAPABILITY ||
-      rc7_control_encode(canonical, c, g))
-    return -EINVAL;
-  if (!zero(canonical + 24, 8) || !zero(canonical + 40, 32) ||
-      !zero(canonical + 84, 28))
-    return -EINVAL;
-  unsigned at = 0;
-  for (unsigned i = 0; i < 4; i++) {
-    memcpy(out + at, canonical + cap_offset[i], cap_length[i]);
-    at += cap_length[i];
-  }
-  return 0;
-}
-int rc7_capability_decode(struct rc7_control *c, const uint8_t *wire, size_t n,
-                          const struct r2_group_config *g) {
-  uint8_t canonical[212] = {0};
-  if (!c || !wire || n != 144 || wire[0] != 211 || wire[1] != 255 ||
-      wire[2] != 255 || wire[3] != 255 || wire[4] != 'R' || wire[5] != 'Q' ||
-      wire[6] != 7 || wire[7] != RC7_CAPABILITY || wire[8] != 5 ||
-      (wire[9] & ~2u) || wire[11])
-    return -EINVAL;
-  unsigned at = 0;
-  for (unsigned i = 0; i < 4; i++) {
-    memcpy(canonical + cap_offset[i], wire + at, cap_length[i]);
-    at += cap_length[i];
-  }
-  return rc7_control_decode(c, canonical, sizeof canonical, g);
 }
 static bool packet_valid(const struct rc7_packet *p,
                          const struct rc7_path *path) {
@@ -623,6 +562,8 @@ static int deep_control_decode(struct rc7_control *c, const uint8_t *w,
 }
 
 /* The TZ outer MAC covers the projected capability bytes directly. */
+static const unsigned cap_offset[3] = {0, 32, 72};
+static const unsigned cap_length[3] = {24, 8, 12};
 static void tz_locator_header_write(uint8_t *out, const struct rc7_control *c,
                                     const struct r2_group_config *g) {
   uint8_t canonical[112];
@@ -652,7 +593,7 @@ int rc7_locator_decode_tz(struct rc7_control *c, uint8_t digest[16],
     return -EINVAL;
   memset(digest, 0, 16);
   if (w[6] != 9)
-    return rc7_capability_decode_tz(c, w, n, g);
+    return rc7_capability_decode(c, w, n, g);
   if (w[0] != 147 || !r2_group_valid(g) || !deep_prefix(w, g) ||
       w[7] != RC7_CAPABILITY || (w[9] & ~2u) || w[11] || !zero(w + 116, 12))
     return -EINVAL;
@@ -686,7 +627,7 @@ bool rc7_locator_matches(const struct rc7_control *c, const uint8_t digest[16],
          node_same(&c->path.node[path->depth], &path->node[path->depth]);
 }
 
-int rc7_capability_encode_tz(uint8_t out[148], const struct rc7_control *c,
+int rc7_capability_encode(uint8_t out[148], const struct rc7_control *c,
                              const struct r2_group_config *g) {
   if (!out || !r2_group_valid(g) || !control_valid(c) || c->type != RC7_CAPABILITY)
     return -EINVAL;
@@ -716,7 +657,7 @@ static bool shallow_path_read(struct rc7_path *path, const uint8_t *wire) {
       return false;
   return true;
 }
-int rc7_capability_decode_tz(struct rc7_control *c, const uint8_t *w, size_t n,
+int rc7_capability_decode(struct rc7_control *c, const uint8_t *w, size_t n,
                              const struct r2_group_config *g) {
   if (!c || !w || n != 148 || w[0] != 147 || !r2_group_valid(g) ||
       !shallow_prefix(w, g) || w[7] != RC7_CAPABILITY || (w[9] & ~2u) || w[11])
@@ -727,7 +668,7 @@ int rc7_capability_decode_tz(struct rc7_control *c, const uint8_t *w, size_t n,
   return shallow_path_read(&c->path, w + 44) && control_valid(c) ? 0 : -EINVAL;
 }
 
-int rc7_control_encode_tz(uint8_t out[216], const struct rc7_control *c,
+int rc7_control_encode(uint8_t out[216], const struct rc7_control *c,
                            const struct r2_group_config *g) {
   if (c && c->path.depth > RC7_LEGACY_DEPTH)
     return deep_control_encode(out, c, g);
@@ -755,7 +696,7 @@ int rc7_control_decode_scoped_tz(struct rc7_control *c, const uint8_t *w,
   c->tz = r2_tz_get(w + 196);
   return shallow_path_read(&c->path, w + 112) && control_valid(c) ? 0 : -EINVAL;
 }
-int rc7_control_decode_tz(struct rc7_control *c, const uint8_t *w, size_t n,
+int rc7_control_decode(struct rc7_control *c, const uint8_t *w, size_t n,
                            const struct r2_group_config *g) {
   return rc7_control_decode_scoped_tz(c, w, n, NULL, g);
 }

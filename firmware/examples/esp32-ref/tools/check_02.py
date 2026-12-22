@@ -25,8 +25,8 @@ def fixture(path):
     context = bytes([1]) + mesh.to_bytes(8, 'little') + epoch.to_bytes(4, 'little')
     checks = []
 
-    def sign(domain, body):
-        message = domain + context + body
+    def sign(domain, body, scope=context):
+        message = domain + scope + body
         mac = hmac.digest(key, message, 'sha256')
         checks.append((message, mac))
         return mac[:16]
@@ -38,6 +38,10 @@ def fixture(path):
     address = bytearray(sign(b'PTOBG1K1', identity * 2)[:6])
     address[-1] |= 0xc0
     locator = b'\x18\xffG1\x01' + context[1:] + identity
+    other_context = bytes([1]) + (mesh + 1).to_bytes(8, 'little') + epoch.to_bytes(4, 'little')
+    other_address = bytearray(sign(b'PTOBG1K1', identity * 2, other_context)[:6])
+    other_address[-1] |= 0xc0
+    other_locator = locator[:5] + other_context[1:] + identity
     # Standalone SID 13 report. The existing capability authenticates M1's
     # candidate mesh through its MAC context, independently of the C decoder.
     cap = bytearray(148)
@@ -96,6 +100,7 @@ def fixture(path):
                ('EXPIRING_ACCEPT', join(4, remaining=80_000))]
     rows = [f'#define TEST_EPOCH {epoch}u', f'#define TEST_MESH {mesh}ULL', f'#define TEST_ROOT {root}u']
     for name, value in [('TEST_KEY', key), ('ADDRESS', address), ('LOCATOR', locator), ('FRAME', frame),
+                        ('OTHER_ADDRESS', other_address), ('OTHER_LOCATOR', other_locator),
                         ('RELAY_AD', relay), *records]:
         rows.append(f'static const uint8_t {name}[] = {array(value)};')
     rows.append('static const struct { size_t len; uint8_t input[195], mac[32]; } MACS[] = {')
@@ -122,6 +127,16 @@ def main():
     sources = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
                for p in sorted(ROOT.rglob('*')) if p.is_file() and '__pycache__' not in p.parts}
     fixture(out / 'fixture.h')
+    join_source = (RX / 'join_nimble.c').read_text()
+    callbacks = [('enum { ADMISSION_MTU', 'static const ble_uuid128_t service_id'),
+                 ('static bool owned(', 'static int relay_found('),
+                 ('static int access_record(', 'static const struct ble_gatt_chr_def'),
+                 ('static int mtu_done(', 'static int link_event(')]
+    (out / 'admission_callbacks.h').write_text('\n'.join(
+        join_source[join_source.index(begin):join_source.index(end)] for begin, end in callbacks))
+    admission = out / 'admission'
+    subprocess.run([*cc, *flags, *includes, LESSON / 'tests/admission.c', '-o', admission], check=True)
+    subprocess.run([admission], check=True)
     policy = out / 'age-policy'
     subprocess.run([*cc, *flags, '-I', RX, RX / 'tracking.c', LESSON / 'validation/age_policy.c', '-o', policy], check=True)
     subprocess.run([policy], check=True)

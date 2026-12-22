@@ -94,7 +94,7 @@ bool r2_relay_precision_selected_origin(const struct r2_relay_precision *s,
  * revision is native64 PPS revision, NOT the stable32 wire map incarnation. */
 bool r2_relay_precision_root(struct r2_relay_precision *s,struct r2_capture now,
   uint32_t source_epoch,uint64_t relative_ns,uint64_t expires_ns,int64_t utc_ns,
-  uint64_t revision,const uint8_t root_keys[4][16]);
+  uint64_t revision);
 /* Fixed-size publication transaction; no estimator copy or mutation in prepare.
  * Train is reserved only by commit, before controller calls which may emit it. */
 struct r2_relay_prepared {

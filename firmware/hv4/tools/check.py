@@ -25,14 +25,14 @@ def check_gm_stack(target, config, primary):
             frame('native_g1.cpp', 'void v12::r2_host_poll()') +
             frame('native_g1.cpp', 'void v12::{anonymous}::active_poll(uint64_t)'))
     receive = (frame('gm7_monitor.cpp', 'void hv4::gm::receive(const uint8_t*, size_t, const uint8_t*, uint64_t)') +
-               frame('gm7_owner.c', 'gm7_owner_receive') + frame('gm7_codec.c', 'gm7_tz_ad_decode') +
-               frame('gm7_codec.c', 'gm7_tz_decode') + frame('group_auth.c', 'r2_group_verify') +
+               frame('gm7_owner.c', 'gm7_owner_receive') + frame('gm7_codec.c', 'gm7_ad_decode') +
+               frame('gm7_codec.c', 'gm7_decode') + frame('group_auth.c', 'r2_group_verify') +
                frame('group_auth.c', 'r2_group_mac'))
     update = frame('gm7_monitor.cpp', 'void hv4::gm::poll()') + frame('gm7_owner.c', 'gm7_owner_update')
     send = (frame('native_g1.cpp', 'void v12::{anonymous}::gm_air_poll(uint64_t)') +
             frame('gm7_monitor.cpp', 'size_t hv4::gm::cold_status(uint8_t*, size_t, uint64_t, uint64_t)') +
             frame('gm7_owner.c', 'gm7_owner_control') + frame('gm7_owner.c', 'control') +
-            frame('gm7_codec.c', 'gm7_tz_ad_encode') + frame('gm7_codec.c', 'gm7_tz_encode') +
+            frame('gm7_codec.c', 'gm7_ad_encode') + frame('gm7_codec.c', 'gm7_encode') +
             frame('group_auth.c', 'r2_group_mac'))
     root = 0
     if primary:

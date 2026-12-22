@@ -1,4 +1,3 @@
-#define R2_JOIN_CODEC_IMPLEMENTATION
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "group_join.h"
 #include <errno.h>
@@ -42,7 +41,7 @@ int r2_group_join_encode(uint8_t out[R2_GROUP_JOIN_BYTES], const struct r2_join_
   memset(out, 0, R2_GROUP_JOIN_BYTES);
   out[0] = 14;
   out[1] = r->kind;
-  out[2] = 4;
+  out[2] = 5;
   out[3] = r->capabilities;
   r2_group_put(out + 4, g->epoch, 4);
 #define P(o, f, n) r2_group_put(out + o, r->f, n)
@@ -68,14 +67,15 @@ int r2_group_join_encode(uint8_t out[R2_GROUP_JOIN_BYTES], const struct r2_join_
   out[142] = r->control;
   out[143] = r->demand;
   r2_group_put(out + 144, r->source_bound_us, 4);
-  return r2_group_mac(out + 148, g, "PTOBG4J4", out, 148);
+  r2_tz_put(out + 148, r->tz);
+  return r2_group_mac(out + 152, g, "PTOBTZJ5", out, 152);
 }
 int r2_group_join_decode(struct r2_join_record *r, const uint8_t *w, size_t n,
                          const struct r2_group_config *g) {
-  if (!r || !w || !r2_group_valid(g) || n != R2_GROUP_JOIN_BYTES || w[0] != 14 || w[2] != 4 ||
+  if (!r || !w || !r2_group_valid(g) || n != R2_GROUP_JOIN_BYTES || w[0] != 14 || w[2] != 5 ||
       w[142] > 1 || w[143] > 4 || r2_group_get(w + 4, 4) != g->epoch)
     return -EINVAL;
-  if (!r2_group_verify(w + 148, g, "PTOBG4J4", w, 148))
+  if (!r2_group_verify(w + 152, g, "PTOBTZJ5", w, 152))
     return -EACCES;
   if (!r2_group_name((const char *)w + 118, w[117]))
     return -EINVAL;
@@ -107,6 +107,7 @@ int r2_group_join_decode(struct r2_join_record *r, const uint8_t *w, size_t n,
   memcpy(x.name, w + 118, w[117]);
   if (!valid(&x))
     return -EINVAL;
+  x.tz = r2_tz_get(w + 148);
   *r = x;
   return 0;
 }
@@ -236,20 +237,4 @@ void r2_group_join_remember(struct r2_join_display cache[8],
   cache[slot] = (struct r2_join_display){
       .identity = s->peer, .boot = s->peer_boot, .seen = now};
   memcpy(cache[slot].name, s->name, 25);
-}
-
-int r2_group_join_encode_tz(uint8_t w[168],const struct r2_join_record *r,const struct r2_group_config *g) {
- uint8_t old[164];if(!w||r2_group_join_encode(old,r,g))return -EINVAL;
- memcpy(w,old,148);w[2]=5;r2_tz_put(w+148,r->tz);
- return r2_group_mac(w+152,g,"PTOBTZJ5",w,152);
-}
-int r2_group_join_decode_tz(struct r2_join_record *out,const uint8_t *w,size_t n,const struct r2_group_config *g) {
- if(!out||!w||n!=168||w[0]!=14||w[2]!=5||!r2_group_valid(g))return -EINVAL;
- if(!r2_group_verify(w+152,g,"PTOBTZJ5",w,152))return -EACCES;
- /* Reuse the strict historical structural parser only after new-wire auth.
-  * No legacy frame is accepted on this runtime entry point. */
- uint8_t old[164];memcpy(old,w,148);old[2]=4;
- int rc=r2_group_mac(old+148,g,"PTOBG4J4",old,148);if(rc)return rc;
- struct r2_join_record r;if((rc=r2_group_join_decode(&r,old,sizeof old,g)))return rc;
- r.tz=r2_tz_get(w+148);*out=r;return 0;
 }

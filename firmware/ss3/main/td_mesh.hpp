@@ -32,7 +32,7 @@ struct Roles {
  char primary_name[25]="UNKNOWN",hot_name[25]="UNKNOWN",coordinator_name[25]="UNKNOWN";
 };
 inline bool live(const Roles& r,uint64_t now){return r.known&&now>=r.received_us&&now<r.until_us;}
-// GD1/GD2 are reported snapshots, never a source/precision permission. Boot means
+// GD2 records are reported snapshots, never a source/precision permission. Boot means
 // the root's timing/profile incarnation, as in GS/G1, not its USB boot token.
 enum ReferenceField:uint8_t {Fix=1,Pps=2,Qualified=4,Satellites=8,Ptp=16,Hdop=32};
 struct Reference {

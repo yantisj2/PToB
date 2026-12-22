@@ -23,27 +23,28 @@ static void control(void){
  puts("PASS group control: identity remapping, names, wrong key/epoch, every-byte corruption, fixed sizes");
 }
 static void radio(void){
- struct r2_precision_packet p={.root=0,.boot=9,.source_epoch=1,.train=1,.publication=1,.capture_epoch=1,.flags=1,.created_ns=1000000000,.expires_ns=2000000000},q;
- uint8_t ad[190];assert(!r2_group_precision_encode(ad,&p,&g,a));assert(!r2_group_precision_decode(&q,ad,158,&g,b));assert(q.root==1&&q.created_ns==p.created_ns);
- for(unsigned i=0;i<158;i++){ad[i]^=1;assert(r2_group_precision_decode(&q,ad,158,&g,b));ad[i]^=1;}
+ uint8_t ad[190];
  struct r2_relay_packet r={.origin={.root=0,.relay=1,.boot=9,.source_epoch=1,.created_ns=1000000000,.expires_ns=2000000000,.frame_ns=1000000000},
   .route={.transmitter=1,.parent=0,.depth=1,.slot=1,.boot=10,.train=1,.publication=1,.capture_epoch=1,.map_generation=1,.bound_ns=UINT32_MAX}},s;
  uint8_t proof[32];assert(!r2_group_origin_sign3(proof,&r.origin,&g,a));assert(!r2_group_relay_encode3(ad,&r,proof,&g,a));
+ assert(r2_group_relay_decode3(&s,ad,158,&g,b));
  assert(!r2_group_relay_decode3(&s,ad,190,&g,b));assert(s.origin.root==1&&s.origin.relay==2&&s.route.transmitter==2&&s.route.parent==1&&s.route.bound_ns==UINT32_MAX);
  for(unsigned i=0;i<190;i++){ad[i]^=1;assert(r2_group_relay_decode3(&s,ad,190,&g,b));ad[i]^=1;}
- puts("PASS group PA: stable-ID remap, immutable root and hop MACs, every-byte corruption, 158/190-byte size");
+ puts("PASS group PA: stable-ID remap, immutable root and hop MACs, every-byte corruption, 190-byte size and 158-byte refusal");
 }
 /* Population is not a recipient list: five independent listeners decode the
  * SAME authenticated advertisement using only their local root/path dictionary.
  * The dictionary indexes a decoded path, not server-side client membership. */
 static void passive_population(void){
  const uint64_t core[4]={111,222,333,444};
- struct r2_precision_packet p={.root=0,.boot=9,.source_epoch=1,.train=1,.publication=1,.capture_epoch=1,.flags=1,.created_ns=1000000000,.expires_ns=2000000000},got;
- uint8_t wire[158];assert(!r2_group_precision_encode(wire,&p,&g,core));
+ struct r2_relay_packet p={.origin={.root=0,.relay=1,.boot=9,.source_epoch=1,.created_ns=1000000000,.expires_ns=2000000000,.frame_ns=1000000000},
+  .route={.boot=9,.train=1,.publication=1,.capture_epoch=1,.map_generation=1,.bound_ns=UINT32_MAX}},got;
+ uint8_t proof[32],wire[190];assert(!r2_group_origin_sign3(proof,&p.origin,&g,core));
+ assert(!r2_group_relay_encode3(wire,&p,proof,&g,core));
  for(unsigned i=0;i<5;i++){
   uint64_t listener[4]={1000+i,111,0,0};
-  assert(!r2_group_precision_decode(&got,wire,sizeof wire,&g,listener));
-  assert(got.root==1&&got.boot==9&&got.source_epoch==1);
+  assert(!r2_group_relay_decode3(&got,wire,sizeof wire,&g,listener));
+  assert(got.origin.root==1&&got.origin.boot==9&&got.origin.source_epoch==1&&got.route.transmitter==1);
   /* Successful decoding does not assert freshness, precision or a control seat. */
  }
  struct r2_auth_record control={.kind=R2_AUTH_HELLO,.sender=4,.target=0};

@@ -5,15 +5,11 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#define GM7_REVISION 3u
-#define GM7_CONTROL_BYTES 178u
+#define GM7_REVISION 4u
+#define GM7_CONTROL_BYTES 182u
 #define GM7_ROLE_BYTES 168u
 #define GM7_GNSS_BYTES 156u
-#if defined(R2_TZ_WIRE) && !defined(GM7_CODEC_IMPLEMENTATION)
-#define GM7_MAX_BYTES (GM7_CONTROL_BYTES+4u)
-#else
 #define GM7_MAX_BYTES GM7_CONTROL_BYTES
-#endif
 #define GM7_MAX_AD_BYTES (GM7_MAX_BYTES + 4u)
 #define GM7_UTC_MIN UINT64_C(946684800000000)
 #define GM7_UTC_MAX UINT64_C(4102444800000000)
@@ -150,7 +146,7 @@ struct gm7_packet {
 size_t gm7_wire_size(uint8_t kind);
 bool gm7_utc_valid(uint64_t utc);
 int gm7_validate(const struct gm7_packet *);
-/* Exact implementation3 domain, big endian, no packed-struct wire access. */
+/* G7V4 domain, big endian, no packed-struct wire access. */
 int gm7_encode(uint8_t *, size_t, const struct gm7_packet *,
                const struct r2_group_config *);
 int gm7_decode(struct gm7_packet *, const uint8_t *, size_t,
@@ -159,20 +155,7 @@ int gm7_ad_encode(uint8_t *, size_t, const struct gm7_packet *,
                   const struct r2_group_config *);
 int gm7_ad_decode(struct gm7_packet *, const uint8_t *, size_t,
                   const struct r2_group_config *);
-/* Coarse TZ revision 4. Historical implementation3 remains an explicit codec. */
-#define GM7_TZ_MAX_AD_BYTES (GM7_CONTROL_BYTES+8u)
-size_t gm7_tz_wire_size(uint8_t);
-int gm7_tz_encode(uint8_t *,size_t,const struct gm7_packet *,const struct r2_group_config *);
-int gm7_tz_decode(struct gm7_packet *,const uint8_t *,size_t,const struct r2_group_config *);
-int gm7_tz_ad_encode(uint8_t *,size_t,const struct gm7_packet *,const struct r2_group_config *);
-int gm7_tz_ad_decode(struct gm7_packet *,const uint8_t *,size_t,const struct r2_group_config *);
-#if defined(R2_TZ_WIRE) && !defined(GM7_CODEC_IMPLEMENTATION)
-#define gm7_wire_size gm7_tz_wire_size
-#define gm7_encode gm7_tz_encode
-#define gm7_decode gm7_tz_decode
-#define gm7_ad_encode gm7_tz_ad_encode
-#define gm7_ad_decode gm7_tz_ad_decode
-#endif
+#define GM7_TZ_MAX_AD_BYTES GM7_MAX_AD_BYTES
 #ifdef __cplusplus
 }
 #endif

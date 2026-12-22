@@ -2,11 +2,7 @@
 #include "gm7_air.h"
 #include <errno.h>
 #include <string.h>
-#ifdef R2_TZ_WIRE
 #define GM7_AIR_MAGIC "G7V4"
-#else
-#define GM7_AIR_MAGIC "G7V3"
-#endif
 _Static_assert(offsetof(struct gm7_job, ad) ==
                    offsetof(struct gm7_job, pdu_prefix) + 12,
                "Frozen AUX header and AD must be contiguous");

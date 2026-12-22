@@ -30,10 +30,13 @@ struct Rc7PermissionInspect {
 }
 bool priority_inject=false,priority_delay=false,priority_empty_before_write=false;
 void priority_packet(){
- v12::Periodic row{};row.at=fake_now;row.identity=v12::joined_peer;row.length=158;
- r2_precision_packet p{};p.boot=v12::joined_boot;p.created_ns=fake_now*1000;p.expires_ns=p.created_ns+1500000000;
- p.utc_offset_ns=INT64_C(1700000000000000000);p.source_epoch=2;p.train=p.publication=p.capture_epoch=3;p.flags=1;
- const uint64_t ids[4]={row.identity,0,0,0};assert(!r2_group_precision_encode(row.bytes,&p,&v12::provision.group,ids));
+ v12::Periodic row{};row.at=fake_now;row.identity=v12::joined_peer;row.length=190;
+ r2_relay_packet p{};const uint64_t created=fake_now*1000;
+ p.origin={0,1,v12::joined_boot,2,created,created+1500000000,1000000,INT64_C(1700000000000000000)};
+ p.route={0,0,0,0,v12::joined_boot,3,8,9,3,UINT32_MAX};
+ const uint64_t ids[4]={row.identity,0,0,0};uint8_t proof[32]{};
+ assert(!r2_group_origin_sign3(proof,&p.origin,&v12::provision.group,ids));
+ assert(!r2_group_relay_encode3(row.bytes,&p,proof,&v12::provision.group,ids));
  assert(v12::periodic.push(row));
 }
 void priority_marker_returned(){if(priority_inject){priority_inject=false;priority_packet();}}
@@ -392,15 +395,15 @@ int main(int argc,char** argv){
   r2_join_record reply{};reply.kind=R2_JOIN_ACCEPT;reply.sender=501;reply.receiver=v12::provision.identity;
   reply.sender_boot=601;reply.receiver_boot=44;reply.client_nonce=77;reply.server_nonce=88;reply.sequence=2;
   reply.created_us=fake_now-age;reply.echo_us=x.proof_at;std::strcpy(reply.name,"Fixture");
-  v12::Incoming row{};row.at=fake_now-age;row.incarnation=v12::peer.incarnation;
+  v12::Incoming row{};row.length=R2_GROUP_JOIN_BYTES;row.at=fake_now-age;row.incarnation=v12::peer.incarnation;
   assert(!r2_group_join_encode(row.bytes,&reply,&v12::provision.group));assert(v12::incoming.push(row));
   // Simulate delivery while an earlier control-plane call is yielding.
   v12::receive_join(which=="control-delayed"?row.at-1:row.at);
   assert(v12::join_accepts==(which=="control-delayed"?1u:0u));
   assert(v12::anchor.until==until&&v12::anchor.deadline()==deadline&&!v12::fault);
  }else if(which=="precision-delayed"){
-  priority_packet();fake_now+=60000;const auto before=v12::p1_ok,bad=v12::p1_bad;v12::periodic_poll(fake_now);
-  assert(v12::p1_ok==before&&v12::p1_bad==bad+1&&!v12::fault);
+  priority_packet();fake_now+=60000;const auto before=v12::relay_ok,bad=v12::p1_bad;v12::periodic_poll(fake_now);
+  assert(v12::relay_ok==before&&v12::p1_bad==bad+1&&!v12::fault);
  }else if(which=="retry-bound"||which=="retry-unreserved"||which=="retry-relay"){
   v12::anchor.uncertainty=225000;v12::peer={};v12::peer.identity=v12::joined_peer;
   v12::admission_policy.acquired();
@@ -417,13 +420,13 @@ int main(int argc,char** argv){
   v12::peer={};v12::peer.identity=501;v12::peer.handle=22;v12::peer.incarnation=++v12::incarnation;
   v12::peer.stage=2;v12::peer.gatt_until=fake_now+2000000;
   assert(!r2_group_join_begin(&v12::peer.exchange,false,v12::provision.identity,501,44,77,fake_now));
-  const auto received=v12::p1_ok;
+  const auto received=v12::relay_ok;
   if(which=="batch-budget")for(unsigned i=0;i<8;i++)priority_packet();
   priority_inject=true;priority_delay=which=="control-drain";v12::active_poll(fake_now);
-  if(which=="control-drain")assert(priority_empty_before_write&&v12::p1_ok==received+1);
+  if(which=="control-drain")assert(priority_empty_before_write&&v12::relay_ok==received+1);
   else{
-   assert(!priority_empty_before_write&&v12::p1_ok==received+8&&v12::periodic.count==1);
-   v12::active_poll(fake_now);assert(v12::p1_ok==received+9&&v12::periodic.count==0);
+   assert(!priority_empty_before_write&&v12::relay_ok==received+8&&v12::periodic.count==1);
+   v12::active_poll(fake_now);assert(v12::relay_ok==received+9&&v12::periodic.count==0);
   }
   assert(!v12::fault);
  }else{

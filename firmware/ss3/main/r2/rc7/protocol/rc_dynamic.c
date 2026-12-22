@@ -1,4 +1,3 @@
-#define RC_DYNAMIC_CODEC_IMPLEMENTATION
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "rc_dynamic.h"
 #include <errno.h>
@@ -149,16 +148,16 @@ static bool control_valid(const struct rc7_control *c) {
     return false;
   return true;
 }
-int rc7_control_encode(uint8_t ad[212], const struct rc7_control *c,
+static int write_fields(uint8_t ad[196], const struct rc7_control *c,
                        const struct r2_group_config *g) {
   if (!ad || !r2_group_valid(g) || !control_valid(c))
     return -EINVAL;
-  memset(ad, 0, 212);
-  ad[0] = 211;
+  memset(ad, 0, 196);
+  ad[0] = 215;
   ad[1] = ad[2] = ad[3] = 255;
   ad[4] = 'R';
   ad[5] = 'Q';
-  ad[6] = 7;
+  ad[6] = 8;
   ad[7] = c->type;
   ad[8] = 5;
   ad[9] = c->ready | (c->publishing << 1);
@@ -180,17 +179,14 @@ int rc7_control_encode(uint8_t ad[212], const struct rc7_control *c,
   PUT(ad + 96, c->root_hi_ns, 8);
   PUT(ad + 104, c->source_expires_ns, 8);
   path_write(ad + 112, &c->path);
-  return r2_group_mac(ad + 196, g, "RC7LOCAL", ad, 196);
+  return 0;
 }
-int rc7_control_decode(struct rc7_control *c, const uint8_t *ad, size_t n,
+static int read_fields(struct rc7_control *c, const uint8_t *ad,
                        const struct r2_group_config *g) {
-  if (!c || !ad || !r2_group_valid(g) || n != 212 || ad[0] != 211 ||
-      ad[1] != 255 || ad[2] != 255 || ad[3] != 255 || ad[4] != 'R' ||
-      ad[5] != 'Q' || ad[6] != 7 || ad[8] != 5 || (ad[9] & ~3u) ||
+  if (ad[1] != 255 || ad[2] != 255 || ad[3] != 255 || ad[4] != 'R' ||
+      ad[5] != 'Q' || ad[6] != 8 || ad[8] != 5 || (ad[9] & ~3u) ||
       GET(ad + 12, 4) != g->epoch)
     return -EINVAL;
-  if (!r2_group_verify(ad + 196, g, "RC7LOCAL", ad, 196))
-    return -EACCES;
   *c = (struct rc7_control){.type = ad[7],
                             .ready = ad[9] & 1,
                             .publishing = ad[9] & 2,
@@ -224,12 +220,12 @@ int rc7_control_decode(struct rc7_control *c, const uint8_t *ad, size_t n,
   return control_valid(c) ? 0 : -EINVAL;
 }
 static const unsigned cap_offset[4] = {0, 32, 72, 112};
-static const unsigned cap_length[4] = {24, 8, 12, 100};
-int rc7_capability_encode(uint8_t out[144], const struct rc7_control *c,
+static const unsigned cap_length[4] = {24, 8, 12, 84};
+int rc7_capability_encode(uint8_t out[148], const struct rc7_control *c,
                           const struct r2_group_config *g) {
-  uint8_t canonical[212];
+  uint8_t canonical[196];
   if (!out || !c || c->type != RC7_CAPABILITY ||
-      rc7_control_encode(canonical, c, g))
+      write_fields(canonical, c, g))
     return -EINVAL;
   if (!zero(canonical + 24, 8) || !zero(canonical + 40, 32) ||
       !zero(canonical + 84, 28))
@@ -239,22 +235,49 @@ int rc7_capability_encode(uint8_t out[144], const struct rc7_control *c,
     memcpy(out + at, canonical + cap_offset[i], cap_length[i]);
     at += cap_length[i];
   }
-  return 0;
+  out[0] = 147;
+  r2_tz_put(out + 128, c->tz);
+  return r2_group_mac(out + 132, g, "PTOBTZC8", out, 132);
 }
 int rc7_capability_decode(struct rc7_control *c, const uint8_t *wire, size_t n,
                           const struct r2_group_config *g) {
-  uint8_t canonical[212] = {0};
-  if (!c || !wire || n != 144 || wire[0] != 211 || wire[1] != 255 ||
-      wire[2] != 255 || wire[3] != 255 || wire[4] != 'R' || wire[5] != 'Q' ||
-      wire[6] != 7 || wire[7] != RC7_CAPABILITY || wire[8] != 5 ||
-      (wire[9] & ~2u) || wire[11])
+  uint8_t canonical[196] = {0};
+  if (!c || !wire || n != 148 || wire[0] != 147 || !r2_group_valid(g) ||
+      wire[7] != RC7_CAPABILITY || (wire[9] & ~2u) || wire[11])
     return -EINVAL;
+  if (!r2_group_verify(wire + 132, g, "PTOBTZC8", wire, 132))
+    return -EACCES;
   unsigned at = 0;
   for (unsigned i = 0; i < 4; i++) {
     memcpy(canonical + cap_offset[i], wire + at, cap_length[i]);
     at += cap_length[i];
   }
-  return rc7_control_decode(c, canonical, sizeof canonical, g);
+  struct rc7_control decoded;
+  if (read_fields(&decoded, canonical, g))
+    return -EINVAL;
+  decoded.tz = r2_tz_get(wire + 128);
+  *c = decoded;
+  return 0;
+}
+int rc7_control_encode(uint8_t out[216], const struct rc7_control *c,
+                       const struct r2_group_config *g) {
+  if (write_fields(out, c, g))
+    return -EINVAL;
+  r2_tz_put(out + 196, c->tz);
+  return r2_group_mac(out + 200, g, "PTOBTZR8", out, 200);
+}
+int rc7_control_decode(struct rc7_control *c, const uint8_t *w, size_t n,
+                       const struct r2_group_config *g) {
+  if (!c || !w || n != 216 || w[0] != 215 || !r2_group_valid(g))
+    return -EINVAL;
+  if (!r2_group_verify(w + 200, g, "PTOBTZR8", w, 200))
+    return -EACCES;
+  struct rc7_control decoded;
+  if (read_fields(&decoded, w, g))
+    return -EINVAL;
+  decoded.tz = r2_tz_get(w + 196);
+  *c = decoded;
+  return 0;
 }
 static bool packet_valid(const struct rc7_packet *p,
                          const struct rc7_path *path) {
@@ -505,36 +528,4 @@ bool rc7_receive(struct rc7_receiver *s, const struct rc7_packet *p,
       .used = true};
   memcpy(q->packet.proof, p->proof, 16);
   return accepted;
-}
-
-int rc7_capability_encode_tz(uint8_t out[148],const struct rc7_control *c,const struct r2_group_config *g) {
- uint8_t old[144];if(!out||rc7_capability_encode(old,c,g))return -EINVAL;
- memcpy(out,old,128);out[0]=147;out[6]=8;r2_tz_put(out+128,c->tz);
- return r2_group_mac(out+132,g,"PTOBTZC8",out,132);
-}
-int rc7_capability_decode_tz(struct rc7_control *out,const uint8_t *w,size_t n,const struct r2_group_config *g) {
- if(!out||!w||n!=148||w[0]!=147||w[6]!=8||!r2_group_valid(g))return -EINVAL;
- if(!r2_group_verify(w+132,g,"PTOBTZC8",w,132))return -EACCES;
- uint8_t old[144],canonical[212]={0};memcpy(old,w,128);old[0]=211;old[6]=7;
- unsigned at=0;for(unsigned i=0;i<4;i++){
-  if(at<128){unsigned len=cap_length[i];if(at+len>128)len=128-at;
-   memcpy(canonical+cap_offset[i],old+at,len);}at+=cap_length[i];
- }
- int rc=r2_group_mac(old+128,g,"RC7LOCAL",canonical,196);if(rc)return rc;
- struct rc7_control c;if((rc=rc7_capability_decode(&c,old,sizeof old,g)))return rc;
- c.tz=r2_tz_get(w+128);*out=c;return 0;
-}
-
-int rc7_control_encode_tz(uint8_t out[216],const struct rc7_control *c,const struct r2_group_config *g) {
- uint8_t old[212];if(!out||rc7_control_encode(old,c,g))return -EINVAL;
- memcpy(out,old,196);out[0]=215;out[6]=8;r2_tz_put(out+196,c->tz);
- return r2_group_mac(out+200,g,"PTOBTZR8",out,200);
-}
-int rc7_control_decode_tz(struct rc7_control *out,const uint8_t *w,size_t n,const struct r2_group_config *g) {
- if(!out||!w||n!=216||w[0]!=215||w[6]!=8||!r2_group_valid(g))return -EINVAL;
- if(!r2_group_verify(w+200,g,"PTOBTZR8",w,200))return -EACCES;
- uint8_t old[212];memcpy(old,w,196);old[0]=211;old[6]=7;
- int rc=r2_group_mac(old+196,g,"RC7LOCAL",old,196);if(rc)return rc;
- struct rc7_control c;if((rc=rc7_control_decode(&c,old,sizeof old,g)))return rc;
- c.tz=r2_tz_get(w+196);*out=c;return 0;
 }

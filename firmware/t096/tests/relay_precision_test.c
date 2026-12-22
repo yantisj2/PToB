@@ -3,14 +3,19 @@
 #include <assert.h>
 #include <stdio.h>
 static struct r2_relay_precision root,relay,leaf;
-static uint8_t keys[4][4][16];
+static const struct r2_group_config group={.id=123,.epoch=1,.psk={1}};
+static const uint64_t ids[4]={11,22,33,44};
+static void enroll(struct r2_relay_precision *s){
+ s->group=group;memcpy(s->identities,ids,sizeof ids);
+}
 static const int64_t offset=INT64_C(1791500000000000000);
 static struct r2_capture cap(uint64_t tick,enum r2_capture_kind kind){return(struct r2_capture){tick,1,kind};}
 static uint64_t ns(uint64_t tick){return tick*125/2;}
 static void authenticate(struct r2_relay_packet *p,unsigned recipient,uint8_t proof[32]){
  uint8_t ad[190];struct r2_relay_packet decoded;
- assert(!r2_relay_encode(ad,p,proof,keys[p->route.transmitter]));
- assert(!r2_relay_decode(&decoded,ad,190,recipient,keys[p->origin.root][recipient],keys[p->route.transmitter][recipient]));
+ assert(!r2_group_relay_encode3(ad,p,proof,&group,ids));
+ assert(!r2_group_relay_decode3(&decoded,ad,190,&group,ids));
+ assert(recipient<4&&ids[recipient]);
  *p=decoded;
 }
 /* Fixture models a fresh actuator delivery, not just receipt of a sample. */
@@ -19,7 +24,7 @@ static void delivered(struct r2_relay_map_record *m,uint64_t tick){
  m->map.anchor=value;m->map.phase=0;m->map.delivery=tick;m->accepted=tick;
 }
 static bool root_event(uint64_t tick,uint16_t event,bool deliver){
- assert(r2_relay_precision_root(&root,cap(tick-16000,R2_CAPTURE_NOW),7,ns(tick-16000),ns(tick-16000)+1000000000,offset+(int64_t)ns(tick-16000),tick/16000000+1,keys[0]));
+ assert(r2_relay_precision_root(&root,cap(tick-16000,R2_CAPTURE_NOW),7,ns(tick-16000),ns(tick-16000)+1000000000,offset+(int64_t)ns(tick-16000),tick/16000000+1));
  struct r2_relay_packet p;assert(r2_relay_precision_packet(&root,cap(tick-16000,R2_CAPTURE_NOW),tick/16,&p));
  authenticate(&p,1,root.proof);
  assert(r2_relay_precision_tx(&root,&p,cap(tick,R2_CAPTURE_RADIO),event,3,ns(tick),tick/16000000+1,ns(tick)+1000000000));
@@ -28,24 +33,26 @@ static bool root_event(uint64_t tick,uint16_t event,bool deliver){
 }
 static void root_envelope_continuity(void){
  struct r2_relay_precision s;r2_relay_precision_init(&s,0,0,1,11,1);
+ assert(!r2_relay_precision_root(&s,cap(16000000,R2_CAPTURE_NOW),7,1000000000,2500000000,offset+1000000000,1));
+ enroll(&s);
  assert(r2_relay_precision_train(&s,1));s.frame_ns=1000000000;s.source_epoch=7;
- assert(r2_relay_precision_root(&s,cap(16000000,R2_CAPTURE_NOW),7,1000000000,2500000000,offset+1000000000,1,keys[0]));
+ assert(r2_relay_precision_root(&s,cap(16000000,R2_CAPTURE_NOW),7,1000000000,2500000000,offset+1000000000,1));
  s.sent_count=1;s.sent[0].publication=1;
  /* Fresh source observations do not refresh the old signed lifetime or erase
   * its still-authorized captured correction simply because187.5ms passed. */
- assert(r2_relay_precision_root(&s,cap(20000000,R2_CAPTURE_NOW),7,1250000000,2750000000,offset+1250000000,2,keys[0]));
+ assert(r2_relay_precision_root(&s,cap(20000000,R2_CAPTURE_NOW),7,1250000000,2750000000,offset+1250000000,2));
  assert(s.origin.created_ns==1000000000&&s.origin.expires_ns==2500000000&&s.sent_count==1);
  /* Near the renewal boundary, the next RMC has not arrived yet. Repeated
   * sightings of the same immutable deadline must retain captured corrections. */
- assert(r2_relay_precision_root(&s,cap(32000000,R2_CAPTURE_NOW),7,2000000000,2500000000,offset+2000000000,3,keys[0]));
+ assert(r2_relay_precision_root(&s,cap(32000000,R2_CAPTURE_NOW),7,2000000000,2500000000,offset+2000000000,3));
  assert(s.origin.created_ns==1000000000&&s.origin.expires_ns==2500000000&&s.sent_count==1);
- assert(r2_relay_precision_root(&s,cap(32800000,R2_CAPTURE_NOW),7,2050000000,2500000000,offset+2050000000,3,keys[0]));
+ assert(r2_relay_precision_root(&s,cap(32800000,R2_CAPTURE_NOW),7,2050000000,2500000000,offset+2050000000,3));
  assert(s.origin.created_ns==1000000000&&s.sent_count==1);
  /* Proactive renewal inside500ms with a genuinely newer permit. */
- assert(r2_relay_precision_root(&s,cap(33600000,R2_CAPTURE_NOW),7,2100000000,3100000000,offset+2100000000,3,keys[0]));
+ assert(r2_relay_precision_root(&s,cap(33600000,R2_CAPTURE_NOW),7,2100000000,3100000000,offset+2100000000,3));
  assert(s.origin.created_ns==2100000000&&s.origin.expires_ns==3100000000&&!s.sent_count);
  s.sent_count=1;s.sent_origin[0]=s.origin;s.sent[0].ticks=34000000;
- assert(r2_relay_precision_root(&s,cap(34400000,R2_CAPTURE_NOW),7,2150000000,3000000000,offset+2150000000,4,keys[0]));
+ assert(r2_relay_precision_root(&s,cap(34400000,R2_CAPTURE_NOW),7,2150000000,3000000000,offset+2150000000,4));
  assert(s.origin.created_ns==2100000000&&s.origin.expires_ns==3000000000&&s.sent_count==1);
  struct r2_relay_prepared restricted;
  assert(r2_relay_precision_prepare(&s,cap(34400000,R2_CAPTURE_NOW),2150000,false,&restricted));
@@ -53,7 +60,7 @@ static void root_envelope_continuity(void){
 
 }
 int main(void){
- for(unsigned r=0;r<4;r++)for(unsigned c=0;c<4;c++)for(unsigned b=0;b<16;b++)keys[r][c][b]=1+r*31+c*7+b*13;
+
  root_envelope_continuity();
  uint32_t retry_delay;
  assert(r2_relay_phase_retry(110760000,110720000,28297000,&retry_delay));
@@ -65,6 +72,7 @@ int main(void){
  assert(!r2_relay_phase_retry(2,1,62500000,&retry_delay));
 
  r2_relay_precision_init(&root,0,0,1,11,1);r2_relay_precision_init(&relay,1,0,1,12,1);r2_relay_precision_init(&leaf,2,0,1,13,1);
+ enroll(&root);enroll(&relay);enroll(&leaf);
  assert(r2_relay_precision_train(&root,1));assert(r2_relay_precision_train(&relay,1));
  uint64_t first=16000000;int64_t mapped,utc;
  assert(!root_event(first,0,true));assert(relay.bootstrap==1);
@@ -95,7 +103,7 @@ int main(void){
  struct r2_relay_precision narrowed=relay,root_copy=root;struct r2_relay_packet narrow,wide;uint8_t narrow_proof[32];
  assert(r2_relay_precision_packet(&root_copy,cap(now,R2_CAPTURE_NOW),now/16,&wide));
  narrow=wide;narrow.origin.expires_ns-=1000;
- assert(!r2_relay_origin_sign(narrow_proof,&narrow.origin,keys[0]));authenticate(&narrow,1,narrow_proof);
+ assert(!r2_group_origin_sign3(narrow_proof,&narrow.origin,&group,ids));authenticate(&narrow,1,narrow_proof);
  (void)r2_relay_precision_rx(&narrowed,&narrow,narrow_proof,cap(now+10,R2_CAPTURE_RADIO),1001,3,cap(now+1000,R2_CAPTURE_NOW),(now+1000)/16,offset+(int64_t)ns(now+1000));
  assert(narrowed.origin.expires_ns==narrow.origin.expires_ns);
  unsigned restricted_maps=0;
@@ -183,7 +191,7 @@ int main(void){
  uint64_t frozen=publication.published_until_tick;
  struct r2_relay_precision restricted_gap=publication;restricted_gap.origin=before.origin;restricted_gap.origin.expires_ns-=1000;
  restricted_gap.origin_until_tick=publication.published_until_tick-16;
- assert(!r2_relay_origin_sign(restricted_gap.proof,&restricted_gap.origin,keys[0]));memset(restricted_gap.map,0,sizeof restricted_gap.map);
+ assert(!r2_group_origin_sign3(restricted_gap.proof,&restricted_gap.origin,&group,ids));memset(restricted_gap.map,0,sizeof restricted_gap.map);
  struct r2_relay_prepared restricted_publish;
  assert(r2_relay_precision_prepare(&restricted_gap,cap(now,R2_CAPTURE_NOW),now/16,false,&restricted_publish));
  assert(!restricted_publish.packet.count&&restricted_publish.packet.origin.created_ns==before.origin.created_ns&&restricted_publish.packet.origin.expires_ns==restricted_gap.origin.expires_ns);
@@ -206,7 +214,7 @@ int main(void){
  publication.origin.created_ns=before.origin.created_ns+500000000;
  publication.origin.expires_ns=before.origin.expires_ns+500000000;
  publication.origin_until_tick=frozen+R2_CAPTURE_HZ/2;
- assert(!r2_relay_origin_sign(publication.proof,&publication.origin,keys[0]));
+ assert(!r2_group_origin_sign3(publication.proof,&publication.origin,&group,ids));
  uint64_t advance_at=frozen-R2_CAPTURE_HZ/16;
  struct r2_relay_precision unchanged=publication;struct r2_relay_prepared next;
  struct r2_relay_precision old_ready=publication;memcpy(old_ready.map,saved,sizeof saved);
@@ -251,7 +259,7 @@ int main(void){
   * Same-train expiry is still a refusal; count0 grants no correction/map. */
  struct r2_relay_precision restarted=unchanged;memset(restarted.map,0,sizeof restarted.map);
  restarted.origin=publication.origin;restarted.origin_until_tick=frozen+R2_CAPTURE_HZ/2;
- assert(!r2_relay_origin_sign(restarted.proof,&restarted.origin,keys[0]));
+ assert(!r2_group_origin_sign3(restarted.proof,&restarted.origin,&group,ids));
  uint64_t resumed_at=frozen+16000;
  assert(!r2_relay_precision_prepare(&restarted,cap(resumed_at,R2_CAPTURE_NOW),resumed_at/16,false,&next));
  unsigned saved_accepts=restarted.upstream.accepted;
@@ -274,7 +282,7 @@ int main(void){
   if(change>=2)incoming.route.train++;
   if(change==3)incoming.route.capture_epoch++;
   incoming.route.publication+=100;
-  uint8_t proof[32];assert(!r2_relay_origin_sign(proof,&incoming.origin,keys[0]));authenticate(&incoming,1,proof);
+  uint8_t proof[32];assert(!r2_group_origin_sign3(proof,&incoming.origin,&group,ids));authenticate(&incoming,1,proof);
   (void)r2_relay_precision_rx(&reset,&incoming,proof,cap(now+3000,R2_CAPTURE_RADIO),22,3,cap(now+4000,R2_CAPTURE_NOW),(now+4000)/16,offset+(int64_t)ns(now+4000));
   if(change==2){
    assert(reset.published_origin_valid&&reset.published_until_tick==now+100000);
@@ -303,15 +311,15 @@ int main(void){
  struct r2_relay_packet old=p,new=p;new.origin.boot=99;new.origin.source_epoch=1;
  new.origin.created_ns=1000000;new.origin.expires_ns=1001000000;new.origin.frame_ns=1000000;
  new.origin.utc_offset_ns=offset+(int64_t)ns(now)-1000000;new.count=0;memset(new.correction,0,sizeof new.correction);
- new.route.publication+=2;assert(!r2_relay_origin_sign(relay.proof,&new.origin,keys[0]));authenticate(&new,2,relay.proof);
+ new.route.publication+=2;assert(!r2_group_origin_sign3(relay.proof,&new.origin,&group,ids));authenticate(&new,2,relay.proof);
  assert(r2_relay_precision_rx(&leaf,&new,relay.proof,cap(now+60000,R2_CAPTURE_RADIO),23,8,cap(now+70000,R2_CAPTURE_NOW),(now+70000)/16,offset+(int64_t)ns(now+70000)));
  old.origin.source_epoch=99;old.route.train=999;old.route.capture_epoch=999;old.count=0;memset(old.correction,0,sizeof old.correction);
- assert(!r2_relay_origin_sign(relay.proof,&old.origin,keys[0]));authenticate(&old,2,relay.proof);
+ assert(!r2_group_origin_sign3(relay.proof,&old.origin,&group,ids));authenticate(&old,2,relay.proof);
  assert(!r2_relay_precision_rx(&leaf,&old,relay.proof,cap(now+80000,R2_CAPTURE_RADIO),24,8,cap(now+90000,R2_CAPTURE_NOW),(now+90000)/16,offset+(int64_t)ns(now+90000)));
  assert(leaf.root_boot==99&&!leaf.upstream.servo.output.valid);
  /* A retired relay boot cannot return under an unseen train either. */
  new.route.boot=121;new.route.publication+=3;
- assert(!r2_relay_origin_sign(relay.proof,&new.origin,keys[0]));authenticate(&new,2,relay.proof);
+ assert(!r2_group_origin_sign3(relay.proof,&new.origin,&group,ids));authenticate(&new,2,relay.proof);
  assert(r2_relay_precision_rx(&leaf,&new,relay.proof,cap(now+100000,R2_CAPTURE_RADIO),25,8,cap(now+110000,R2_CAPTURE_NOW),(now+110000)/16,offset+(int64_t)ns(now+110000)));
  old=new;old.route.boot=12;old.route.train=1111;old.route.publication+=3;authenticate(&old,2,relay.proof);
  assert(!r2_relay_precision_rx(&leaf,&old,relay.proof,cap(now+120000,R2_CAPTURE_RADIO),26,8,cap(now+130000,R2_CAPTURE_NOW),(now+130000)/16,offset+(int64_t)ns(now+130000)));
@@ -319,11 +327,11 @@ int main(void){
  /* Bounded retired-root history refuses further scope replacement at capacity. */
  for(unsigned i=0;i<15;i++){
   new.origin.boot=200+i;new.route.publication+=2;
-  assert(!r2_relay_origin_sign(relay.proof,&new.origin,keys[0]));authenticate(&new,2,relay.proof);
+  assert(!r2_group_origin_sign3(relay.proof,&new.origin,&group,ids));authenticate(&new,2,relay.proof);
   assert(r2_relay_precision_rx(&leaf,&new,relay.proof,cap(now+140000+20000*i,R2_CAPTURE_RADIO),30+i,8,
          cap(now+150000+20000*i,R2_CAPTURE_NOW),(now+150000+20000*i)/16,offset+(int64_t)ns(now+150000+20000*i)));
  }
- new.origin.boot=999;assert(!r2_relay_origin_sign(relay.proof,&new.origin,keys[0]));authenticate(&new,2,relay.proof);
+ new.origin.boot=999;assert(!r2_group_origin_sign3(relay.proof,&new.origin,&group,ids));authenticate(&new,2,relay.proof);
  assert(!r2_relay_precision_rx(&leaf,&new,relay.proof,cap(now+500000,R2_CAPTURE_RADIO),60,8,
         cap(now+510000,R2_CAPTURE_NOW),(now+510000)/16,offset+(int64_t)ns(now+510000))&&leaf.failed);
  relay.train=UINT32_MAX;assert(!r2_relay_precision_train(&relay,1)&&relay.failed);

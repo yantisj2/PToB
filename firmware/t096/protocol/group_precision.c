@@ -10,44 +10,6 @@ int r2_group_slot(const uint64_t ids[4], uint64_t id) {
       return (int)i;
   return -1;
 }
-int r2_group_precision_encode(uint8_t ad[158],
-                              const struct r2_precision_packet *p,
-                              const struct r2_group_config *g,
-                              const uint64_t ids[4]) {
-  if (!p || !ad || !ids || !r2_group_valid(g) || p->root >= 4 || !ids[p->root])
-    return -EINVAL;
-  static const uint8_t zero[4][16] = {{0}};
-  int rc = r2_precision_encode(ad, p, zero);
-  if (rc)
-    return rc;
-  ad[4] = 'G';
-  ad[5] = '1';
-  ad[6] = 1;
-  ad[7] = 0;
-  r2_group_put(ad + 126, ids[p->root], 8);
-  r2_group_put(ad + 134, g->epoch, 4);
-  memset(ad + 138, 0, 4);
-  return r2_group_mac(ad + 142, g, "PTOBG1P1", ad, 142);
-}
-int r2_group_precision_decode(struct r2_precision_packet *p, const uint8_t *ad,
-                              size_t n, const struct r2_group_config *g,
-                              const uint64_t ids[4]) {
-  if (!p || !ad || !ids || !r2_group_valid(g) || n != 158 || ad[0] != 157 || ad[1] != 255 || ad[2] != 255 ||
-      ad[3] != 255 || ad[4] != 'G' || ad[5] != '1' || ad[6] != 1 || ad[7] ||
-      r2_group_get(ad + 34, 2) != 50 || r2_group_get(ad + 60, 2) != 1 ||
-      r2_group_get(ad + 134, 4) != g->epoch || r2_group_get(ad + 138, 4))
-    return -EINVAL;
-  if (!r2_group_verify(ad + 142, g, "PTOBG1P1", ad, 142))
-    return -EACCES;
-  int slot = r2_group_slot(ids, r2_group_get(ad + 126, 8));
-  if (slot < 0)
-    return -ENOENT;
-  uint8_t copy[158];
-  memcpy(copy, ad, 158);
-  copy[7] = (uint8_t)slot;
-  return r2_precision_parse_authenticated(p, copy);
-}
-
 /* Authenticate the root identity and hold policy together. */
 static int origin3(uint8_t out[60], const struct r2_relay_origin *o,
                   const uint64_t ids[4]) {

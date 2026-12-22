@@ -2365,6 +2365,33 @@ void r2_service_profile_status(uint32_t out[5]) {
   out[0] = out[1] = out[2] = out[3] = out[4] = 0;
 }
 
+#if defined(R2_GM7_NATIVE) && defined(R2_RC_PROFILE)
+#include "rc_mesh.h"
+/* The dispatcher has joined the previous profile. The existing GM resume
+ * path resets the controller, admission, source and election before start. */
+int r2_gm7_mesh_select(uint64_t mesh) {
+  if (!mesh || !configured || resuming || !r2_ble_closed() ||
+      !r2_radio_service_closed() || !r2_relay_service_closed() ||
+      !r2_gm7_controller_idle()) return -EBUSY;
+  if (mesh == group.id) return 0;
+  group.id = mesh;
+  uint8_t key[16];
+  r2_group_pair_key(key, &group, identity, identity);
+  memcpy(own_address, key, 6);
+  own_address[5] |= 0xc0;
+  memcpy(roster.address[0], own_address, 6);
+  roster.identity[1] = 0;
+  memset(roster.address[1], 0, 6);
+  struct r2_enrollment path = {.group=group, .count=2, .map_bound_us=roster.map_bound_us,
+                               .local_capabilities=3, .gm_mask=1, .gnss_mask=1};
+  memcpy(path.identity, roster.identity, sizeof roster.identity);
+  memcpy(path.address, roster.address, sizeof roster.address);
+  r2_radio_service_roster(&path);
+  r2_relay_service_roster(&path);
+  return 0;
+}
+#endif
+
 int r2_normal_service_resume_gm(uint64_t incarnation, uint32_t changes) {
   if (!configured || !incarnation || resuming || !r2_ble_closed() ||
       !r2_radio_service_closed() || !r2_relay_service_closed() ||

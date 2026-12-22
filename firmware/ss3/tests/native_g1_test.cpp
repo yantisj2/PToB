@@ -484,18 +484,24 @@ int main(int argc,char** argv){assert(argc==2);std::string which=argv[1];
       const uint64_t ids[4]={v12::anchor.root,v12::joined_peer,0,0};r2_relay_packet p{};
       p.origin={0,1,55,2,1000000,1001000000,1000000,INT64_C(1699999999999000000)};
       p.route={1,0,1,1,66,7,8,9,10,UINT32_MAX};uint8_t proof[32]{};
-      assert(!r2_group_origin_sign(proof,&p.origin,&v12::provision.group,ids));
-      assert(!r2_group_relay_encode(row.bytes,&p,proof,&v12::provision.group,ids));
+      assert(!r2_group_origin_sign3(proof,&p.origin,&v12::provision.group,ids));
+      assert(!r2_group_relay_encode3(row.bytes,&p,proof,&v12::provision.group,ids));
       v12::periodic.push(row);v12::periodic_poll(fake_now);assert(v12::relay_bad==1&&v12::relay_train==0&&v12::anchor.until==fake_now+100000);
       row.bytes[175]^=1;v12::periodic.push(row);v12::periodic_poll(fake_now);assert(v12::relay_bad==2);
     }else{
-      row.length=158;const uint64_t ids[4]={v12::anchor.root,0,0,0};r2_precision_packet p{};
-      p.root=0;p.boot=which=="source-scope"?56:55;p.source_epoch=2;p.train=3;p.publication=p.capture_epoch=1;p.flags=1;
-      p.created_ns=1000000;p.expires_ns=1001000000;p.utc_offset_ns=INT64_C(1699999999999000000);
-      assert(!r2_group_precision_encode(row.bytes,&p,&v12::provision.group,ids));
-      v12::periodic.push(row);v12::periodic_poll(fake_now);assert(v12::p1_ok==1);
+      v12::joined_peer=row.identity;v12::joined_boot=55;
+      row.length=158;
+      v12::periodic.push(row);v12::periodic_poll(fake_now);
+      assert(v12::p1_bad==1&&!v12::p1_ok&&!v12::relay_ok&&v12::anchor.until==fake_now+100000);
+      row.length=190;const uint64_t ids[4]={row.identity,0,0,0};r2_relay_packet p{};
+      const uint64_t boot=which=="source-scope"?56:55;
+      p.origin={0,1,boot,2,1000000,1001000000,1000000,INT64_C(1699999999999000000)};
+      p.route={0,0,0,0,boot,3,8,9,3,UINT32_MAX};uint8_t proof[32]{};
+      assert(!r2_group_origin_sign3(proof,&p.origin,&v12::provision.group,ids));
+      assert(!r2_group_relay_encode3(row.bytes,&p,proof,&v12::provision.group,ids));
+      v12::periodic.push(row);v12::periodic_poll(fake_now);assert(v12::relay_ok==1);
       if(which=="source-scope")assert(!v12::anchor.source&&!v12::following(fake_now));
-      else{assert(v12::anchor.until>fake_now+100000&&v12::following(fake_now));fake_now=v12::anchor.until;assert(!v12::following(fake_now)&&v12::anchor.valid(fake_now));}
+      else{assert(v12::anchor.until==fake_now+100000&&v12::following(fake_now));fake_now=v12::anchor.until;assert(!v12::following(fake_now)&&v12::anchor.valid(fake_now));}
     }
     v12::r2_stop();step(2);assert(v12::r2_status().off_ack);return 0;
   }

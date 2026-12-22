@@ -20,6 +20,15 @@ static void wire(void)
     assert(!ptob_locator(&trust, LOCATOR, sizeof LOCATOR - 1, ADDRESS, &gm));
     PtobFrame frame;
     assert(ptob_gr3_read(&trust, &gm, FRAME, sizeof FRAME, &frame));
+    PtobLocator replacement;
+    assert(!ptob_locator(&trust, OTHER_LOCATOR, sizeof OTHER_LOCATOR, ADDRESS, &replacement));
+    trust.epoch++;
+    assert(!ptob_locator(&trust, OTHER_LOCATOR, sizeof OTHER_LOCATOR, OTHER_ADDRESS, &replacement));
+    trust.epoch--;
+    assert(ptob_locator(&trust, OTHER_LOCATOR, sizeof OTHER_LOCATOR, OTHER_ADDRESS, &replacement));
+    assert(replacement.mesh == TEST_MESH + 1 && replacement.root == TEST_ROOT);
+    PtobFrame stale;
+    assert(!ptob_gr3_read(&trust, &replacement, FRAME, sizeof FRAME, &stale));
     assert(frame.boot == 9 && frame.epoch == 1 && frame.train == 3 && frame.capture_epoch == 2);
     assert(frame.publication == 64 && frame.count == 1);
     assert(frame.correction[0].publication == 63 && frame.correction[0].event == UINT16_MAX);
@@ -111,6 +120,19 @@ static void train(PtobTier tier, uint64_t acquire_delay_us)
         const uint64_t available = local + REF_MS_TICKS(2);
         const uint64_t now = at + acquire_delay_us + i * UINT64_C(62500) + 2000;
         const PtobCapture capture = {local, event, 17};
+        if (i == 1) {
+            // Original age and current capture age have independent strict cutoffs.
+            for (int d = -1; d <= 1; ++d) {
+                PtobReceiverClock probe = clock;
+                const uint64_t age = (250000 + d) * REF_TICKS_PER_US;
+                const uint64_t original = local - UINT64_C(62500) * REF_TICKS_PER_US;
+                assert(ptob_clock_packet(&probe, &frame, capture, original + age,
+                                         now + 185500 + d) && probe.pairs == (d < 0));
+                probe = clock;
+                assert(ptob_clock_packet(&probe, &frame, capture, local + age,
+                                         now + 248000 + d) == (d < 0));
+            }
+        }
         assert(ptob_clock_packet(&clock, &frame, capture, available, now));
         assert(clock.pairs == (i < 3 ? i : i - 1));
         if (i) {

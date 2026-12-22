@@ -246,8 +246,7 @@ void r2_radio_capture_complete(void *owner, bool done, bool crc) {
   /* Complete AUX_SYNC_IND only; no AuxPtr/chaining, CTE, ACAD or ambiguity. */
   if ((p[0] & 15) != 7 || length < 1 || ext > length - 1 ||
       (ext && (p[3] & (0x10 | 0x04))) ||
-      (length - 1 - ext != R2_PRECISION_AD_BYTES &&
-       length - 1 - ext != R2_RADIO_CAPTURE_AD_MAX)) {
+      length - 1 - ext != R2_RADIO_CAPTURE_AD_MAX) {
     if(!active.tx)inc(&rx_stats.malformed);
     inc(&invalid);
     return;

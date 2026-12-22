@@ -14,6 +14,10 @@ app = Path(__file__).resolve().parents[1]
 protocol = app.parent / 't096/protocol'
 vectors = json.loads((app.parents[1] / 'protocol/gm7_simplified_s2/vectors.json').read_text())
 raw, = [bytes.fromhex(v['hex']) for v in vectors['vectors'] if v['name'] == 'announce']
+import sys
+sys.path.insert(0, str(app.parent / 't096/tests'))
+from gm7_fixture import current_wire
+raw = current_wire(raw, bytes.fromhex(vectors['public_key_hex']))
 llvm = Path('/opt/homebrew/opt/llvm/bin')
 cc = os.environ.get('CC', str(llvm / 'clang') if (llvm / 'clang').exists() else 'clang')
 cxx = os.environ.get('CXX', str(llvm / 'clang++') if (llvm / 'clang++').exists() else 'clang++')

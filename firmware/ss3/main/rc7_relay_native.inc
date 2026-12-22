@@ -181,8 +181,14 @@ bool relay_cap_update(uint64_t now){
     if(relay_challenge>=UINT64_MAX-1){fault=true;return false;}
     c.next_challenge=++relay_challenge;
   }
-  uint8_t wire[23+RC_DYNAMIC_CAPABILITY_BYTES]={2,1,6,17,7};std::memcpy(wire+5,rc_service.value,16);wire[21]=RC_DYNAMIC_CAPABILITY_BYTES+1;wire[22]=255;
+  uint8_t wire[23+RC_DYNAMIC_CAPABILITY_BYTES+14]={2,1,6,17,7};
+  std::memcpy(wire+5,rc_service.value,16);wire[21]=RC_DYNAMIC_CAPABILITY_BYTES+1;wire[22]=255;
   if(rc7_control_encode(relay_cap,&c,&provision.group)||rc7_capability_encode(wire+23,&c,&provision.group)){fault=true;return false;}
+  // Like T096, append the MAC context for this RQ7 in the same SID13 report.
+  constexpr uint8_t m1[]={13,255,255,255,'M','1'};
+  auto* mesh=wire+23+RC_DYNAMIC_CAPABILITY_BYTES;
+  std::memcpy(mesh,m1,sizeof m1);
+  r2_group_put(mesh+sizeof m1,provision.group.id,8);
   relay_cap_path=c.path;auto* mb=ble_hs_mbuf_from_flat(wire,sizeof wire);
   if(!mb){fault=true;return false;}if(!relay_api(ble_gap_ext_adv_set_data(1,mb),R2Api::AdvData))return false;
   relay_cap_at=now;relay_cap_dirty=false;return true;

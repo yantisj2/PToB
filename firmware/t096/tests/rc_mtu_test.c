@@ -25,22 +25,40 @@ static void lt_event_put(struct lt_event *e){event=*e;++calls;}
 static void r2_timing_event(unsigned k,int r,uint64_t p,uint32_t d,uint32_t a,uint32_t b){
  assert(k==32&&r&&p==0&&d==21);++notes;noted_mtu=a;noted_live=b;
 }
+static struct bt_conn *lt_conn;
 #include "rc_mtu_under_test.h"
 int main(void){
  struct bt_conn c={.mtu=247,.state=2};
+ const unsigned minimum=226;
+ lt_conn=&c;
+ struct bt_conn other=c;
+ assert(!lt_admission_link(&other)&&!lt_admission_link(NULL));
+ c.mtu=225;assert(!lt_admission_link(&c));
+ c.mtu=226;assert(lt_admission_link(&c));
+ c.state=0;assert(!lt_admission_link(&c));
+ c.state=2;c.info_error=-1;assert(!lt_admission_link(&c));
+ c.info_error=0;c.mtu=247;
  lt_mtu_done(&c,0,NULL);assert(!event.error&&event.conn==&c&&calls==1&&!notes);
  lt_mtu_done(&c,14,NULL);assert(!event.error&&notes==1&&noted_mtu==247&&noted_live);
- c.mtu=RC_DYNAMIC_CONTROL_BYTES+2;lt_mtu_done(&c,14,NULL);assert(event.error==14&&notes==2);
+ c.mtu=minimum-1;lt_mtu_done(&c,14,NULL);assert(event.error==14&&notes==2);
  lt_mtu_done(&c,0,NULL);assert(event.error==14);
- c.mtu=RC_DYNAMIC_CONTROL_BYTES+3;lt_mtu_done(&c,0,NULL);assert(!event.error);
+ c.mtu=minimum;lt_mtu_done(&c,14,NULL);assert(!event.error);lt_mtu_done(&c,0,NULL);assert(!event.error);
  c.state=0;lt_mtu_done(&c,14,NULL);assert(event.error==14&&!noted_live);
  lt_mtu_done(&c,0,NULL);assert(event.error==14);
  c.state=2;c.info_error=-1;lt_mtu_done(&c,14,NULL);assert(event.error==14&&!noted_live);
  c.info_error=0;lt_mtu_done(&c,5,NULL);assert(event.error==5);
+ const uint16_t sizes[]={170,171,218,219,225,226,247};
+ for(unsigned i=0;i<sizeof sizes/sizeof sizes[0];++i){
+  c.mtu=sizes[i];
+  const bool ready=c.mtu>=minimum;
+  assert(lt_admission_link(&c)==ready);
+  lt_mtu_done(&c,0,NULL);assert((event.error==0)==ready);
+  lt_mtu_done(&c,BT_ATT_ERR_UNLIKELY,NULL);assert((event.error==0)==ready);
+ }
  struct bt_gatt_read_params read={.by_uuid={.start_handle=42}};
  gm_located(&c,14,&read,NULL,0);assert(event.error==14);
  gm_located(&c,5,&read,NULL,0);assert(event.error==5);
  gm_located(&c,0,&read,NULL,0);assert(event.error==1);
  gm_located(&c,0,&read,"R2G1\1",5);assert(!event.error&&event.handle==42);
- puts("PASS actual MTU callback: live negotiated>=control+3 only; insufficient/disconnected/unknown/hard errors refused; no retry or deadline change");
+ puts("PASS actual MTU callback: live negotiated profile minimum only; insufficient/disconnected/unknown/hard errors refused; no retry or deadline change");
 }

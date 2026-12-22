@@ -4,8 +4,13 @@
 #include "gm7_codec.h"
 
 namespace corese {
+inline bool trusted_key(const r2_group_config& trusted){
+ uint8_t present=0;
+ for(auto byte:trusted.psk)present|=byte;
+ return present!=0&&trusted.epoch!=0;
+}
 // A locator selects an authentication context, never clock permission. The
-// group ID/epoch come from the local radio; only the trusted PSK is provisioned.
+// mesh ID comes from local radio. The credential fixes the trusted epoch.
 inline void mesh_address(uint8_t out[6],const r2_group_config& group,uint64_t id){
  uint8_t key[16];r2_group_pair_key(key,&group,id,id);std::memcpy(out,key,6);out[5]|=0xc0;
 }
@@ -34,7 +39,7 @@ inline bool mesh_locator(r2_group_config& selected,const r2_group_config& truste
    }at+=n+1;
   }
  }else return false;
- if(!sender||sender==self||!r2_group_valid(&candidate))return false;
+ if(candidate.epoch!=trusted.epoch||!sender||sender==self||!r2_group_valid(&candidate))return false;
  uint8_t expected[6];mesh_address(expected,candidate,sender);
  if(std::memcmp(expected,address,6))return false;
  selected=candidate;return true;

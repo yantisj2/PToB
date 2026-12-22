@@ -147,11 +147,14 @@ void acquisition_pa_case(const std::string& which){
  v12::synced=true;v12::sync_handle=9;v12::sync_capture_epoch=9;
  for(unsigned i=0;i<=15;++i){
   fake_now=start+i*1000000;
-  v12::Periodic row{};row.at=fake_now;row.identity=501;row.length=158;row.signal_epoch=which=="pa-old-capture"?8:9;
-  r2_precision_packet p{};p.boot=601;p.created_ns=fake_now*1000;p.expires_ns=p.created_ns+1500000000;
-  p.utc_offset_ns=INT64_C(1700000000000000000);p.source_epoch=2;p.train=p.publication=p.capture_epoch=3;p.flags=1;
-  const uint64_t ids[4]={501,0,0,0};assert(!r2_group_precision_encode(row.bytes,&p,&v12::provision.group,ids));
-  if(which=="pa-bad-mac")row.bytes[157]^=1;
+  v12::Periodic row{};row.at=fake_now;row.identity=501;row.length=190;row.signal_epoch=which=="pa-old-capture"?8:9;
+  r2_relay_packet p{};const uint64_t created=fake_now*1000;
+  p.origin={0,1,v12::joined_boot,2,created,created+1500000000,1000000,INT64_C(1700000000000000000)};
+  p.route={0,0,0,0,v12::joined_boot,3,8,9,3,UINT32_MAX};
+  const uint64_t ids[4]={row.identity,0,0,0};uint8_t proof[32]{};
+  assert(!r2_group_origin_sign3(proof,&p.origin,&v12::provision.group,ids));
+  assert(!r2_group_relay_encode3(row.bytes,&p,proof,&v12::provision.group,ids));
+  if(which=="pa-bad-mac")row.bytes[189]^=1;
   assert(v12::periodic.push(row));v12::periodic_poll(fake_now);v12::ble_acquisition_poll(fake_now);
  }
  assert(!v12::corrected_clock.accepted());

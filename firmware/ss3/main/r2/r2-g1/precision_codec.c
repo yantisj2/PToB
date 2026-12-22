@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "precision_codec.h"
+/* Pairwise codecs are confined to historical standalone host fixtures. */
+#if !defined(__ZEPHYR__) && !defined(ESP_PLATFORM) && !defined(R2_TZ_WIRE)
 #include <errno.h>
 #include <string.h>
 static uint64_t get_le(const uint8_t *p, unsigned n) {
@@ -171,3 +173,4 @@ int r2_precision_parse_authenticated(struct r2_precision_packet *p,const uint8_t
   }
   return valid(p);
 }
+#endif

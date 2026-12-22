@@ -4,6 +4,11 @@
  * normal owner; RC7 has its own code, state, callbacks, queues and lifecycle.
  */
 #include "rc_dynamic_service.h"
+#if defined(R2_GM7_NATIVE) && defined(R2_RC_PROFILE)
+#include "rc_mesh.h"
+#define RC_LOCAL_MESH 1
+static uint64_t next_mesh, radio_mesh;
+#endif
 #include "rf_clock.h"
 #include "rc_shadow.h"
 #include "rc_unicast.h"
@@ -112,7 +117,14 @@ int r2_service_configure(const struct r2_identity *id,
   bool restored;
   if (r2_watchdog_restore_rc(&restored) && (!e->rc7_leaf || restored))
     target = restored;
-  struct r2_enrollment gm = *e;
+#ifdef RC_LOCAL_MESH
+  if (!id->result && id->boot && rx_requested && !target) {
+    int scan = r2_platform_discover(&enrollment.group,strtoull(id->silicon,NULL,16),true);
+    if (scan) return scan;
+  }
+  radio_mesh = enrollment.group.id;
+#endif
+  struct r2_enrollment gm = enrollment;
   gm.boundary_field = gm.field_profile = false;
   gm.local_capabilities = 3;
   int rc = r2_normal_service_configure(id, &gm);
@@ -376,6 +388,12 @@ void r2_service_supervise(void) {
     r2_dynamic_service_supervise();
   else if(!rx_suspended)
     r2_normal_service_supervise();
+#ifdef RC_LOCAL_MESH
+  if (!pending && running && r2_switch_rc_active()) {
+    uint64_t mesh = r2_dynamic_mesh_request();
+    if (mesh && !transition(true,now_us()/1000)) next_mesh=mesh;
+  }
+#endif
   if (!pending)
     return;
   if (resuming) {
@@ -447,10 +465,37 @@ void r2_service_supervise(void) {
   rc=r2_ble_rx_policy(rx_requested);
   if(rc){failure=rc;pending=false;return;}
   rx_suspended=false;
+#ifdef RC_LOCAL_MESH
+  bool requested = target && next_mesh;
+  uint64_t self = strtoull(physical.silicon,NULL,16);
+  struct r2_group_config trial = enrollment.group;
+  if (requested) trial.id = next_mesh;
+  next_mesh=0;
+  if (!target) {
+    rc=r2_platform_discover(&trial,self,false);
+    if (!rc && now_us()<until) rc=r2_gm7_mesh_select(trial.id);
+  }
+  if (!rc && now_us()<until && radio_mesh!=trial.id) {
+    rc=r2_platform_rebind(&trial,self);
+    if (!rc) radio_mesh=trial.id;
+  }
+  if (rc || now_us()>=until) {
+    failure=rc ? rc : -ETIMEDOUT;
+    pending=false;
+    return;
+  }
+#endif
   if (target) {
     struct r2_identity id = physical;
     id.boot = next;
+#ifdef RC_LOCAL_MESH
+    struct r2_enrollment selected=enrollment;
+    selected.group=trial;
+    rc = r2_dynamic_service_configure(&id, &selected);
+    if (!rc && requested) r2_dynamic_mesh_begin();
+#else
     rc = r2_dynamic_service_configure(&id, &enrollment);
+#endif
     if (!rc)
       rc = r2_dynamic_service_parent_target(test_parent,min_hop);
     if (!rc) {

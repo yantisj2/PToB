@@ -8,6 +8,8 @@ uint32_t r2_relay_bound_add(uint32_t upstream, uint32_t hop) {
          hop >= R2_RELAY_BOUND_UNKNOWN - upstream
          ? R2_RELAY_BOUND_UNKNOWN : upstream + hop;
 }
+/* Pairwise codecs are confined to historical standalone host fixtures. */
+#if !defined(__ZEPHYR__) && !defined(ESP_PLATFORM) && !defined(R2_TZ_WIRE)
 static uint64_t get(const uint8_t *p, unsigned n) {
   uint64_t v=0; for(unsigned i=0;i<n;i++)v|=(uint64_t)p[i]<<(8*i); return v;
 }
@@ -39,6 +41,7 @@ static void origin_wire(uint8_t w[46],const struct r2_relay_origin *o) {
   put(w+14,o->created_ns,8);put(w+22,o->expires_ns,8);put(w+30,o->frame_ns,8);
   put(w+38,(uint64_t)o->utc_offset_ns,8);
 }
+#endif
 static int valid_origin_limit(const struct r2_relay_origin *o,uint64_t maximum) {
   return !o||o->root>=4||o->relay>=4||o->root==o->relay||!o->boot||!o->source_epoch||
     !o->created_ns||o->created_ns>=o->expires_ns||o->expires_ns>INT64_MAX||
@@ -71,8 +74,10 @@ static int validate_limit(const struct r2_relay_packet *p,uint64_t maximum) {
   }
   return 0;
 }
-int r2_relay_validate(const struct r2_relay_packet *p){return validate_limit(p,UINT64_C(1500000000));}
 int r2_relay_validate3(const struct r2_relay_packet *p){return validate_limit(p,UINT64_C(1650000000));}
+/* Pairwise codecs are confined to historical standalone host fixtures. */
+#if !defined(__ZEPHYR__) && !defined(ESP_PLATFORM) && !defined(R2_TZ_WIRE)
+int r2_relay_validate(const struct r2_relay_packet *p){return validate_limit(p,UINT64_C(1500000000));}
 int r2_relay_origin_sign(uint8_t tags[32],const struct r2_relay_origin *o,const uint8_t keys[4][16]) {
   if(!tags||!keys||valid_origin_limit(o,UINT64_C(1500000000)))return-EINVAL;
   uint8_t w[46];origin_wire(w,o);for(unsigned i=0;i<4;i++)put(tags+i*8,tag("PTOBR2O2",w,46,keys[i]),8);return 0;
@@ -114,3 +119,4 @@ int r2_relay_parse_authenticated(struct r2_relay_packet *p,const uint8_t *ad) {
     c->publication=(uint32_t)get(x,4);c->event=(uint16_t)get(x+4,2);c->channel=x[6];c->ticks=get(x+7,8);c->generation=(uint32_t)get(x+15,4);}
   return r2_relay_validate(p);
 }
+#endif

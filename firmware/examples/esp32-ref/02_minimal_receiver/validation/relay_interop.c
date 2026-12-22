@@ -107,7 +107,7 @@ static void route(unsigned depth)
     assert(ptob_relay_locator(&trust, 99, report, sizeof report, &relay));
     assert(relay.mesh == group.id);
     assert(relay.parent == parent.id && relay.depth == depth && relay.root == 10);
-    assert(!rc7_control_encode_tz(wire, &cap, &group));
+    assert(!rc7_control_encode(wire, &cap, &group));
     PtobDemand d = {.client = 99, .boot = 35, .nonce = 37, .sequence = 8, .sent_us = 999000};
     // A different mesh with the same key, epoch, peer and path needs its own admission.
     group.id ^= 1;
@@ -119,7 +119,7 @@ static void route(unsigned depth)
     assert(ptob_relay_request(&trust, &relay, &d, wire, request));
     assert(!ptob_relay_request(&trust, &relay, &d, wire, request)); // challenge reused
     struct rc7_control req;
-    assert(!rc7_control_decode_tz(&req, request, sizeof request, &group));
+    assert(!rc7_control_decode(&req, request, sizeof request, &group));
     assert(req.type == RC7_REQUEST && req.challenge == 43 && req.nonce == 37 && req.target == parent.id &&
            req.sender == 99 && req.lease_us == 360000000 && rc7_path_same(&req.path, &path) &&
            !req.operation);
@@ -135,7 +135,7 @@ static void route(unsigned depth)
                                  .lease_us = req.lease_us,
                                  .next_challenge = 44};
     PtobGmAnchor anchor = {0};
-    assert(!rc7_control_encode_tz(wire, &answer, &group));
+    assert(!rc7_control_encode(wire, &answer, &group));
     assert(ptob_relay_reply(&trust, &relay, &d, wire, 1000000, &anchor) == RQ_PENDING);
     assert(!anchor.boot && !anchor.lease_until_us);
     answer.ready = true;
@@ -143,7 +143,7 @@ static void route(unsigned depth)
     answer.root_lo_ns = 999000000;
     answer.root_hi_ns = 1000000000;
     answer.source_expires_ns = 2000000000;
-    assert(!rc7_control_encode_tz(wire, &answer, &group));
+    assert(!rc7_control_encode(wire, &answer, &group));
     assert(ptob_relay_reply(&trust, &relay, &d, wire, 2999000, &anchor) == RQ_INVALID);
     for (unsigned j = 0; j < sizeof wire; ++j) {
         wire[j] ^= 1;

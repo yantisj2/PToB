@@ -702,8 +702,8 @@ static int prepare_data(const struct r2_source_clock *source,struct r2_capture c
  if(publication==UINT32_MAX)return -EOVERFLOW;
  struct r2_precision_packet p={.boot=active_scope.boot,.source_epoch=active_scope.source_epoch,.root=own,.train=train,.publication=++publication,.capture_epoch=current.epoch,.flags=1,.created_ns=ns,.expires_ns=expiry,.utc_offset_ns=source->utc_offset_ns,.count=precision.sent_count};
  memcpy(p.correction,precision.sent,sizeof p.correction);
- out->length=enrollment.group.id?R2_RELAY_AD_BYTES:R2_PRECISION_AD_BYTES;
- int rc=enrollment.group.id?generic_encode(out->payload,&p):r2_precision_encode(out->payload,&p,enrollment.key[own]);
+ out->length=R2_RELAY_AD_BYTES;
+ int rc=generic_encode(out->payload,&p);
  if(!rc){out->payload_until=now+(expiry-ns)/1000;out->payload_sequence=publication;updated_at=now;last_published_capture=precision.accepted;}
  return rc;
 }
@@ -889,11 +889,8 @@ static void precision_step(uint64_t now){
     struct r2_precision_packet p;
     if (!r2_capture_radio(record.raw, record.epoch, &physical))
       continue;
-    /* Own TX uses the own recipient tag only to validate the exact queued PDU;
-     * receiver validates its distinct root-to-self tag before association. */
-    if (record.length != (enrollment.group.id?R2_RELAY_AD_BYTES:R2_PRECISION_AD_BYTES) ||
-        (enrollment.group.id?generic_decode(&p,record.ad,record.length):r2_precision_decode(&p, record.ad, record.length, own,
-                            enrollment.key[scope.root][own])))
+    /* Require a GR3 direct origin on both own TX and follower RX. */
+    if (record.length != R2_RELAY_AD_BYTES || generic_decode(&p,record.ad,record.length))
       continue;
     struct r2_capture processed;
     if(r2_capture_now(&processed)&&processed.epoch==physical.epoch&&processed.tick>=physical.tick){
@@ -903,11 +900,11 @@ static void precision_step(uint64_t now){
       uint64_t ns, generation, expiry;
       if (r2_source_clock_read(source, physical, &ns, &generation) &&
           r2_source_clock_expiry(source, physical, &expiry)){
-        if(enrollment.group.id&&!generic_frame)generic_frame=ns;
+        if(!generic_frame)generic_frame=ns;
         bool saved=r2_radio_precision_tx(&precision, &p, physical, record.event,
                                     record.channel, ns, generation, expiry,
                                     now);
-        if(saved&&enrollment.group.id)overlap_capture(&p,expiry,precision.sent[0].ticks);
+        if(saved)overlap_capture(&p,expiry,precision.sent[0].ticks);
 #ifdef R2_GM7_NATIVE
         if(saved&&!out.gm7.first_tx_lo&&physical.tick>657){
          /* G1 retains ADDRESS semantics; enclose standard LE1M preamble+AA,
@@ -1007,7 +1004,7 @@ static void precision_step(uint64_t now){
             r2_radio_precision_scope(&precision,scope,current.epoch);continue;
           }
           uint64_t remaining=(uint64_t)(expires-utc)/1000-guard;
-          if(remaining<=(enrollment.group.id?1650000:1500000)){client_utc_offset=p.utc_offset_ns;client_scope.until_us=scope.until_us=now+remaining;active_scope.until_us=scope.until_us;r2_radio_precision_scope(&precision,scope,current.epoch);}
+          if(remaining<=1650000){client_utc_offset=p.utc_offset_ns;client_scope.until_us=scope.until_us=now+remaining;active_scope.until_us=scope.until_us;r2_radio_precision_scope(&precision,scope,current.epoch);}
         }
       }
       /* Count authenticated current-parent packets before fitting. Failed
@@ -1020,12 +1017,11 @@ static void precision_step(uint64_t now){
         r2_ble_timing_lamps(false,p.count!=0,now);
       }
       if (r2_capture_now(&current)) {
-        if(enrollment.group.id?r2_radio_precision_rx_serving_origin(&precision,&p,physical,record.event,record.channel,current,now,utc):r2_radio_precision_rx(&precision, &p, physical, record.event,
-                                    record.channel, current, now, utc)){follower_utc_offset=p.utc_offset_ns;
+        if(r2_radio_precision_rx_serving_origin(&precision,&p,physical,record.event,record.channel,current,now,utc)){follower_utc_offset=p.utc_offset_ns;
 #ifdef R2_GM7_NATIVE
           if(in.gm7_managed&&public_client)client_utc_offset=p.utc_offset_ns;
 #endif
-          if(enrollment.group.id)follower_frame=decoded_frame;}
+          follower_frame=decoded_frame;}
         (void)r2_radio_precision_step(&precision,current,now);
       }
     }

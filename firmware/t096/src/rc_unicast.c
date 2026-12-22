@@ -495,7 +495,10 @@ int r2_uc_start(const struct r2_group_config *group, uint64_t id,
    * Keep UCS1 separate from the transient RQ7 address so CoreBluetooth cannot
    * accidentally enter its two-second owner. One RAM identity is reused on
    * profile re-entry; no settings/journal write or new RF timer is involved. */
-  if (client_identity < 0) {
+  /* A fully drained mesh rebind clears all RAM identities including UCS1. */
+  size_t count = CONFIG_BT_ID_MAX;
+  bt_id_get(NULL, &count);
+  if (client_identity < 0 || (size_t)client_identity >= count) {
     int identity = bt_id_create(NULL, NULL);
     if (identity < 0)
       return identity;

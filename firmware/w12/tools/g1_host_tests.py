@@ -47,6 +47,14 @@ def verify_sources():
         'main/r2/rc7/include/rc_slots.h','main/r2/rc7/src/rc_slots.c'}
     for name,digest in placement['base_source_files'].items():assert expected[name]==digest,name
     expected.update(placement['source_files'])
+    current=json.loads((APP/'contracts/current_wire_v1.json').read_text())
+    names={'main/'+name+'.'+ext for name in ('gm7/gm7_codec','r2/r2-g1/group_join',
+           'r2/r2-g1/group_precision','r2/rc7/protocol/rc_dynamic') for ext in ('c','h')}
+    assert current['schema']==1 and current['scope']=='CURRENT_WIRE_CODECS'
+    names.update({'main/r2/r2-g1/precision_codec.c','main/r2/r2-g1/relay_codec.c'})
+    assert set(current['base_source_files'])==set(current['source_files'])==names
+    for name,digest in current['base_source_files'].items():assert expected[name]==digest,name
+    expected.update(current['source_files'])
     for n,h in expected.items():assert sha(APP/n)==h,n
     assert sha(APP/'contracts/g1_upstream_field_profile.md')==m['upstream_field_profile_sha256']
     assert m['capabilities']==m['control']==0
@@ -62,8 +70,8 @@ def main():
     objects=[]
     for file in [src/(n+'.c') for n in ('group_auth','group_join','group_precision','precision_codec','relay_codec')]+[APP/'main/r2/rc7/protocol/rc_dynamic.c',APP/'main/r2/rc7/src/rc_boundary.c',APP/'main/r2/rc7/src/rc_slots.c',APP/'main/g1_hmac.c']+[CRYPTO/'src'/n for n in ('sha256.c','utils.c')]:
         obj=out/(file.stem+'.o');run([CC,'-std=c11',*flags,'-c',file,'-o',obj],file.stem+'-compile');objects.append(obj)
-    # Every public wire vector is independently checked with Python hashlib,
-    # and actual compiled C decodes join/direct/relay and refuses changed tags.
+    # Check GR3 tags independently and require compiled decoders to reject
+    # frozen JOIN4, G1 direct timing and GR1 fixtures.
     if a.selection=='full':
         run([CC,'-std=c11',*flags,APP/'tests/g1_vectors_test.c',*objects,'-o',out/'vectors'],'vectors-build')
         run([CC,'-std=c11',*flags,'-I'+str(APP/'main/r2/rc7/protocol'),
@@ -73,7 +81,7 @@ def main():
         run(['python3',APP/'tools/g1_vectors.py',src/'v14_vectors.json'],'independent-hmac')
     # Focused current migration checks. Historical discovery/fixture expectations
     # predate the 3s startup selector and are retained outside this selected run.
-    cases=['sync-term-ledger','sync-term-cancel-missing','sync-term-ack-delayed','sync-term-inline','sync-term-enotconn','sync-term-error','sync-term-late','sync-term-quiet-late','sync-term-queued-expired','boot-empty','leader-incarnation-boot','leader-incarnation-epoch','leader-incarnation-train','leader-incarnation-renewal',
+    cases=['local-mesh','local-mesh-relay','source-scope','sessionless','relay','gr3-direct','sync-term-ledger','sync-term-cancel-missing','sync-term-ack-delayed','sync-term-inline','sync-term-enotconn','sync-term-error','sync-term-late','sync-term-quiet-late','sync-term-queued-expired','boot-empty','leader-incarnation-boot','leader-incarnation-epoch','leader-incarnation-train','leader-incarnation-renewal',
            'leader-loss','leader-loss-pin','leader-loss-boundary','leader-loss-switch','persist','cancel','blocked','late','listening-profile',
            'connect-refusal-contained','connect-refusal-other','connect-refusal-owned','connect-refusal-late',
            'terminate-yield-connect','terminate-yield-wrong-handle','terminate-yield-stale','terminate-yield-missing-disconnect',

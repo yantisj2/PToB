@@ -53,7 +53,11 @@ extern "C" {
 namespace v12 {
 namespace {
 struct r2_group_enrollment {r2_group_config group;uint64_t identity;char name[25];uint32_t map_bound_us;};
+namespace enrollment {
 #include "r2_bench_enrollment.h"
+}
+auto provision=enrollment::provision;
+bool mesh_draining=false;
 #ifndef V12_R2_G1_LISTENING_PERCENT
 #define V12_R2_G1_LISTENING_PERCENT 50
 #endif
@@ -108,7 +112,13 @@ bool relay_only_requested=exclude_direct_gm,upstream_mode_change=false;
 #ifdef V12_SS3
 bool td_enabled=true,td_requested=true,td_mode_change=false,td_test=false,td_test_requested=false,td_test_change=false;
 struct TdRoleCandidate {uint8_t wire[R2_ROLE_AD_BYTES]{};uint64_t id=0,at=0;ble_addr_t address{};bool checked=false,wire_checked=false;uint8_t length=0;};
-struct TdStorage {TdModel model{};TdSnapshot published[3]{};Discovery locators[8]{};uint64_t ids[8]{};rc7_path paths[8]{};TdRoleCandidate roles[4]{},references[4]{};td_mesh::Gm7Monitor gm7{};td_mesh::RoleMonitor mesh_roles{};td_mesh::ReferenceMonitor mesh_reference{};uint64_t mesh_next_us=0;TdRoleUpdate role_update{};TdSurveyLifecycle survey{};};
+// Only advancing signed publications protect a passive survey. Keep the
+// replay floor across survey phases, independently of the locator cache.
+struct TdProgress {
+  uint64_t sender=0,boot=0,high=0,at=0;
+  uint32_t train=0,epoch=0;
+};
+struct TdStorage {TdProgress progress[16]{};TdModel model{};TdSnapshot published[3]{};Discovery locators[8]{};uint64_t ids[8]{};rc7_path paths[8]{};TdRoleCandidate roles[4]{},references[4]{};td_mesh::Gm7Monitor gm7{};td_mesh::RoleMonitor mesh_roles{};td_mesh::ReferenceMonitor mesh_reference{};uint64_t mesh_next_us=0;TdRoleUpdate role_update{};TdSurveyLifecycle survey{};};
 TdStorage* td_storage=nullptr;
 TdSurveyStatus td_survey_snapshot{};
 TdPublication td_publication; // Short locked internal DRAM metadata, never PSRAM.
@@ -153,7 +163,7 @@ void error(int rc,R2Api site,uint8_t detail=0){if(!rc)return;note(rc,site);if(!f
 }
 bool transient(int rc,R2Api site){if(rc==BLE_HS_EBUSY||rc==BLE_HS_ENOMEM||rc==BLE_HS_EPREEMPTED){note(rc,site);inc(setup_retries);return true;}return false;}
 bool same_address(const ble_addr_t& a,const ble_addr_t& b){return a.type==b.type&&!std::memcmp(a.val,b.val,6);}
-ble_addr_t canonical(uint64_t id){uint8_t key[16];r2_group_pair_key(key,&provision.group,id,id);ble_addr_t a{};a.type=BLE_ADDR_RANDOM;std::memcpy(a.val,key,6);a.val[5]|=0xc0;return a;}
+ble_addr_t canonical(uint64_t id,const r2_group_config& group=provision.group){uint8_t key[16];r2_group_pair_key(key,&group,id,id);ble_addr_t a{};a.type=BLE_ADDR_RANDOM;std::memcpy(a.val,key,6);a.val[5]|=0xc0;return a;}
 bool full_listening(){return mode==R2Mode::Client&&listening_percent==100;}
 bool client_window_active(uint64_t now,uint32_t phase){return full_listening()||G1Window::active(now,phase);}
 bool anchor_valid(uint64_t now){return anchor.valid(now);}
@@ -478,7 +488,7 @@ int gap(ble_gap_event* e,void* arg){
   }else if(e->type==BLE_GAP_EVENT_PERIODIC_SYNC_LOST){sync_trace(20,e->periodic_sync_lost.sync_handle,0);if(reinterpret_cast<uintptr_t>(arg)==sync_capture_epoch&&e->periodic_sync_lost.sync_handle==sync_handle){const auto completion_context=sync_context();sync_quiet_return(completion_context);sync_handle=None;synced=false;sync_terminating=false;sync_identity=0;periodic_rx::scope(None);}}
   else if(e->type==BLE_GAP_EVENT_PERIODIC_REPORT){const auto& p=e->periodic_report;
     if(!closing&&!sync_terminating&&synced&&p.sync_handle==sync_handle&&reinterpret_cast<uintptr_t>(arg)==sync_capture_epoch){inc(pa_reports);Report r{};r.kind=6;r.callback_us=now;r.handle=p.sync_handle;r.sid=12;r.address_type=sync_address.type;std::memcpy(r.address_le,sync_address.val,6);r.rssi=p.rssi;r.status=p.data_status;r.actual_length=p.data_length;r.length=uint8_t(p.data_length>MaxData?MaxData:p.data_length);if(fault)r.refusal|=4;if(r.length)std::memcpy(r.bytes,p.data,r.length);
-      if(p.data_status!=BLE_HCI_PERIODIC_DATA_STATUS_COMPLETE||(p.data_length!=158&&p.data_length!=190)||
+      if(p.data_status!=BLE_HCI_PERIODIC_DATA_STATUS_COMPLETE||p.data_length!=190||
          (mode==R2Mode::Client&&!full_listening()&&(!client_window_active(now,window_phase)||now-window_start>=G1Window::Nominal)))r.refusal=2;
 #ifdef V12_R2_RX_SHADOW
       uint64_t tick=0;clock_reference_read(&tick);if(!r.refusal)periodic_rx::match(p.sync_handle,p.data,p.data_length,tick,r.rx_stamp);
@@ -519,6 +529,7 @@ void observe_group(const Discovery& d){
 bool cooled(uint64_t id,uint64_t now){for(const auto& r:recent)if(r.identity==id&&now<r.until)return true;return false;}
 void cooldown(uint64_t id,uint64_t now,uint64_t duration){unsigned slot=0;for(unsigned i=0;i<8;i++){if(recent[i].identity==id){slot=i;break;}if(recent[i].until<recent[slot].until)slot=i;}recent[slot]={id,now+duration};}
 void connect(const Discovery& d,uint64_t id,uint64_t now,bool relay=false){
+  if(mesh_draining||!provision.group.id)return;
   #ifdef V12_SS3
   if(!td_enabled){relay_poll(now,true);}
 #else
@@ -733,15 +744,11 @@ void changed_scope(uint64_t now,G1Reason reason,bool preserve_clock){relay_fence
   diagnostic.reason(reason,now);anchor={};coarse_tz={};coarse_tz_order={};coarse_scan.clear();coarse_capture20=0;direct_session.clear();rc_client.fence();member=false;admission_root=admission_until=0;last_origin_ns=relay_train=0;window_corrected=false;
   if(reason==G1Reason::Permission||preserve_clock)corrected_clock.hold();else corrected_clock.withdraw();
   corrected_phase_aligned=false;cancel_sync(now);discipline_scope(now);}
-void renew_permission(uint64_t created,uint64_t expires,int64_t offset,uint64_t now,bool immutable_origin=false){
-  if(created<last_origin_ns||!fresh_envelope(created,expires,offset,now,immutable_origin))return;
-  const uint64_t left=uint64_t(int64_t(expires)+offset-coarse_ns(now))/1000-anchor.guard(now);
-  if(left<=(immutable_origin?1650000:1500000)){anchor.until=now+left;last_origin_ns=created;}
-}
 #ifdef V12_SS3
 void td_packet(const Periodic&,uint64_t);
 #endif
 void periodic_poll(uint64_t now){Periodic row{};for(unsigned i=0;i<8&&periodic.pop(row);i++){
+  if(row.length!=190){inc(p1_bad);continue;}
 #ifdef V12_SS3
   if(td_enabled&&td_test){if(td_storage->model.view.target!=row.identity)td_storage->model.begin(row.identity);td_packet(row,now);}
 #endif
@@ -790,19 +797,7 @@ void periodic_poll(uint64_t now){Periodic row{};for(unsigned i=0;i<8&&periodic.p
     continue;
   }
   if(exclude_direct_gm){inc(p1_bad);continue;}
-  if(row.length==158){
-    const uint64_t ids[4]={row.identity,0,0,0};r2_precision_packet p{};
-    if(r2_group_precision_decode(&p,row.bytes,158,&provision.group,ids)){inc(p1_bad);diagnostic.reason(G1Reason::PeriodicAuth,now);continue;}inc(p1_ok);
-    if(!anchor_valid(now))continue;
-    const bool same=row.identity==anchor.root&&p.boot==anchor.boot&&p.source_epoch==anchor.source_epoch&&p.train==anchor.publication;
-    if(!same){if(fresh_envelope(p.created_ns,p.expires_ns,p.utc_offset_ns,now))changed_scope(now);continue;}
-    if(row.identity==joined_peer&&p.boot==joined_boot)r2_tz_renew(&coarse_tz,row.at,R2_TZ_GM_PERIOD_US);
-    renew_permission(p.created_ns,p.expires_ns,p.utc_offset_ns,now);discipline_scope(now);
-#ifdef V12_R2_RX_SHADOW
-    uint64_t available=0;clock_reference_read(&available);
-    if(discipline.authenticated_receive(p,row.capture,available,now,coarse_ns(now))){window_corrected=true;}
-#endif
-  }else if(row.length==190){
+  if(row.length==190){
     // Stable IDs carried in the authenticated origin/hop, never label/roster
     // positions. Decode authenticates both domains and rejects depth two.
     uint64_t ids[4]{};unsigned count=0;const unsigned offsets[3]={14,90,98};
@@ -853,6 +848,23 @@ void periodic_poll(uint64_t now){Periodic row{};for(unsigned i=0;i<8&&periodic.p
 #endif
   }else inc(p1_bad);
 }}
+void clear_mesh_metadata(){
+#ifdef V12_SS3
+  if(!td_storage)return;
+  td_phase=0;td_until=td_request_until=0;
+  for(auto& row:td_storage->progress)row={};
+  td_storage->model={};td_storage->survey={};td_storage->role_update={};
+  td_storage->mesh_roles={};td_storage->mesh_reference={};td_storage->gm7={};td_storage->mesh_next_us=0;
+  for(auto& c:td_storage->roles)c={};
+  for(auto& c:td_storage->references)c={};
+  for(unsigned i=0;i<8;++i){td_storage->ids[i]=0;td_storage->locators[i]={};td_storage->paths[i]={};}
+#endif
+}
+#if __has_include("mesh_discovery.inc")
+#include "mesh_discovery.inc"
+#else
+#include "../../w12/main/mesh_discovery.inc"
+#endif
 bool owners_active(){return relay_owned()||scan||peer.connecting||peer.handle!=None||sync_pending||synced;}
 void cancel_connect(uint64_t now){
   if(!peer.connecting||connecting_cancelled)return;
@@ -931,6 +943,22 @@ bool admission_due(uint64_t now,bool renewal_map){
 }
 
 #ifdef V12_SS3
+void td_progress(uint64_t sender,uint64_t boot,uint64_t at,uint64_t serial,
+                 uint32_t train=0,uint32_t epoch=0){
+  if(!td_enabled||td_test||!sender||!boot||!at||!serial)return;
+  // Eight peers, one capability and one timing stream each. The first
+  // report in a new incarnation only sets the floor for subsequent reports.
+  auto* oldest=&td_storage->progress[0];
+  for(auto& row:td_storage->progress){
+    if(row.at<oldest->at)oldest=&row;
+    if(row.sender!=sender||row.boot!=boot||row.train!=train||row.epoch!=epoch)continue;
+    if(serial<=row.high||at<row.at)return;
+    row.high=serial;row.at=at;
+    if(at>mesh_progress_us)mesh_progress_us=at;
+    return;
+  }
+  *oldest={sender,boot,serial,at,train,epoch};
+}
 void td_discovery(const Discovery &d) {
   // Decode complete GM7 management reports in the serialized worker. SID14
   // is independent of periodic timing SID12; no GM/election operation follows.
@@ -945,7 +973,8 @@ void td_discovery(const Discovery &d) {
         // joined timing owner, when present, takes precedence over reports.
         const bool selected=following(micros())&&!fault&&!closing&&!parent_diagnostic.pending();
         const td_mesh::Scope scope=selected?td_mesh::Scope{anchor.root,anchor.boot,anchor.source_epoch}:td_mesh::Scope{};
-        td_storage->gm7.receive(w,n+1,provision.group,id,scope,d.at,micros());
+        if(td_storage->gm7.receive(w,n+1,provision.group,id,scope,d.at,micros())&&
+           td_enabled&&!td_test&&d.at>mesh_progress_us)mesh_progress_us=d.at;
       }
     }at+=n+1;
   }
@@ -955,7 +984,7 @@ void td_discovery(const Discovery &d) {
     const unsigned n=d.bytes[at];if(!n||at+n>=d.length)break;
     const auto* w=d.bytes+at;
     const bool gs=n+1==R2_ROLE_AD_BYTES&&w[4]=='G'&&w[5]=='S';
-    const bool gd=(n+1==R2_GNSS_AD_BYTES||n+1==R2_GNSS_LEGACY_AD_BYTES)&&w[4]=='G'&&w[5]=='D';
+    const bool gd=n+1==R2_GNSS_AD_BYTES&&w[4]=='G'&&w[5]=='D'&&w[6]==2;
     if(n>=7&&w[1]==0xff&&(gs||gd)){
       auto& candidates=gs?td_storage->roles:td_storage->references;
       // Cache before the G1 locator arrives too. Bind the address at adoption,
@@ -987,6 +1016,8 @@ void td_discovery(const Discovery &d) {
       if (n == RC_DYNAMIC_CAPABILITY_BYTES+1 && d.bytes[at + 1] == 0xff &&
           !rc7_capability_decode(&cap, d.bytes + at + 2, RC_DYNAMIC_CAPABILITY_BYTES, &provision.group) &&
           cap.sender != provision.identity && rc_client.path_usable(cap.path, provision.identity)) {
+        if(cap.path.depth&&local_mesh(d)==provision.group.id)
+          td_progress(cap.sender,cap.sender_boot,d.at,cap.next_challenge);
         id = cap.sender;
         relay = true;
         break;
@@ -1089,29 +1120,12 @@ void td_packet(const Periodic &row, uint64_t now) {
                                : 0),
                           UINT32_MAX};
     }
-  } else if (row.length == 158) {
-    const uint64_t ids[4] = {row.identity, 0, 0, 0};
-    r2_precision_packet p{};
-    if (!r2_group_precision_decode(&p, row.bytes, 158, &provision.group, ids)) {
-      good = true;
-      boot = p.boot;
-      train = p.train;
-      epoch = p.capture_epoch;
-      publication = p.publication;
-      count = p.count;
-      for (unsigned j = 0; j < count; j++)
-        corrections[j] = {p.correction[j].publication, p.correction[j].event,
-                          p.correction[j].channel,
-                          (p.correction[j].ticks / 2 <= UINT64_MAX / 125
-                               ? p.correction[j].ticks / 2 * 125 + (p.correction[j].ticks % 2) * 62
-                               : 0),
-                          UINT32_MAX};
-    }
   }
   if (!good) {
     TdModel::inc(observed.rejected);
     return;
   }
+  td_progress(row.identity,boot,row.at,publication,train,epoch);
   if(source_epoch){
     uint64_t tx=0;for(unsigned j=0;j<count;j++)tx=std::max(tx,corrections[j].ns);
     td_storage->model.source(row.identity,source_epoch,source_issued,source_expires,tx,row.at);
@@ -1232,7 +1246,8 @@ void td_poll(uint64_t now) {
   for (unsigned i = 0; i < 16 && discoveries.pop(d); i++)
     if (now >= d.at && now - d.at <= 250000) {
       observe_group(d);
-      td_discovery(d);
+      if(select_local_mesh(d,now))td_discovery(d);
+      else if(mesh_draining||fault)return;
     }
   td_periodic(now);
   td_storage->model.update_chart(now);
@@ -1347,6 +1362,7 @@ void coarse_metadata(const Discovery& d,uint64_t now){
   }
 }
 void active_poll(uint64_t now){
+  if(drain_mesh(now))return;
 #ifdef V12_SS3
   if(td_enabled&&!td_test){td_poll(now);return;}
   if(td_enabled&&td_test&&now>=td_until){if(td_until)td_storage->model.finish(now);td_until=now+5000000;}
@@ -1375,10 +1391,11 @@ void active_poll(uint64_t now){
   // packets arriving during admission wait for the next host poll. This does
   // not change PA ownership or renew the capture/permission deadlines.
   periodic_poll(micros());
-  #ifdef V12_SS3
-  if(!td_enabled)
+  if(provision.group.id
+#ifdef V12_SS3
+          &&!td_enabled
 #endif
-  relay_poll(micros(),admission_due(now,corrected_clock.covers(now,now)));
+  )relay_poll(micros(),admission_due(now,corrected_clock.covers(now,now)));
   gatt_poll(now);receive_join(now);
   if(peer.relay)send_rc_request(micros());else send_join(micros());
   if((synced||sync_pending)&&((anchor_valid(now)&&sync_identity!=anchor.root&&sync_identity!=joined_peer)||(sync_pending&&now>=sync_acquire_until)))cancel_sync(now);
@@ -1418,6 +1435,7 @@ void active_poll(uint64_t now){
   }
   Discovery d{};for(unsigned i=0;i<16&&discoveries.pop(d);i++){
     if(now<d.at||now-d.at>250000||(mode==R2Mode::Client&&G1Window::start(d.at,window_phase)!=window_start))continue;
+    if(!select_local_mesh(d,now)){if(mesh_draining||fault)return;continue;}
     coarse_metadata(d,now);
     if(protected_parent)continue;
     observe_group(d);
@@ -1624,14 +1642,16 @@ void publish(uint64_t begin){const auto now=micros();uint64_t tick=0;
 }
 bool r2_init(uint64_t boot,const uint8_t factory[6]){
   const auto device=native_device_binding();uint64_t id=0;for(unsigned i=0;i<6;i++)id=(id<<8)|factory[i];
-  if(initialized||!boot||!device||std::memcmp(factory,device->factory,6)||id!=provision.identity||!r2_group_valid(&provision.group)||!r2_group_name(provision.name,std::strlen(provision.name))||!provision.map_bound_us||provision.map_bound_us>50000)return false;
+  if(initialized||!boot||!device||std::memcmp(factory,device->factory,6)||id!=provision.identity||!mesh_enrollment_valid()||!r2_group_name(provision.name,std::strlen(provision.name))||!provision.map_bound_us||provision.map_bound_us>50000)return false;
 #ifdef V12_SS3
   // Task-owned diagnostic history only. Controller/ISR queues remain internal.
   void* memory=heap_caps_calloc(1,sizeof(TdStorage),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   if(!memory||!esp_ptr_external_ram(memory)){if(memory)heap_caps_free(memory);return false;}
   td_storage=new(memory)TdStorage{};
 #endif
-  parent_selection.diagnostic(exclude_direct_gm);boot_id=boot;esp_fill_random(&nonce,sizeof(nonce));if(!nonce||nonce==UINT64_MAX)return false;own_address=canonical(id);
+  parent_selection.diagnostic(exclude_direct_gm);boot_id=boot;esp_fill_random(&nonce,sizeof(nonce));if(!nonce||nonce==UINT64_MAX)return false;
+  if(provision.group.id)own_address=canonical(id);
+  else {own_address.type=BLE_ADDR_RANDOM;esp_fill_random(own_address.val,6);own_address.val[5]|=0xc0;}
 #ifdef V12_R2_RC7_TX_ESTIMATE_LAB
   relay_challenge=nonce;
 #endif

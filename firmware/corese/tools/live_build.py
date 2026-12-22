@@ -7,7 +7,8 @@ from pathlib import Path
 from prepare_runtime import prepare
 from precision_runtime import precision
 APP=Path(__file__).resolve().parents[1];REPO=APP.parents[1]
-RECEIVER_REF='27d8d92051a0562852fa62822bb8e50cd4c9c799'
+RECEIVER=json.loads((APP/'tools/precision_sources.json').read_text())['receiver']
+RECEIVER_REF=RECEIVER['baseline']
 VERSION='0.1.36'
 GM_POLICY='AUTHENTICATED_STANDBY_SHORTER_PATH_V1'
 SHARED_REF='699f100c4e01db563f8e4b0a9f8d01d15e8600a4'
@@ -23,6 +24,11 @@ def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def dump(p,v):p.write_text(json.dumps(v,indent=2,sort_keys=True)+'\n')
 def verify_gm7(root):
  protocol=Path(root)/'firmware/corese/protocol';p=json.loads((protocol/'provenance.json').read_text())
+ current=protocol/'current_wire.json'
+ if current.exists():
+  p=json.loads(current.read_text())
+  if p['protocol']!='GM7 implementation4' or p['base_provenance_sha256']!=sha(protocol/'provenance.json'):
+   raise ValueError('Unexpected GM7 codec derivation')
  if p['protocol'] not in ('GM7 implementation3','GM7 implementation4') or p['license']!='MIT' or set(p['files'])!={'gm7_codec.c','gm7_codec.h'}:raise ValueError('Unexpected GM7 codec selection')
  for n,record in p['files'].items():
   if sha(protocol/n)!=record['sha256']:raise ValueError('Frozen GM7 codec changed: '+n)
@@ -36,7 +42,7 @@ def sources():
  files|={REPO/'firmware/ss3/main/td_publication.hpp',REPO/'firmware/n30/CMakeLists.txt',REPO/'firmware/n30/sdkconfig.defaults',REPO/'firmware/n30/sdkconfig.g1.defaults'}
  files|={REPO/'firmware/n30/tools/build.py',REPO/'firmware/n30/dependencies.lock.json',REPO/'firmware/w12/tools/build.py'}
  files|={REPO/'firmware/t096/protocol'/n for n in ('role_announcement.c','role_announcement.h','group_auth.c','group_auth.h')}
- # GD2/legacy GD1 are current explicit dependencies; keep the tested receiver pin.
+ # GD2 is the only GNSS diagnostics format; keep the tested receiver pin.
  files|={REPO/'firmware/t096/protocol'/n for n in ('gnss_diagnostics.c','gnss_diagnostics.h')}
  return {str(p.relative_to(REPO)):sha(p) for p in sorted(files)}
 
@@ -53,8 +59,10 @@ def freeze_shared(root,with_precision=True):
   for p in paths:
    shutil.rmtree(root/p, ignore_errors=True)
   receiver_helpers = ['firmware/n30/main/'+name for name in (
-   'adv_data_retry.hpp','ble_acquisition_recovery.hpp','fine_backend_api.hpp','signal_strength.hpp')]
+   'ble_acquisition_recovery.hpp','fine_backend_api.hpp','signal_strength.hpp')]
   archive_shared(root, RECEIVER_REF, [*paths, *receiver_helpers, 'firmware/twatch/main/roaming_clock.hpp'])
+  archive_shared(root, RECEIVER['adv_data_retry'], ['firmware/n30/main/adv_data_retry.hpp'])
+  archive_shared(root, RECEIVER['rc7_withdrawal'], ['firmware/w12/main/rc7_withdrawal_trial.h'])
   precision(root)
  else:
   archive_shared(root, SHARED_REF, SHARED_PATHS)
@@ -140,7 +148,8 @@ def inspect(out):
  for row in json.loads((target/'compile_commands.json').read_text()):
   if not ('/firmware/' in row['file'] or '/runtime/' in row['file']):continue
   cmd=row['command'].split()
-  for flag in ('-DPTOB_CORESE=1','-DPTOB_RC9=1','-DPTOB_GNSS_DISABLED=1','-DV12_LORA_FORCED_OFF=1'):
+  if ('-DPTOB_RC9=1' in cmd)==bool(r.get('standard_ble')):raise ValueError('RC9 selection differs from receiver profile')
+  for flag in ('-DPTOB_CORESE=1','-DPTOB_GNSS_DISABLED=1','-DV12_LORA_FORCED_OFF=1'):
    if flag not in cmd:raise ValueError('Compile scope missing: '+flag)
   if '-DV12_R2_RC7_TX_ESTIMATE_LAB=1' in cmd or row['file'].endswith('/gnss_pps.cpp'):raise ValueError('Upstream serving/GNSS driver forbidden')
   if r['version']==VERSION and any(flag not in cmd for flag in ('-DPTOB_GM_SUCCESSOR=1','-DR2_TZ_WIRE=1')):
@@ -155,6 +164,7 @@ def inspect(out):
 def main():
  p=argparse.ArgumentParser(description=__doc__)
  for n in ('idf','dependencies','out','enrollment','device','registry'):p.add_argument('--'+n,type=Path,required=True)
+ p.add_argument('--standard-ble',action='store_true',help='Exclude the separate RC9 radio service from a Standard BLE candidate')
  p.add_argument('--resume-failed',action='store_true',help='Retain failed-attempt diagnostics and rebuild cleaned compiler output')
  a=p.parse_args();os.umask(0o077);out=a.out.resolve();sdk=a.idf.resolve();deps=a.dependencies.resolve()
  if REPO/'artifacts' not in out.parents:p.error('Ignored artifacts directory required')
@@ -182,10 +192,10 @@ def main():
  for value,n in ((e,'enrollment.json'),(d,'device.json'),(registry,'registry.json')):dump(local/n,value)
  (local/'ptob_device.h').write_text(w12.device_header(d));(local/'ptob_registry.h').write_text(header(registry));(local/'n30_lora_config.h').write_text('#pragma once\n// No LoRa hardware in this target.\n')
  (local/'fine_capture_config.h').write_text('#pragma once\n#include <cstdint>\n#define PTOB_N30_FINE_FACTORY UINT64_C(0x'+d['device_id']+')\n#define PTOB_N30_FINE_PINS 1\n#define PTOB_N30_FINE_RX_GPIO 6\n#define PTOB_N30_FINE_TX_GPIO 7\n#define PTOB_N30_FINE_RW 1\n#define PTOB_N30_FINE_BACKEND 1\n#define PTOB_N30_FINE_TRANSLATION80 UINT64_C(125440)\n')
- (local/'r2-enrollment.h').write_text('/* CoreSE source:'+digest+' */\nstatic const r2_group_enrollment provision={{{'+','.join(map(str,key))+'},UINT64_C(0x'+e['group_id']+'),'+str(e['key_epoch'])+'},UINT64_C(0x'+d['device_id']+'),'+json.dumps(d['label'])+',40000};\n')
- prepare(out/'runtime',out/'source');commit=subprocess.check_output(['git','-C',str(REPO),'rev-parse','HEAD'],text=True).strip()
+ (local/'r2-enrollment.h').write_text('/* CoreSE source:'+digest+' */\nstatic const r2_group_enrollment provision={{{'+','.join(map(str,key))+'},UINT64_C(0),'+str(e['key_epoch'])+'},UINT64_C(0x'+d['device_id']+'),'+json.dumps(d['label'])+',40000};\n')
+ prepare(out/'runtime',out/'source',standard_ble=a.standard_ble);commit=subprocess.check_output(['git','-C',str(REPO),'rev-parse','HEAD'],text=True).strip()
  dirty=bool(subprocess.check_output(['git','-C',str(REPO),'status','--porcelain']))
- r={'schema':1,'kind':'CORESE_LIVE_CLIENT','version':VERSION,'gm7_diagnostic_protocol':'GM7_IMPLEMENTATION4_TZ_SID14_RECEIVE_ONLY','shadow_policy':'BLE_RATE_ONLY_FROZEN_120S_UNCENSORED_ROLLING128_PREFIX_Q99_1US_V3','time_zone_contract':'TIME_ZONE_V1_GM4_JOIN5_RC8','mesh_discovery_policy':'VOLATILE_RADIO_GROUP_NO_ID_ALLOWLIST_FRESH_JOIN_V1','pa_termination_policy':'SDK_HCI_ACK_EXACT_OWNER_V1','status':'INCOMPLETE','public_commit':commit,'shared_source_git_ref':SHARED_REF,'diagnostic_scan_policy':'UTC_GM7_ROLE_FIRST_14_28MS_PA25_V5','hot_display_policy':'ACTIVE_NOMINATION_CURRENT_INDEPENDENT_SELF_REPORT_TTL_V2','retained_display_policy':'LAST_PHYSICAL_DELIVERY_500MS_NO_PRECISION_V1','receiver_source_git_ref':RECEIVER_REF,'rc7_max_depth':4,'source_dirty':dirty,'sources':snapshot,'source_sha256':digest,'dependencies':pins,'device_id':d['device_id'],'factory_mac':d['factory_mac'],'relay':False,'fine_gpio':[6,7],'calibration':'NONE','precision':'UNQUALIFIED','hardware_access':False,'installed':False}
+ r={'schema':1,'standard_ble':a.standard_ble,'kind':'CORESE_LIVE_CLIENT','version':VERSION,'gm7_diagnostic_protocol':'GM7_IMPLEMENTATION4_TZ_SID14_RECEIVE_ONLY','shadow_policy':'BLE_RATE_ONLY_FROZEN_120S_UNCENSORED_ROLLING128_PREFIX_Q99_1US_V3','time_zone_contract':'TIME_ZONE_V1_GM4_JOIN5_RC8','mesh_discovery_policy':'VOLATILE_RADIO_GROUP_NO_ID_ALLOWLIST_FRESH_JOIN_V1','pa_termination_policy':'SDK_HCI_ACK_EXACT_OWNER_V1','status':'INCOMPLETE','public_commit':commit,'shared_source_git_ref':SHARED_REF,'diagnostic_scan_policy':'UTC_GM7_ROLE_FIRST_14_28MS_PA25_V5','hot_display_policy':'ACTIVE_NOMINATION_CURRENT_INDEPENDENT_SELF_REPORT_TTL_V2','retained_display_policy':'LAST_PHYSICAL_DELIVERY_500MS_NO_PRECISION_V1','receiver_source_git_ref':RECEIVER_REF,'rc7_max_depth':4,'source_dirty':dirty,'sources':snapshot,'source_sha256':digest,'dependencies':pins,'device_id':d['device_id'],'factory_mac':d['factory_mac'],'relay':False,'fine_gpio':[6,7],'calibration':'NONE','precision':'UNQUALIFIED','hardware_access':False,'installed':False}
  r['watch_faces_policy']='FOUR_FACES_OBS_FIX_PPS_SCOPE_EXPIRY_V1'
  r['ambient_light_policy']='LTR553_RAW_1X100MS_BRIGHT_FLOOR150_PMIC_READBACK_V2'
  r['display_readout_policy']='SCOPE_FENCED_LAST_READOUT_500MS_V1'

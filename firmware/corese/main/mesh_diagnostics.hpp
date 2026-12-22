@@ -53,7 +53,7 @@ struct Capabilities {
  uint64_t peer=0,boot=0,sampled_us=0,until_us=0;uint8_t flags=0;
  bool known=false;
 };
-// GD1/GD2 are reported snapshots, never a source/precision permission. Boot means
+// GD2 and GM7 GNSS are reported snapshots, never a source/precision permission. Boot means
 // the root's timing/profile incarnation, as in GS/G1, not its USB boot token.
 enum ReferenceField:uint8_t {Fix=1,Pps=2,Qualified=4,Satellites=8,Ptp=16,Hdop=32};
 struct Reference {

@@ -40,7 +40,7 @@ static void check(bool value,const char *reason){(void)reason;assert(value);}
 #include "rc_tz_scan_policy_under_test.h"
 #include "rc_tz_observers_under_test.h"
 static void emit(struct discovery *d,struct gm7_packet *p){
- uint8_t ad[GM7_TZ_MAX_AD_BYTES];assert(!gm7_tz_ad_encode(ad,sizeof ad,p,&group));
+ uint8_t ad[GM7_TZ_MAX_AD_BYTES];assert(!gm7_ad_encode(ad,sizeof ad,p,&group));
  struct discovery received={.address=d->address};capture_us=d->received_us;
  struct bt_data element={.type=BT_DATA_MANUFACTURER_DATA,.data_len=sizeof ad-2,.data=ad+2};
  assert(!scan_data(&element,&received)&&received.len==sizeof ad-2&&received.received_us==capture_us);

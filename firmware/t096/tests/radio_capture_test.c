@@ -33,14 +33,14 @@ static bool nrf_radio_event_check(void *reg,unsigned event){
 static uint32_t nrf_timer_cc_get(void *reg,unsigned channel){assert(reg==NRF_TIMER3&&channel==1);return cc;}
 #include "../src/radio_capture.c"
 int main(void){
- uint8_t pdu[161]={7,159,0,157,255,255,255};int owner,other;
+ uint8_t pdu[193]={7,191,0,189,255,255,255};int owner,other;
  assert(!r2_radio_capture_enable(1,6));
  r2_radio_capture_arm(&owner,pdu,65535,36,1,true);assert(route_on);
  r2_radio_capture_metadata(&other,100,200,300,400);
  r2_radio_capture_metadata(&owner,1700,1000,63,218);
  assert(r2_radio_capture_disable()==-EBUSY&&route_on);
  r2_radio_capture_complete(&owner,true,true);assert(!route_on);
- struct r2_radio_record out;assert(r2_radio_capture_pop(&out)&&out.address_raw==123&&out.raw==123&&out.epoch==1&&out.owner==(uintptr_t)&owner&&out.length==158&&out.event==65535&&out.channel==36&&out.tx&&!memcmp(out.ad,pdu+3,158));
+ struct r2_radio_record out;assert(r2_radio_capture_pop(&out)&&out.address_raw==123&&out.raw==123&&out.epoch==1&&out.owner==(uintptr_t)&owner&&out.length==190&&out.event==65535&&out.channel==36&&out.tx&&!memcmp(out.ad,pdu+3,190));
  assert(out.reservation_us==1700&&out.prepare_us==1000&&out.widening_us==63&&out.receive_window_us==218);
  assert(!r2_radio_capture_disable());assert(!r2_radio_capture_enable(2,6));
  r2_radio_capture_arm(&owner,pdu,0,0,1,false);r2_radio_capture_abort(&other);assert(route_on);
@@ -63,6 +63,13 @@ int main(void){
  for(unsigned i=0;i<16;i++)assert(r2_radio_capture_pop(&out)&&out.address_raw==i&&out.raw==i&&out.epoch==3);
  assert(!r2_radio_capture_pop(&out)&&!r2_radio_capture_disable());
  assert(!r2_radio_capture_enable(4,6));
+ /* Complete 158-byte frames cannot occupy a timing capture slot. */
+ uint8_t retired[161]={7,159,0,157,255,255,255,'P','2',1};
+ for(unsigned tx=0;tx<2;tx++){
+  r2_radio_capture_arm(&owner,retired,6,13,1,tx);
+  r2_radio_capture_complete(&owner,true,true);
+  assert(!route_on&&!r2_radio_capture_pop(&out));
+ }
  uint8_t relay_pdu[193]={7,191,0,189,255,255,255};
  relay_pdu[192]=0xa5;
  r2_radio_capture_arm(&other,relay_pdu,7,13,1,false);

@@ -110,7 +110,11 @@ extern "C" {
 namespace v12 {
 namespace {
 struct r2_group_enrollment {r2_group_config group;uint64_t identity;char name[25];uint32_t map_bound_us;};
+namespace enrollment {
 #include "r2_bench_enrollment.h"
+}
+auto provision=enrollment::provision;
+bool mesh_draining=false;
 #ifndef V12_R2_G1_LISTENING_PERCENT
 #define V12_R2_G1_LISTENING_PERCENT 50
 #endif
@@ -427,7 +431,7 @@ void error(int rc,R2Api site,uint8_t detail=0){if(!rc)return;note(rc,site);if(!f
 }
 bool transient(int rc,R2Api site){if(rc==BLE_HS_EBUSY||rc==BLE_HS_ENOMEM||rc==BLE_HS_EPREEMPTED){note(rc,site);inc(setup_retries);return true;}return false;}
 bool same_address(const ble_addr_t& a,const ble_addr_t& b){return a.type==b.type&&!std::memcmp(a.val,b.val,6);}
-ble_addr_t canonical(uint64_t id){uint8_t key[16];r2_group_pair_key(key,&provision.group,id,id);ble_addr_t a{};a.type=BLE_ADDR_RANDOM;std::memcpy(a.val,key,6);a.val[5]|=0xc0;return a;}
+ble_addr_t canonical(uint64_t id,const r2_group_config& group=provision.group){uint8_t key[16];r2_group_pair_key(key,&group,id,id);ble_addr_t a{};a.type=BLE_ADDR_RANDOM;std::memcpy(a.val,key,6);a.val[5]|=0xc0;return a;}
 bool full_listening(){return mode==R2Mode::Client&&listening_percent==100;}
 bool client_window_active(uint64_t now,uint32_t phase){return full_listening()||G1Window::active(now,phase);}
 bool anchor_valid(uint64_t now){return anchor.valid(now);}
@@ -1098,7 +1102,7 @@ int gap(ble_gap_event* e,void* arg){
   }
   else if(e->type==BLE_GAP_EVENT_PERIODIC_REPORT){const auto& p=e->periodic_report;
     if(!closing&&!sync_cleanup_requested&&!sync_terminating&&synced&&p.sync_handle==sync_handle&&reinterpret_cast<uintptr_t>(arg)==sync_capture_epoch){inc(pa_reports);Report r{};r.kind=6;r.callback_us=now;r.handle=p.sync_handle;r.sid=sync_selected_sid;r.address_type=sync_owner_address.type;std::memcpy(r.address_le,sync_owner_address.val,6);r.rssi=p.rssi;r.status=p.data_status;r.actual_length=p.data_length;r.length=uint8_t(p.data_length>MaxData?MaxData:p.data_length);if(fault)r.refusal|=4;if(r.length)std::memcpy(r.bytes,p.data,r.length);
-      if(p.data_status!=BLE_HCI_PERIODIC_DATA_STATUS_COMPLETE||(p.data_length!=158&&p.data_length!=190)||
+      if(p.data_status!=BLE_HCI_PERIODIC_DATA_STATUS_COMPLETE||p.data_length!=190||
          (mode==R2Mode::Client&&!full_listening()&&(!client_window_active(now,window_phase)||now-window_start>=G1Window::Nominal)))r.refusal=2;
 #ifdef V12_R2_RX_SHADOW
       uint64_t tick=0;clock_reference_read(&tick);
@@ -1184,6 +1188,7 @@ bool connect_parameter_refusal(int rc,const ble_gap_conn_params& p){
   return rc==BLE_HS_HCI_ERR(0x3b)&&requested&&!p.latency&&!p.min_ce_len&&!p.max_ce_len;
 }
 void connect(const Discovery& d,uint64_t id,uint64_t now,bool relay=false,bool is_rc9=false,bool standby=false){
+  if(mesh_draining||!provision.group.id)return;
 #ifdef PTOB_TWATCH
   if(relay&&!is_rc9&&!watch_rc7_retry.allowed(id,now))return;
 #endif
@@ -1736,11 +1741,6 @@ void forget_leader(uint64_t now,bool keep_admission,G1ParentReason cause){
 #ifdef PTOB_TWATCH
 #include "watch_standby_native.inc"
 #endif
-void renew_permission(uint64_t created,uint64_t expires,int64_t offset,uint64_t now,bool immutable_origin=false){
-  if(created<last_origin_ns||!fresh_envelope(created,expires,offset,now,immutable_origin))return;
-  const uint64_t left=uint64_t(int64_t(expires)+offset-coarse_ns(now))/1000-anchor.guard(now);
-  if(left<=(immutable_origin?1650000:1500000)){anchor.until=now+left;last_origin_ns=created;}
-}
 unsigned periodic_poll(uint64_t now,unsigned budget=8){Periodic row{};unsigned processed=0;
   // A waiting fine association retains its original search interval. Scope
   // invalidation clears the separate pending row before a new leader is used.
@@ -1749,6 +1749,7 @@ unsigned periodic_poll(uint64_t now,unsigned budget=8){Periodic row{};unsigned p
   if(fine_waiting){row=fine_pending;fine_waiting=false;}else
 #endif
   if(!periodic.pop(row))break;
+  if(row.length!=190){inc(p1_bad);continue;}
   now=micros();
 #ifdef PTOB_RC9
   if(rc9_bound()){
@@ -1949,28 +1950,7 @@ unsigned periodic_poll(uint64_t now,unsigned budget=8){Periodic row{};unsigned p
     continue;
   }
   if(exclude_direct_gm){inc(p1_bad);continue;}
-  if(row.length==158){
-    const uint64_t ids[4]={row.identity,0,0,0};r2_precision_packet p{};
-    if(r2_group_precision_decode(&p,row.bytes,158,&provision.group,ids)){inc(p1_bad);diagnostic.reason(G1Reason::PeriodicAuth,now);continue;}inc(p1_ok);
-#ifdef R2_TZ_WIRE
-    if(row.identity==joined_peer&&p.boot==joined_boot)r2_tz_renew(&coarse_tz,row.at,R2_TZ_GM_PERIOD_US);
-#endif
-#if defined(PTOB_N30) || defined(PTOB_W12_BLE_RECOVERY)
-    signal_received(row,now,sync_capture_epoch);
-#endif
-    if(!anchor_valid(now))continue;
-    const bool same=row.identity==anchor.root&&p.boot==anchor.boot&&p.source_epoch==anchor.source_epoch&&p.train==anchor.publication;
-    if(!same){if(fresh_envelope(p.created_ns,p.expires_ns,p.utc_offset_ns,now))forget_leader(now,false,G1ParentReason::PacketScope);continue;}
-    renew_permission(p.created_ns,p.expires_ns,p.utc_offset_ns,now);
-#ifdef PTOB_W12_PORTRAIT
- timing_lamps(false,p.count,now);
-#endif
-discipline_scope(now);
-#ifdef V12_R2_RX_SHADOW
-    uint64_t available=0;clock_reference_read(&available);
-    if(discipline.authenticated_receive(p,row.capture,available,now,coarse_ns(now))){window_corrected=true;}
-#endif
-  }else if(row.length==190){
+  if(row.length==190){
     // Stable IDs carried in the authenticated origin/hop, never label/roster
     // positions. Decode authenticates both domains and rejects depth two.
     uint64_t ids[4]{};unsigned count=0;const unsigned offsets[3]={14,90,98};
@@ -2170,7 +2150,15 @@ void coarse_relay_observed(const Discovery& d,uint64_t now){
     }
 }
 #endif
+void clear_mesh_metadata(){
+  retained_estimate.clear();gm_discovery={};parent_failure={};
+#ifdef PTOB_GM_SUCCESSOR
+  gm_successor.clear();
+#endif
+}
+#include "mesh_discovery.inc"
 W12_STACK_FRAME void active_poll(uint64_t now){
+  if(drain_mesh(now))return;
   if(now<radio_resume_at)return;
 #ifdef PTOB_HV4_GM
 #ifdef PTOB_HV4_PRIMARY
@@ -2231,7 +2219,7 @@ W12_STACK_FRAME void active_poll(uint64_t now){
 #ifdef PTOB_HV4_GM
   if(gm_profile)gm_air_poll(now);
 #endif
-  relay_poll(micros(),admission_due(now,corrected_clock.covers(now,now))&&admission_policy.allowed(now)&&now>=retry_at);
+  if(provision.group.id)relay_poll(micros(),admission_due(now,corrected_clock.covers(now,now))&&admission_policy.allowed(now)&&now>=retry_at);
   precision_work();gatt_poll(micros());precision_work();receive_join(micros());
   if(peer.relay)send_rc_request(micros());else send_join(micros());
   precision_work();
@@ -2316,6 +2304,7 @@ W12_STACK_FRAME void active_poll(uint64_t now){
   Discovery d{};for(unsigned i=0;i<16&&discoveries.pop(d);i++){
     now=micros();
     if(now<d.at||now-d.at>250000||(mode==R2Mode::Client&&G1Window::start(d.at,window_phase)!=window_start))continue;
+    if(!select_local_mesh(d,now)){if(mesh_draining||fault)return;continue;}
 #ifdef PTOB_TWATCH
     watch_standby_observe(d,now);
 #endif
@@ -2914,14 +2903,16 @@ void publish(uint64_t begin){const auto now=micros();uint64_t tick=0;
 bool r2_init(uint64_t boot,const uint8_t factory[6]){
 #ifdef PTOB_ESP_P1
   if(initialized)return false;
-  load_p1_group();
+  enrollment::load_p1_group();provision=enrollment::provision;
 #endif
   const auto device=native_device_binding();uint64_t id=0;for(unsigned i=0;i<6;i++)id=(id<<8)|factory[i];
-  if(initialized||!boot||!device||std::memcmp(factory,device->factory,6)||id!=provision.identity||!r2_group_valid(&provision.group)||!r2_group_name(provision.name,std::strlen(provision.name))||!provision.map_bound_us||provision.map_bound_us>50000)return false;
+  if(initialized||!boot||!device||std::memcmp(factory,device->factory,6)||id!=provision.identity||!mesh_enrollment_valid()||!r2_group_name(provision.name,std::strlen(provision.name))||!provision.map_bound_us||provision.map_bound_us>50000)return false;
 #ifdef PTOB_HV4_GM
   if(!hv4::gm::init(provision.group,id,boot))return false;
 #endif
-  parent_selection.diagnostic(exclude_direct_gm);boot_id=boot;esp_fill_random(&nonce,sizeof(nonce));if(!nonce||nonce==UINT64_MAX)return false;own_address=canonical(id);
+  parent_selection.diagnostic(exclude_direct_gm);boot_id=boot;esp_fill_random(&nonce,sizeof(nonce));if(!nonce||nonce==UINT64_MAX)return false;
+  if(provision.group.id)own_address=canonical(id);
+  else {own_address.type=BLE_ADDR_RANDOM;esp_fill_random(own_address.val,6);own_address.val[5]|=0xc0;}
 #ifdef V12_R2_RC7_TX_ESTIMATE_LAB
   relay_challenge=nonce;
 #endif

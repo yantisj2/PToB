@@ -13,9 +13,6 @@ int main(void){
  assert(!r2_group_control_encode14(wire,&h,&g,ids,"Kitchen clock",3));emit("v14_hello",wire,223);
  h.kind=8;h.root=0;assert(!r2_group_control_encode(wire,&h,&g,ids,"Kitchen clock",3));emit("service",wire,168);
  assert(!r2_group_control_encode14(wire,&h,&g,ids,"Kitchen clock",3));emit("v14_service",wire,168);
- struct r2_precision_packet p={.root=0,.boot=9,.source_epoch=1,.train=1,.publication=3,.capture_epoch=1,.flags=1,.created_ns=1000000000,.expires_ns=2000000000,.count=2};
- for(unsigned i=0;i<2;i++)p.correction[i]=(struct r2_precise_correction){.publication=i+1,.event=257+i,.channel=8+i,.ticks=16000000+i*1000000,.generation=1,.expires_ns=2000000000};
- assert(!r2_group_precision_encode(wire,&p,&g,ids));emit("direct",wire,158);
  struct r2_relay_packet r={.origin={.root=0,.relay=1,.boot=9,.source_epoch=1,.created_ns=1000000000,.expires_ns=2000000000,.frame_ns=1000000000},.route={.transmitter=1,.parent=0,.depth=1,.slot=1,.boot=10,.train=1,.publication=3,.capture_epoch=1,.map_generation=1,.bound_ns=UINT32_MAX},.count=2};
  for(unsigned i=0;i<2;i++)r.correction[i]=(struct r2_relay_correction){.publication=i+1,.event=257+i,.channel=8+i,.ticks=16000000+i*1000000,.generation=1};
  uint8_t proof[32];assert(!r2_group_origin_sign3(proof,&r.origin,&g,ids));assert(!r2_group_relay_encode3(wire,&r,proof,&g,ids));emit("relay",wire,190);

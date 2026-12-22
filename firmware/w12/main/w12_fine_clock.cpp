@@ -292,27 +292,21 @@ int w12_fine_receive(v12::periodic_rx::Stamp& stamp){
   const bool live=active&&!error&&pending_ok()&&current(t);
   if(!live){if(active){error=-3;contain();}}
   else if(stamp.actual&&stamp.association_observed&&stamp.radio_reference_applied){
-    // Legacy PDU159 remains descriptor-only on the SAME counter.
-    // Current GR3 and RC7 PDU191 both use the empirical fine convention.
-    // Its packet class has no reviewed fine phase convention. No guessed bias.
-    if(stamp.phy==0&&stamp.pdu_length==159&&stamp.ext_header==0){inc(stats.direct);outcome=2;}
-    else {
-      const auto result=receiver.claim(stamp.raw_tick20(),stamp.map_enclosure_ns,stamp.phy,stamp.pdu_length,
-        stamp.ext_header,stamp.epoch,stamp.sequence,t.raw80,(timer->group->hal.dev->int_raw.val>>27)&1,found);
-      if(result==w12::fine::Receiver::Result::Pending){inc(stats.pending);outcome=1;}
-      else if(result==w12::fine::Receiver::Result::Ready){
-        uint64_t tick=0,available=0;uint32_t guard=UINT32_MAX;
-        if(receiver.coordinate(found.fall.raw80,UINT64_C(125440),tick)&&receiver.coordinate(t.raw80,0,available)&&
-           tick<=available&&w12::fine::Receiver::lifetime_guard(stamp.tick20,tick,stamp.map_enclosure_ns,guard)){
-          stamp.tick20=tick;stamp.available20=available;stamp.radio_extra_us=0;
-          stamp.refinement_applied=false;stamp.refinement_ticks=0;stamp.map_enclosure_ns=guard;
-          stamp.edge_calibrated=false;inc(stats.claims);outcome=2;
-        }
-      }else if(result==w12::fine::Receiver::Result::Fault){error=-4;contain();}
-      else if(result==w12::fine::Receiver::Result::Missing)inc(stats.missing);
-      else if(result==w12::fine::Receiver::Result::Ambiguous)inc(stats.ambiguous);
-      else if(result==w12::fine::Receiver::Result::Unsupported)inc(stats.unsupported);
-    }
+    const auto result=receiver.claim(stamp.raw_tick20(),stamp.map_enclosure_ns,stamp.phy,stamp.pdu_length,
+      stamp.ext_header,stamp.epoch,stamp.sequence,t.raw80,(timer->group->hal.dev->int_raw.val>>27)&1,found);
+    if(result==w12::fine::Receiver::Result::Pending){inc(stats.pending);outcome=1;}
+    else if(result==w12::fine::Receiver::Result::Ready){
+      uint64_t tick=0,available=0;uint32_t guard=UINT32_MAX;
+      if(receiver.coordinate(found.fall.raw80,UINT64_C(125440),tick)&&receiver.coordinate(t.raw80,0,available)&&
+         tick<=available&&w12::fine::Receiver::lifetime_guard(stamp.tick20,tick,stamp.map_enclosure_ns,guard)){
+        stamp.tick20=tick;stamp.available20=available;stamp.radio_extra_us=0;
+        stamp.refinement_applied=false;stamp.refinement_ticks=0;stamp.map_enclosure_ns=guard;
+        stamp.edge_calibrated=false;inc(stats.claims);outcome=2;
+      }
+    }else if(result==w12::fine::Receiver::Result::Fault){error=-4;contain();}
+    else if(result==w12::fine::Receiver::Result::Missing)inc(stats.missing);
+    else if(result==w12::fine::Receiver::Result::Ambiguous)inc(stats.ambiguous);
+    else if(result==w12::fine::Receiver::Result::Unsupported)inc(stats.unsupported);
   }
   portEXIT_CRITICAL(&mux);return outcome;
 }

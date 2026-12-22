@@ -25,7 +25,7 @@ def main():
   for q in sources:
    obj=out/(q.stem+'.o');objects.append(obj);run([cc,'-std=c11',*flags,'-c',q,'-o',obj],q.stem+'-compile')
   run([cxx,'-std=c++20',*flags,'-DV12_SS3=1','-DCONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=8192','-DV12_R2_ENABLED=1','-DV12_R2_CONFIG=13','-DV12_R2_FIELD_CLIENT=1','-DV12_UNIT="SS3"','-DV12_R2_G1_LISTENING_PERCENT=100',native,APP/'main/td_mesh.cpp',APP/'main/gm7_wire.cpp',*objects,'-o',out/'test'],'native-build')
-  for case in ('cleanup-create-failure','cleanup-worker-missing','long-empty-surveys','diagnostics-wire','gm7-epoch-discovery','tz-current-wire'):
+  for case in ('local-mesh','local-mesh-relay','cleanup-create-failure','cleanup-worker-missing','long-empty-surveys','diagnostics-wire','gm7-epoch-discovery','tz-current-wire'):
    run([out/'test',case],case);record['completed'].append(case)
   record['status']='PASS'
  finally:(out/'receipt.json').write_text(json.dumps(record,indent=2)+'\n')

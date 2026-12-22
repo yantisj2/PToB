@@ -35,6 +35,11 @@ static uint64_t coarse_tz_sequence;
 #include "rc_display_coarse.h"
 #endif
 #include "rc_admission_policy.h"
+#if defined(R2_GM7_NATIVE) && defined(R2_RC_PROFILE)
+#include "rc_mesh.h"
+#define RC_LOCAL_MESH 1
+static struct rc_mesh_trial mesh_trial;
+#endif
 #include "rc_transport_hold.h"
 #include "rc_shadow.h"
 #include "holdover.h"
@@ -918,6 +923,10 @@ static struct candidate *__attribute__((noinline)) candidate_choose(uint64_t now
 
 /* Bluetooth callbacks only enqueue bounded data. PSK checks run on owner. */
 struct discovery {
+#ifdef RC_LOCAL_MESH
+  uint64_t mesh;
+  bool has_mesh;
+#endif
   bt_addr_le_t address;
   uint8_t len;
 #ifdef R2_TZ_WIRE
@@ -941,6 +950,15 @@ struct discovery {
 K_MSGQ_DEFINE(discovery_queue, sizeof(struct discovery), 4, 4);
 static bool scan_data(struct bt_data *d, void *user) {
   struct discovery *p = user;
+#ifdef RC_LOCAL_MESH
+  if (d->type == BT_DATA_MANUFACTURER_DATA && d->data_len == 12 &&
+      !memcmp(d->data,"\xff\xffM1",4)) {
+    p->mesh = p->has_mesh ? 0 : r2_group_get(d->data+4,8);
+    p->has_mesh = true;
+    return true;
+  }
+  if (p->len) return true;
+#endif
   if (d->type == BT_DATA_MANUFACTURER_DATA &&
       ((d->data_len == RC_DYNAMIC_CAPABILITY_BYTES && ht1_discovery_cap(d->data)) ||
        (d->data_len == 23 && ht1_discovery_g1(d->data)) ||
@@ -955,6 +973,9 @@ static bool scan_data(struct bt_data *d, void *user) {
 #endif
     memcpy(p->data, d->data, p->len);
     if(p->len==R2_ROLE_AD_BYTES-2)p->role.received_ms=k_uptime_get_32();
+#ifdef RC_LOCAL_MESH
+    if (p->len == RC_DYNAMIC_CAPABILITY_BYTES) return true;
+#endif
     return false;
   }
   return true;
@@ -1218,7 +1239,7 @@ static void gm_tz_observed(const struct discovery *input,uint64_t tick,uint64_t 
       struct gm7_packet p;
       /* Manufacturer framing was checked by ingress; decode/MAC runs here,
        * on the owner, with original receipt age and the admitted root scope. */
-      if(!gm7_tz_decode(&p,d->data+2,d->len-2,&group) && p.kind==GM7_ANNOUNCE){
+      if(!gm7_decode(&p,d->data+2,d->len-2,&group) && p.kind==GM7_ANNOUNCE){
         const struct gm7_control *c=&p.body.control;
         if(c->sender==routes.node[parent_index].id && c->sender==c->active &&
            c->boot==c->active_boot && c->boot==gm_context.source.root_boot &&
@@ -1250,6 +1271,26 @@ static void relay_tz_observed(const struct rc7_control *packet,const uint8_t dig
    coarse_tz_sequence=c->next_challenge;
 }
 #endif
+#ifdef RC_LOCAL_MESH
+/* Set only between configure and run, after full owner drain. */
+void r2_dynamic_mesh_begin(void) {
+  rc_mesh_offer(&mesh_trial,group.id,group.id,mono_us(),
+                RC_SEARCH_LIMIT_US+RC_STREAM_TRIAL_US+30000000);
+}
+uint64_t r2_dynamic_mesh_request(void) {
+  k_mutex_lock(&state_lock,K_FOREVER);
+  uint64_t next=mesh_trial.request;
+  k_mutex_unlock(&state_lock);
+  return next;
+}
+static void mesh_seen(uint64_t id, uint64_t now) {
+  if (!id || now < mesh_trial.until) return;
+  k_mutex_lock(&state_lock,K_FOREVER);
+  if (!status.follower_clock_valid)
+    rc_mesh_offer(&mesh_trial,group.id,id,now,RC_SEARCH_LIMIT_US+RC_STREAM_TRIAL_US+30000000);
+  k_mutex_unlock(&state_lock);
+}
+#endif
 #if defined(R2_RC_PROFILE) && !defined(R2_HT1) && defined(__GNUC__) && !defined(__clang__)
 /* Keep the T096 discovery dispatcher within its fixed application partition. */
 __attribute__((optimize("no-guess-branch-probability")))
@@ -1259,6 +1300,14 @@ static void discover(uint64_t tick) {
   struct discovery d;
   for (unsigned count=0;ht1_discovery_budget(count)&&!k_msgq_get(&discovery_queue,&d,K_NO_WAIT);++count) {
     uint64_t now = mono_us();
+#ifdef RC_LOCAL_MESH
+    if (!exclude_direct && d.len == 23 && now >= mesh_trial.until) {
+      if (d.address.type != BT_ADDR_LE_RANDOM) continue;
+      uint64_t id=rc_mesh_g1(&group,d.data,d.len,d.connectable,d.address.a.val,self_identity);
+      if (!id) continue;
+      mesh_seen(id,now);
+    }
+#endif
     gm_role_observed(&d,now);
 #ifdef R2_TZ_WIRE
     gm_tz_observed(&d,tick,now);
@@ -1277,11 +1326,28 @@ static void discover(uint64_t tick) {
       struct rc7_control c;
       uint8_t digest[16] = {0};
 #ifdef R2_TZ_WIRE
+#ifdef RC_LOCAL_MESH
+      if (!d.has_mesh && !mesh_trial.until) continue;
+      if (d.has_mesh && d.mesh != group.id) {
+        if (d.mesh && d.connectable && now >= mesh_trial.until) {
+          struct r2_group_config trial=group;
+          trial.id=d.mesh;
+          if (!rc7_locator_decode_tz(&c,digest,d.data,d.len,&trial) &&
+              c.type==RC7_CAPABILITY && c.sender!=self_identity &&
+              c.path.node[0].id!=self_identity)
+            mesh_seen(d.mesh,now);
+        }
+        continue;
+      }
+#endif
       const int decoded = rc7_locator_decode_tz(&c, digest, d.data, d.len, &group);
 #else
       const int decoded = rc7_capability_decode(&c, d.data, d.len, &group);
 #endif
       if (!decoded && c.type == RC7_CAPABILITY) {
+#ifdef RC_LOCAL_MESH
+        if (c.sender!=self_identity && c.path.node[0].id!=self_identity) mesh_seen(group.id,now);
+#endif
         ht1_observe_peer(c.sender,d.rssi,c.path.depth,R2_HT1_PEER_RELAY|(c.publishing?R2_HT1_PEER_PUBLISHING:0));
         const bool deep = c.path.depth > RC7_LEGACY_DEPTH;
 #ifdef R2_TZ_WIRE
@@ -2076,218 +2142,8 @@ static uint32_t ht1_coarse_sample(struct r2_capture now,uint64_t *utc){
 #endif
 static uint32_t gate_evidence(const struct rc5_stamp *stamp, bool valid);
 static uint64_t display_deadline(struct r2_capture now, bool valid, bool locked, bool admitted);
-static void snapshot_publish(struct r2_capture now) {
-  struct rc5_stamp stamp = {0};
-  bool valid = node && rc5_clock_read(&local_clock, &timing, now.tick, &stamp);
-  ht1_permission_observe(now.tick);
-  uint64_t utc = 0;
-  if (valid) {
-    if (stamp.ns > INT64_MAX)
-      valid = false;
-    else {
-      int64_t ns = (int64_t)stamp.ns, off = current_origin.utc_offset;
-      if ((off > 0 && ns > INT64_MAX - off) ||
-          (off < 0 && (uint64_t)ns < (uint64_t)(-(off + 1)) + 1))
-        valid = false;
-      else
-        utc = (uint64_t)(ns + off) / 1000;
-    }
-  }
-#ifdef R2_HT1
-  uint64_t coarse_utc=0;
-  uint64_t coarse_at=valid?0:mono_us();
-  uint32_t coarse_ttl=valid?0:ht1_coarse_sample(now,&coarse_utc);
-#endif
-  uint8_t lamps[8];
-  r2_ble_lamps(lamps, mono_us());
-  bool locked = valid && precision_synced_at(now.tick);
-  uint32_t advertising_flags=(lt_server?1u:0u)|(lt_paused?2u:0u)|
-      (lt_advertising?4u:0u)|(locked?8u:0u)|
-      (running?16u:0u)|(r2_uc_advertising()?32u:0u);
-#ifdef R2_MHAT
-  if (scanning)
-    advertising_flags |= mhat_management_scan ? 64u : 128u;
-#endif
-  static uint32_t previous_advertising_flags=UINT32_MAX;
-  if(advertising_flags!=previous_advertising_flags){
-    previous_advertising_flags=advertising_flags;
-    r2_timing_event(R2_TIMING_RC_ADVERTISING,0,self_identity,
-        advertising_flags,RC_DISCOVERY_ADV_INTERVAL,gate_evidence(&stamp,valid));
-  }
-  k_mutex_lock(&state_lock, K_FOREVER);
-#ifdef R2_RC_AGE_SHADOW
-  for (unsigned i = 0; i < RC_TRIAL_COUNT; ++i)
-    age_view[i] = age_trial[i].stats;
-  recovery_publish();
-#endif
-  memcpy(status.lamps, lamps, sizeof lamps);
-  const uint32_t control[13] = {lt_requests,
-                                lt_responses,
-                                lt_bindings,
-                                lt_initiations,
-                                lt_disconnects,
-                                lt_rejects,
-                                lt_adv_recoveries,
-                                lt_phase,
-                                lt_conn != NULL,
-                                advertising_flags,
-                                cap_received,
-                                cap_authenticated,
-                                cap_usable};
-  memcpy(transport_snapshot, control, sizeof control);
-  uint64_t selected = parent_known ? routes.node[parent_index].id : 0;
-  uint64_t age = sync_started && mono_us() >= sync_started
-      ? (mono_us() - sync_started) / 1000 : 0;
-  struct rc_stream_row *quality = rc_stream_find(&stream_history, selected, parent_relay, mono_us());
-  unsigned entries = 0;
-  for (unsigned i = 0; i < RC_STREAM_CAPACITY; i++) entries += stream_history.row[i].id != 0;
-  uint32_t retry = quality && rc_stream_blocked(&stream_history, selected, parent_relay, mono_us())
-      ? quality->retry_at - (uint32_t)(mono_us() / 1000000) : 0;
-  const uint32_t acquisition[20] = {4, (uint32_t)selected,
-      (uint32_t)(selected >> 32), age > UINT32_MAX ? UINT32_MAX : (uint32_t)age,
-      sync_cancels, (uint32_t)sync_close_error, creating, parent_synced,
-      upstream_admitted(now.tick), sync_terms, sync_term_reason, sync_term_ms,
-      entries, sizeof stream_history + sizeof stream_sample,
-      quality && quality->usable_samples ? quality->usable : UINT32_MAX,
-      quality && quality->delivery_samples ? quality->delivery : UINT32_MAX,
-      quality ? quality->usable_samples : 0, quality ? quality->delivery_samples : 0,
-      quality ? quality->failures : 0, retry};
-  memcpy(acquisition_snapshot, acquisition, sizeof acquisition);
-  for (unsigned i = 0; i < routes.count && i < 4; i++)
-    status.identities[i] = routes.node[i].id;
-  status.self = node < 4 ? node : 3;
-  if (node >= 4)
-    status.identities[status.self] = self_identity;
-  status.at = mono_us();
-#ifdef R2_TZ_WIRE
-  status.tz=r2_tz_current(&coarse_tz,mono_us());
-  status.tz_until_us=coarse_tz.until_us;
-#endif
-  status.cycles++;
-  status.rx = rx;
-  status.authenticated = timing.accepted;
-  status.rejected = wire_rejected + timing.rejected;
-  status.serving = false;
-  status.follower = node && valid;
-  status.follower_clock_valid = valid;
-  status.follower_utc = utc;
-  status.time_sampled_us = status.at;
-#ifdef R2_HT1
-  /* Leave display_coarse_valid to the GM backend's GNSS-aid contract. */
-  uint64_t coarse_age=status.at>=coarse_at?status.at-coarse_at:UINT64_MAX;
-  if(coarse_age<coarse_ttl&&coarse_utc<=(uint64_t)INT64_MAX-coarse_age){
-    status.display_coarse_utc=coarse_utc+coarse_age;
-    status.rc_coarse_ttl_us=coarse_ttl-(uint32_t)coarse_age;
-  }else{
-    status.display_coarse_utc=0;
-    status.rc_coarse_ttl_us=0;
-  }
-#endif
-  status.source_epoch = current_origin.epoch;
-  status.root_boot = current_origin.boot;
-  status.source_frame_ns = current_origin.frame;
-  uint64_t remaining = valid && now.tick >= discipline_at &&
-                               now.tick - discipline_at < local_clock.hold_ticks
-                           ? local_clock.hold_ticks - (now.tick - discipline_at)
-                           : 0;
-  status.service_until = valid && status.at <= UINT64_MAX - remaining / 16
-                             ? status.at + remaining / 16
-                             : 0;
-  status.rc_deep_display = upstream_path.depth >= 2;
-  status.rc_display_hold_until = display_deadline(now, valid, locked, acquisition[8]);
-  status.authority_until = status.service_until;
-  status.source_eligible = false;
-  status.peer_delivery_confirmed = lt_responses > 0;
-  status.service_receipts = lt_bindings;
-  status.rc_ui_rms_q4 = rc_ui_rms_update(status.rc_ui_rms_q4, fit_rms,
-      valid && fit_rms_valid, status.precision.accepted != timing.accepted);
-  status.precision.accepted = timing.accepted;
-  status.precision.rejected = status.rejected;
-  status.precision.map_valid = valid;
-  status.precision.authorized = locked;
-  status.precision.locked = locked;
-  status.precision.fit_valid = fit.valid;
-  status.precision.samples = fit.count;
-  status.reception = delivery.view;
-  status.precision.rms_valid = valid && fit_rms_valid;
-  status.precision.rms_ns = fit_rms;
-  status.precision.drift_valid = fit.valid;
-  status.precision.drift_ppb = fit.ppb;
-  status.precision.trim_ppb =
-      local_clock.count ? local_clock.map[(local_clock.head + 3) % 4].ppb : 0;
-  status.precision.correction_age_valid = valid;
-  status.precision.correction_age_ms = stamp.age_us / 1000;
-  status.relay.selected = parent_known && timing.bound && !parent_ineligible &&
-                          now.tick < timing.context_until;
-  status.relay.active = running;
-  status.relay.parent = parent_index;
-  status.relay.accepted = timing.accepted;
-  status.relay.tx_corrections = tx;
-  uint64_t update_ms =
-      timing.reference.valid && now.tick >= timing.reference.completed_at
-          ? (now.tick - timing.reference.completed_at) / 16000
-          : UINT64_MAX;
-  uint64_t source_ms = valid && stamp.ns >= current_origin.issued
-                           ? (stamp.ns - current_origin.issued) / 1000000
-                           : UINT64_MAX;
-  status.relay.update_age_ms =
-      update_ms > UINT32_MAX ? UINT32_MAX : (uint32_t)update_ms;
-  status.relay.source_age_ms =
-      source_ms > UINT32_MAX ? UINT32_MAX : (uint32_t)source_ms;
-  status.relay.held_time = valid && stamp.ns >= current_origin.expires;
-  status.relay.root_identity = valid ? current_origin.root : 0;
-  status.relay.parent_identity =
-      status.relay.selected ? routes.node[parent_index].id : 0;
-  status.relay.root_boot = current_origin.boot;
-  status.relay.source_epoch = current_origin.epoch;
-  status.relay.source_created_ns = current_origin.issued;
-  status.relay.source_expires_ns = current_origin.expires;
-  status.relay.source_frame_ns = current_origin.frame;
-  status.relay.upstream_train = timing.parent_train;
-  status.relay.train = train;
-  status.relay.map_generation = stamp.generation;
-  status.relay.root = 0;
-  status.relay.deep_hold = local_clock.hold_ticks == RC7_DEEP_HOLD_TICKS;
-  status.relay.role = routes.node[node].transmitter ? 1 : 2;
-  status.relay.phase_ns = phase;
-  status.relay.target_ns = slot_target_ns;
-  status.relay.error_ns = slot_phase_error();
-  status.relay.phase_admitted = phase_admitted;
-  status.relay.upstream_recoveries = upstream_recoveries;
-  status.relay.sync_creating = creating;
-  status.relay.sync_active = parent_synced;
-  status.relay.phase_acquiring = lt_acquiring;
-  status.relay.quiet = false;
-  status.relay.slot = routes.node[node].slot;
-  status.relay.slot_scans = slot_state.scans;
-  status.relay.slot_scan_verified = slot_state.verified;
-  status.relay.slot_scan_failures = slot_state.scan_failures;
-  status.relay.slot_scan_owned_us = slot_state.scan_owned_total_us;
-  status.relay.slot_changes = slot_state.changes;
-  status.relay.slot_rollbacks = slot_state.rollbacks;
-  status.relay.slot_busy = slot_state.busy;
-  status.relay.slot_requests = slot_requests;
-  status.relay.client_quiet_faults = client_quiet_faults;
-  status.relay.retries = restarts;
-  status.relay.start_delay_ticks = start_delay;
-  status.relay.publish_ticks = publish_ticks;
-  status.relay.stale_tx = stale_tx;
-  status.relay.discipline_gap_max_ticks = discipline_gap_max;
-  status.relay.holdover_expiries = holdover_expiries;
-  status.relay.holdover_recoveries = holdover_recoveries;
-  status.relay.reservation_max_us = reservation_max;
-  status.relay.prepare_max_us = prepare_max;
-  status.relay.rx_window_max_us = window_max;
-  status.relay.correction_age_ms = stamp.age_us / 1000;
-  status.relay.map_valid = valid;
-  status.relay.utc_us = utc;
-  status.relay.bound_ns = RC5_UNKNOWN;
-  ht1_observe_publish();
-#ifdef R2_LORA
-  rf_clock_publish(now,status.precision.locked,&stamp);
-#endif
-  k_mutex_unlock(&state_lock);
-}
+static void snapshot_publish(struct r2_capture now);
+
 #ifdef R2_PC_PROFILE
 /* Deliberately stale PC output is not an RX outage. Keep ordinary discovery
  * quiet while fresh admitted ingress is synchronized, using a fresh physical
@@ -2939,6 +2795,9 @@ int r2_service_configure(const struct r2_identity *id,
   if(mono_us()-status.at>=R2_HT1_PEER_CACHE_MS*1000u)
     ht1_sightings=(struct ht1_peer_scan){0};
 #endif
+#ifdef RC_LOCAL_MESH
+  mesh_trial=(struct rc_mesh_trial){0};
+#endif
   status = (struct r2_service_status){.configured = true,
                                       .closed = true,
                                       .normal = true,
@@ -3398,4 +3257,223 @@ static void usb_offer_now(void) {
   if(r2_capture_now(&after)&&after.epoch==offered.capture_epoch)
     delivery_source_poll(&offered,after.tick);
 #endif
+}
+
+static void snapshot_publish(struct r2_capture now) {
+  struct rc5_stamp stamp = {0};
+  bool valid = node && rc5_clock_read(&local_clock, &timing, now.tick, &stamp);
+  ht1_permission_observe(now.tick);
+  uint64_t utc = 0;
+  if (valid) {
+    if (stamp.ns > INT64_MAX)
+      valid = false;
+    else {
+      int64_t ns = (int64_t)stamp.ns, off = current_origin.utc_offset;
+      if ((off > 0 && ns > INT64_MAX - off) ||
+          (off < 0 && (uint64_t)ns < (uint64_t)(-(off + 1)) + 1))
+        valid = false;
+      else
+        utc = (uint64_t)(ns + off) / 1000;
+    }
+  }
+#ifdef R2_HT1
+  uint64_t coarse_utc=0;
+  uint64_t coarse_at=valid?0:mono_us();
+  uint32_t coarse_ttl=valid?0:ht1_coarse_sample(now,&coarse_utc);
+#endif
+  uint8_t lamps[8];
+  r2_ble_lamps(lamps, mono_us());
+  bool locked = valid && precision_synced_at(now.tick);
+  uint32_t advertising_flags=(lt_server?1u:0u)|(lt_paused?2u:0u)|
+      (lt_advertising?4u:0u)|(locked?8u:0u)|
+      (running?16u:0u)|(r2_uc_advertising()?32u:0u);
+#ifdef R2_MHAT
+  if (scanning)
+    advertising_flags |= mhat_management_scan ? 64u : 128u;
+#endif
+  static uint32_t previous_advertising_flags=UINT32_MAX;
+  if(advertising_flags!=previous_advertising_flags){
+    previous_advertising_flags=advertising_flags;
+    r2_timing_event(R2_TIMING_RC_ADVERTISING,0,self_identity,
+        advertising_flags,RC_DISCOVERY_ADV_INTERVAL,gate_evidence(&stamp,valid));
+  }
+  k_mutex_lock(&state_lock, K_FOREVER);
+#ifdef R2_RC_AGE_SHADOW
+  for (unsigned i = 0; i < RC_TRIAL_COUNT; ++i)
+    age_view[i] = age_trial[i].stats;
+  recovery_publish();
+#endif
+  memcpy(status.lamps, lamps, sizeof lamps);
+  const uint32_t control[13] = {lt_requests,
+                                lt_responses,
+                                lt_bindings,
+                                lt_initiations,
+                                lt_disconnects,
+                                lt_rejects,
+                                lt_adv_recoveries,
+                                lt_phase,
+                                lt_conn != NULL,
+                                advertising_flags,
+                                cap_received,
+                                cap_authenticated,
+                                cap_usable};
+  memcpy(transport_snapshot, control, sizeof control);
+  uint64_t selected = parent_known ? routes.node[parent_index].id : 0;
+  uint64_t age = sync_started && mono_us() >= sync_started
+      ? (mono_us() - sync_started) / 1000 : 0;
+  struct rc_stream_row *quality = rc_stream_find(&stream_history, selected, parent_relay, mono_us());
+  unsigned entries = 0;
+  for (unsigned i = 0; i < RC_STREAM_CAPACITY; i++) entries += stream_history.row[i].id != 0;
+  uint32_t retry = quality && rc_stream_blocked(&stream_history, selected, parent_relay, mono_us())
+      ? quality->retry_at - (uint32_t)(mono_us() / 1000000) : 0;
+  const uint32_t acquisition[20] = {4, (uint32_t)selected,
+      (uint32_t)(selected >> 32), age > UINT32_MAX ? UINT32_MAX : (uint32_t)age,
+      sync_cancels, (uint32_t)sync_close_error, creating, parent_synced,
+      upstream_admitted(now.tick), sync_terms, sync_term_reason, sync_term_ms,
+      entries, sizeof stream_history + sizeof stream_sample,
+      quality && quality->usable_samples ? quality->usable : UINT32_MAX,
+      quality && quality->delivery_samples ? quality->delivery : UINT32_MAX,
+      quality ? quality->usable_samples : 0, quality ? quality->delivery_samples : 0,
+      quality ? quality->failures : 0, retry};
+  memcpy(acquisition_snapshot, acquisition, sizeof acquisition);
+  for (unsigned i = 0; i < routes.count && i < 4; i++)
+    status.identities[i] = routes.node[i].id;
+  status.self = node < 4 ? node : 3;
+  if (node >= 4)
+    status.identities[status.self] = self_identity;
+  status.at = mono_us();
+#ifdef R2_TZ_WIRE
+  status.tz=r2_tz_current(&coarse_tz,mono_us());
+  status.tz_until_us=coarse_tz.until_us;
+#endif
+  status.cycles++;
+  status.rx = rx;
+  status.authenticated = timing.accepted;
+  status.rejected = wire_rejected + timing.rejected;
+  status.serving = false;
+  status.follower = node && valid;
+  status.follower_clock_valid = valid;
+#ifdef RC_LOCAL_MESH
+  if (valid) {
+    mesh_trial.until=mono_us()+RC_STREAM_RELAY_LOSS_US;
+    mesh_trial.request=0;
+  }
+#endif
+  status.follower_utc = utc;
+  status.time_sampled_us = status.at;
+#ifdef R2_HT1
+  /* Leave display_coarse_valid to the GM backend's GNSS-aid contract. */
+  uint64_t coarse_age=status.at>=coarse_at?status.at-coarse_at:UINT64_MAX;
+  if(coarse_age<coarse_ttl&&coarse_utc<=(uint64_t)INT64_MAX-coarse_age){
+    status.display_coarse_utc=coarse_utc+coarse_age;
+    status.rc_coarse_ttl_us=coarse_ttl-(uint32_t)coarse_age;
+  }else{
+    status.display_coarse_utc=0;
+    status.rc_coarse_ttl_us=0;
+  }
+#endif
+  status.source_epoch = current_origin.epoch;
+  status.root_boot = current_origin.boot;
+  status.source_frame_ns = current_origin.frame;
+  uint64_t remaining = valid && now.tick >= discipline_at &&
+                               now.tick - discipline_at < local_clock.hold_ticks
+                           ? local_clock.hold_ticks - (now.tick - discipline_at)
+                           : 0;
+  status.service_until = valid && status.at <= UINT64_MAX - remaining / 16
+                             ? status.at + remaining / 16
+                             : 0;
+  status.rc_deep_display = upstream_path.depth >= 2;
+  status.rc_display_hold_until = display_deadline(now, valid, locked, acquisition[8]);
+  status.authority_until = status.service_until;
+  status.source_eligible = false;
+  status.peer_delivery_confirmed = lt_responses > 0;
+  status.service_receipts = lt_bindings;
+  status.rc_ui_rms_q4 = rc_ui_rms_update(status.rc_ui_rms_q4, fit_rms,
+      valid && fit_rms_valid, status.precision.accepted != timing.accepted);
+  status.precision.accepted = timing.accepted;
+  status.precision.rejected = status.rejected;
+  status.precision.map_valid = valid;
+  status.precision.authorized = locked;
+  status.precision.locked = locked;
+  status.precision.fit_valid = fit.valid;
+  status.precision.samples = fit.count;
+  status.reception = delivery.view;
+  status.precision.rms_valid = valid && fit_rms_valid;
+  status.precision.rms_ns = fit_rms;
+  status.precision.drift_valid = fit.valid;
+  status.precision.drift_ppb = fit.ppb;
+  status.precision.trim_ppb =
+      local_clock.count ? local_clock.map[(local_clock.head + 3) % 4].ppb : 0;
+  status.precision.correction_age_valid = valid;
+  status.precision.correction_age_ms = stamp.age_us / 1000;
+  status.relay.selected = parent_known && timing.bound && !parent_ineligible &&
+                          now.tick < timing.context_until;
+  status.relay.active = running;
+  status.relay.parent = parent_index;
+  status.relay.accepted = timing.accepted;
+  status.relay.tx_corrections = tx;
+  uint64_t update_ms =
+      timing.reference.valid && now.tick >= timing.reference.completed_at
+          ? (now.tick - timing.reference.completed_at) / 16000
+          : UINT64_MAX;
+  uint64_t source_ms = valid && stamp.ns >= current_origin.issued
+                           ? (stamp.ns - current_origin.issued) / 1000000
+                           : UINT64_MAX;
+  status.relay.update_age_ms =
+      update_ms > UINT32_MAX ? UINT32_MAX : (uint32_t)update_ms;
+  status.relay.source_age_ms =
+      source_ms > UINT32_MAX ? UINT32_MAX : (uint32_t)source_ms;
+  status.relay.held_time = valid && stamp.ns >= current_origin.expires;
+  status.relay.root_identity = valid ? current_origin.root : 0;
+  status.relay.parent_identity =
+      status.relay.selected ? routes.node[parent_index].id : 0;
+  status.relay.root_boot = current_origin.boot;
+  status.relay.source_epoch = current_origin.epoch;
+  status.relay.source_created_ns = current_origin.issued;
+  status.relay.source_expires_ns = current_origin.expires;
+  status.relay.source_frame_ns = current_origin.frame;
+  status.relay.upstream_train = timing.parent_train;
+  status.relay.train = train;
+  status.relay.map_generation = stamp.generation;
+  status.relay.root = 0;
+  status.relay.deep_hold = local_clock.hold_ticks == RC7_DEEP_HOLD_TICKS;
+  status.relay.role = routes.node[node].transmitter ? 1 : 2;
+  status.relay.phase_ns = phase;
+  status.relay.target_ns = slot_target_ns;
+  status.relay.error_ns = slot_phase_error();
+  status.relay.phase_admitted = phase_admitted;
+  status.relay.upstream_recoveries = upstream_recoveries;
+  status.relay.sync_creating = creating;
+  status.relay.sync_active = parent_synced;
+  status.relay.phase_acquiring = lt_acquiring;
+  status.relay.quiet = false;
+  status.relay.slot = routes.node[node].slot;
+  status.relay.slot_scans = slot_state.scans;
+  status.relay.slot_scan_verified = slot_state.verified;
+  status.relay.slot_scan_failures = slot_state.scan_failures;
+  status.relay.slot_scan_owned_us = slot_state.scan_owned_total_us;
+  status.relay.slot_changes = slot_state.changes;
+  status.relay.slot_rollbacks = slot_state.rollbacks;
+  status.relay.slot_busy = slot_state.busy;
+  status.relay.slot_requests = slot_requests;
+  status.relay.client_quiet_faults = client_quiet_faults;
+  status.relay.retries = restarts;
+  status.relay.start_delay_ticks = start_delay;
+  status.relay.publish_ticks = publish_ticks;
+  status.relay.stale_tx = stale_tx;
+  status.relay.discipline_gap_max_ticks = discipline_gap_max;
+  status.relay.holdover_expiries = holdover_expiries;
+  status.relay.holdover_recoveries = holdover_recoveries;
+  status.relay.reservation_max_us = reservation_max;
+  status.relay.prepare_max_us = prepare_max;
+  status.relay.rx_window_max_us = window_max;
+  status.relay.correction_age_ms = stamp.age_us / 1000;
+  status.relay.map_valid = valid;
+  status.relay.utc_us = utc;
+  status.relay.bound_ns = RC5_UNKNOWN;
+  ht1_observe_publish();
+#ifdef R2_LORA
+  rf_clock_publish(now,status.precision.locked,&stamp);
+#endif
+  k_mutex_unlock(&state_lock);
 }

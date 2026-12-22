@@ -3,7 +3,7 @@ static r2_group_enrollment provision;
 static void load_p1_group()
 {
     std::memcpy(provision.group.psk,ptob_node.secret,sizeof provision.group.psk);
-    provision.group.id=ptob_node.group;
+    provision.group.id=0; // Resolve the BLE mesh from local advertisements.
     provision.group.epoch=ptob_node.epoch;
     provision.identity=ptob_node.id;
     std::memcpy(provision.name,ptob_node.name,sizeof provision.name);

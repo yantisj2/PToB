@@ -46,6 +46,7 @@ static void codec(void){
  struct r2_group_config g=group();unsigned mutated=0;
  for(unsigned i=0;i<sizeof fixtures/sizeof fixtures[0];i++){
   const struct fixture *f=&fixtures[i];struct gm7_packet p={0};uint8_t raw[GM7_MAX_BYTES],ad[GM7_MAX_AD_BYTES];
+  assert(gm7_decode(&p,f->retired,f->size-(f->wire[5]<=GM7_WITHDRAW?4:0),&g));
   assert(!gm7_decode(&p,f->wire,f->size,&g));assert(!gm7_encode(raw,sizeof raw,&p,&g));assert(!memcmp(raw,f->wire,f->size));
   assert(!gm7_ad_encode(ad,sizeof ad,&p,&g));assert(ad[0]==f->size+3&&ad[1]==255&&ad[2]==255&&ad[3]==255);struct gm7_packet q={0};assert(!gm7_ad_decode(&q,ad,f->size+4,&g));
   for(size_t j=0;j<f->size;j++)for(unsigned b=0;b<8;b++){
@@ -162,8 +163,8 @@ static void newcomer_during_announce_loss(void){
 }
 static void ordinary_schedule(void){
  struct r2_group_config g=group();struct gm7_packet p=fixture("announce");uint32_t air;
- assert(GM7_CONTROL_BYTES==178&&GM7_MAX_AD_BYTES==182);
- assert(!gm7_complete_airtime(&air,182,37,10,1,2)&&air<=GM7_JOB_AIRTIME_US);
+ assert(GM7_CONTROL_BYTES==182&&GM7_MAX_AD_BYTES==186);
+ assert(!gm7_complete_airtime(&air,186,37,10,1,2)&&air<=GM7_JOB_AIRTIME_US);
  struct gm7_scheduler s;gm7_scheduler_init(&s,0);uint64_t ticket;
  struct gm7_window w={.nominal=38000,.latest_start=40000,.latest_end=42000,.channel=37,.physical=true};
  assert(!gm7_scheduler_submit(&s,GM7_PRIMARY,&p,&g,w,1500000,0,0,0,&ticket));
@@ -175,7 +176,7 @@ static void ordinary_schedule(void){
  assert(!gm7_scheduler_submit(&s,GM7_SECONDARY,&p,&g,w,1500000,0,0,42000,&ticket));
  gm7_scheduler_cancel_positive(&s,43000);assert(gm7_scheduler_dispatch(&s,GM7_SECONDARY,true,45000));
  p.kind=4;assert(gm7_validate(&p)&&!gm7_wire_size(4));p.kind=5;assert(gm7_validate(&p)&&!gm7_wire_size(5));
- puts("PASS178B control/182B AD complete-airtime and immutable copy cancellation; dedicated exchange kinds absent");
+ puts("PASS182B control/186B AD complete-airtime and immutable copy cancellation; dedicated exchange kinds absent");
 }
 
 static void capacity_pressure(void){

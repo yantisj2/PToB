@@ -264,20 +264,24 @@ static void rehearse(uint64_t now){
     next_slot=(next_slot&&now-next_slot<1000000?next_slot:now)+1000000;
     uint64_t created=now*125/2;
     if(publication==UINT32_MAX){++codec_errors;shadow_drop(&map);return;}
-    struct r2_precision_packet p={.root=0,.boot=boot,.source_epoch=map.epoch,
-        .train=map.epoch,.publication=++publication,.capture_epoch=1,.flags=1,
-        .created_ns=created,.expires_ns=(map.tick+SHADOW_TTL)*125/2,
-        .utc_offset_ns=(int64_t)(utc-created)};
-    uint8_t ad[R2_PRECISION_AD_BYTES];
-    struct r2_precision_packet decoded;
-    if(r2_group_precision_encode(ad,&p,&test_group,ids)||
-       r2_group_precision_decode(&decoded,ad,sizeof ad,&test_group,ids)||
-       decoded.publication!=p.publication||decoded.boot!=boot||decoded.count||
-       decoded.created_ns+decoded.utc_offset_ns!=utc||decoded.expires_ns!=p.expires_ns){
+    struct r2_relay_packet p={
+        .origin={.root=0,.relay=1,.boot=boot,.source_epoch=map.epoch,
+            .created_ns=created,.expires_ns=(map.tick+SHADOW_TTL)*125/2,
+            .frame_ns=created,.utc_offset_ns=(int64_t)(utc-created)},
+        .route={.boot=boot,.train=map.epoch,.publication=++publication,
+            .capture_epoch=1,.map_generation=1,.bound_ns=UINT32_MAX}};
+    uint8_t proof[32],ad[R2_RELAY_AD_BYTES];
+    struct r2_relay_packet decoded;
+    if(r2_group_origin_sign3(proof,&p.origin,&test_group,ids)||
+       r2_group_relay_encode3(ad,&p,proof,&test_group,ids)||
+       r2_group_relay_decode3(&decoded,ad,sizeof ad,&test_group,ids)||
+       decoded.route.publication!=p.route.publication||decoded.origin.boot!=boot||decoded.count||
+       decoded.origin.created_ns+decoded.origin.utc_offset_ns!=utc||
+       decoded.origin.expires_ns!=p.origin.expires_ns){
         ++codec_errors;shadow_drop(&map);return;
     }
     ad[40]^=1;
-    if(!r2_group_precision_decode(&decoded,ad,sizeof ad,&test_group,ids)){
+    if(!r2_group_relay_decode3(&decoded,ad,sizeof ad,&test_group,ids)){
         ++codec_errors;shadow_drop(&map);return;
     }
     if(!(frames%16)){

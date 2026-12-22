@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "scope": "CURRENT_WIRE_CODECS",
+  "base_commit": "5815dc9f5b6e0a00fd796ab375cce6bb52c53219",
+  "base_source_files": {
+    "main/gm7/gm7_codec.c": "8911aacbcb4596e91df28219f73d19edd580d914ccceb925163e6f073e3f9e83",
+    "main/gm7/gm7_codec.h": "516c088ddf35a34985d9a90931cffcdfa3a73a1cc2a73046820a36b4e01a913c",
+    "main/r2/r2-g1/group_join.c": "15fd4b1140d98265e219144aa97a973fc70f143add7742827e1ab82da3660ac0",
+    "main/r2/r2-g1/group_join.h": "f461bf6b123cf4ac32bda6212f8cbb1ff997ca248a8edfa000cd7839b4692aef",
+    "main/r2/r2-g1/group_precision.c": "a4ef2cbe361201451fa87c6fb168db336c0de4c29cb1583a0582b78e7389faf3",
+    "main/r2/r2-g1/group_precision.h": "dec2476c053485a7b1587442ccfe9dbd49489c91fce02d751f1565eb1dcec83d",
+    "main/r2/rc7/protocol/rc_dynamic.c": "3b7ee07f2c6c3e30d1d4017ae0f214ee79cd214cafd930dc31b425ed908af6c6",
+    "main/r2/rc7/protocol/rc_dynamic.h": "67a888ca8f2749d7f6f95c91c2a7525e5e1169f9c0925f1cea98abc04f257c34",
+    "main/r2/r2-g1/precision_codec.c": "ca6378fef7424ce8834745bd0594fa0e9cb807f9e6d2aa58ea6436e8441e229c",
+    "main/r2/r2-g1/relay_codec.c": "3fd89655032fa5c444515c58a184aaf1d63d89382271b2facf14ac50bb65a936"
+  },
+  "source_files": {
+    "main/gm7/gm7_codec.c": "e2667b4d79a05379d5eee9d9fd610b0d464a8383c928218a7c3ba697e6b6733d",
+    "main/gm7/gm7_codec.h": "e6c254f79b0f24f25394a5e8eb96681e53ff6e5e85c19b728b80f96dfc9a2099",
+    "main/r2/r2-g1/group_join.c": "286c10ebafd40b68aea49a88b51491e9c1ba68571e1bbca4867b8efaf5ae6497",
+    "main/r2/r2-g1/group_join.h": "58de44352a89461ab0c820fd7ac94be22b46b85bb101cdefadf8bfec72a2c20f",
+    "main/r2/r2-g1/group_precision.c": "98e268c2fc3ba84472fa433563d2e422060552207646d8ca3e87c95cb7bc4ddb",
+    "main/r2/r2-g1/group_precision.h": "4e986ea2974bd03fb344f37484fe3c11904eeafbe8a43baeeb793a3958b87c7c",
+    "main/r2/rc7/protocol/rc_dynamic.c": "61f18cf73cf608e77f434f717da33d1bc8e9d4ddf303c427e95688c71e26bdb0",
+    "main/r2/rc7/protocol/rc_dynamic.h": "bb1bd13545ff02936010e9305fcc1f3be95527e371661be3ffce7dbde6b05386",
+    "main/r2/r2-g1/precision_codec.c": "95219672974efd928e9631df363097c8d0fe356af928bf41f55f7c9d894d8426",
+    "main/r2/r2-g1/relay_codec.c": "f2ec09f4db56845556e070b2b6c61acc12ae8c1f918b2393bf40d58a0a2146c4"
+  }
+}

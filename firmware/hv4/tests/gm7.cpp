@@ -33,8 +33,8 @@ int main() {
     gm7_packet packet{};
     assert(!gm7_decode(&packet, announce, sizeof announce, &group));
     uint8_t ad[GM7_TZ_MAX_AD_BYTES]{};
-    assert(!gm7_tz_ad_encode(ad, sizeof ad, &packet, &group));
-    const size_t size = gm7_tz_wire_size(packet.kind) + 4;
+    assert(!gm7_ad_encode(ad, sizeof ad, &packet, &group));
+    const size_t size = gm7_wire_size(packet.kind) + 4;
     receive(ad, size, nullptr, clock_us - 250001);
     ad[size - 1] ^= 1;
     receive(ad, size, nullptr, clock_us);
@@ -50,7 +50,7 @@ int main() {
     assert(!cold_status(wire, sizeof wire, status().leader, status().boot + 1));
     auto n = cold_status(wire, sizeof wire, status().leader, status().boot);
     gm7_packet cold{};
-    assert(n == 186 && !gm7_tz_ad_decode(&cold, wire, n, &group));
+    assert(n == 186 && !gm7_ad_decode(&cold, wire, n, &group));
     assert(cold.kind == GM7_STATUS && !cold.flags && cold.body.control.sender == 81);
     assert(cold.body.control.active == status().leader && !cold.body.control.source_valid_us);
     suspend();

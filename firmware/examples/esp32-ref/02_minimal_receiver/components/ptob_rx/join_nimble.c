@@ -11,6 +11,8 @@
 #include "os/os_mbuf.h"
 #include <string.h>
 
+// GM reciprocal discovery and ESP relay admission require the same ATT floor.
+enum { ADMISSION_MTU = 226 };
 enum { NO_LINK = UINT16_MAX, JOIN_TIMEOUT_US = 5000000 };
 typedef enum {
     IDLE,
@@ -167,9 +169,12 @@ static int access_record(uint16_t handle, uint16_t attr, struct ble_gatt_access_
 {
     (void)attr;
     (void)arg;
+    if (handle == NO_LINK || handle != connection || state == CLOSING ||
+        ble_att_mtu(handle) < ADMISSION_MTU)
+        return BLE_ATT_ERR_UNLIKELY;
     if (ctx->op == BLE_GATT_ACCESS_OP_READ_CHR)
         return os_mbuf_append(ctx->om, marker, sizeof marker) ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
-    if (handle != connection || (state != WAIT_CHALLENGE && state != WAIT_ACCEPT) || inbox_full ||
+    if ((state != WAIT_CHALLENGE && state != WAIT_ACCEPT) || inbox_full ||
         OS_MBUF_PKTLEN(ctx->om) != sizeof inbox || os_mbuf_copydata(ctx->om, 0, sizeof inbox, inbox))
         return BLE_ATT_ERR_UNLIKELY;
     // Measure arrival here. The host poll authenticates the record later,
@@ -218,13 +223,16 @@ static int located(uint16_t handle, const struct ble_gatt_error *error, struct b
 static int mtu_done(uint16_t handle, const struct ble_gatt_error *error, uint16_t mtu, void *arg)
 {
     if (!owned(handle, arg) || state != MTU) return 0;
+    if (!error || error->status || mtu < ADMISSION_MTU ||
+        ble_att_mtu(handle) < ADMISSION_MTU) {
+        state = CLOSING;
+        return 0;
+    }
     state = LOCATING;
     if (peer.depth) {
-        if (error->status || mtu < PTOB_RQ_BYTES + 3 ||
-            ble_gattc_disc_chrs_by_uuid(handle, 1, UINT16_MAX, &relay_data.u, relay_found, arg))
+        if (ble_gattc_disc_chrs_by_uuid(handle, 1, UINT16_MAX, &relay_data.u, relay_found, arg))
             state = CLOSING;
-    } else if (error->status || mtu < PTOB_JOIN_BYTES + 3 ||
-               ble_gattc_read_by_uuid(handle, 1, UINT16_MAX, &data_id.u, located, arg))
+    } else if (ble_gattc_read_by_uuid(handle, 1, UINT16_MAX, &data_id.u, located, arg))
         state = CLOSING;
     return 0;
 }

@@ -23,7 +23,9 @@ bool control_acl_owned(){return peer.connecting||peer.handle!=None||relay_sessio
 struct Path{};struct Cap {Path path;r2_tz tz{};uint64_t next_challenge=0;};
 Path relay_cap_path;
 struct Map {Cap capability(uint64_t,uint64_t,uint64_t,bool){return {};}}relay_map;
-struct Provision {uint64_t identity=2;unsigned group=1;}provision;
+struct Group {uint64_t id=1;};
+void r2_group_put(uint8_t* out,uint64_t value,unsigned n){for(unsigned i=0;i<n;i++)out[i]=uint8_t(value>>(8*i));}
+struct Provision {uint64_t identity=2;Group group;}provision;
 struct Service {uint8_t value[16]{};}rc_service;
 r2_tz_lease coarse_tz{};uint8_t relay_cap[216]{};
 enum class R2Api {AdvData,AdvRemove};
@@ -36,9 +38,9 @@ void note(int rc,R2Api){assert(rc==0x207||rc==BLE_HS_ENOMEM);++notes;}
 void error(int,R2Api,uint8_t detail=0){fault=true;details=detail;}
 bool relay_api(int rc,R2Api site){if(rc)error(rc,site);return !rc;}
 void relay_pause_cap(){++pauses;if(pause_owner_race)relay_session.handle=7;}
-int rc7_control_encode(uint8_t* out,const Cap* c,unsigned*){r2_tz_put(out+196,c->tz);return 0;}
-int rc7_capability_encode(uint8_t*,const Cap*,unsigned*){return 0;}
-void* ble_hs_mbuf_from_flat(const void*,unsigned n){assert(n==171);return allocation_failure?nullptr:reinterpret_cast<void*>(1);}
+int rc7_control_encode(uint8_t* out,const Cap* c,Group*){r2_tz_put(out+196,c->tz);return 0;}
+int rc7_capability_encode(uint8_t*,const Cap*,Group*){return 0;}
+void* ble_hs_mbuf_from_flat(const void*,unsigned n){assert(n==185);return allocation_failure?nullptr:reinterpret_cast<void*>(1);}
 int ble_gap_ext_adv_set_data(unsigned instance,void* data){assert(instance==1&&data);++calls;if(data_owner_race)relay_session.handle=7;return result;}
 #include "actual_adv_cap_update.inc"
 int main(int argc,char** argv){

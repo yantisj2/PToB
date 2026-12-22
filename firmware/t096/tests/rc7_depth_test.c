@@ -24,43 +24,43 @@ static void exchange(uint8_t depth, const struct r2_group_config *group) {
   struct rc7_control decoded;
   uint8_t locator[148], control[216], timing[190], digest[16];
   assert(rc7_path_valid(&path));
-  assert(!rc7_capability_encode_tz(locator, &cap, group));
+  assert(!rc7_capability_encode(locator, &cap, group));
   assert(locator[6] == 9);
   assert(!rc7_locator_decode_tz(&decoded, digest, locator, sizeof locator, group));
   assert(!rc7_path_valid(&decoded.path));
   assert(rc7_locator_matches(&decoded, digest, &path, group));
   assert(!rc7_locator_matches(&decoded, digest, &changed, group));
-  assert(rc7_capability_decode_tz(&decoded, locator, sizeof locator, group));
+  assert(rc7_capability_decode(&decoded, locator, sizeof locator, group));
   for (unsigned i = 0; i < sizeof locator; i++) {
     locator[i] ^= 1;
     assert(rc7_locator_decode_tz(&decoded, digest, locator, sizeof locator, group));
     locator[i] ^= 1;
   }
-  assert(!rc7_control_encode_tz(control, &cap, group));
-  assert(!rc7_control_decode_tz(&decoded, control, sizeof control, group));
+  assert(!rc7_control_encode(control, &cap, group));
+  assert(!rc7_control_decode(&decoded, control, sizeof control, group));
   assert(rc7_path_same(&decoded.path, &path));
   for (unsigned i = 0; i < sizeof control; i++) {
     control[i] ^= 1;
-    assert(rc7_control_decode_tz(&decoded, control, sizeof control, group));
+    assert(rc7_control_decode(&decoded, control, sizeof control, group));
     control[i] ^= 1;
   }
   struct rc7_control request = {.type = RC7_REQUEST, .path = path, .sender = 91,
     .sender_boot = 92, .target = cap.sender, .target_boot = cap.sender_boot,
     .challenge = 10, .nonce = 11, .sequence = 12, .lease_us = 1000000};
-  assert(!rc7_control_encode_tz(control, &request, group));
-  assert(rc7_control_decode_tz(&decoded, control, sizeof control, group));
+  assert(!rc7_control_encode(control, &request, group));
+  assert(rc7_control_decode(&decoded, control, sizeof control, group));
   assert(rc7_control_decode_scoped_tz(&decoded, control, sizeof control, &changed, group));
   assert(!rc7_control_decode_scoped_tz(&decoded, control, sizeof control, &path, group));
   assert(decoded.nonce == request.nonce && rc7_path_same(&decoded.path, &path));
   request.sender = path.node[1].id;
-  assert(rc7_control_encode_tz(control, &request, group));
+  assert(rc7_control_encode(control, &request, group));
 
   struct rc7_control response = {.type = RC7_RESPONSE, .path = path,
     .sender = cap.sender, .sender_boot = cap.sender_boot, .target = 91, .target_boot = 92,
     .challenge = 10, .nonce = 11, .sequence = 12, .lease_us = 1000000,
     .ready = true, .next_challenge = 13, .publication_floor = 1,
     .root_lo_ns = 1, .root_hi_ns = 1000000, .source_expires_ns = 100000000};
-  assert(!rc7_control_encode_tz(control, &response, group));
+  assert(!rc7_control_encode(control, &response, group));
   assert(!rc7_control_decode_scoped_tz(&decoded, control, sizeof control, &path, group));
   assert(decoded.ready && decoded.source_expires_ns == response.source_expires_ns);
   assert(rc7_control_decode_scoped_tz(&decoded, control, sizeof control, &changed, group));

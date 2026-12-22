@@ -158,7 +158,7 @@ int main(int argc,char** argv){
     // The same immutable capture cannot be claimed a second time.
     assert(!w12_fine_receive(stamp));
     auto direct=stamp;direct.pdu_length=159;
-    const auto prior=direct.tick20;assert(w12_fine_receive(direct)==2&&direct.tick20==prior);
+    const auto prior=direct.tick20;assert(!w12_fine_receive(direct)&&direct.tick20==prior);
     direct.pdu_length=160;assert(!w12_fine_receive(direct));
     if(!std::strcmp(mode,"pending_late")){
       fake_radio_capture[0]=uint32_t(center+120000);fake_device.int_raw.val|=1u<<27;

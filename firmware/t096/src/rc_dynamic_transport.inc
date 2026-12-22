@@ -313,10 +313,21 @@ static void lt_publish_reply_until(const struct rc7_control *c, uint64_t until) 
 static void lt_publish_reply(const struct rc7_control *c) {
   lt_publish_reply_until(c, 0);
 }
+#include "group_control.h"
+/* GM reciprocal discovery and ESP relay service both require this floor. */
+#define LT_ADMISSION_MTU (R2_GROUP_CONTROL_MAX + 3u)
+static bool lt_admission_link(struct bt_conn *conn) {
+  struct bt_conn_info info;
+  return conn && conn == lt_conn && !bt_conn_get_info(conn, &info) &&
+         info.state == BT_CONN_STATE_CONNECTED &&
+         bt_gatt_get_mtu(conn) >= LT_ADMISSION_MTU;
+}
 static ssize_t lt_server_read(struct bt_conn *conn,
                               const struct bt_gatt_attr *attr, void *buf,
                               uint16_t len, uint16_t offset) {
   if (!r2_switch_rc_active() || conn != lt_conn || !lt_server)
+    return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+  if (!lt_admission_link(conn))
     return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
   k_mutex_lock(&lt_reply_lock, K_FOREVER);
   struct r2_capture now;
@@ -335,6 +346,8 @@ static ssize_t lt_server_write(struct bt_conn *conn,
   if (!r2_switch_rc_active() || conn != lt_conn || !lt_server || offset ||
       len != RC_DYNAMIC_CONTROL_BYTES)
     return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+  if (!lt_admission_link(conn))
+    return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
   struct lt_event e = {.type = LT_SERVER_WRITE, .conn = conn};
   memcpy(e.wire, buf, len);
   if (k_msgq_put(&lt_events, &e, K_NO_WAIT))
@@ -351,6 +364,8 @@ int r2_rc7_gm_receive(struct bt_conn *conn, const void *buf, uint16_t len,
                       uint16_t offset) {
   if (!r2_switch_rc_active() || parent_relay || conn != lt_conn || lt_server ||
       offset || len != R2_GROUP_JOIN_BYTES)
+    return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+  if (!lt_admission_link(conn))
     return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
   struct lt_event e = {.type = LT_GM_WRITE, .conn = conn};
   memcpy(e.wire, buf, len);
@@ -408,9 +423,9 @@ static void lt_mtu_done(struct bt_conn *conn, uint8_t error,
   struct bt_conn_info info;
   bool live = !bt_conn_get_info(conn, &info) &&
       info.state == BT_CONN_STATE_CONNECTED;
-  if (error == BT_ATT_ERR_UNLIKELY && live && mtu >= RC_DYNAMIC_CONTROL_BYTES+3u)
+  if (error == BT_ATT_ERR_UNLIKELY && live && mtu >= LT_ADMISSION_MTU)
     e.error = 0;
-  if (!e.error && (!live || mtu < RC_DYNAMIC_CONTROL_BYTES+3u))
+  if (!e.error && (!live || mtu < LT_ADMISSION_MTU))
     e.error = BT_ATT_ERR_UNLIKELY;
   if (error)
     r2_timing_event(R2_TIMING_GM_CONTROL,error,0,21,mtu,live);

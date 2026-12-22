@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from live_build import APP, REPO, RECEIVER_REF, archive_shared, freeze_shared, module
+from live_build import APP, REPO, RECEIVER, RECEIVER_REF, archive_shared, freeze_shared, module
 
 
 def main():
@@ -36,7 +36,10 @@ def main():
     native = native.replace('v12::discoveries.push(d);step(21);assert(v12::peer.connecting);',
                             'for(unsigned i=0;i<4000&&!v12::peer.connecting;++i){'
                             'd.at=fake_now;v12::discoveries.push(d);step();}assert(v12::peer.connecting);')
-    support = (w12 / 'tests/precision_priority_fixture.inc').read_text().split('int main(')[0]
+    # Only the inspection adapter is needed by the standby cases. The
+    # historical scheduler's injection helper emits retired G1 timing.
+    support = (w12 / 'tests/precision_priority_fixture.inc').read_text()
+    support = support[:support.index('bool priority_inject=')]
     support = support.replace('v12::provision.group', 'v12::corese_group')
     standby = (root / 'firmware/twatch/tests/standby_native.inc').read_text()
     start = standby.index(' if(name=="watch-standby-parent-release")')
@@ -64,7 +67,7 @@ int main(int argc,char** argv){
  assert(v12::r2_init(44,mac)&&v12::r2_host_init()&&v12::r2_host_sync());
  step(8);v12::stop_scan();fake_now=100000000;
  const std::string which=argv[1];
- if(which!="corese-mesh"){
+ if(which!="corese-mesh"&&which!="corese-relay-mesh"){
    v12::corese_group=v12::provision.group;
    if(which=="corese-depths"){
      assert(v12::Rc7Client::MaxDepth==4);
@@ -92,6 +95,9 @@ int main(int argc,char** argv){
        assert(!rc7_control_decode_scoped_tz(&decoded,wire,sizeof wire,&request.path,&v12::corese_group));
        auto wrong=decoded;++wrong.nonce;
        assert(!client.bind(wrong,fake_now,fake_now*20));
+       auto withdrawn=client;
+       withdrawn.terminal_path=path;
+       assert(!withdrawn.bind(decoded,fake_now,fake_now*20));
        assert(client.bind(decoded,fake_now,fake_now*20));
        assert(rc7_path_same(&client.receiver.path,&path)&&!client.utc_known);
      }
@@ -137,13 +143,14 @@ int main(int argc,char** argv){
          '-DV12_UNIT="CORESE"','-DV12_R2_G1_LISTENING_PERCENT=100',
          '-DCONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=8192',
          out/'corese_native.cpp', *objects, '-o', out/'native'], 'native-compile')
-    cases = ('corese-mesh','corese-depths','watch-standby-gm','watch-standby-relay',
+    cases = ('corese-mesh','corese-relay-mesh','corese-depths','watch-standby-gm','watch-standby-relay',
              'watch-standby-cancel-race','watch-standby-drain','watch-standby-recovery',
              'watch-standby-promote','watch-standby-healthy-gm','watch-standby-stale-accept',
              'watch-standby-healthy-direct','watch-standby-multiple-relays','watch-standby-old-drain')
     for case in cases:
         run([out/'native', case], case)
     (out/'receipt.json').write_text(json.dumps({'status':'PASS','receiver':RECEIVER_REF,
+                                               'receiver_sources':RECEIVER,
                                                'cases':cases,'hardware_access':False}, indent=2)+'\n')
     print(f'PASS {len(cases)} CoreSE mesh and standby receiver cases')
 

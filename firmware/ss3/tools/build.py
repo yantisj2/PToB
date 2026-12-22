@@ -12,6 +12,12 @@ def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def git(p,*args):return subprocess.check_output(['git','-C',str(p),*args],text=True).strip()
 def dump(p,v):p.write_text(json.dumps(v,indent=2,sort_keys=True)+'\n')
 def source_files():return sorted(p for p in APP.rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix!='.pyc')
+def source_map():
+ files={str(f.relative_to(APP)):f for f in source_files()}
+ name='main/mesh_discovery.inc'
+ if name in files:raise ValueError('Duplicate discovery owner')
+ files[name]=REPO/'firmware/w12'/name
+ return files
 def validate_inputs(enrollment,device):
  if set(enrollment)!={'group_id','key_epoch','psk'}:raise ValueError('Expected shared group enrollment schema')
  group=enrollment['group_id'];epoch=enrollment['key_epoch'];key=bytes.fromhex(enrollment['psk'])
@@ -44,19 +50,19 @@ def main():
  for path in [a.enrollment,a.device_config]:
   if subprocess.run(['git','-C',str(REPO),'check-ignore','--quiet',str(path.resolve())]).returncode:p.error('Enrollment and device inputs must be Git-ignored')
  repository_dirty=bool(git(REPO,'status','--porcelain','--untracked-files=all'))
- dirty=bool(git(REPO,'status','--porcelain','--untracked-files=all','--','firmware/ss3','registry/registry.py'))
+ dirty=bool(git(REPO,'status','--porcelain','--untracked-files=all','--','firmware/ss3','firmware/w12/main/mesh_discovery.inc','registry/registry.py'))
  if dirty and not a.development:p.error('Commit reviewed public inputs before a candidate build')
  lock=json.loads((APP/'dependencies.lock.json').read_text());modules=verify_sdk(sdk,lock)
  e=json.loads(a.enrollment.read_text());d=json.loads(a.device_config.read_text());key=validate_inputs(e,d);registry=load_registry(a.registry)
  out.mkdir(parents=True);target=out/'target';target.mkdir();inputs=out/'local';inputs.mkdir()
- sources={str(f.relative_to(APP)):sha(f) for f in source_files()};source_hash=hashlib.sha256(json.dumps(sources,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+ files=source_map();sources={n:sha(f) for n,f in files.items()};source_hash=hashlib.sha256(json.dumps(sources,sort_keys=True,separators=(',',':')).encode()).hexdigest()
  for n in sources:
-  q=out/'source'/n;q.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(APP/n,q)
+  q=out/'source'/n;q.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(files[n],q)
  for path,name in [(a.enrollment,'enrollment.json'),(a.device_config,'device.json'),(a.registry,'registry.json'),(REPO/'registry/registry.py','registry_generator.py')]:shutil.copyfile(path,inputs/name)
  (inputs/'ptob_registry.h').write_text(registry_header(registry))
  (inputs/'ptob_device.h').write_text('#pragma once\n#define PTOB_FACTORY_MAC {'+','.join('0x'+x for x in d['factory_mac'].split(':'))+'}\n#define PTOB_DEVICE_LABEL '+json.dumps(d['label'])+'\n#define PTOB_LEGACY_WIRE_ID '+str(d['legacy_wire_id'])+'\n')
  # Registry/generator/device hashes bind display metadata and local input changes into runtime enrollment identity.
- enrollment_header=inputs/'r2-enrollment.h';enrollment_header.write_text('/* source:'+source_hash+' registry:'+sha(a.registry)+' generator:'+sha(REPO/'registry/registry.py')+' device:'+sha(a.device_config)+' */\nstatic const r2_group_enrollment provision={{{'+','.join(map(str,key))+'},UINT64_C(0x'+e['group_id']+'),'+str(e['key_epoch'])+'},UINT64_C(0x'+d['device_id']+'),'+json.dumps(d['label'])+',40000};\n')
+ enrollment_header=inputs/'r2-enrollment.h';enrollment_header.write_text('/* source:'+source_hash+' registry:'+sha(a.registry)+' generator:'+sha(REPO/'registry/registry.py')+' device:'+sha(a.device_config)+' */\nstatic const r2_group_enrollment provision={{{'+','.join(map(str,key))+'},UINT64_C(0),'+str(e['key_epoch'])+'},UINT64_C(0x'+d['device_id']+'),'+json.dumps(d['label'])+',40000};\n')
  r={'schema':1,'artifact_class':'PTOB_SS3_RC','version':VERSION,'status':'INCOMPLETE','public_commit':git(REPO,'rev-parse','HEAD'),'source_dirty':dirty,'repository_dirty':repository_dirty,'source_sha256':source_hash,'sources':sources,'dependencies':lock,'sdk_path':str(sdk),'app_path':str(APP),'sdk_submodules':modules.splitlines(),'time_zone_contract':'COARSE_TZ_V1_ORDERED_DYNAMIC_LOCAL_DISPLAY','servo_contract':'W12_CAUSAL_CHANNEL_FIT_FAST_ACQUISITION_SS3_CAPTURE_V1','profile':'RC','listening_percent':a.listening_percent,'estimated_relay':a.estimated_relay,'tx_actual_capture':False,'precision':'UNQUALIFIED','installed':False,'registry_sha256':sha(a.registry),'registry_generator_sha256':sha(REPO/'registry/registry.py'),'enrollment_mode':'LOCAL_BUILD_TIME_NO_NVS_WRITE','device_config_sha256':sha(a.device_config)}
  dump(out/'receipt.json',r)
  env=os.environ.copy()
@@ -67,7 +73,7 @@ def main():
  try:
   with (out/'build.log').open('w') as log:subprocess.run(command,env=env,cwd=REPO,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=900)
   verify_sdk(sdk,lock)
-  if sources!={str(f.relative_to(APP)):sha(f) for f in source_files()}:raise ValueError('Source changed during build')
+  if sources!={n:sha(f) for n,f in source_map().items()}:raise ValueError('Source changed during build')
   image=target/'ptob_ss3.bin'
   if not 0<image.stat().st_size<=lock['application_max_bytes']:raise ValueError('Application exceeds preserved slot ceiling')
   config=(target/'sdkconfig').read_text()

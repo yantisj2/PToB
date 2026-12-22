@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include "../legacy/reference/clock_s3_rx_descriptor.hpp"
 namespace v12::periodic_rx {
-constexpr unsigned Bytes=190,DirectBytes=158,MaxPdu=Bytes+5,Capacity=16,MaxAgeUs=250000;
+constexpr unsigned Bytes=190,MaxPdu=Bytes+5,Capacity=16,MaxAgeUs=250000;
 struct Stamp {
   uint64_t tick20=0,available20=0;uint32_t epoch=0,sequence=0,coarse=0;
   uint16_t fine=0,raw_metadata=0,event=0;uint8_t activity=255,channel=255;
@@ -23,9 +23,9 @@ struct Stamp {
   uint64_t raw_tick20()const{return tick20+(radio_reference_applied?uint64_t(radio_extra_us)*20:0);}
 };
 static_assert(sizeof(Stamp)==48,"Periodic stamp must reuse existing padding");
-struct Record {adv_rx::BleAnchor anchor{};Stamp stamp{};uint64_t observed_us=0;uint8_t bytes[Bytes]{};uint8_t length=DirectBytes;bool stable=false,single=false;};
+struct Record {adv_rx::BleAnchor anchor{};Stamp stamp{};uint64_t observed_us=0;uint8_t bytes[Bytes]{};uint8_t length=Bytes;bool stable=false,single=false;};
 inline __attribute__((always_inline)) bool complete_ad(const volatile uint8_t* p,unsigned n){
-  return (n==DirectBytes||n==Bytes)&&p[0]==n-1&&p[1]==0xff&&p[2]==0xff&&p[3]==0xff;
+  return n==Bytes&&p[0]==n-1&&p[1]==0xff&&p[2]==0xff&&p[3]==0xff;
 }
 struct Stats {uint32_t calls=0,candidates=0,matched=0,missed=0,ambiguous=0,overflow=0,fault=0,epoch=0,peak=0,hook_max_cycles=0;bool installed=false,armed=false;
   uint32_t aux_calls=0,aux_in_rx=0,aux_armed=0,reason=0,first=0,index=255,control=0,status=0,header=0,offset=0;};
@@ -56,7 +56,7 @@ inline bool select(const Record* rows,unsigned count,uint16_t handle,uint16_t ac
                    uint32_t epoch,const uint8_t* bytes,size_t size,uint64_t now_us,
                    uint64_t callback20,Stamp& result,uint32_t& consumed, bool& ambiguous){
   result={};ambiguous=false;consumed=0;
-  if(handle!=active_handle||handle==UINT16_MAX||!epoch||!bytes||(size!=DirectBytes&&size!=Bytes))return false;
+  if(handle!=active_handle||handle==UINT16_MAX||!epoch||!bytes||size!=Bytes)return false;
   unsigned matches=0;const Record* selected=nullptr;
   for(unsigned i=0;i<count;i++){const auto& r=rows[i];
     if(r.length!=size||r.stamp.epoch!=epoch||!r.stamp.sequence||now_us<r.observed_us||now_us-r.observed_us>MaxAgeUs||std::memcmp(bytes,r.bytes,size))continue;

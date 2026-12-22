@@ -81,3 +81,77 @@ void r2_platform_snapshot(struct r2_platform *out)
 {
   k_spinlock_key_t key=k_spin_lock(&lock); *out=state; k_spin_unlock(&lock,key);
 }
+
+#if defined(R2_GM7_NATIVE) && defined(R2_RC_PROFILE)
+#include "rc_mesh.h"
+/* Scan before either owner starts. Copy the report in the callback and do
+ * key derivation on the calling thread. No callback references stack data. */
+struct mesh_report { uint8_t g1[23], address[6]; };
+K_MSGQ_DEFINE(mesh_reports, sizeof(struct mesh_report), 2, 1);
+static bool mesh_field(struct bt_data *d, void *arg)
+{
+    if (d->type != BT_DATA_MANUFACTURER_DATA || d->data_len != 23 ||
+        d->data[0] != 'G' || d->data[1] != '1')
+        return true;
+    struct mesh_report *r = arg;
+    memcpy(r->g1, d->data, sizeof r->g1);
+    (void)k_msgq_put(&mesh_reports, r, K_NO_WAIT);
+    return false;
+}
+static void mesh_scan(const struct bt_le_scan_recv_info *info, struct net_buf_simple *ad)
+{
+    if (!(info->adv_props & BT_GAP_ADV_PROP_CONNECTABLE) ||
+        info->addr->type != BT_ADDR_LE_RANDOM) return;
+    struct mesh_report r;
+    memcpy(r.address, info->addr->a.val, 6);
+    bt_data_parse(ad, mesh_field, &r);
+}
+int r2_platform_discover(struct r2_group_config *trust, uint64_t self, bool cold)
+{
+    static struct bt_le_scan_cb cb = {.recv = mesh_scan};
+    int rc = cold ? bt_enable(NULL) : 0;
+    if (rc) return rc;
+    k_msgq_purge(&mesh_reports);
+    rc = bt_le_scan_cb_register(&cb);
+    if (rc) { if (cold) (void)bt_disable(); return rc; }
+    struct bt_le_scan_param scan = {.type = BT_LE_SCAN_TYPE_PASSIVE,
+                                    .interval = 64, .window = 64};
+    rc = bt_le_scan_start(&scan, NULL);
+    if (!rc) {
+        int64_t until = k_uptime_get() + 1500;
+        struct mesh_report r;
+        while (k_uptime_get() < until &&
+               !k_msgq_get(&mesh_reports, &r, K_TIMEOUT_ABS_MS(until))) {
+            uint64_t id = rc_mesh_g1(trust, r.g1, sizeof r.g1, true, r.address, self);
+            if (id) { trust->id = id; break; }
+        }
+        rc = bt_le_scan_stop();
+    }
+    bt_le_scan_cb_unregister(&cb);
+    int closed = cold ? bt_disable() : 0;
+    return rc ? rc : closed;
+}
+
+/* ID0 cannot be reset in place. Caller has already joined the old owner
+ * and verified the absence of UCS clients, advertising and pending work. */
+int r2_platform_rebind(const struct r2_group_config *group, uint64_t self)
+{
+    uint8_t key[16];
+    r2_group_pair_key(key, group, self, self);
+    bt_addr_le_t own = {.type = BT_ADDR_LE_RANDOM};
+    memcpy(own.a.val, key, 6);
+    own.a.val[5] |= 0xc0;
+    int rc = bt_disable();
+    if (rc) return rc;
+    rc = bt_id_create(&own, NULL);
+    if (rc != BT_ID_DEFAULT) return rc < 0 ? rc : -EIO;
+    rc = bt_enable(NULL);
+#ifdef R2_BLE_CHANNEL_MAP
+    if (!rc) {
+        bluetooth_ready(0);
+        rc = state.bt_result;
+    }
+#endif
+    return rc;
+}
+#endif

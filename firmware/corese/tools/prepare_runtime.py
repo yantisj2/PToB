@@ -3,7 +3,7 @@
 import hashlib,json
 from pathlib import Path
 APP=Path(__file__).resolve().parents[1];REPO=APP.parents[1]
-def prepare(out,source_root=None):
+def prepare(out,source_root=None,*,standard_ble=False):
  out=Path(out);out.mkdir(parents=True,exist_ok=False);provenance={}
  root=Path(source_root) if source_root else REPO
  def load(path):
@@ -65,6 +65,9 @@ def prepare(out,source_root=None):
  for name in ['lora_absent.cpp','display.cpp','ui.cpp','mesh_diagnostics.cpp','mesh_wire.cpp','mesh_owner.cpp']:cm=cm.replace('"'+name+'"','"${CORESE_APP}/main/'+name+'"')
  cm+='\ntarget_include_directories(${COMPONENT_LIB} PRIVATE "${CORESE_APP}/protocol")\ntarget_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_CORESE=1 R2_TZ_WIRE=1 PTOB_GM_SUCCESSOR=1)\n'
  cm=cm.replace('"${n30}/main/fine_capture.cpp"','"${CORESE_RUNTIME}/fine_capture.cpp"')
+ if standard_ble:
+  cm=replace(cm,' PTOB_RC9=1','')
+  cm=replace(cm,' "${w12}/main/rc9/rc9.cpp"','')
  (out/'live.cmake').write_text(cm)
  (out/'overlay-provenance.json').write_text(json.dumps({'schema':1,'origin':'Selected current public repository sources; target-local overlays only','sources':provenance,'upstream_edited':False},indent=2)+'\n')
  return provenance

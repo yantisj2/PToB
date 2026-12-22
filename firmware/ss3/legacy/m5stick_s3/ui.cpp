@@ -452,7 +452,7 @@ void td_paint(Canvas &c, const View &s) {
     const auto& q=d.mesh.reference;
     const bool live=!d.owner_stale&&v12::td_mesh::current(q,d.mesh.selected,d.now_us);
     td_name(name,sizeof name,q.reported?q.scope.root:0);c.row(59,live?"GM":"LAST GM",name,q.reported?White:Dim);
-    if(q.reported)std::snprintf(v,sizeof v,"%s %s",q.wire_version==4?"GM7":q.wire_version==2?"GD2":"GD1",live?"LIVE":"LAST");else std::snprintf(v,sizeof v,"WAITING");
+    if(q.reported)std::snprintf(v,sizeof v,"%s %s",q.wire_version==4?"GM7":"GD2",live?"LIVE":"LAST");else std::snprintf(v,sizeof v,"WAITING");
     c.row(73,"REPORT",v,live?Green:Dim);
     const auto flag=[&](unsigned bit){return !live||!(q.fields&bit)?"--":q.values&bit?"YES":"NO";};
     std::snprintf(v,sizeof v,"FIX %s / PPS %s",flag(v12::td_mesh::Fix),flag(v12::td_mesh::Pps));c.text(9,91,v,1,live?White:Dim);
