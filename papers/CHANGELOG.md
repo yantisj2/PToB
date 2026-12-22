@@ -1,5 +1,10 @@
 # Manuscript history
 
+## 2026-12-22 — Approval for future publication
+
+- Record approval of [Standard BLE Wire Proposal, Draft 2](editions/standard-ble-1-draft-2-publication.json) at `3d48964d` and [Boundary Clocks over BLE, Draft 1](editions/boundary-clocks-2026-12-22-publication.json) at `99370e34`.
+- Preserve the reviewed source, PDF and edition bytes, including the draft labels. Both papers remain drafts. Publication and website deployment are deferred.
+
 ## 2026-12-22 — Boundary clocks over BLE, author review draft 1
 
 - Add the [six-page study](ptob-boundary-clocks.pdf), [LaTeX](ptob-boundary-clocks.tex), [edition record](editions/boundary-clocks-2026-12-22.json) and [table verifier](../tools/verify_boundary_clocks.py). Preserve the October study, its evidence and the wire proposal.
