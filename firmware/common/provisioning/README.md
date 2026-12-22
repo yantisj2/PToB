@@ -3,9 +3,8 @@
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
 T096 and HT1 common images include [USB setup and persistent writes](../../../tools/ptobctl/README.md)
-in a dedicated startup mode. N30 and W12 have experimental [ESP startup
-and storage adapters](#esp-development-images). HV4 base uses the portable
-model only. Development images require separate review before installation.
+in a dedicated startup mode. N30, W12 and HV4 RC have experimental [ESP startup
+and storage adapters](#esp-development-images). Development images require separate review before installation.
 
 The [HT1 USB chart prototype](../../../docs/ht1/minimap.md#usb-chart-prototype-for-offline-testing)
 uses a separate development layout. Its chart banks contain pixels and projection
@@ -161,6 +160,34 @@ owners. All HT1 updates must follow the host update_firmware sequence in
 archival, exact-device cleanup when occupied, and empty checks before and
 after installation. This library has no diagnostic cleanup interface.
 
+## ESP public review
+
+Use the pinned [ESP-IDF environment](../../../docs/w12/build.md) in a clean
+checkout. Choose one of `w12`, `n30` or `hv4` and a fresh output directory.
+
+```sh
+board=hv4
+python -B firmware/common/provisioning/esp/build.py "$board" --standard-ble \
+  --public-review --out "artifacts/local/review-$board"
+```
+
+This produces a BLE100 RC application with P4 setup and P1 runtime storage.
+It accepts no registry, credential or predecessor inputs. The receipt status
+is `PUBLIC_REVIEW_ONLY`. Check the manifest's build ID against the P4
+`source`, and check the full 4096-byte partition sector digest separately
+from the 3072-byte table digest. Only the application is a candidate release
+asset. Keep compiler outputs, logs, table, bootloader and local receipts out
+of distribution. Review builds authorize no installation or upgrade.
+
+The [HV4 S3R2](../../../docs/hv4/build.md) profile requires 16 MiB flash,
+its native OLED and power routing, and GPIO16 free for fine capture. It
+disables battery measurement, GNSS, SX1262 and the primary fault journal.
+There is no GM or HOT role. Do not replace an existing primary or convert
+a table with a [diagnostic partition](../../../docs/hv4/diagnostics.md).
+The factory layout below is a proposed requirement, never evidence of what
+is installed. W12 and HV4 share layout bytes but require distinct firmware,
+target identity and enrollment records.
+
 ## ESP development images
 
 Build a Standard BLE100 receiver in the pinned [N30](../../../docs/n30/build.md)
@@ -202,12 +229,13 @@ maximum observation interval `gate_gap`. Discard windows with a clock
 reversal or uncertain lineage. Totals survive event-ring overwrite but
 cannot recover individual outage times or verify physical PPS accuracy.
 
-**Only use the matching partition table.** Both boards enforce a 1 MiB
+**Only use the matching partition table.** All three boards enforce a 1 MiB
 image limit at 0x10000. The configuration store occupies six 4 KiB sectors.
 
 | Target | Selected application | Store start | Layout requirement |
 |---|---|---|---|
 | [N30](esp/n30.csv) | app0 | 0x33A000 | Requires app0 shortened by 24 KiB. Preserve both OTA starts, app1, OTA selection, SPIFFS and coredump. |
+| [HV4 RC](esp/partitions.csv) | factory | 0x400000 | Single application, NVS and PHY only before adding the store. Excludes fault-journal layouts. |
 | [W12](esp/partitions.csv) | factory | 0x400000 | Preserve the single application, NVS and PHY data. |
 
 The adapter checks the full partition set and factory MAC. A missing
@@ -226,7 +254,7 @@ table is supported. These builds have no SD loader or slot-switch control.
 
 Before starting radio services, an enrolled image listens for
 `identify` followed by LF for two seconds. An unenrolled image enters
-setup directly. The console is UART0 on N30 and USB Serial/JTAG on W12.
+setup directly. The console is UART0 on N30 and USB Serial/JTAG on W12 and HV4.
 Setup restarts after three minutes. The experimental P4 client supports
 enrollment, replacement of the name map, N30 preferences, revocation,
 abort and reboot. Each staged write has a 60-second deadline. Check

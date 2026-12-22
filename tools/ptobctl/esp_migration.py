@@ -24,6 +24,9 @@ LAYOUTS = {
 }
 
 
+LAYOUTS['hv4'] = LAYOUTS['w12'].copy()
+
+
 def encode(rows):
     entries = b''.join(ENTRY.pack(0x50aa, kind, sub, start, size, name.encode('ascii'), 0)
                        for name, kind, sub, start, size in rows)
@@ -32,7 +35,7 @@ def encode(rows):
 
 
 def configuration_start(board):
-    return {'n30': 0x33a000, 'w12': 0x400000}[board]
+    return {'n30': 0x33a000, 'w12': 0x400000, 'hv4': 0x400000}[board]
 
 
 def review(board, original, candidate, reserved):

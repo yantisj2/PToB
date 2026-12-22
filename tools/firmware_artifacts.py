@@ -20,7 +20,7 @@ import time
 KINDS = {'PTOB_HV4_GM', 'PTOB_HV4_RC', 'PTOB_HT1_GMRC', 'PTOB_MHAT_RC', 'PTOB_T096_RC7', 'PTOB_T096_DC1', 'PTOB_T096_PC1', 'PTOB_W12_RC',
          'PTOB_N30_RC', 'PTOB_TWATCH_RC', 'PTOB_SS3_RC', 'CORESE_LIVE_CLIENT', 'UI_PREPARATION_ONLY', 'ESP32_REF'}
 SUCCESS = {'BUILD_COMPLETE_PHYSICAL_UNKNOWN', 'BUILD_COMPLETE',
-           'COMMISSIONING_CANDIDATE_PHYSICAL_UNKNOWN', 'DEVELOPMENT_NOT_FLASHABLE',
+           'COMMISSIONING_CANDIDATE_PHYSICAL_UNKNOWN', 'DEVELOPMENT_NOT_FLASHABLE', 'PUBLIC_REVIEW_ONLY',
            'OFFLINE_NOT_FLASHABLE', 'OFFLINE_UI_BUILD_VERIFIED_NOT_INSTALLED'}
 TERMINAL = SUCCESS | {'FAILED'}
 SKIP = {'.git', '.internal', 'target', 'local', 'cache',
@@ -167,10 +167,12 @@ def grouping(root, r):
             and r.get('enrollment_mode') == 'RUNTIME_STORAGE_V1' and identity is None
             and r.get('profile') == 'MESH' and not device):
         identity = 'common-mesh'
-    elif (kind in ('PTOB_N30_RC', 'PTOB_W12_RC') and r.get('common_image') is True
+    elif (kind in ('PTOB_N30_RC', 'PTOB_W12_RC', 'PTOB_HV4_RC') and r.get('common_image') is True
           and r.get('profile') == 'RC' and r.get('enrollment_mode') == 'RUNTIME_STORAGE_V1'
           and (r['status'] in ('DEVELOPMENT_NOT_FLASHABLE', 'FAILED') or
-               (r['status'] == 'BUILD_COMPLETE_PHYSICAL_UNKNOWN' and r.get('commissioning') is True
+               (((r['status'] == 'BUILD_COMPLETE_PHYSICAL_UNKNOWN' and r.get('commissioning') is True)
+                 or (r['status'] == 'PUBLIC_REVIEW_ONLY' and r.get('public_review') is True
+                     and not r.get('commissioning') and 'registry_sha256' not in r))
                 and r.get('standard_ble') is True and r.get('source_dirty') is False))
           and identity is None and not device):
         identity = 'common-rc'
@@ -183,6 +185,8 @@ def grouping(root, r):
     elif not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{16}', identity) or int(identity, 16) == 0:
         raise ValueError('No exact device identity')
     lane = 'development' if r.get('source_dirty') or r['status'] == 'DEVELOPMENT_NOT_FLASHABLE' else 'candidate'
+    if r['status'] == 'PUBLIC_REVIEW_ONLY':
+        lane = 'public-review'
     if r['status'] in {'OFFLINE_NOT_FLASHABLE', 'OFFLINE_UI_BUILD_VERIFIED_NOT_INSTALLED'}:
         lane = 'offline'
     # Do not key by firmware version, source hash, calibration hash or enrollment:

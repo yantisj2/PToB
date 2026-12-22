@@ -12,7 +12,7 @@ int main(void)
     assert(!ps_esp_open(&owner,PS_W12));
     table[3].address+=4096;
     assert(!ps_esp_open(&owner,PS_T096));
-    for(unsigned t=PS_N30;t<=PS_W12;++t){
+    for(unsigned t=PS_HV4;t<=PS_W12;++t){
         memset(flash,255,sizeof flash);
         assert(ps_esp_open(&owner,t));
         assert(owner.store.device==UINT64_C(0x020304050607));

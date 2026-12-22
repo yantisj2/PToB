@@ -73,14 +73,14 @@ class Client:
             key, state = 'prefs_generation', 'prefs_state'
         cleanup = op in ('C','D')
         if (op not in ('E','M','P','R','C','D') or self.fields['p4'] != 1 or
-                (cleanup and self.target in ('n30','w12')) or
+                (cleanup and self.target in ('n30','w12','hv4')) or
                 expected != self.fields[key] or self.fields[state] == 0 or
                 cleanup != (self.fields[state]==2) or
                 (self.target=='ht1' and key=='map_generation' and
                  (not self.chart_supported or (op=='M' and not payload.startswith(b'PTOBCH01')))) or
                 (op in ('M','P') and self.fields['storage']!=3)):
             raise Refused('Storage unavailable or unexpected generation')
-        short = self.target in ('t096','n30','w12') and op in ('E','R')
+        short = self.target in ('t096','n30','w12','hv4') and op in ('E','R')
         length = 0 if cleanup else 128 if short else 4092
         if len(payload)!=length:
             raise Refused('Wrong payload length')
