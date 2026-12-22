@@ -9,6 +9,36 @@ the repository, tag, channel, board, firmware version and asset digest.
 Never select a repository-wide latest release. PToB 1.0 identifies the wire
 protocol. Firmware versions advance independently.
 
+## Nordic prerelease
+
+[0.15.470 RC 1](https://github.com/yantisj2/PToB/releases/tag/firmware-nordic-0.15.470-rc.1)
+contains the T096 and HT1 application binaries from source
+`946b65297f4bd2258664f46a5f7e0c6744253bca`. It uses a detached Ed25519
+signature over the exact manifest bytes. The release key is separate from
+the public mesh PSK. Pin the public key independently of the download.
+The prerelease SPKI in base64 is
+`MCowBQYDK2VwAyEAoLlu8K5m09NIjPW4ll/YxhbzIt8/vHYBflzQ3wBJTe0=`.
+The manifest SHA-256 is
+`18c7d94dc2a26f793672960470578b7b0a6980385c48d5aa69a8fb908b495e61`.
+
+The signed catalog is for distribution and verification. It has no approved
+installation transitions. The local preview checker below only accepts
+unsigned review manifests. For this prerelease verify the detached signature
+and file hashes from a fresh download before use.
+
+```sh
+openssl pkeyutl -verify -pubin -inkey ptob-prerelease-ed25519.pem -rawin \
+  -in ptob-manifest-v1.json -sigfile ptob-manifest-v1.sig
+shasum -a 256 ptob-manifest-v1.json ptob-*.bin
+```
+
+Chrome can select an idle supported runtime for one-shot setup entry,
+then verify P4 identity, generation changes, reboot and runtime role.
+The browser updater must retain records and stop if any journal slot is
+occupied. Never infer support for stock or other bootloaders from the board
+name alone. A browser test with a virtual drive cannot qualify physical
+loader writes or recovery.
+
 ## Prepare a local preview
 
 Use a trusted clean checkout and the [common build guide](../firmware/common/provisioning/README.md#esp-public-review).
@@ -49,7 +79,7 @@ or assets, missing files and truncated downloads.
    installed layout, predecessor, recovery image, readback rules, retained
    settings and minimum host version. Record post-install identity and tested
    rollback policy. Reject missing information. Preserve all protected bytes.
-   HT1 still requires its host journal procedure. Keep N30 experimental.
+   HT1 requires its full diagnostic archive and verified empty journal. Keep N30 experimental.
    HTV4 RC requires an existing compatible P1 layout. It cannot replace a
    primary or migrate a partition table through this path.
 3. After separate approval, sign the exact approved manifest bytes using a

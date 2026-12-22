@@ -276,25 +276,9 @@ and `--duty hot|usb|normal`. The optional JSON fields are `dual`, `tx`,
 The P1 export refuses unsupported plans. Verify effective radio settings
 and timing separately on the device.
 
-### Local update service
+### Chrome updates
 
-The optional [web_job.py](web_job.py) adapter accepts one reviewed T096
-or HT1 maintenance operation from a trusted host process. It has no
-default image, shell command or hardware action. The operator calls
-`serve(board=..., silicon=..., version=..., image_sha256=..., reviewed_action=...)`
-after verifying ownership, build identity, recovery and the exact target.
-Use the development site at `http://127.0.0.1:8350/flasher/#plans` on a
-trusted Mac. A job on loopback port 8366 expires after five minutes.
-The browser confirms a single ticket. Losing the page does not cancel a write.
-
-The host callback receives a progress function accepting the stages in
-`STAGES`. It owns locking, diagnostic archival, safe drain, application
-installation and independent readback. Always use the required
-[HT1 update_firmware sequence](../../docs/ht1/build.md) on HT1.
-Return a receipt with exact `factory` and `observed_binary_sha256`,
-`free_slots` equal to 16, and true values for
-`new_application_readback_performed`, `protected_blocks_exact`,
-`tail_unchanged` and `fresh_boot_verified`. Preserve the host record.
-On a stopped or disconnected job, inspect it before taking further action.
-Never automatically reissue the operation. The final result is available
-for one minute. Synthetic tests use an in-memory callback without USB.
+The site uses the [GitHub firmware catalog](../../docs/web-flasher-releases.md).
+There is no local job server or prepared callback. Use the shared JSON file for
+CLI exchange. Browser checks of a signed prerelease do not authorize writing
+it to a board. The CLI remains available for separate operator workflows.
