@@ -2214,7 +2214,7 @@ void r2_lora_init(uint64_t f,uint64_t boot,uint64_t tx,const struct r2_group_con
  /* Explicit mesh defaults apply at boot only. The source, role and
   * airtime gates below remain mandatory before any transmission. */
  if(r2_runtime.lora){
-   transmitter=r2_runtime.lora==2&&r2_runtime.role==1&&f&&f==tx&&boot&&g&&g->id;
+   transmitter=tx&&tx==f; /* ps_transmitter already checked role and boot. */
    atomic_set(&flags,r2_runtime.lora==3?0:REQUESTED);
  }else
 #endif

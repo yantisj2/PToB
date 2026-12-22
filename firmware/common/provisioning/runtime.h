@@ -16,6 +16,11 @@ struct ps_runtime {
     char name[25];
     uint8_t lora; /* 0 board default, 1 RX, 2 GM TX, 3 off */
 };
+static inline uint64_t ps_transmitter(const struct ps_runtime *rt, uint64_t factory,
+                                      uint64_t boot, uint64_t group)
+{
+    return rt->lora == 2 && rt->role == 1 && boot && group ? factory : 0;
+}
 struct ps_keys {
     uint8_t *secret; /* caller-owned 32 bytes */
     uint64_t *group;

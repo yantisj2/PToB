@@ -882,7 +882,7 @@ int main(void)
   uint64_t lora_factory=0,lora_transmitter=(uint64_t)R2_LORA_TRANSMITTER_FACTORY;
   (void)r2_factory_parse(identity.silicon,&lora_factory);
 #ifdef R2_COMMON_IMAGE
-  if (r2_runtime.lora == 2 && r2_runtime.role == 1) lora_transmitter=lora_factory;
+  lora_transmitter=ps_transmitter(&r2_runtime,lora_factory,identity.boot,config->group.id);
 #endif
 #endif
 #ifdef R2_TIMING_CHECKPOINT
