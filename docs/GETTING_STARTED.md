@@ -2,10 +2,10 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-This guide describes a small experimental deployment: two GNSS grandmasters,
-optional RC receivers/relays, and a T096 USB source feeding a macOS client.
-It is a source-build preview, not a public installation acceptance record.
-Read each target's build and hardware boundaries before installing anything.
+Start with a [PToB 1.0 Standard BLE](../protocol/README.md) source and receiver.
+Use 16 Hz on SID 12 with matching admission and timing formats. The example
+adds a second GNSS source, optional relays and a T096 USB host path.
+Review [installation and configuration](firmware-setup.md) before deployment.
 
 ## 1. Choose the roles
 
@@ -27,9 +27,8 @@ failover quality, continuity or UTC accuracy by their mere presence.
 | nRF52840 GM | [T096](t096/build.md) or [HT1](ht1/build.md) with `boot_mode = "GM"` on a common image | Use a distinct identity and valid GNSS reference for each GM |
 | ESP32-S3 GM | [HV4](hv4/build.md) with L76K, `--profile GM --estimated-relay --fine-clock --experimental-primary` | Requires BLE100 and verified PPS. Without the primary option GM is an observer. TX uncertainty remains unknown |
 | T096 receiver/relay | Common image, default RC mode | USB streaming is part of the default RC7 application, not a third profile |
-| W12 receiver | `--profile RC --listening-percent 100` (or 50 for client-only use) | Optional `--estimated-relay` is experimental and has unknown TX uncertainty |
-| SS3 receiver/relay | Selected RC target | Experimental estimated-TX relay; no GM implementation |
-| N30 receiver | RC only | [Build and configuration](n30/build.md) |
+| W12 or N30 | Common BLE100 RC on verified P1 layouts | Use `--standard-ble --name-map FILE`. Estimated relay and LoRa require different builds |
+| SS3 or CoreS3-SE | Device-bound `--standard-ble` receiver | SS3 receives through RC2, CoreS3-SE through RC4. Neither Standard BLE image transmits timing |
 | macOS client | USB source and client bridge | Host clock, chrony's user-space clock and independent UTC truth are distinct |
 
 Use the [T096](../firmware/t096/README.md), [W12](../firmware/w12/README.md),
@@ -65,11 +64,11 @@ to update stored enrollment and names. Device-bound builds need rebuilding.
 
 ## 3. Build and validate each device separately
 
-Acquire the pinned public dependencies using the target guide. Build one common image per supported board and configure each unit separately.
-For device-bound builds, use a fresh directory per device. Use the same group and registry.
-Run the target's host checks and inspect its source/configuration/image receipt.
-A deployment candidate requires a clean source commit. Diagnostic development
-builds are explicitly not installation candidates.
+Use the pinned dependencies and inspect each build receipt. T096 and HT1
+take per-device enrollment over USB. W12 and N30 app-only candidates bind
+one installed predecessor and registry snapshot. Check the entire stored
+map against the receipt. Device-bound builds need fresh per-device output.
+Require clean source and run the target's offline tests before review.
 
 The public repository does not yet ship a general flasher. Existing bounded
 device updates are recorded in target cutover documents; they do not authorize

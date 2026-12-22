@@ -2,26 +2,35 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-Start with the board marking and verified factory identity. A display name
-can change. Use the build guide in your row for the SDK, wiring, recovery
-requirements and application boundaries. Run commands from the repository
-root on a clean commit. The public tools build and inspect images. Installation
-requires a reviewed device-specific writer and exclusive access to USB.
+Choose the board and **installed storage layout** first. PToB 1.0 Standard
+BLE specifies radio compatibility. P1 stores settings. P4 handles wired
+setup. None authorizes a flash write. Start from a clean commit and run
+commands from the repository root.
 
-| Board and build guide | Image | Where settings live |
+| Board and build guide | Image | Configuration path |
 | --- | --- | --- |
-| [T096](t096/build.md) | Common Fixed500 GM/RC | Enrollment and a separate name map with optional battery setting |
-| [HT1](ht1/build.md) | Common Fixed500 GM/RC | Combined enrollment and names. Saved menu role takes precedence |
-| [W12](w12/build.md) | Experimental common RC, base board without GNSS | P1 storage on the matching factory-app layout |
-| [N30](n30/build.md) | Experimental common RC | P1 storage on the matching OTA layout, including screen rotation |
-| [Heltec V4](hv4/build.md#private-device-configuration) | Device-bound RC or GNSS GM build | Private build inputs and supported on-device controls |
-| [T-Watch Ultra](twatch/build.md#inputs-and-build) | Device-bound receiver | Private build inputs and saved face selection |
+| [T096](t096/build.md) | Common Fixed500 GM/RC | USB enrollment, separate map and battery setting. DC is a separate GNSS/USB image |
+| [HT1](ht1/build.md) | Common Fixed500 GM/RC | USB enrollment and names together. Saved menu role takes precedence |
+| [W12](w12/build.md) | Standard BLE100 receiver | Existing P1 factory layout, configuration at `0x400000` |
+| [N30](n30/build.md) | Standard BLE100 receiver | Existing P1 OTA layout, app0, configuration at `0x33a000` |
+| [CoreS3-SE](corese/build.md), [StickS3](ss3/build.md) | Device-bound receiver | Add `--standard-ble` to the board build |
+| [HV4](hv4/build.md), [T-Watch](twatch/build.md) | Device-bound | Use board-specific inputs and controls |
 
-## Prepare a common image
+## Prepare private inputs
 
-Build once per board. Never interchange binaries between rows. For T096
-and HT1, install the [pinned dependencies](t096/build.md#prerequisites-and-dependencies)
-and use the SDK Python. Substitute `ht1` for `t096` for a Time Card.
+Verify each factory ID. Save [group enrollment](security/psk.md) in an
+owner-only file and [display aliases](../registry/README.md) in a separate
+registry under ignored `artifacts/local/`. Keep device-bound images private.
+Use Python 3.11 or newer for setup and audit. Only the trusted host should
+own the USB port. Keys travel in plaintext during provisioning. Keep them
+out of TOML, terminal arguments and captures.
+Aliases grant no access. Discover the mesh locally and require fresh
+authenticated admission on context changes.
+
+## T096 and HT1
+
+Build once per board with the [pinned SDK](t096/build.md#prerequisites-and-dependencies).
+Set `board=ht1` for the Time Card. Use fresh output directories.
 
 ```sh
 board=t096
@@ -32,67 +41,74 @@ python3.11 -B tools/ptobctl prepare-update --target "$board" --bundle "$bundle"
 ```
 
 Run the [paired checks](../firmware/common/provisioning/README.md#one-image-per-nordic-board).
-Reject a dirty or development-only candidate. T096 DC is a separate GNSS/USB
-image. Never select it as a mesh mode.
+Reject dirty or development builds. Preflight only inspects files.
+The common Nordic image also includes Fixed500 reception. Test LoRa,
+host outputs and estimated transmissions separately from Standard BLE.
 
-For W12 or N30, activate the target's ESP-IDF environment and follow the
-[ESP build commands and layout table](../firmware/common/provisioning/README.md#esp-development-images).
-Check the complete table and selected slot on the device. The 24 KiB store
-starts at `0x400000` on W12 and `0x33a000` on N30. Stop if the layout differs.
-An application update cannot create that partition. A migration needs its own
-exact-device review and authorization.
-
-## Set the name and role
-
-Copy the [commented example](../firmware/common/provisioning/node.example.toml)
-to a fresh private file under `artifacts/local/`. A minimal receiver needs one line.
-
-```toml
-name = "Roof clock"
-```
-
-Add `boot_mode = "GM"` on a GNSS-equipped T096 or HT1 to offer time.
-RC is the default. The board supplies its receive correction. Use
-`battery_installed = true` only on a T096 with a battery or
-`screen_rotation = "counterclockwise"` on an inverted N30.
-Check the file offline with the matching target name.
+For first enrollment, copy [node.example.toml](../firmware/common/provisioning/node.example.toml)
+to `artifacts/local/node.toml`. Set `name = "Roof clock"`. RC is the default.
+Add `boot_mode = "GM"` for a GNSS source. Only T096 accepts `battery_installed`.
 
 ```sh
-python3.11 -B firmware/common/provisioning/node_config.py t096 artifacts/local/node.toml
+python3.11 -B firmware/common/provisioning/node_config.py "$board" \
+  artifacts/local/node.toml --name-map artifacts/local/registry.json
 ```
 
-Keep [group credentials](security/psk.md) in a separate owner-only file.
-Use the [name map](../registry/README.md) for peer aliases. The clock discovers
-local meshes and requires fresh authenticated admission after a change.
-A rename does not grant access. For HV4 and T-Watch, use the device JSON,
-enrollment and registry inputs in the board guide instead of this TOML.
-Keep the resulting device-bound binaries private.
+After [installation](#install-and-verify), empty devices enter setup.
+For an enrolled common image use `enter-setup` only when changing settings.
+Follow the [P4 commands](../tools/ptobctl/README.md) with exclusive USB access.
+Read `status` for the full factory ID and current generations, then
+`provision`, verify and `restart`. T096 commits enrollment before the map.
+If interrupted, inspect both generations before repairing the map.
+HT1 takes a complete snapshot. Omit `--map-generation` on HT1.
+Use the verified 16-digit silicon ID even if the USB label changes.
+Preserve valid settings during routine updates.
+
+## W12 and N30 on existing P1 storage
+
+Use the [ESP build and layout guide](../firmware/common/provisioning/README.md#esp-development-images)
+in the pinned ESP-IDF environment. Set `catalog` to the verified installed
+catalog and `previous_receipt` to its installation receipt. Use the matching
+registry. Set `enrollment` to the original owner-only JSON file.
+Select `board=n30` for N30. Supply a fresh output directory for each candidate.
+
+```sh
+board=w12
+bundle="artifacts/local/$board-standard"
+registry=artifacts/local/registry.json
+python -B firmware/common/provisioning/esp/build.py "$board" --standard-ble \
+  --out "$bundle" --name-map "$registry" --p1-upgrade-from "$catalog"
+python3.11 -B tools/check_p1_map.py --bundle "$bundle" --registry "$registry" \
+  --enrollment "$enrollment" --predecessor "$previous_receipt"
+```
+
+Without `--p1-upgrade-from` the build is development-only. The audit
+reconstructs all six sectors from generation-one first banks, using the
+device alias as its name and clockwise N30 rotation. Stop on mismatch or
+unsupported history. The registry snapshot cannot replace stored names.
+No estimated TX, RC9 or LoRa runs in these receivers.
+
+An app update cannot create P1. A different table requires separate migration
+review. Empty devices require a compatible ESP setup host. For an enrolled
+ESP image, send `identify` followed
+by LF within two seconds of startup on USB Serial/JTAG (W12) or UART0
+(N30). An empty image enters setup directly. The public live
+`ptobctl` commands support T096 and HT1 only.
 
 ## Install and verify
 
-1. Match factory ID, installed image, boot and board to the maintenance record.
-   Verify the recovery image, flash boundaries, protected data and fault capacity.
-   Check that an older app does not occupy new storage. Stop on unexplained bytes.
-2. On HT1 use [update_firmware](ht1/build.md#firmware-update-checks) for every
-   update. Archive and verify the entire journal. Clear occupied slots once
-   through the reviewed procedure. Require 16 free slots before installation
-   and again on the fresh boot. Preserve any new fault and stop.
-3. Complete the board's bounded shutdown and enter its loader within the
-   original deadline. Write only the reviewed application range. Compare actual
-   readback with the image and verify the protected prefix, final sector tail
-   and other protected data. Preserve existing settings during an update.
-4. On T096 or HT1, an empty device enters USB setup automatically. For an
-   enrolled common image use `enter-setup`. Follow the [USB commands](../tools/ptobctl/README.md)
-   to read `status`, supply the current generations, `provision` and `restart`.
-   T096 uses a second generation for its map. HT1 takes the complete snapshot.
-   A routine firmware update with intact settings needs no enrollment write.
-5. On W12 or N30 use a reviewed P4 host over USB Serial/JTAG or UART0,
-   respectively. An enrolled unit accepts `identify` followed by LF during
-   the first two seconds. Empty units enter setup directly. The public
-   `ptobctl` live commands support only T096 and HT1. Without a compatible
-   ESP setup host, defer installation on an empty device.
-6. Verify a new boot, exact firmware identity, stored generations, display
-   name, role, map and fault capacity. Confirm fresh admission and the
-   expected parent before using time. After an uncertain reply, read status
-   again before deciding what to write. Record timing qualification separately
-   from installation and from independent PPS measurements.
+1. Require exact-device authorization, a reviewed writer, verified identity,
+   exclusive ownership, current boot and application, recovery and protected
+   ranges. Archive faults and check diagnostic capacity. For every HT1
+   update use [update_firmware](ht1/build.md#firmware-update-checks).
+   Verify the full journal archive, clear occupied slots once after review
+   and require 16 free slots before installation and on the fresh boot.
+   Skip journal writes when empty. Never erase new records automatically.
+2. Respect the original drain deadline. Write only the approved application.
+   Reuse verified recovery. Verify actual readback, protected prefix,
+   final sector tail, configuration and partition table. Repeat the P1 audit with
+   `--installed "$new_receipt"` on W12 or N30.
+3. Confirm the new boot, firmware, generations, name, mode, aliases, fault
+   capacity and fresh admission to the expected parent. Stop on new faults
+   or uncertain results. Recheck status before any further write. Measure
+   timing separately.

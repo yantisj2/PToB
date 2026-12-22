@@ -5,9 +5,9 @@ Copyright (c) 2026 Jonathan Yantis. MIT.
 Native builds [clean compiler output and retain the latest two image bundles](../firmware-storage.md)
 per device/profile, with installed/recovery pins preserved.
 
-The separate [common RC image builder](../../firmware/common/provisioning/README.md#esp-development-images)
-is for offline P1 development. Its OTA layout requires a migration
-review. Keep it out of the app-only installation procedure below.
+For PToB 1.0 Standard BLE use the [common RC build](../firmware-setup.md#w12-and-n30-on-existing-p1-storage)
+on an existing P1 app0 layout. A different partition table requires separate
+migration review. The device-bound commands below use a different build path.
 
 Read [the target README](../../firmware/n30/README.md) for capabilities, board
 profiles and limits. Release history is in the [changelog](../../firmware/n30/CHANGELOG.md); this guide

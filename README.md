@@ -2,14 +2,11 @@
 
 [Install and configure the firmware](docs/firmware-setup.md)
 
-PToB synchronizes device clocks over a Bluetooth Low Energy (BLE) mesh,
-with **62.5 ns RMS relative phase error** measured across two hops in a
-[hardware evaluation](https://ptob.dev/research/#t096-relay). Relays preserve the
-source identity. Receivers report clock quality and withhold time when the source
-or clock estimate expires.
-
-This repository contains mesh firmware, a USB timing client for macOS, draft
-papers and selected measurement data.
+The [PToB 1.0 Standard BLE proposal](papers/ptob-1-standard-ble-proposal.pdf)
+uses 16 Hz timing on SID 12. Relays preserve source identity and expiry.
+An [earlier one-relay study](papers/ptob-boundary-clocks.pdf) measured
+62.5 ns RMS relative phase on 436 usable pulse edges across 602 nominal
+opportunities. Current firmware qualification remains separate.
 
 **Latest research** · [When Is a BLE Timing Correction Too Late?](papers/ble-correction-age/when-is-a-ble-timing-correction-too-late.pdf)
 examines how to schedule follow-ups for quartz clocks on lossy links.
@@ -49,8 +46,8 @@ Start with the target matching your hardware:
 | Heltec Mesh Node T1 | PToB Time Card with GNSS grandmaster, BLE relay and landscape display | [Time Card README](firmware/ht1/README.md) |
 | Heltec WiFi LoRa 32 V4 | Landscape BLE receiver with optional SX1262 reception, L76K Shadow PPS, experimental relay and beta GNSS GM7 primary | [HV4 README](firmware/hv4/README.md) |
 | Meshnology W12 | Receiver; optional experimental relay with estimated transmit timing | [W12 README](firmware/w12/README.md) |
-| M5Stack StickS3 (SS3) | Receiver and experimental relay with estimated transmit timing | [SS3 README](firmware/ss3/README.md) |
-| Meshnology N30 | BLE RC with passive LoRa timing fallback and portrait OLED | [N30 README](firmware/n30/README.md) |
+| M5Stack StickS3 (SS3) | Standard BLE receiver or experimental estimated-TX relay | [SS3 README](firmware/ss3/README.md) |
+| Meshnology N30 | Standard BLE receiver with portrait OLED. Optional LoRa on separate builds | [N30 README](firmware/n30/README.md) |
 | M5Stack CoreS3-SE | Precision diagnostics instrument: receiver quality, mesh lineage and GM reference status | [CoreS3-SE README](firmware/corese/README.md) |
 | LILYGO T-Watch Ultra | Digital, Instrument, Solar and Shadow PPS faces; BLE/LoRa timing and USB recovery | [T-Watch README](firmware/twatch/README.md) |
 | macOS | USB time client and chrony bridge | [macOS README](clients/macos/README.md) |
@@ -75,18 +72,21 @@ separate in the linked validation records; full certification remains open.
 
 See the [changelog](CHANGELOG.md) for recent development updates.
 
-**Developer preview — build from source:** a generic downloadable image,
-public installer/recovery flow and mutable provisioning are not yet available.
-Firmware images use private build-time enrollment and must not be uploaded as releases.
-Use the target guides for exact supported boards, dependencies and validation
-limits. Hardware observations and passing host tests do not establish calibrated
-UTC accuracy or qualified failover.
+**Developer preview.** Build from a clean commit. Use a common image per
+T096 or HT1 board type and configure each unit over [USB](tools/ptobctl/README.md).
+For W12 and N30, the Standard BLE receiver can preserve verified P1 storage.
+[Deployment](docs/firmware-setup.md) covers supported layouts, device-bound
+alternatives and recovery checks. Keep enrollment and device-bound images private.
 
-One group uses one private pre-shared key ([PSK enrollment](docs/security/psk.md)) and one
-[shared display registry](registry/README.md). Read the
-[device ID / name / UUID rules](docs/security/identity-and-names.md) before
-provisioning. The [T096 provisioning design](docs/t096/provisioning-design.md)
-describes the proposed future storage/API; it is not implemented firmware.
+Use one [group PSK](docs/security/psk.md) and [display registry](registry/README.md).
+Verify [factory IDs](docs/security/identity-and-names.md) independently.
+Clocks discover the local mesh and require fresh authentication when context changes.
+
+The [offline candidate checks](tools/check_v1_candidate.py) compare common
+T096 and HT1 builds with Standard BLE receivers on StickS3 and CoreS3-SE.
+They exercise codecs, source selection and expiry. Validate each direction
+on hardware before drawing conclusions about availability, failover or timing accuracy.
+Report missing observations and failures.
 
 ## See the clocks
 

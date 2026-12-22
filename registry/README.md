@@ -4,8 +4,10 @@ Copyright (c) 2026 Jonathan Yantis. MIT.
 
 [example.json](example.json) shows schema 1 with T096, W12, SS3, M-HAT and macOS entries.
 The same schema supports N30, HT1 and HV4. Every ID is synthetic. Keep a real deployment registry in an ignored
-local file, then give the same file to each target's tooling. T096, W12 and SS3 consume it through their `build.py --registry` argument. The
-macOS client uses `sh clients/macos/build.sh --registry FILE` from the root. No live discovery or credentials are stored here.
+local file. Use `--registry` with device-bound builders that support it. On macOS run
+`sh clients/macos/build.sh --registry FILE` from the repository root.
+Common T096 and HT1 applications accept `--name-map` through
+[USB setup](../tools/ptobctl/README.md). Keep credentials separate.
 
 Heltec WiFi LoRa 32 V4 uses target `hv4` for both base and GNSS assemblies.
 Add only verified factory identities. See [HV4 setup](../docs/hv4/build.md).
@@ -21,7 +23,7 @@ UUIDs must be unique. The validator rejects duplicate JSON keys, unknown fields,
 unsupported targets, more than 128 entries and aliases outside 1–24 portable
 ASCII display characters. This narrower display subset is not a wire-name change.
 
-T096, W12 and SS3 compile the entire chosen map into read-only firmware; macOS
+Device-bound images compile the chosen map into read-only firmware; macOS
 generates read-only Swift aliases. W12 and SS3 use
 registry aliases, then a bounded hexadecimal fallback; unknown identity stays
 unknown. For T096, authenticated,
@@ -31,10 +33,10 @@ entries confer no membership, role, election preference or source validity.
 Never select a flashing destination by alias alone.
 
 Run `python3 registry/test_registry.py` for schema and actual T096 UI lookup tests.
-The build receipt binds the input map, generator and generated header. Firmware enrollment
-also binds the map hash into T096’s watchdog identity and W12/SS3 runtime build
-identities; macOS records its map in the local build receipt. Updating a map currently
-requires rebuilding; mutable P1 provisioning is still a separate design.
+W12 and N30 Standard BLE builds require `--name-map`. The builder saves
+the registry snapshot alongside the image. [P1 app updates](../docs/firmware-setup.md#w12-and-n30-on-existing-p1-storage)
+preserve stored names. Check all aliases against the configuration readback
+before and after installation. Renaming a peer requires a separate map update.
 
 ## N30 arrival onboarding
 

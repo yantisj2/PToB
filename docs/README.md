@@ -21,8 +21,8 @@ current research synthesis. Its [LaTeX source](../papers/ptob-viability-preprint
 and [publication approval](../papers/editions/viability-2026-10-30-publication.json)
 preserve the reviewed edition and its limits.
 
-For the current protocol design, read the **6 November public review
-[V14 release candidate](https://ptob.dev/research/v14-protocol-proposal/)** and
+For the current profile, see the [PToB 1.0 Standard BLE proposal](../papers/ptob-1-standard-ble-proposal.pdf)
+and [relay depth rules](../protocol/rc7-depth/README.md). For historical context, see
 [V14 research status](V14_RESEARCH_STATUS.md). The
 [V14-RC1 specification](V14_CLOCK_SPEC_RC1.md) is a frozen 12 October reference;
 paper editions, wire revisions and physical evidence retain separate identities.

@@ -163,32 +163,36 @@ after installation. This library has no diagnostic cleanup interface.
 
 ## ESP development images
 
-Build one RC-only image per board from the repository root in an activated
-ESP-IDF environment. Follow the [N30](../../../docs/n30/build.md) or
-[W12](../../../docs/w12/build.md) dependency guide and use fresh output paths.
-The W12 example expects `RADIOLIB` to point to the pinned public checkout.
+Build a Standard BLE100 receiver in the pinned [N30](../../../docs/n30/build.md)
+or [W12](../../../docs/w12/build.md) ESP-IDF environment. Use a fresh output
+directory and a nonempty [registry](../../../registry/README.md). For an
+offline example, use synthetic entries.
 
 ```sh
-python -B firmware/common/provisioning/esp/build.py n30 --out artifacts/local/common-n30
-python -B firmware/common/provisioning/esp/build.py w12 --radiolib "$RADIOLIB" --out artifacts/local/common-w12
+python -B firmware/common/provisioning/esp/build.py n30 --standard-ble \
+  --name-map registry/example.json --out artifacts/local/common-n30
+python -B firmware/common/provisioning/esp/build.py w12 --standard-ble \
+  --name-map registry/example.json --out artifacts/local/common-w12
 ```
 
-The builder supplies public board headers and enables the experimental
-BLE100 estimated relay profile. Enrollment, node name, alias map and N30
-screen rotation come from storage. W12 uses the base board profile without
-GNSS or individual LoRa calibration. Each development manifest records the
-app range, image hash, required table hash and an empty upgrade list.
-The selected source digest covers the working tree. The setup identity
-uses the native build ID. Verify the actual binary separately.
+These commands produce development images with no upgrade path. Standard BLE
+excludes estimated relay TX, RC9 and LoRa. Omit RadioLib. Enrollment, name,
+map and N30 rotation come from P1. The saved registry snapshot supports
+offline comparison and does not provision the device.
 
-The N30 development image applies a provisional 11,697 ns adjustment to
-estimated relay transmissions. This combines the W12 receive and relay
-adjustments at the transmitter because the N30 local model is untrimmed.
-An explicit legacy total replaces this adjustment. The direct clock,
-inherited correction age and signed expiry stay unchanged. This is a
-relative phase estimate without a calibrated accuracy bound.
+For an [existing P1 installation](../../../docs/firmware-setup.md#w12-and-n30-on-existing-p1-storage),
+use the actual registry and `--p1-upgrade-from` with the installed catalog
+on a clean commit. Verify the sole supported predecessor, board, table,
+application readback, recovery and all six configuration sectors. Reject
+mismatched aliases or settings. A commissioning candidate still requires
+exact-device review.
 
-For qualification measurements, read `N30_DUAL_CONTRACT` on N30 or the
+Without `--standard-ble`, the experimental relay build requires
+`--radiolib "$RADIOLIB"` on W12 (7.8.1). N30 applies a provisional
+11,697 ns estimated TX adjustment unless an explicit legacy total replaces
+it. Neither profile establishes calibrated accuracy.
+
+For builds with those diagnostics, read `N30_DUAL_CONTRACT` on N30 or the
 `lora diag` status row on W12. On images with cumulative counters,
 `gate_us` is the time of the last main-loop observation and `gate_down`
 counts microseconds spent unqualified. For two observations in the same
@@ -203,7 +207,7 @@ image limit at 0x10000. The configuration store occupies six 4 KiB sectors.
 
 | Target | Selected application | Store start | Layout requirement |
 |---|---|---|---|
-| [N30](esp/n30.csv) | app0 | 0x33A000 | Shorten app0 by 24 KiB. Preserve both OTA starts, app1, OTA selection, SPIFFS and coredump. |
+| [N30](esp/n30.csv) | app0 | 0x33A000 | Requires app0 shortened by 24 KiB. Preserve both OTA starts, app1, OTA selection, SPIFFS and coredump. |
 | [W12](esp/partitions.csv) | factory | 0x400000 | Preserve the single application, NVS and PHY data. |
 
 The adapter checks the full partition set and factory MAC. A missing
