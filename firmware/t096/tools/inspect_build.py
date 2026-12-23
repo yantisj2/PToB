@@ -941,13 +941,19 @@ def inspect(out,allow_development=False):
     else:require('R2_LORA_TX_DIAGNOSTIC=1' not in commands,'Unexpected diagnostic TX')
     if r.get('lora_fixed500_experiment'):
         require(slow and not r.get('lora_bw_experiment') and not r.get('lora_tx_diagnostic') and 'R2_LORA_FIXED500_EXPERIMENT=1' in commands,'Fixed500 experiment binding')
+        if tuple(map(int,r['version'].split('.')))>=(0,15,475):
+            require('R2_LORA_DUAL_PROFILE=1' in commands and r.get('lora_profiles')==dict(
+                wire=3,default='LR',meta_s=360,LR=dict(schedule=8,sf=11,pair_s=30,train_s=180,fit_s=300),
+                MR=dict(schedule=9,sf=10,pair_s=15,train_s=90,fit_s=150,calibration='USB_REQUIRED')),
+                'Standard LoRa profile binding')
         event_delay=r.get('fixed500_experiment',{}).get('event_delay_ns')
         require(type(event_delay) is int and abs(event_delay)<=1000000000,'Fixed500 event correction range')
         require(set(re.findall(r'R2_LORA_FIXED500_EVENT_DELAY_NS=(-?\d+)(?!\d)',commands))=={str(event_delay)},'Fixed500 native event correction binding')
         require(r.get('fixed500_experiment')==dict(frequency_hz=922400000,sf=11,bandwidth_hz=500000,
             coding_rate='4/8',preamble=12,explicit_header=True,crc=True,source_hold_us=5000000,
             rx='CONTINUOUS_HEADER_VALID_CRC_CONFIRMED',event_delay_ns=event_delay,default_on=True),'Fixed500 receipt')
-        private_sha=hashlib.sha256((private_sha+':fixed500:922400000_SF11_CR8_P30_M300').encode()).hexdigest()
+        profile_binding='922400000_LR8_MR9_CR8_P30_15_M360' if tuple(map(int,r['version'].split('.')))>=(0,15,475) else '922400000_SF11_CR8_P30_M300'
+        private_sha=hashlib.sha256((private_sha+':fixed500:'+profile_binding).encode()).hexdigest()
         private_sha=hashlib.sha256((private_sha+':event-delay-ns:'+str(event_delay)).encode()).hexdigest()
         if tuple(map(int,r['version'].split('.')))>=(0,15,288):
             expected_runtime=dict(ble_return_dwell_us=30000000,deferred_fault_ms=300000,

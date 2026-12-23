@@ -10,11 +10,13 @@ int main(int argc, char **argv)
     unsigned scenario = atoi(argv[1]);
     bool rc = scenario == 1;
     if (scenario >= 2) {
+        r2_runtime.lora_profile = scenario == 6 ? 9 : 0;
         r2_runtime.role = scenario == 5 ? 2 : 1;
-        r2_runtime.lora = scenario == 4 ? 3 : scenario == 3 ? 1 : 2;
+        r2_runtime.lora = scenario == 4 ? 3 : (scenario == 3 || scenario == 6) ? 1 : 2;
         assert(!ps_transmitter(&r2_runtime, 2, 0, 1));
         assert(!ps_transmitter(&r2_runtime, 2, 22, 0));
         r2_lora_init(2, 22, ps_transmitter(&r2_runtime, 2, 22, test_group.id), &test_group);
+        assert(LP_SCHEDULE == (scenario == 6 ? 9 : 8));
         assert(transmitter == (scenario == 2));
         assert(!!(atomic_get(&flags)&REQUESTED) == (scenario != 4));
         r2_lora_control(true, true, RC8_SELECT_NONE);

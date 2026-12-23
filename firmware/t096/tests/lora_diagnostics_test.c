@@ -44,6 +44,17 @@ static void query_does_not_change(void){
  assert(!memcmp(&d,&diagnostics,sizeof d)&&!memcmp(&p,&published,sizeof p));
 }
 int main(void){
+#ifdef R2_LORA_DUAL_PROFILE
+ #define HEADER "r2 00000001 0123456789abcdef " R2_SOURCE_SHA " 0123456789abcdef lora "
+ struct r2_request r;
+ assert(!r2_parse(HEADER "restart",&r)&&r.op==R2_LORA_CONTROL&&r.seconds==2);
+ assert(!r2_parse(HEADER "lr",&r)&&r.seconds==8);
+ assert(!r2_parse(HEADER "mr",&r)&&r.seconds==9&&!r.nonce);
+ assert(!r2_parse(HEADER "mr 03000000",&r)&&r.seconds==9&&r.nonce==0x03000000);
+ assert(r2_parse(HEADER "mr ffffffff",&r)&&r2_parse(HEADER "lr 01",&r));
+ assert(r2_parse(HEADER "restart 01",&r)&&r2_parse(HEADER "sr",&r));
+ #undef HEADER
+#endif
  guard.a=UINT64_C(0x1234567890abcdef);guard.b=UINT64_C(0xfedcba0987654321);
  init(false);step();
  for(unsigned cycle=0;cycle<400;cycle++){

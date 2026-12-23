@@ -180,3 +180,50 @@ static inline uint32_t lp_bw_packet_budget_us(uint32_t cursor,unsigned bytes){
 #define LP_CADENCE_BOUND_US (LP_BEAT_US+2*LP_LAUNCH_PAD_US+UINT64_C(10000))
 #define LP_OWED_PAIR 1u
 #define LP_OWED_META 2u
+
+/* Standard LoRa v1. Only the Nordic radio owner changes this word, after
+ * physical closure. Zero is legacy LR. MR stores its measured delay + 1,
+ * with 1 reserved for raw HeaderValid calibration. ESP ports stay LR-only. */
+#ifdef R2_LORA_DUAL_PROFILE
+#ifndef R2_LORA_FIXED500_EXPERIMENT
+#error "Dual profiles require Fixed500"
+#endif
+extern uint32_t lp_radio_setting;
+static inline uint32_t lp_setting(void){
+ return __atomic_load_n(&lp_radio_setting,__ATOMIC_RELAXED);
+}
+static inline int32_t lp_delay_ns(void){
+ uint32_t setting=lp_setting();
+ return setting?(int32_t)(setting-1):R2_LORA_FIXED500_EVENT_DELAY_NS;
+}
+#undef LP_SCHEDULE
+#undef LP_FIXED_EVENT_DELAY_NS
+#undef LP_PROFILE_NAME
+#undef LP_BEAT_US
+#undef LP_META_BEATS
+#undef LP_META_PROCESS_US
+#define LP_SCHEDULE (lp_setting()?9u:8u)
+#define LP_FIXED_EVENT_DELAY_NS ((int64_t)lp_delay_ns())
+#define LP_PROFILE_NAME (lp_setting()?"RAM_FIXED500_15_360":"RAM_FIXED500_30_360")
+#define LP_BEAT_US (lp_setting()?UINT64_C(15000000):UINT64_C(30000000))
+#define LP_META_BEATS (lp_setting()?24u:12u)
+#define LP_META_PROCESS_US (LP_CONTROL_PROCESS_US+lp_radio_budget(112)-10000u)
+#define LP_ESTIMATE_INTERVAL(us) (UINT64_C(us) >> (lp_setting()!=0))
+static inline uint32_t lp_radio_budget(unsigned bytes){
+ /* Explicit header, CRC, CR4/8, preamble 12, BW500, no LDRO. Each
+  * reservation includes the existing 10 ms engineering margin. */
+ const uint32_t mr=lp_setting();
+ switch(bytes){
+ case 112:return mr?436496:797456;
+ case 24:return mr?141584:273168;
+ case 32:return mr?174352:305936;
+ default:return 0;
+ }
+}
+#undef LP_TRAIN_US
+#undef LP_WINDOW_US
+#define LP_TRAIN_US LP_ESTIMATE_INTERVAL(180000000)
+#define LP_WINDOW_US LP_ESTIMATE_INTERVAL(300000000)
+#else
+#define LP_ESTIMATE_INTERVAL(us) UINT64_C(us)
+#endif

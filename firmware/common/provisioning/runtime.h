@@ -14,6 +14,7 @@ struct ps_runtime {
     int8_t battery;
     bool clockwise;
     char name[25];
+    uint8_t lora_profile; /* 0 legacy LR, 9 MR */
     uint8_t lora; /* 0 board default, 1 RX, 2 GM TX, 3 off */
 };
 static inline uint64_t ps_transmitter(const struct ps_runtime *rt, uint64_t factory,

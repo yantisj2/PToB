@@ -54,6 +54,9 @@ static void fixed500_holdover_case(unsigned mode){
  assert(!lp_rx_estimate(&r,(seconds+30)*R2_CAPTURE_HZ,7,r.physical_deadline_us,&prediction));
 }
 #endif
+#ifdef R2_LORA_DUAL_PROFILE
+#include "lora_profiles.inc"
+#endif
 int main(int argc,char **argv){
  assert(argc==2);unsigned mode=(unsigned)atoi(argv[1]);
  assert(LP_SCHEDULE==8&&LP_CAP_US==90000000&&LP_DISC_BEATS==0);
@@ -61,6 +64,9 @@ int main(int argc,char **argv){
         LP_FOLLOW_LATEST_US+lp_duration(LP_FOLLOW)<LP_FRAME_END_US);
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  if(mode>=51&&mode<=55){fixed500_holdover_case(mode);return 0;}
+#endif
+#ifdef R2_LORA_DUAL_PROFILE
+ if(mode>=56&&mode<=59){profile_case(mode);return 0;}
 #endif
  if(mode==50){
   init(true);struct rc8_export m=source();m.scope.kind=RC8_SELECTED_BLE;

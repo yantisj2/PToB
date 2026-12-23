@@ -59,6 +59,7 @@ export function validate(m) {
     'profile',
     'nodes',
     'dual',
+    'loraProfile',
     'tx',
   ]);
   check(
@@ -147,6 +148,12 @@ export function validate(m) {
         (n.target === 'n30' && ['clockwise', 'counterclockwise'].includes(n.screenRotation)),
       'Rotation requires N30.',
     );
+  }
+  if ('loraProfile' in m) {
+    check(m.dual && ['lr', 'mr'].includes(m.loraProfile), 'Choose LR or MR with dual timing.');
+    if (m.loraProfile === 'mr')
+      check(m.nodes.every(n => ['ht1','t096','ss3','corese'].includes(n.target) || n.rx === false),
+        'MR requires T096 or HT1. Disable LoRa on unsupported receivers first.');
   }
   check(!('dual' in m) || typeof m.dual === 'boolean', 'Check dual timing.');
   check(
@@ -267,6 +274,7 @@ export function setupOptions(m, id) {
     epoch: PUBLIC.epoch,
     key: Uint8Array.from(atob(PUBLIC.key), (c) => c.charCodeAt(0)),
     names: new Map(Object.entries(names)),
+    loraProfile: m.loraProfile ?? 'lr',
     lora: ['default', 'rx', 'tx', 'off'].indexOf(radioDefault(m, node)),
     battery: node.batteryInstalled === undefined ? 0 : node.batteryInstalled ? 2 : 1,
     rotation: node.screenRotation === 'counterclockwise' ? 1 : 0,

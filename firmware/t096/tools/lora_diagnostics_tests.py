@@ -42,7 +42,9 @@ def main():
     main_body = (APP / 'src/main.c').read_text()
     start = main_body.index('static void __attribute__((noinline)) lora_reply(')
     reply = out / 'lora_reply.c'
-    reply.write_text(main_body[start:main_body.index('\n}\n#endif', start) + 3])
+    send = main_body.index('static void __attribute__((noinline)) send_reply(')
+    reply.write_text(main_body[send:main_body.index('static bool diagnostic_busy', send)] +
+                     main_body[start:main_body.index('\n}\n#endif', start) + 3])
     compiler = os.environ.get('CC') or (
         '/opt/homebrew/opt/llvm/bin/clang'
         if Path('/opt/homebrew/opt/llvm/bin/clang').is_file() else 'clang')
@@ -51,7 +53,7 @@ def main():
              '-Wno-unused-function', '-Wno-unused-parameter',
              '-Wno-default-const-init-var-unsafe', '-fsanitize=address,undefined',
              '-fno-sanitize-recover=all', '-DR2_LORA_PASSIVE_SLOW=1',
-             '-DR2_LORA_FIXED500_EXPERIMENT=1',
+             '-DR2_LORA_FIXED500_EXPERIMENT=1', '-DR2_LORA=1', '-DR2_LORA_DUAL_PROFILE=1',
              '-DR2_PASSIVE_SERVICE_BODY="' + str(owner) + '"',
              '-DR2_HW_ADMISSION_BODY="' + str(admission) + '"',
              '-DR2_LORA_REPLY_BODY="' + str(reply) + '"',

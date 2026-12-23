@@ -38,7 +38,7 @@ def radio(app, deps, board):
         subprocess.run([os.getenv('CC','cc'), '-std=c11', '-O1', '-Wall', '-Werror',
                         '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                         '-Wno-default-const-init-var-unsafe', '-Wno-unused-function', '-Wno-unused-parameter', '-Wno-unused-variable',
-                        '-DR2_COMMON_IMAGE=1', '-DR2_LORA_PASSIVE_SLOW=1', '-DR2_LORA_BOOT_RX=1',
+                        '-DR2_LORA_DUAL_PROFILE=1', '-DR2_COMMON_IMAGE=1', '-DR2_LORA_PASSIVE_SLOW=1', '-DR2_LORA_BOOT_RX=1',
                         '-DR2_LORA_FIXED500_RX_REFINEMENT=1', '-DR2_LORA_FIXED500_EXPERIMENT=1',
                         '-DR2_LORA_FIXED500_EVENT_DELAY_NS='+str(event_delay_ns(board)),
                         f'-DR2_PASSIVE_SERVICE_BODY="{owner}"', f'-DR2_HW_ADMISSION_BODY="{admission}"',
@@ -49,7 +49,7 @@ def radio(app, deps, board):
                         app/'protocol/lora_rc8.c', app/'protocol/group_auth.c',
                         *[tiny/'source'/(n+'.c') for n in ('hmac','sha256','utils')],
                         '-o', binary], check=True)
-        for rc in ('0','1','2','3','4','5'):
+        for rc in ('0','1','2','3','4','5','6'):
             subprocess.run([binary,rc], check=True, timeout=10)
 
 

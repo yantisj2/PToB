@@ -3,6 +3,8 @@
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
 Use the [T096 pinned dependencies](../t096/build.md#prerequisites-and-dependencies).
+For dual timing on the common image, see [LoRa LR/MR, USB restart and calibration](../t096/lora-profiles.md).
+
 For PToB 1.0 Standard BLE use the Fixed500 GM/RC image. Follow the
 [common image and node configuration guide](../../firmware/common/provisioning/README.md#one-image-per-nordic-board).
 The [P4 setup host](../../tools/ptobctl/README.md) handles the combined HT1

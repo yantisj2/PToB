@@ -1270,7 +1270,14 @@ int main(void)
 #ifdef R2_NATIVE_BLE
 #ifdef R2_LORA
         } else if(r.op==R2_LORA_CONTROL){
-          if(r.seconds){rc=maintenance.phase==R2_IDLE&&platform_ready?0:-EACCES;if(!rc)r2_lora_request(r.nonce!=0);}
+          if(r.seconds){rc=maintenance.phase==R2_IDLE&&platform_ready?0:-EACCES;if(!rc){
+#ifdef R2_LORA_DUAL_PROFILE
+            if(r.seconds==2)rc=r2_lora_restart();
+            else if(r.seconds>=8)rc=r2_lora_profile_request(r.seconds,(uint32_t)r.nonce);
+            else
+#endif
+            r2_lora_request(r.nonce!=0);
+          }}
         } else if(r.op==R2_LORA_UTC){
           if(r.nonce){rc=maintenance.phase==R2_IDLE&&platform_ready?0:-EACCES;
             if(!rc)rc=r2_lora_utc_request(r.nonce,r.seconds,r.trace_page!=0);}

@@ -1,10 +1,16 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
 #include "lora_passive.h"
 #include <errno.h>
+#ifdef R2_LORA_DUAL_PROFILE
+uint32_t lp_radio_setting;
+#endif
 #include <string.h>
 #include <tinycrypt/sha256.h>
 
 size_t lp_size(unsigned k){
+#ifdef R2_LORA_DUAL_PROFILE
+ if(k==LP_DISC)return 0; /* No discovery packets on the fixed PHY. */
+#endif
  switch(k){case LP_DISC:return LP_DISC_BYTES;case LP_META:return LP_META_BYTES;
  case LP_SYNC:return LP_SYNC_BYTES;case LP_FOLLOW:return LP_FOLLOW_BYTES;default:return 0;}
 }

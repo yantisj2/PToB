@@ -43,6 +43,15 @@ class Mesh(unittest.TestCase):
         self.assertEqual(self.cmd('plan','--node','gm')['names'], {'0000000000000001':'Roof'})
         self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
 
+    def test_mr(self):
+        self.cmd('bind','--node','gm','--target','t096','--silicon','0000000000000001')
+        self.cmd('timing','--dual','on','--tx','gm','--lora-profile','mr')
+        self.assertEqual(self.cmd('plan','--node','gm')['loraProfile'], 'mr')
+        self.cmd('timing','--dual','on','--lora-profile','sr',fail=True)
+        self.cmd('add','--node','v4','--target','hv4','--name','Field',fail=True)
+        self.cmd('timing','--dual','on','--lora-profile','lr')
+        self.assertEqual(self.cmd('plan','--node','gm')['loraProfile'], 'lr')
+
     def test_hardware_intent(self):
         self.cmd('add','--node','v4','--target','hv4','--name','Field')
         self.assertEqual(self.cmd('show')['nodes'][1]['role'],'RC')
@@ -151,7 +160,7 @@ class Mesh(unittest.TestCase):
         with self.assertRaises(Refused):
             cli['execute'](args, client)
         self.assertFalse(writes)
-        client.fields['version'] = '0.15.475'
+        client.fields['version'] = '0.15.476'
         with self.assertRaises(Refused):
             cli['execute'](args, client)
         client.fields['version'] = '0.15.474'

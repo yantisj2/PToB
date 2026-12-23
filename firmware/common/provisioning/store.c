@@ -83,12 +83,14 @@ static bool enrollment_ok(const uint8_t *p, enum ps_target target)
         /* The two credential pages also hold the HT1 display projection.
          * Menu settings remain exclusively in the existing append-only page. */
         if (memcmp(p, "PTOBHT01", 8) || word(p+8) != 0x0ffc0001 ||
-            !filled(p+101, 23, 0) || !filled(p+128, PS_DATA-128, 255) ||
+            !filled(p+102, 22, 0) || !filled(p+128, PS_DATA-128, 255) ||
             (p[40] == 2 && p[100]) || !rows_ok(p, p[100])) return false;
         sum = crc(sum, p+128, PS_COMMIT-128);
     } else if (memcmp(p, "PTOBPRV1", 8) || word(p+8) != 0x00800001 ||
-               !filled(p+100, 24, 0) || !filled(p+128, PS_COMMIT-128, 255)) return false;
+               p[100] || !filled(p+102, 22, 0) || !filled(p+128, PS_COMMIT-128, 255)) return false;
     if (~sum != word(p+124)) return false;
+    if (p[101] && (p[101] != 9 || !p[43] || p[40] != 1 ||
+                   (target != PS_T096 && target != PS_HT1))) return false;
     if (p[43] && ((target != PS_T096 && target != PS_HT1) ||
         p[40] != 1 || p[43] > 3 || (p[43] == 2 && p[41] != 1))) return false;
     if (p[40] == 2) return filled(p+28, 12, 0) && filled(p+41, 59, 0);
@@ -284,6 +286,7 @@ enum ps_state ps_boot(const struct ps_store *s, struct ps_runtime *rt, struct ps
     const uint8_t *p = s->enrollment.page[e.bank];
     rt->role = p[41];
     rt->lora = p[43];
+    rt->lora_profile = p[101];
     memcpy(rt->name,p+44,p[42]);
     index_map(rt,s,e);
     if (s->target == PS_N30) {

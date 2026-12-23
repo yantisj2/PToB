@@ -74,7 +74,8 @@ class Gate:
         self.reason=reason
 
     def observe(self, p, host_ns, transmitter=None):
-        if p.get('diag')!=1 or p.get('profile') not in ('PROD_60_300','RAM_60_300','RAM_30_120_300'):
+        fixed={'RAM_FIXED500_30_360':(8,11,30000000),'RAM_FIXED500_15_360':(9,10,15000000)}.get(p.get('profile'))
+        if p.get('diag')!=1 or (not fixed and p.get('profile') not in ('PROD_60_300','RAM_60_300','RAM_30_120_300')):
             raise ValueError('slow diagnostic profile required')
         # Current firmware supplies its original observation lease and normal
         # physical-event cadence bound. Older slow profiles retain62s/362s.
@@ -84,9 +85,15 @@ class Gate:
         lease=p.get('lease_us',362000000)
         cadence=p.get('cadence_bound_us',62000000)
         if (any(type(x) is not int for x in (beat,hold,lease,cadence)) or
-            beat!=(30000000 if enhanced else 60000000) or not beat<=cadence<=hold or lease<300000000 or
+            beat!=(fixed[2] if fixed else 30000000 if enhanced else 60000000) or not beat<=cadence<=hold or lease<300000000 or
             (enhanced and (p.get('meta_us')!=300000000 or p.get('discovery_us')!=120000000))):
             raise ValueError('incoherent slow diagnostic timing bounds')
+        if fixed:
+            if ((p.get('schedule'),p.get('precision_sf'),p.get('beat_us'))!=fixed or
+                (p.get('meta_us'),p.get('discovery_us'),hold,lease,cadence)!=(360000000,0,120000000,420000000,beat+5410000) or
+                (fixed[0]==9 and not p.get('event_delay_ns')) or
+                (transmitter and transmitter.get('profile')!=p['profile'])):
+                raise ValueError('incoherent or uncalibrated Fixed500 timing')
         self.samples+=1
         stamp=host_ns/1e9
         context=tuple(p[k] for k in ('profile','boot','emitter','emitter_boot','stream','source_epoch','capture_epoch'))
@@ -150,9 +157,10 @@ class Gate:
             self.rms_count+=1
             self.rms_sum2+=rms*rms
             self.rms_max=max(self.rms_max,rms)
-        if (self.started is not None and stamp-self.started>=600 and self.metas>=3 and p['trained'] and
-            p['meta_until_us']-lease-self.meta_origin>=600000000 and
-            p['event_ns']-self.event_origin>=600000000000 and p['event_tick']-self.tick_origin>=9600000000):
+        cycles=720 if fixed else 600
+        if (self.started is not None and stamp-self.started>=cycles and self.metas>=3 and p['trained'] and
+            p['meta_until_us']-lease-self.meta_origin>=cycles*1000000 and
+            p['event_ns']-self.event_origin>=cycles*1000000000 and p['event_tick']-self.tick_origin>=cycles*16000000):
             self.qualified=self.ever_qualified=True
             self.reason='two continuous META cycles and trained physical timing observed'
         self.previous=(p,stamp,context,counters)

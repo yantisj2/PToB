@@ -49,7 +49,7 @@ function aliases(bytes, names, offset) {
   }
 }
 export function records({target, silicon, generation, group, epoch, name, key, names,
-                         role='RC', runtime_modes, lora=0, battery=0, rotation=0, mapGeneration, prefsGeneration}) {
+                         role='RC', runtime_modes, lora=0, loraProfile='lr', battery=0, rotation=0, mapGeneration, prefsGeneration}) {
   const ht = target === 'ht1'
   const dualHV4 = target === 'hv4' && Array.isArray(runtime_modes) &&
     runtime_modes.length === 2 && runtime_modes[0] === 'GM' && runtime_modes[1] === 'RC'
@@ -67,6 +67,8 @@ export function records({target, silicon, generation, group, epoch, name, key, n
   require(lora === 0 || ((ht || target === 't096') &&
       (lora === 1 || lora === 3 || (lora === 2 && role === 'GM'))))
   E.set([1, role === 'GM' ? 1 : 2, text.length, lora], 40)
+  require(loraProfile === 'lr' || (loraProfile === 'mr' && lora !== 0 && (ht || target === 't096')))
+  if (loraProfile === 'mr') E[101] = 9
   E.set(text, 44)
   E.set(key, 68)
   if (ht) {

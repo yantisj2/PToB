@@ -106,6 +106,8 @@ def mesh_input(args):
     if (node['target'], node['silicon'], data['revision']) != (args.target, args.silicon, args.revision):
         raise Refused('Target, silicon or revision does not match this node')
     text = 'name = ' + json.dumps(node['name'], ensure_ascii=False) + '\nboot_mode = "' + node['role'] + '"'
+    if data.get('loraProfile') == 'mr':
+        text += '\nlora_profile = "mr"'
     if data.get('lora','default') != 'default':
         text += '\nlora = ' + json.dumps(data['lora'])
     if 'batteryInstalled' in node:
@@ -170,8 +172,10 @@ def execute(args, client):
         if not args.enrollment:
             raise Refused('Provide --enrollment')
         trusted = credentials(args.enrollment)
-    if prefs.lora != 'default' and status.get('version') not in ('0.15.471', '0.15.472', '0.15.473', '0.15.474'):
-        raise Refused('Persistent LoRa preferences require reviewed 0.15.471 through 0.15.474 firmware')
+    if prefs.lora_profile == 'mr' and status.get('version') != '0.15.475':
+        raise Refused('LoRa MR requires 0.15.475 firmware')
+    if prefs.lora != 'default' and status.get('version') not in ('0.15.471', '0.15.472', '0.15.473', '0.15.474', '0.15.475'):
+        raise Refused('Persistent LoRa preferences require reviewed 0.15.471 through 0.15.475 firmware')
     pages=stage(text,target,device=device,generation=generation+1,names=names,
                 map_generation=mg+1 if target==Target.T096 else None,**trusted)
     saved=save('E',generation,pages[Kind.ENROLL])

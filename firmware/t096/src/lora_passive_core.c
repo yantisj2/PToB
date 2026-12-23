@@ -5,7 +5,9 @@
 #include <string.h>
 
 uint32_t lp_duration(unsigned k){
-#ifdef R2_LORA_FIXED500_EXPERIMENT
+#ifdef R2_LORA_DUAL_PROFILE
+ return lp_radio_budget(lp_size(k));
+#elif defined(R2_LORA_FIXED500_EXPERIMENT)
  switch(k){case LP_META:return 797456;case LP_SYNC:return 273168;
  case LP_FOLLOW:return 305936;default:return 0;}
 #else
@@ -424,7 +426,7 @@ bool lp_rx_sync(struct lp_rx *r,uint32_t cursor,uint64_t tick,uint64_t epoch,uin
  * These internal agreement guards are not independently measured uncertainty. */
 static bool hold_slope(const struct lp_rx *r,unsigned i,unsigned j,int32_t *rate){
  uint64_t dt=r->fit[j].tick-r->fit[i].tick;
- if(dt<UINT64_C(60000000)*16)return false;
+ if(dt<LP_ESTIMATE_INTERVAL(60000000)*16)return false;
  uint64_t nominal=dt*125/2,remote=r->fit[j].tx_ns-r->fit[i].tx_ns;
  if(!remote||remote>INT64_MAX)return false;
  int64_t error=(int64_t)nominal-(int64_t)remote;
@@ -461,7 +463,7 @@ static struct r2_hold_fit hold_sparse_fit(const struct lp_rx *r,unsigned seconds
  f.guard=3*spread+1;return f;
 }
 static void hold_sparse_select(struct lp_rx *r){
- struct r2_hold_fit short_fit=hold_sparse_fit(r,180),long_fit=hold_sparse_fit(r,300);
+ struct r2_hold_fit short_fit=hold_sparse_fit(r,LP_TRAIN_US/1000000),long_fit=hold_sparse_fit(r,LP_WINDOW_US/1000000);
  r->hold_short_ppb=short_fit.rate;r->hold_long_ppb=long_fit.rate;
  r->hold_short_guard=short_fit.guard;r->hold_long_guard=long_fit.guard;
  struct rc5_map baseline;
@@ -491,7 +493,7 @@ static void hold_phase_fit(struct lp_rx *r){
  r->phase_offset_ns=lo;
 }
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
-/* Four contiguous Fixed500 samples cover about 90 seconds. Long secants
+/* Four contiguous Fixed500 samples cover 90 s on LR or 45 s on MR. Long secants
  * limit timestamp noise, and the two prior one-step predictions test the
  * short fit before it can replace the ordinary phase and rate. */
 struct lp_recent_fit {uint64_t tick,ns;int32_t rate;};
@@ -507,7 +509,7 @@ static int32_t recent_slope(const struct lp_pair *a,const struct lp_pair *b){
 static bool recent_fit(const struct lp_pair *p,struct lp_recent_fit *fit){
  for(unsigned i=1;i<4;i++){
   uint64_t gap=p[i].tick-p[i-1].tick;
-  if(gap<25u*R2_CAPTURE_HZ||gap>35u*R2_CAPTURE_HZ)return false;
+  if(gap<LP_ESTIMATE_INTERVAL(25000000)*16||gap>LP_ESTIMATE_INTERVAL(35000000)*16)return false;
  }
  int32_t a=recent_slope(p,p+2),b=recent_slope(p,p+3),c=recent_slope(p+1,p+3);
  int32_t minimum=a<b?a:b,maximum=a>b?a:b;
@@ -557,12 +559,12 @@ static void hold_recent_select(struct lp_rx *r){
 #endif
 #endif
 static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
- /* Uniform >=20s sample spacing bounds storage at16 points for300s. Every
+ /* Spacing of 20 s (LR) or 10 s (MR) bounds the fit to 16 points. Every
   * physical pair is still counted; discarding a fit candidate never renews it. */
  unsigned n=r->fit_count;
  if(n&&(tick<=r->fit[n-1].tick||ns<=r->fit[n-1].tx_ns)){r->fit_count=0;n=0;}
  while(n&&tick-r->fit[0].tick>LP_WINDOW_US*16){memmove(r->fit,r->fit+1,(n-1)*sizeof r->fit[0]);--n;}
- if(n&&tick-r->fit[n-1].tick<UINT64_C(20000000)*16){
+ if(n&&tick-r->fit[n-1].tick<LP_ESTIMATE_INTERVAL(20000000)*16){
   r->fit_count=(uint8_t)n;
 #ifdef R2_LORA_PASSIVE_SLOW
   /* FOLLOW has advanced the raw anchor even when this physical pair is too

@@ -14,6 +14,12 @@ assert r['frozen_comparisons'][3]['baseline']['rms_ns']==12000
 assert r['frozen_comparisons'][3]['hold']['rms_ns']==0
 assert r['frozen_comparisons'][3]['censored']==4
 assert m.analyze(rows+rows[-1:])['groups'][0]==r
+mr=[dict(row(n),profile='RAM_FIXED500_15_360',event_tick=(1+15*n)*16000000,
+         event_ns=10**12+(1+15*n)*10**9+n*1500) for n in range(11)]
+paired=m.analyze(rows+mr)['groups']
+assert len(paired)==2 and paired[1]['fit_s']==[90,150]
+assert paired[1]['frozen_comparisons'][0]['age_s']==15
+assert paired[1]['frozen_comparisons'][0]['hold']['rms_ns']==0
 missing=m.analyze(rows[:4]+rows[5:])['groups'][0]
 assert missing['unobserved_accepted_events']==1 and missing['frozen_comparisons'][0]['unknown']==1
 bad=copy.deepcopy(rows);bad[4]['event_ns']+=10000

@@ -142,6 +142,16 @@ int r2_parse(const char *line, struct r2_request *out)
   }
   if(out->op==R2_LORA_CONTROL||out->op==R2_LORA_RTT){
    out->seconds=0;if(count==6)return 0;
+#ifdef R2_LORA_DUAL_PROFILE
+   if(out->op==R2_LORA_CONTROL){
+    if(count==7&&!strcmp(parts[6],"restart")){out->seconds=2;return 0;}
+    if(count==7&&!strcmp(parts[6],"lr")){out->seconds=8;return 0;}
+    if(!strcmp(parts[6],"mr")){
+     if(count!=7&&(count!=8||!hex(parts[7],8,&out->nonce)||out->nonce>1000000000))return -EINVAL;
+     out->seconds=9;return 0;
+    }
+   }
+#endif
    if(count!=7||!hex(parts[6],2,&out->nonce)||out->nonce>1)return -EINVAL;
    out->seconds=1;return 0;
   }

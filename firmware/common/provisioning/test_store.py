@@ -35,7 +35,7 @@ class Store(c.Structure):
 
 class Runtime(c.Structure):
     _fields_ = [('rows', Pointer), ('count', c.c_uint8), ('role', c.c_uint8),
-                ('battery', c.c_int8), ('clockwise', c.c_bool), ('name', c.c_char*25), ('lora', c.c_uint8)]
+                ('battery', c.c_int8), ('clockwise', c.c_bool), ('name', c.c_char*25), ('lora_profile', c.c_uint8), ('lora', c.c_uint8)]
 
 
 class Keys(c.Structure):
@@ -125,6 +125,18 @@ def tearDownModule():
 
 
 class Transactions(unittest.TestCase):
+    def test_mr_profile(self):
+        for target in (Target.T096, Target.HT1):
+            f, rt, group, epoch = Fixture(target), Runtime(), Q(), U()
+            keys = Keys((c.c_ubyte*32)(), c.pointer(group), c.pointer(epoch))
+            self.assertTrue(f.write(enrollment(target,FIRST,lora=1,lora_profile='mr')))
+            for _ in range(2):
+                self.assertEqual(lib.ps_boot(f.store,rt,keys),ACTIVE)
+                self.assertEqual((rt.lora,rt.lora_profile),(1,9))
+            self.assertTrue(f.write(enrollment(target,SECOND,lora=1,lora_profile='lr'),expected=1))
+            self.assertEqual(lib.ps_boot(f.store,rt,keys),ACTIVE)
+            self.assertEqual((rt.lora,rt.lora_profile),(1,0))
+
     def test_radio_defaults(self):
         for t in (Target.T096, Target.HT1):
             for role, mode in ((1,2),(1,1),(2,1),(2,3),(1,3)):

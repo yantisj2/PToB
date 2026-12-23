@@ -58,7 +58,7 @@ def _finish(data):
     return bytes(data)
 
 
-def enrollment(target, record, *, names=None, lora=0):
+def enrollment(target, record, *, names=None, lora=0, lora_profile='lr'):
     """P1 except for HT1, whose combined snapshot has its own magic and CRC."""
     target = Target(target)
     if record.role == 1 and target not in (Target.T096, Target.HT1, Target.HV4):
@@ -68,7 +68,10 @@ def enrollment(target, record, *, names=None, lora=0):
             target not in (Target.T096, Target.HT1) or record.kind != 1 or
             (lora == 2 and record.role != 1))):
         raise ValueError('Unsupported LoRa mode')
+    if lora_profile not in ('lr', 'mr') or (lora_profile == 'mr' and not lora):
+        raise ValueError('Unsupported LoRa profile')
     if lora:
+        data[101] = 9 if lora_profile == 'mr' else 0
         data[43] = lora
         struct.pack_into('<I', data, 124, zlib.crc32(data[:124]))
     if target != Target.HT1:

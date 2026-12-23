@@ -104,7 +104,7 @@ def main():
     parser.add_argument('--lora-passive-fast', action='store_true', help='Default-off RAM_LAB_4_12 image; explicit per-boot console selection required')
     parser.add_argument('--lora-tx-diagnostic', action='store_true', help='Finite default-off non-timing PHY TX test; requires GM passive-fast and own exact factory')
     parser.add_argument('--lora-bw-experiment', action='store_true', help='Finite default-off SF7 bandwidth ABBA characterization; select one passive schedule')
-    parser.add_argument('--lora-fixed500-experiment', action='store_true', help='Matched fixed922.4MHz SF11/CR4/8 P30/M300 experiment')
+    parser.add_argument('--lora-fixed500-experiment', action='store_true', help='Standard LoRa LR/MR at 922.4 MHz, BW500, CR4/8')
     parser.add_argument('--lora-fixed500-event-delay-ns', type=int, help='Override board Fixed500 RX correction for calibration (0 disables)')
     parser.add_argument('--lora-passive-slow', action='store_true', help='Production30/120/300 schedule; normal GM/RC boot with RX on')
     parser.add_argument('--lora-backup-transmitter-factory', help='Explicit first own-GNSS backup emitter')
@@ -341,6 +341,9 @@ def main():
                                          metadata_us=300000000,rolling_hour_cap_us=108000000)
     if args.lora_fixed500_experiment:
         receipt['passive_schedule'].update(id=8,discovery_us=0,metadata_us=360000000,rolling_hour_cap_us=90000000)
+        receipt['lora_profiles'] = dict(wire=3, default='LR', meta_s=360,
+            LR=dict(schedule=8,sf=11,pair_s=30,train_s=180,fit_s=300),
+            MR=dict(schedule=9,sf=10,pair_s=15,train_s=90,fit_s=150,calibration='USB_REQUIRED'))
         receipt['fixed500_experiment'] = dict(frequency_hz=922400000,sf=11,bandwidth_hz=500000,
             coding_rate='4/8',preamble=12,explicit_header=True,crc=True,source_hold_us=5000000,
             rx='CONTINUOUS_HEADER_VALID_CRC_CONFIRMED',event_delay_ns=args.lora_fixed500_event_delay_ns,default_on=True)
@@ -497,7 +500,7 @@ def main():
         if args.lora_tx_diagnostic:private_hash=hashlib.sha256((private_hash+':tx-diagnostic:1').encode()).hexdigest()
         if args.lora_bw_experiment:private_hash=hashlib.sha256((private_hash+(':bw-experiment:SWEEP_SF7_SLOW30_600S_FIXED16_48' if args.lora_passive_slow else ':bw-experiment:ABBA_SF7_240S')).encode()).hexdigest()
         if args.lora_fixed500_experiment:
-            private_hash=hashlib.sha256((private_hash+':fixed500:922400000_SF11_CR8_P30_M300').encode()).hexdigest()
+            private_hash=hashlib.sha256((private_hash+':fixed500:922400000_LR8_MR9_CR8_P30_15_M360').encode()).hexdigest()
             private_hash=hashlib.sha256((private_hash+':event-delay-ns:'+str(args.lora_fixed500_event_delay_ns)).encode()).hexdigest()
         if args.controller_diagnostics:private_hash=hashlib.sha256((private_hash+':controller-diag:1').encode()).hexdigest()
         if args.lora_boot_rx:private_hash=hashlib.sha256((private_hash+':lora-boot-rx:1').encode()).hexdigest()

@@ -899,7 +899,11 @@ int r2_lora_hw_passive_configure(enum r2_lora_passive_phy phy,unsigned channel){
   uint8_t frequency[]={(uint8_t)(word>>24),(uint8_t)(word>>16),(uint8_t)(word>>8),(uint8_t)word};
   const uint8_t mod[]={
 #ifdef R2_LORA_FIXED500_EXPERIMENT
+#ifdef R2_LORA_DUAL_PROFILE
+    lp_setting()?10:11,6,4,0};
+#else
     11,6,4,0};
+#endif
 #else
     phy==R2_LORA_DTS?12:7,
 #ifdef R2_LORA_BW_EXPERIMENT
@@ -920,7 +924,11 @@ uint32_t r2_lora_hw_budget_us(size_t n) {
     return 0;
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
 #ifdef R2_LORA_FIXED500_EXPERIMENT
+#ifdef R2_LORA_DUAL_PROFILE
+  return lp_radio_budget(n);
+#else
   return n==24?273168:n==32?305936:n==112?797456:0;
+#endif
 #endif
   if(passive_phy==R2_LORA_DTS)return n==28?454416:n==112?1142544:0;
   if(passive_phy==R2_LORA_FHSS)return n==24?231951:n==32?268814:0;

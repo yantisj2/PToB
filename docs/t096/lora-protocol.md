@@ -2,7 +2,11 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-This is the current T096 passive LoRa design and wire contract. It replaces the
+For PToB 1.0 dual timing, use the [Standard LoRa candidate](../../protocol/standard-lora/contract.md)
+and [LR/MR operation guide](lora-profiles.md). Their two Fixed500 profiles
+share wire 3. Neither uses the older discovery schedule described below.
+
+This page records the broader T096 passive LoRa design. It replaces the
 wire2 persistence proposal and earlier wire3 design pages; Git preserves those
 editions. [RC8](../../protocol/rc8/README.md) is a separate historical protocol,
 not a compatible decoder. Implementation, installed configuration and measured

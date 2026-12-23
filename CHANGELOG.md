@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased · Standard LoRa
+
+- Define [LR and MR on wire 3](protocol/standard-lora/contract.md) alongside Standard BLE 1.0.
+  Existing plans use LR. MR uses SF10 and a 15 s precision period.
+- Add [profile selection, USB restart and calibration](docs/t096/lora-profiles.md)
+  to T096 and HT1 common firmware 0.15.475. MR receivers need a measured
+  correction before clock delivery. Hardware qualification is pending.
+
 ## PToB v1.0 — Standard BLE
 
 - Finalize the [Standard BLE wire contract](protocol/standard-ble/README.md)

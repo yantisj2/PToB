@@ -36,7 +36,7 @@ Targets: ${targets.join(', ')}
   bind       --node ID --target BOARD --silicon 16HEX
   remove     --node ID  (local plan only, does not revoke credentials)
   rename     --name NAME
-  timing     --dual on|off [--tx NODE]
+  timing     --dual on|off [--tx NODE] [--lora-profile lr|mr]
   rotate-public  --revision N  (upgrade a preview plan, then reprovision each clock)
   import     --from FILE  (accept a newer descendant only)
   registry   --revision N [--metadata REGISTRY]  (bound device names)
@@ -50,7 +50,7 @@ Use --revision N to reject edits against a changed revision. No USB access.`;
 const commands = {
   'rotate-public': '',
   init: 'name',
-  timing: 'dual tx',
+  timing: 'dual tx lora-profile',
   show: '',
   add: 'node target name role alias battery rotation duty rx',
   set: 'node name role alias battery rotation duty rx',
@@ -186,6 +186,8 @@ async function run() {
     } else if (cmd === 'projection' || cmd === 'plan') {
       const projection = project(m, v.node);
       projection.lora = radioDefault(m, projection.node);
+      if (['t096','ht1'].includes(projection.node.target))
+        projection.loraProfile = m.loraProfile ?? 'lr';
       if (cmd === 'projection') {
         setupOptions(m, v.node);
         check(v.revision, 'Choose the expected --revision.');
@@ -262,7 +264,11 @@ async function run() {
           );
           d.dual = v.dual === 'on';
           if (v.tx) d.tx = v.tx;
-          if (!d.dual) delete d.tx;
+          if (v['lora-profile'] !== undefined) {
+            check(d.dual, 'Enable dual timing to select a LoRa profile.');
+            d.loraProfile = v['lora-profile'];
+          }
+          if (!d.dual) { delete d.tx; delete d.loraProfile; }
           return;
         }
         if (cmd === 'rename') {

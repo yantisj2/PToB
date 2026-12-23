@@ -1,0 +1,78 @@
+/* Copyright (c) 2026 Jonathan Yantis. MIT. Included by the owner fixture. */
+static void change_profile(unsigned schedule,uint32_t delay){
+ r2_lora_request(false);
+ for(unsigned i=0;i<100&&!atomic_get(&closed);i++)step();
+ assert(r2_lora_restart()==-EACCES);
+ assert(!r2_lora_profile_request(schedule,delay));
+ step();
+ assert(LP_SCHEDULE==schedule&&!(atomic_get(&flags)&REQUESTED)&&!owner.active);
+ r2_lora_request(true);
+}
+static void profile_case(unsigned mode){
+ if(mode==56){
+  init(false);
+  assert(r2_lora_restart()==-EACCES);
+  assert(r2_lora_profile_request(9,0)==-EBUSY);
+  struct lp_packet m={.kind=LP_META,.schedule=8,.serial=1,.time_valid=true,.has_pair=true,
+   .delay_10ms=622,.utc_ns=UINT64_C(1000000000000),.tz={0,INT16_MIN},
+   .scope={.emitter=3,.boot=2,.root=3,.root_boot=2,.epoch=1,.stream=1,.seed=17,.kind=1}};
+  uint8_t lr[112],mr[112],ctx[16],old[16];struct lp_packet decoded;
+  assert(!lp_encode(lr,sizeof lr,&m,NULL,&test_group));
+  assert(!lp_context(old,&m.scope,8,&test_group));
+  step();rx(&m,10000000,10700000);
+  assert(role.rx.cached);
+  change_profile(9,50000000);
+  assert(!role.rx.cached&&!role.watch.rx.cached&&!role.rx.pending&&replay[0].serial==1);
+  assert(lp_decode(&decoded,lr,sizeof lr,NULL,&test_group));
+  assert(!lp_context(ctx,&m.scope,9,&test_group)&&memcmp(ctx,old,16));
+  m.schedule=9;m.delay_10ms=658;m.serial++;m.utc_ns+=1000000000;m.scope.stream++;
+  assert(!lp_encode(mr,sizeof mr,&m,NULL,&test_group));
+  assert(!lp_decode(&decoded,mr,sizeof mr,NULL,&test_group));
+  assert(lp_decode(&decoded,mr,sizeof mr-1,NULL,&test_group));
+  mr[3]=8;assert(lp_decode(&decoded,mr,sizeof mr,NULL,&test_group));mr[3]=9;
+  step();rx(&m,12000000,12400000);
+  assert(role.rx.cached&&role.rx.observed_deadline_us==12000000-426496+LP_LEASE_US);
+  for(unsigned i=0;i<=10;i++){
+   uint64_t t=19000000+15000000*i;
+   struct lp_packet p={.kind=LP_SYNC,.schedule=9,.cursor=2*i};
+   rx(&p,t,t+131584);
+   p.kind=LP_FOLLOW;p.utc_ns=m.utc_ns+t*1000;
+   rx(&p,t+2700000,t+2864352);
+   assert(role.rx.accepted==i+1&&role.rx.fit_count==i+1);
+   assert(role.rx.trained==(i>=6)&&role.rx.last_tx_ns==p.utc_ns+50000000);
+  }
+  assert(role.rx.fit_count==11&&role.rx.hold_long_guard!=UINT32_MAX);
+  change_profile(8,0);
+  assert(lp_decode(&decoded,mr,sizeof mr,NULL,&test_group));
+  assert(!role.rx.have_pair&&!role.watch.admitted&&replay[0].serial==2);
+  puts("PASS MR 11/11 fit, 90s training, 150s history, independent correction, LR rollback");
+  return;
+ }
+ init(true);
+ if(mode!=59)change_profile(9,0);
+ struct rc8_export m=source();r2_lora_source_publish(&m);
+ if(mode==57){
+  assert(LP_META_PROCESS_US==1426496&&LP_META_BEATS==24);
+  /* Count one hour of slots, excluding boot acquisition and reservation
+   * for the first slot of the next hour. */
+  drive_to(12000000);
+  uint64_t first=role.tx.reservation.slot_us;
+  drive_to(first+LP_HOUR_US-PRECHARGE_LEAD_US-10000);
+  printf("MR META=%u SYNC=%u FOLLOW=%u\n",owner.sent[1],owner.sent[2],owner.sent[3]);
+  assert(owner.sent[1]==10&&owner.sent[2]==240&&owner.sent[3]==240);
+  assert(lp_charged(&role.tx.core.durable,now_us)==80189600);
+  return;
+ }
+ drive_to(14000000);
+ assert(role.tx.core.durable.pending);
+ for(unsigned i=0;i<3;i++){
+  uint64_t at=now_us,debt=lp_charged(&role.tx.core.durable,at);
+  uint32_t meta=owner.sent[1],cursor=role.tx.core.durable.cursor,stream=role.tx.stream;
+  assert(!r2_lora_restart()&&!r2_lora_restart());
+  while(owner.sent[1]==meta&&now_us-at<20000000)drive_to(now_us+2000);
+  assert(owner.sent[1]==meta+1&&role.tx.stream==stream+1&&role.tx.core.durable.cursor>=cursor);
+  assert(lp_charged(&role.tx.core.durable,now_us)>debt&&!atomic_get(&faulted));
+  printf("PASS schedule %u restart to META completion %llu us\n",LP_SCHEDULE,(unsigned long long)(now_us-at));
+  drive_to(now_us+11000000);
+ }
+}
