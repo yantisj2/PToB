@@ -48,12 +48,120 @@ class Mesh(unittest.TestCase):
         self.assertEqual(self.cmd('show')['nodes'][1]['role'],'RC')
         self.cmd('set','--node','v4','--role','GM')
         self.cmd('bind','--node','v4','--target','hv4','--silicon','1234567890abcdef')
-        self.assertIn('GNSS',self.cmd('plan','--node','v4')['blocked'])
+        self.assertIn('GNSS',self.cmd('plan','--node','v4')['requires']['reference'])
         self.cmd('timing','--dual','on','--tx','v4',fail=True)
         self.cmd('timing','--dual','on','--tx','gm')
         self.cmd('set','--node','v4','--duty','hot','--rx','off')
         self.assertEqual(self.cmd('show')['tx'],'gm')
         self.cmd('projection','--node','v4','--revision',str(self.cmd('show')['revision']),fail=True)
+
+    def test_eight_target_backup(self):
+        boards = ('t096','ht1','hv4','n30','w12','corese','ss3','twatch')
+        for i, board in enumerate(boards, 1):
+            if i > 1:
+                self.cmd('add','--node',board,'--target',board,'--name',board)
+            self.cmd('bind','--node',board if i > 1 else 'gm','--target',board,
+                     '--silicon',f'{i:016x}')
+        self.cmd('timing','--dual','on','--tx','gm')
+        old = self.file.with_name('before.json')
+        old.write_bytes(self.file.read_bytes())
+        self.cmd('set','--node','gm','--alias','New')
+        rev = str(self.cmd('check')['revision'])
+        self.assertEqual(len(self.cmd('registry','--revision',rev)['devices']),8)
+        methods = self.cmd('names','--from',str(old))['review']
+        self.assertEqual([x['method'] for x in methods],['map','enrollment']+['esp-setup']*6)
+        for board in boards:
+            plan = self.cmd('plan','--node',board if board != 't096' else 'gm')
+            self.assertFalse(plan['hardwareChecked'])
+            self.assertEqual(len(plan['names']),8)
+            self.assertEqual(plan['lora'], 'tx' if board == 't096' else
+                             'unavailable' if board in ('corese','ss3') else 'rx')
+            expected = {'E'} if board == 'ht1' else {'E','M','P'} if board == 'n30' else {'E','M'}
+            self.assertEqual(set(plan['blankBankBytes']),expected)
+        self.cmd('set','--node','twatch','--rx','off')
+        self.assertEqual(self.cmd('plan','--node','twatch')['lora'],'off')
+        self.cmd('set','--node','corese','--rx','on',fail=True)
+
+    def test_registry_and_name_review(self):
+        uid = '0000000000000001'
+        self.cmd('bind', '--node', 'gm', '--target', 't096', '--silicon', uid)
+        baseline = self.file.with_name('baseline.json')
+        baseline.write_bytes(self.file.read_bytes())
+        self.cmd('set', '--node', 'gm', '--alias', 'Top')
+        for i, target in enumerate(('corese', 'ss3', 'twatch', 'ht1'), 2):
+            self.cmd('add', '--node', target, '--target', target, '--name', target)
+            if target != 'ht1':
+                self.cmd('bind', '--node', target, '--target', target, '--silicon', f'{i:016x}')
+        rev = str(self.cmd('check')['revision'])
+        delta = self.cmd('names', '--from', str(baseline), '--revision', rev)
+        self.assertEqual(delta['renamed'], [{'from': 'Roof', 'to': 'Top'}])
+        self.assertEqual(delta['added'], ['corese', 'ss3', 'twatch'])
+        self.assertEqual([n['method'] for n in delta['review']], ['map'])
+        self.assertFalse(delta['hardwareChecked'])
+        self.assertFalse(self.cmd('names', '--from', str(self.file))['review'])
+        self.cmd('names', '--from', str(self.file), path=baseline, fail=True)
+        metadata = self.file.with_name('metadata.json')
+        old = {'alias': 'Old', 'target': 't096', 'uuid': '12345678-1234-1234-1234-123456789abc'}
+        opts = ('--revision', rev, '--metadata', str(metadata))
+        for target in ('t096', 'ht1'):
+            old['target'] = target
+            metadata.write_text(json.dumps({'schema': 1, 'devices': {uid: old,
+                '0000000000000011': {'target': 'ss3', 'alias': 'Gone'}}}))
+            result = self.cmd('registry', *opts, fail=target != 't096')
+            if result:
+                self.assertEqual(len(result['devices']), 4)
+                self.assertEqual(result['devices'][uid], dict(old, alias='Top'))
+        self.cmd('registry', '--revision', '3', fail=True)
+
+    def test_dual_map_only(self):
+        uid = '0000000000000001'
+        self.cmd('bind', '--node', 'gm', '--target', 't096', '--silicon', uid)
+        self.cmd('timing', '--dual', 'on', '--tx', 'gm')
+        args = SimpleNamespace(mesh=self.file, action='map', node='gm', revision=4,
+            public=False, config=None, enrollment=None, name_map=None, empty_map=False,
+            target='t096', silicon=uid, generation=7, map_generation=3, replace=False)
+        args.mesh_inputs = cli['mesh_input'](args)
+        self.assertIn('lora = "tx"', args.mesh_inputs[0])
+        writes = []
+        client = SimpleNamespace(fields=dict(generation=7, storage=3, map_state=3,
+            map_generation=3, version='0.15.471'), write=lambda op, gen, data: writes.append((op, gen)))
+        cli['execute'](args, client)
+        args.map_generation = 2
+        with self.assertRaises(Refused):
+            cli['execute'](args, client)
+        self.assertEqual(writes, [('M', 3)])
+
+    def test_ht1_combined_names_and_rx(self):
+        uid = '0000000000000002'
+        self.cmd('bind', '--node', 'gm', '--target', 't096', '--silicon', '0000000000000001')
+        self.cmd('add', '--node', 'rc', '--target', 'ht1', '--name', 'Desk')
+        self.cmd('bind', '--node', 'rc', '--target', 'ht1', '--silicon', uid)
+        self.cmd('timing', '--dual', 'on', '--tx', 'gm')
+        args = SimpleNamespace(mesh=self.file, action='map', node='rc', revision=6,
+            public=True, config=None, enrollment=None, name_map=None, empty_map=False,
+            target='ht1', silicon=uid, generation=7, map_generation=None, replace=True)
+        args.mesh_inputs = cli['mesh_input'](args)
+        self.assertIn('lora = "rx"', args.mesh_inputs[0])
+        writes = []
+        client = SimpleNamespace(fields=dict(generation=7, storage=3, version='0.15.470'),
+            write=lambda op, gen, data: writes.append((op, gen, data)))
+        with self.assertRaises(Refused):
+            cli['execute'](args, client)
+        args.action = 'provision'
+        with self.assertRaises(Refused):
+            cli['execute'](args, client)
+        self.assertFalse(writes)
+        client.fields['version'] = '0.15.471'
+        cli['execute'](args, client)
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(writes[0][:2], ('E', 7))
+        page = writes[0][2]
+        self.assertEqual(page[100], 2)
+        for index, alias in enumerate(('Roof', 'Desk')):
+            offset = 380 + 29 * index
+            self.assertEqual(int.from_bytes(page[offset:offset+8], 'little'), index + 1)
+            bits = int.from_bytes(page[offset+8:offset+29], 'little')
+            self.assertEqual(''.join(chr(bits >> (7*i) & 127) for i in range(24)).rstrip('\0'), alias)
 
     def test_sync(self):
         copy = self.file.with_name('copy.json')

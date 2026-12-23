@@ -180,7 +180,35 @@ def execute(args, client):
     return saved
 
 
+def mesh_registry():
+    """Project the browser plan and retain optional local hardware UUIDs."""
+    from registry import loads
+    parser = argparse.ArgumentParser(prog='ptobctl mesh registry', allow_abbrev=False)
+    parser.add_argument('file', type=Path)
+    parser.add_argument('--metadata', type=Path)
+    parser.add_argument('--revision', type=int, required=True)
+    args = parser.parse_args(sys.argv[3:])
+    cmd = ['node', str(Path(__file__).with_name('mesh-cli.mjs')), 'registry',
+           str(args.file.resolve()), '--revision', str(args.revision)]
+    try:
+        projected = loads(subprocess.check_output(cmd, timeout=10))
+        if args.metadata:
+            old = load_registry(args.metadata)['devices']
+            for uid, entry in projected['devices'].items():
+                if uid not in old:
+                    continue
+                if old[uid]['target'] != entry['target']:
+                    parser.error('Registry and mesh disagree on the board family.')
+                if 'uuid' in old[uid]:
+                    entry['uuid'] = old[uid]['uuid']
+    except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
+        parser.error('Check the mesh revision, display aliases, registry and Node.js installation.')
+    print(json.dumps(projected, indent=2))
+
+
 def main():
+    if sys.argv[1:3] == ['mesh', 'registry']:
+        return mesh_registry()
     if sys.argv[1:2] == ['mesh']:
         try:
             os.execvp('node', ['node', str(Path(__file__).with_name('mesh-cli.mjs')), *sys.argv[2:]])

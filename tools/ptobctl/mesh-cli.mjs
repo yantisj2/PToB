@@ -13,6 +13,7 @@ import {
 import { resolve } from 'node:path';
 import {
   PUBLIC,
+  targets,
   publicProfile,
   rotatePublic,
   createPlan,
@@ -27,6 +28,7 @@ import {
 } from './mesh.mjs';
 import { records } from './browser.mjs';
 const usage = `ptobctl mesh COMMAND FILE [options]
+Targets: ${targets.join(', ')}
   init       --name "My network"
   show       Print the validated file
   add        --node ID --target t096 --name NAME [--role GM|RC]
@@ -37,6 +39,8 @@ const usage = `ptobctl mesh COMMAND FILE [options]
   timing     --dual on|off [--tx NODE]
   rotate-public  --revision N  (upgrade a preview plan, then reprovision each clock)
   import     --from FILE  (accept a newer descendant only)
+  registry   --revision N [--metadata REGISTRY]  (bound device names)
+  names      --from FILE  (compare against an earlier mesh backup)
   plan       --node ID  (offline, requires binding)
   check      Print group, revision and fingerprint
 Optional add/set fields: --alias TEXT --battery installed|absent|unknown
@@ -54,6 +58,8 @@ const commands = {
   remove: 'node',
   rename: 'name',
   import: 'from',
+  registry: '',
+  names: 'from',
   plan: 'node',
   check: '',
   projection: 'node',
@@ -84,6 +90,50 @@ function write(path, m) {
     throw e;
   }
 }
+function registry(plan) {
+  const entries = plan.nodes
+    .filter((n) => n.silicon)
+    .map((n) => [n.silicon, { alias: n.alias ?? n.name, target: n.target }])
+    .sort(([a], [b]) => a.localeCompare(b));
+  check(entries.length > 0 && entries.length <= 128, 'Expected 1–128 bound devices.');
+  return { schema: 1, devices: Object.fromEntries(entries) };
+}
+async function compareNames(previous, plan) {
+  await accept(previous, plan);
+  const before = previous.nodes.some((n) => n.silicon) ? registry(previous).devices : {};
+  const after = registry(plan).devices;
+  const added = [],
+    removed = [],
+    renamed = [],
+    review = [];
+  for (const [id, entry] of Object.entries(after)) {
+    const old = before[id];
+    if (!old) added.push(entry.alias);
+    else {
+      check(old.target === entry.target, 'Factory ID changed board family.');
+      if (old.alias !== entry.alias) renamed.push({ from: old.alias, to: entry.alias });
+    }
+  }
+  for (const [id, entry] of Object.entries(before)) if (!after[id]) removed.push(entry.alias);
+  if (added.length || removed.length || renamed.length) {
+    for (const node of plan.nodes) {
+      if (!node.silicon || !before[node.silicon]) continue;
+      const method =
+        node.target === 't096' ? 'map' : node.target === 'ht1' ? 'enrollment' : 'esp-setup';
+      review.push({ node: node.id, name: node.name, target: node.target, method });
+    }
+  }
+  return {
+    from: previous.revision,
+    revision: plan.revision,
+    fingerprint: await digest(plan),
+    hardwareChecked: false,
+    added,
+    removed,
+    renamed,
+    review,
+  };
+}
 async function run() {
   const [cmd, file, ...args] = process.argv.slice(2);
   if (!cmd || cmd === '--help' || cmd === '-h') {
@@ -102,7 +152,7 @@ async function run() {
     'Duplicate option.',
   );
   const path = resolve(file);
-  const mutate = !['plan', 'show', 'check', 'projection'].includes(cmd);
+  const mutate = !['plan', 'show', 'check', 'projection', 'registry', 'names'].includes(cmd);
   const lock = path + '.lock';
   const fd = mutate ? openSync(lock, 'wx', 0o600) : null;
   try {
@@ -124,6 +174,12 @@ async function run() {
     else if (cmd === 'rotate-public') {
       check(v.revision, 'Review the file first and pass --revision N.');
       m = await rotatePublic(m);
+    } else if (cmd === 'registry' || cmd === 'names') {
+      check(cmd !== 'names' || v.from, 'Choose the earlier backup with --from.');
+      const result =
+        cmd === 'registry' ? registry(m) : await compareNames(read(resolve(v.from)), m);
+      console.log(JSON.stringify(result, null, 2));
+      return;
     } else if (cmd === 'show') {
       console.log(JSON.stringify(m, null, 2));
       return;
@@ -144,13 +200,37 @@ async function run() {
         return;
       }
       const n = projection.node;
-      const blocked = setupLimit(m, n);
+      // ESP32 plan previews describe required build capabilities. They never
+      // grant installation rights or relax the USB projection checks above.
+      const esp = !['t096', 'ht1'].includes(n.target);
+      const blocked = esp && !n.duty ? '' : setupLimit(m, n);
       if (blocked) {
         console.log(JSON.stringify({ ...projection, blocked, hardwareChecked: false }));
         return;
       }
+      if (esp) {
+        projection.lora = ['ss3', 'corese'].includes(n.target)
+          ? 'unavailable'
+          : m.dual === false || n.rx === false
+            ? 'off'
+            : 'rx';
+        projection.requires = { role: n.role, lora: projection.lora };
+        if (n.role === 'GM') projection.requires.reference = 'GNSS and PPS';
+      }
+      const options = esp
+        ? {
+            name: n.name,
+            role: n.role,
+            runtime_modes: n.role === 'GM' ? ['GM', 'RC'] : ['RC'],
+            group: PUBLIC.group,
+            epoch: PUBLIC.epoch,
+            key: Uint8Array.from(atob(PUBLIC.key), (c) => c.charCodeAt(0)),
+            names: new Map(Object.entries(projection.names)),
+            rotation: n.screenRotation === 'counterclockwise' ? 1 : 0,
+          }
+        : setupOptions(m, n.id);
       const pages = records({
-        ...setupOptions(m, n.id),
+        ...options,
         silicon: n.silicon,
         target: n.target,
         generation: 1n,

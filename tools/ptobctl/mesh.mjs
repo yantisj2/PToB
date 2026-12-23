@@ -24,7 +24,7 @@ export function rotatePublic(plan) {
     d.keyProfile = PUBLIC.profile;
   });
 }
-export const targets = ['t096', 'ht1', 'hv4', 'w12', 'n30', 'ss3'];
+export const targets = ['t096', 'ht1', 'hv4', 'w12', 'n30', 'ss3', 'corese', 'twatch'];
 const encoder = new TextEncoder();
 const hex = (data) =>
   Array.from(new Uint8Array(data), (x) => x.toString(16).padStart(2, '0')).join('');
@@ -114,7 +114,7 @@ export function validate(m) {
       'Check the standby or USB role.',
     );
     check(
-      !('rx' in n) || (typeof n.rx === 'boolean' && (!n.rx || n.target !== 'ss3')),
+      !('rx' in n) || (typeof n.rx === 'boolean' && (!n.rx || !['ss3', 'corese'].includes(n.target))),
       'Check LoRa reception.',
     );
     check(visible(n.name, 24), 'Device names must fit 24 UTF-8 bytes.');
@@ -249,8 +249,9 @@ export function radioDefault(m, node) {
 }
 export function setupLimit(m, node) {
   if (node.target === 'hv4' && node.role === 'GM')
-    return 'HTV4 grandmaster requires GNSS, PPS and the GM-capable build. Common firmware supports RC only.';
-  if (node.target === 'ss3') return 'StickS3 requires the board-specific installer.';
+    return 'HTV4 needs a GM-capable release. Broadcasting as grandmaster requires GNSS and PPS.';
+  if (['ss3', 'corese', 'twatch'].includes(node.target))
+    return 'Connect a clock running a supported release to apply settings and names.';
   if (node.duty || ((m.dual || node.rx === false) && !['t096', 'ht1'].includes(node.target)))
     return 'This plan includes settings outside USB setup. Keep the backup and use the matching board tools.';
   return '';

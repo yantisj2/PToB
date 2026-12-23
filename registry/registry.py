@@ -9,6 +9,10 @@ from pathlib import Path
 
 
 def load(path):
+    return loads(Path(path).read_text())
+
+
+def loads(text):
     def unique(pairs):
         out = {}
         for key, value in pairs:
@@ -16,7 +20,7 @@ def load(path):
                 raise ValueError('Duplicate registry key: ' + key)
             out[key] = value
         return out
-    data = json.loads(Path(path).read_text(), object_pairs_hook=unique)
+    data = json.loads(text, object_pairs_hook=unique)
     if set(data) != {'schema', 'devices'} or data['schema'] != 1 or not isinstance(data['devices'], dict):
         raise ValueError('Expected registry schema 1')
     if len(data['devices']) > 128:

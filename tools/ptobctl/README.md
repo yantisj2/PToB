@@ -1,9 +1,11 @@
-# USB setup for T096 and HT1
+# Manage a mesh with ptobctl
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-`ptobctl` is a macOS Python 3.11+ host for the P4 setup console. Firmware
-installation remains a separate operation. Use a trusted, exclusive USB host.
+Use `ptobctl mesh` to edit and check the same JSON backup as the
+[web flasher](https://ptob.dev/flasher/). Jump to [mesh files](#manage-one-mesh-file-with-chrome-and-the-cli)
+for offline planning. Direct USB commands use Python 3.11+ on macOS for
+T096 and HT1 setup. Firmware installation is separate. Use a trusted, exclusive USB host.
 Anyone controlling the wired console can replace enrollment. Factory and
 boot checks prevent mistakes and replay. They do not authenticate the host.
 Only clean common candidates support the write and reset commands.
@@ -137,8 +139,8 @@ The host checks the resulting generations with a second identify request.
 
 ## Browser integration checks
 
-The [browser module](browser.mjs) encodes P1 records for T096, HT1, HV4 RC,
-W12 and experimental N30. It uses fixed-width lowercase hexadecimal strings
+The [browser module](browser.mjs) encodes P1 records for all eight targets.
+Heltec V4 GM requires an image that declares both runtime modes. It uses fixed-width lowercase hexadecimal strings
 for group and silicon IDs, BigInt for generations, a Map for names and a
 32-byte Uint8Array for the enrollment key. Use a browser with Web Crypto
 and JSON.parse reviver source support. No device or credential storage is
@@ -203,8 +205,8 @@ A revision records desired settings. Each edit retains the previous revision's
 canonical SHA-256 in `history`. The checks detect accidental conflicting edits.
 They cannot authenticate an untrusted file. Review the full plan before use.
 
-In **Mesh files** (`/flasher/#plans`), open the JSON, edit it and download
-a new copy. Import the download back into the original file with
+In **My Mesh**, choose **Mesh settings** and **Restore backup**.
+After editing, choose **Download backup**. Import the download back into the original file with
 `python3.11 -B tools/ptobctl mesh import "$file" --from "$download"`.
 Open the latest file before changing editors. Stale and divergent histories
 are refused. Keep both copies and reapply intended changes to one branch.
@@ -229,9 +231,17 @@ to start a new enrollment from a legacy plan.
 
 ### Bind and provision one clock
 
-Use `t096` or `ht1` for GM or RC. Plan W12, N30 and SS3 as receivers. HV4 defaults to RC.
-Planning an HV4 GM requires an L76K with PPS and a GM-capable build.
-The common HV4 image only supports RC. The hardware commands here are Nordic only. Use `--battery
+Use these target IDs in the shared file. A plan describes the required
+hardware and radio settings. The flasher checks the connected build.
+
+| CLI target | Device | Role |
+| --- | --- | --- |
+| `t096`, `ht1` | T096, HT1 | GM or RC |
+| `hv4` | Heltec V4 | RC by default, GM with a compatible image, GNSS and PPS |
+| `n30`, `w12`, `twatch` | Heltec V3, W12, T-Watch | RC |
+| `corese`, `ss3` | CoreSE, StickS3 | RC without LoRa |
+
+Use `--battery
 installed` or `--battery absent` on T096 when known and `--rotation
 counterclockwise` on N30 when needed. The advertised name fits 24 UTF-8 bytes.
 Supply a separate `--alias` for names outside the ASCII display alphabet.
@@ -265,6 +275,47 @@ update can use `--mesh`, `--node` and `--revision` with exact observed
 generations to refresh aliases. HT1 carries names in the full enrollment.
 After adding nodes, update previously provisioned maps separately.
 Removing a node from a file cannot revoke a credential.
+
+### Review an exported name map
+
+Keep a copy of the last synchronized plan before importing a new export.
+Use the validated revision from `mesh check`. Write the registry to a fresh
+private path separate from both inputs.
+
+```sh
+umask 077
+python3.11 -B tools/ptobctl mesh names "$file" --from "$previous" --revision "$revision"
+python3.11 -B tools/ptobctl mesh registry "$file" --revision "$revision" \
+  --metadata "$existing_registry" > "$new_registry"
+```
+
+`names` checks plan ancestry and reports changes to bound display aliases.
+Its review list covers previously bound clocks that may have an older map.
+A newly bound clock needs the current map during setup. The report cannot
+determine installed firmware, device connectivity or completed writes.
+Chrome stores its last USB observations separately for each site. Importing
+the plan into another site or using the CLI leaves those observations unverified.
+
+`registry` emits schema 1 for offline image checks. Omit `--metadata` when
+there are no local hardware UUIDs to preserve. Only matching factory IDs and
+board families can carry over a UUID. All aliases come from the mesh plan.
+
+For a T096 already on the intended mesh, confirm the battery preference in
+the plan. The display page includes that preference. Use fresh setup status
+from the exact device and matching bundle before running the following command.
+
+```sh
+python3.11 -B tools/ptobctl map --target t096 --bundle "$bundle" --silicon "$PTOB_ID" \
+  --mesh "$file" --revision "$revision" --node "$node" \
+  --generation "$generation" --map-generation "$map_generation"
+```
+
+Verify the map generation advanced once and enrollment stayed unchanged.
+Restart and confirm normal service. If a write is interrupted, inspect status
+before deciding how to recover. HT1 requires a reviewed full enrollment
+replacement. Explicit Nordic LoRa settings require a reviewed
+radio-capable build. Use **Apply settings & names** in the web flasher for all six ESP32 targets
+running compatible common firmware.
 
 ### Additional planning fields
 
