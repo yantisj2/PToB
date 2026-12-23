@@ -113,6 +113,36 @@ detached Ed25519 signature `ptob-manifest-v1.sig`. Approval changes
 builds that implement it. Keep `install_allowed` false and
 `supported_upgrades` empty for download-only releases, including ESP.
 
+### ESP32-S3 application updates
+
+Only N30, W12 and HV4 have the common-layout ROM update path. Gate each
+transition on a physically reviewed upgrade. Keep SS3, CoreSE and T-Watch
+download-only until their factory layout and USB recovery paths are verified.
+The signed predecessor must remain available from GitHub. A private review
+build, a matching version string or a different partition layout cannot
+authorize an update.
+
+Set the new image's `install_allowed` flag only with a matching entry in
+`supported_upgrades`. Use `transport=ESP-ROM`, `retention=preserve` and
+`readback=app-and-tail`. Include these predecessor fields.
+
+| Field | Reviewed value |
+| --- | --- |
+| `board`, `version`, `commit`, `source` | Target, prior version, Git revision and exact application build ID |
+| `recovery`, `size`, `sha256`, `md5` | Prior signed release tag, application byte count, SHA-256 and ESP ROM checksum |
+| `layout` | SHA-256 of the partition sector at 0x8000, identical across the transition |
+| `boot_sha256` | SHA-256 of bytes from 0 through 0x7fff |
+| `ota_sha256` | For app0 only, SHA-256 from 0xe000 through 0xffff for the reviewed app0 selection |
+
+The browser verifies and retains recovery bytes before stopping the radio.
+The first ROM inspection binds the complete protected prefix and configuration
+to the connected clock. The installer repeats identity and shutdown checks,
+compares those regions before erase, reads back the app and sector tail and
+compares protected regions again. The saved mesh plan is applied separately
+after a verified reboot. No transition permits partition migration.
+
+### Nordic USB installs
+
 For Nordic USB installs, set `install_allowed` only on the corresponding
 image and include the tested predecessor in `supported_upgrades`. Each entry
 requires board, version, commit, source digest, size, sha256, matching

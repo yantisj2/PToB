@@ -145,7 +145,7 @@ export async function verifyCatalog(envelope, trust = pin) {
     );
     if (!nordic)
       check(
-        !row.install_allowed &&
+        (!row.install_allowed || ['hv4', 'w12', 'n30'].includes(b)) &&
           row.preserve_partition_table === true &&
           row.full_erase_allowed === false &&
           digest.test(row.build_id) &&
@@ -162,6 +162,26 @@ export async function verifyCatalog(envelope, trust = pin) {
   }
   const paths = new Set();
   for (const t of m.supported_upgrades) {
+    if (t.transport === 'ESP-ROM') {
+      fields(t, 'board commit source version transport readback retention size sha256 md5 recovery layout boot_sha256 ota_sha256');
+      const row = m.images.find((r) => r.board === t.board);
+      const id = t.board + ':' + t.source;
+      check(
+        row?.chip === 'ESP32-S3' && row.install_allowed && m.release_approved === true &&
+        !paths.has(id) && version.test(t.version) && compareVersion(t.version, row.version) < 0 &&
+        revision.test(t.commit) && digest.test(t.source) && t.source !== row.build_id &&
+        t.readback === 'app-and-tail' && t.retention === 'preserve' &&
+        Number.isSafeInteger(t.size) && t.size >= 32 &&
+        t.size <= row.application_end_exclusive - row.load_address &&
+        digest.test(t.sha256) && t.sha256 !== row.sha256 && /^[a-f0-9]{32}$/.test(t.md5) &&
+        tagPattern.test(t.recovery) && t.recovery !== m.tag &&
+        t.layout === row.required_partition_sector_sha256 &&
+        digest.test(t.boot_sha256) &&
+        (row.slot === 'app0' ? digest.test(t.ota_sha256) : t.ota_sha256 === undefined),
+      );
+      paths.add(id);
+      continue;
+    }
     fields(
       t,
       'board commit source version transport readback return retention host loader size sha256 recovery radio_startup export_family',
@@ -173,7 +193,7 @@ export async function verifyCatalog(envelope, trust = pin) {
     const row = m.images.find((r) => r.board === t.board);
     const id = t.board + ':' + t.version + ':' + t.source;
     check(
-      row?.install_allowed &&
+      row?.chip === 'nRF52840' && row.install_allowed &&
         m.release_approved === true &&
         !t.type &&
         !t.unit &&

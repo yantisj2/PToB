@@ -124,5 +124,24 @@ test('approved preview only, exact draft payload, draft readback before tag publ
     });
     const actual = await bundle(process.env.PTOB_PREVIEW, approval, trust);
     assert.equal(actual.assets.size, original.images.length + 2);
+    for (const row of original.images.filter(r => ['n30','w12','hv4'].includes(r.board))) {
+      const upgrade = {
+        board:row.board, transport:'ESP-ROM', readback:'app-and-tail', retention:'preserve',
+        version:'0.0.0', source:'5'.repeat(64), commit:'6'.repeat(40), size:4096,
+        sha256:'7'.repeat(64), md5:'8'.repeat(32), recovery:'firmware-prior',
+        layout:row.required_partition_sector_sha256, boot_sha256:'9'.repeat(64),
+        ...(row.slot==='app0'?{ota_sha256:'a'.repeat(64)}:{})
+      };
+      const signed = {
+        ...actual.m, images:actual.m.images.map(r => r.board===row.board ? {...r,install_allowed:true}:r),
+        supported_upgrades:[upgrade],
+      };
+      await approve(signed);
+      await bundle(process.env.PTOB_PREVIEW, approval, trust);
+      for(const patch of [{layout:'invalid'}, {size:0}, {silicon:'personal'}, {version:row.version}]) {
+        await approve({...signed,supported_upgrades:[{...upgrade,...patch}]});
+        await assert.rejects(bundle(process.env.PTOB_PREVIEW,approval,trust));
+      }
+    }
   }
 });
