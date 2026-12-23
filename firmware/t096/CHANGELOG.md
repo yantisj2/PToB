@@ -1,5 +1,11 @@
 # T096 changelog
 
+## 0.15.472 release candidate
+
+- Refresh the build identity for the T096 common-image upgrade trial from
+  0.15.471. The radio, clock algorithms, diagnostics and P1 storage layout
+  are unchanged. The candidate requires hardware verification.
+
 ## Unreleased
 
 - Add common GM/RC images, USB provisioning, compressed time zones and fractional phase carry. Keep relay continuity bounded by authenticated source and map expiry.

@@ -170,8 +170,8 @@ def execute(args, client):
         if not args.enrollment:
             raise Refused('Provide --enrollment')
         trusted = credentials(args.enrollment)
-    if prefs.lora != 'default' and status.get('version') != '0.15.471':
-        raise Refused('Persistent LoRa preferences require the reviewed 0.15.471 firmware')
+    if prefs.lora != 'default' and status.get('version') not in ('0.15.471', '0.15.472'):
+        raise Refused('Persistent LoRa preferences require reviewed 0.15.471 or 0.15.472 firmware')
     pages=stage(text,target,device=device,generation=generation+1,names=names,
                 map_generation=mg+1 if target==Target.T096 else None,**trusted)
     saved=save('E',generation,pages[Kind.ENROLL])
