@@ -123,7 +123,12 @@ def main():
     parser.add_argument('--corese-deps', type=Path, help='Pinned M5GFX and M5Unified parent')
     parser.add_argument('--mr-observer', action='store_true',
                         help='Bench only. Park BLE at boot and default an unspecified SX1262 receiver to MR')
+    parser.add_argument('--hv4-mr-delay-ns', type=int,
+                        help='Frozen HTV4 TX-to-HeaderValid delay for an isolated MR observer')
     args = parser.parse_args()
+    delay = args.hv4_mr_delay_ns
+    if delay is not None and (not args.hv4_gm_v43 or not args.mr_observer or not 1 <= delay <= 1000000000):
+        parser.error('--hv4-mr-delay-ns requires --hv4-gm-v43 --mr-observer and 1..1000000000 ns')
     sx1262 = args.hv4_gm_v43 or (args.board == 'n30' and not args.standard_ble)
     if args.mr_observer and (not sx1262 or args.public_review):
         parser.error('MR observer requires a private N30 dual or HV4 V4.3 build')
@@ -179,6 +184,8 @@ def main():
                    V12_R2_G1_LISTENING_PERCENT='100', CCACHE_ENABLE='OFF')
     if args.mr_observer:
         options.update(PTOB_MR_OBSERVER='ON')
+        if delay is not None:
+            options.update(PTOB_HV4_MR_DELAY_NS=delay)
     if board == 'hv4':
         options.update(HV4_RX=39, HV4_GM='OFF', HV4_PRIMARY='OFF', HV4_FEM=0,
                        PTOB_W12_GNSS_INDICATORS='OFF')
@@ -221,8 +228,8 @@ def main():
                    listening_percent=100, status='FAILED')
     if sx1262:
         receipt.update(lora_schedules=[8, 9], lora_tx=False, mr_observer=args.mr_observer,
-                       ble_parked_at_boot=args.mr_observer, mr_delay_ns=49664000,
-                       mr_calibration='ENGINEERING_UNVERIFIED')
+                       ble_parked_at_boot=args.mr_observer, mr_delay_ns=delay or 49664000,
+                       mr_calibration='PPS_FIT_UNQUALIFIED' if delay else 'ENGINEERING_UNVERIFIED')
     if dual:
         receipt.update(artifact_class='PTOB_HV4_GM', profile='GM', runtime_modes=['GM', 'RC'],
                        boot_mode='P1_ENROLLMENT', rc9=False, gm7_serving=True, gm_tx_residual_ns=4090,
@@ -257,6 +264,9 @@ def main():
                 if len(selected) != 1:
                     raise ValueError('Missing SX1262 source '+unit)
                 flags = selected[0]['command'].split()
+                delays = [f for f in flags if f.startswith('-DPTOB_HV4_MR_DELAY_NS=')]
+                if delays != ([f'-DPTOB_HV4_MR_DELAY_NS={delay}'] if delay else []):
+                    raise ValueError('Incorrect HTV4 MR delay for '+unit)
                 if ('-DR2_LORA_DUAL_PROFILE=1' not in flags or '-DPTOB_ESP_LORA_PROFILES=1' not in flags
                         or ('-DPTOB_MR_OBSERVER=1' in flags) != args.mr_observer):
                     raise ValueError('Incorrect SX1262 configuration for '+unit)

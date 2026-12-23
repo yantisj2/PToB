@@ -14,6 +14,11 @@
 
 int main(void){
  const struct r2_group_config group={.id=11,.epoch=1,.psk={1,2,3}};
+#ifdef PTOB_HV4_MR_DELAY_NS
+ const uint32_t expected_mr=PTOB_HV4_MR_DELAY_NS;
+#else
+ const uint32_t expected_mr=49664000;
+#endif
  const uint64_t base=UINT64_C(1700000000000000000);
  uint8_t context[16],wire[112],prior[112];
  assert(CORE(init)(2,0,group.id,group.epoch,group.psk));
@@ -42,7 +47,7 @@ int main(void){
    struct lp_packet packet={.kind=LP_SYNC,.schedule=LP_SCHEDULE,.cursor=meta.cursor+2*i};
    assert(!lp_encode(wire,112,&packet,context,&group));
    assert(!CORE(receive)(wire,24,at*16,run+1,at,at,gen));
-   packet.kind=LP_FOLLOW;packet.utc_ns=base+at*1000-(mr?49664000:99328000);
+   packet.kind=LP_FOLLOW;packet.utc_ns=base+at*1000-(mr?expected_mr:99328000);
    assert(!lp_encode(wire,112,&packet,context,&group));
    const uint64_t now=at+2500000;
    assert(CORE(receive)(wire,32,now*16,run+1,now,now,gen));

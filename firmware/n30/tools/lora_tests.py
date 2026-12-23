@@ -20,12 +20,13 @@ def main():
  for i,src in enumerate(sources):
   obj=out/f'{i}.o';subprocess.run([*flags,*(['-Wno-default-const-init-var-unsafe'] if src.name=='g1_hmac.c' else []),'-c',src,'-o',obj],check=True,timeout=30);objects.append(obj)
  # Same synthetic schedule transitions on both production receiver cores.
- for board in ('n30','hv4'):
+ for board in ('n30','hv4','hv4-fit'):
   target=APP if board=='n30' else APP.parent/'w12'
   tests=[*sources[:6],target/'main/lora_core.c',
          APP/'main/lora_thermal.c' if board=='n30' else T096/'src/lora_receiver_watch.c']
   extra=['-I'+str(target/'main'),'-I'+str(APP.parent/'common/provisioning/esp'),'-DR2_LORA_DUAL_PROFILE=1']
-  if board=='hv4':extra.append('-DPTOB_HV4=1')
+  if board.startswith('hv4'):extra.append('-DPTOB_HV4=1')
+  if board=='hv4-fit':extra.extend(['-DPTOB_MR_OBSERVER=1','-DPTOB_HV4_MR_DELAY_NS=51234567'])
   binary=out/(board+'-profiles')
   subprocess.run([cc,*extra,*flags[1:],'-Wno-default-const-init-var-unsafe',APP/'tests/sx1262_profiles.c',*tests,'-o',binary],check=True,timeout=40)
   subprocess.run([binary],check=True,timeout=15)
