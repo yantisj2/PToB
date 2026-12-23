@@ -608,6 +608,12 @@ void stop_all(){
       last_command={nonce,admitted,ok,"TIMING_START",ok?"FINITE_VOLATILE_OBSERVER":"ACTIVE_OR_INVALID_BOUNDS"};
     }
   }
+#ifdef R2_LORA_DUAL_PROFILE
+  else if(!std::strcmp(action,"lora lr")||!std::strcmp(action,"lora mr")){
+    const bool ok=n30_lora_profile(!std::strcmp(action,"lora mr"));
+    last_command={nonce,admitted,ok,"LORA_PROFILE",ok?"VOLATILE_RX_ONLY":"DRAIN_RX_OFF_FIRST"};
+  }
+#endif
   else if(!std::strcmp(action,"lora auto")||!std::strcmp(action,"lora on")||!std::strcmp(action,"lora off")){
     const auto mode=!std::strcmp(action,"lora on")?n30::LoRaMode::KeepOn:!std::strcmp(action,"lora off")?n30::LoRaMode::KeepOff:n30::LoRaMode::Auto;
     const bool ok=n30_lora_mode(mode);last_command={nonce,admitted,ok,"LORA_MODE",ok?"VOLATILE_RX_ONLY":"DISABLED_FAULT_OR_RESOURCE"};
@@ -865,6 +871,9 @@ extern "C" bool clock_reference_tx_bt_bracket(uint64_t* before,uint64_t* after,a
 extern "C" void app_main(){
 #ifdef PTOB_ESP_P1
   if(!ptob_boot(V12_BUILD_ID))return;
+#ifdef PTOB_MR_OBSERVER
+  ble_ui_off=true;
+#endif
 #endif
   uint8_t factory[6]{};esp_read_mac(factory,ESP_MAC_EFUSE_FACTORY);
   std::snprintf(factory_text,sizeof(factory_text),"%02x:%02x:%02x:%02x:%02x:%02x",

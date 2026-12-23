@@ -293,6 +293,8 @@ def validate_lora(rows,require_map_classification=False):
    number=int(value);limit=2**64 if key in ('captured_tick16','capture_epoch','event_local_us','event_ns','created_ns','expires_ns','until_us','received_us','sampled_us','UTC_us') else 2**32
    base.require(-(2**31) <= number < 2**31 if signed else 0 <= number < limit,'LoRa number range: '+key)
   for key,value in LORA_FIXED.get(suffix,{}).items():
+   if suffix=='POLICY' and row.get('schedule')=='9':
+    value={'schedule':'9','SF':'10','model_delay_ns':'49664000'}.get(key,value)
    if key!='timestamp':base.require(row.get(key)==value,'LoRa contract mismatch: '+key)
  for key in LORA_HEX:base.require(bool(base.HEX16.fullmatch(rows['N30_LORA_CONTEXT'].get(key,''))),'LoRa identity syntax: '+key)
  base.require(bool(__import__('re').fullmatch('[0-9a-f]{32}',rows['N30_LORA_CONTEXT'].get('context',''))),'LoRa context syntax')
@@ -422,6 +424,6 @@ def mutation_command(frame,nonce,action):
   nums=[int(x) for x in checked.split()[2:]]
   base.require(not nums or (0<=nums[0]<2**32 if checked.startswith('timing read ') else 1000<=nums[0]<=600000 and 1<=nums[1]<=64),'Timing command bounds')
  rc9_parent=bool(re.fullmatch(r'rc9-parent (?:auto|[0-9a-f]{16})',action))
- if not dual and not rc1 and not rc9_parent and not window and not timing and not probe and not tx_capture and action not in ('ui page 0','ui page 1','ui page 2','ui page 3','lora diag','lora hold60','rc9 diag','lora auto','lora on','lora off'):return base.mutation_command(frame,nonce,action)
+ if not dual and not rc1 and not rc9_parent and not window and not timing and not probe and not tx_capture and action not in ('ui page 0','ui page 1','ui page 2','ui page 3','lora diag','lora hold60','rc9 diag','lora auto','lora on','lora off','lora lr','lora mr'):return base.mutation_command(frame,nonce,action)
  base.require(base.HEX16.fullmatch(nonce) and int(nonce,16) and nonce!=frame['begin']['nonce'],'Fresh UI request nonce required')
  b=frame['begin'];return f"v12 do {b['ticket']} {nonce} {b['factory']} {b['session']} {action}\n".encode()

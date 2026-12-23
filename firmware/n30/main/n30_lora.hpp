@@ -6,6 +6,9 @@
 #include "bounded_log.hpp"
 void n30_lora_control(bool ble_locked,uint64_t sampled_us,bool allowed,bool ble_parked=false);
 bool n30_lora_mode(n30::LoRaMode);
+#ifdef R2_LORA_DUAL_PROFILE
+bool n30_lora_profile(bool mr);
+#endif
 bool n30_lora_cycle();
 bool n30_lora_hold60(uint64_t request_id);
 bool n30_lora_configured();

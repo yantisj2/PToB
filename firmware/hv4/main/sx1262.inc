@@ -183,7 +183,13 @@ W12_STACK_FRAME int start() {
     // Same passive schedule8 fixed PHY as T096. RX-only, V4 TCXO1.8V/RF switch.
     const uint8_t standby[] = {0}, tcxo[] = {2, 0, 1, 64}, cal[] = {0x7f}, image[] = {0xe1, 0xe9},
                   regulator[] = {1}, type[] = {1}, switching[] = {1}, bases[] = {0, 0},
-                  freq[] = {0x39, 0xa6, 0x66, 0x66}, mod[] = {11, 6, 4, 0}, fallback[] = {0x20};
+                  freq[] = {0x39, 0xa6, 0x66, 0x66}, mod[]={
+#ifdef R2_LORA_DUAL_PROFILE
+ uint8_t(lp_setting()?10:11),
+#else
+ 11,
+#endif
+ 6,4,0}, fallback[] = {0x20};
 #define CMD(op, args)                                                                                  \
     do {                                                                                               \
         rc = command(op, args, sizeof args);                                                           \

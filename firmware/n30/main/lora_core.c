@@ -3,6 +3,9 @@
 // Passive wire3/schedule8 receiver. No BLE model, transmitter or clock authority.
 #include "lora_core.h"
 #include "lora_passive_core.h"
+#ifdef R2_LORA_DUAL_PROFILE
+#include "sx1262_profile.h"
+#endif
 #include "lora_thermal.h"
 #include "holdover.h"
 #include <math.h>
@@ -88,7 +91,7 @@ static void physical_point(void){
   const struct delivered* old=&history[i];uint64_t ns;
   if(!old->valid||tick<old->physical)continue;
   const uint64_t age=tick-old->physical;
-  if(!got30&&age>=UINT64_C(25000000)*16&&age<=UINT64_C(40000000)*16&&project(old,tick,epoch,&ns)){record(&prediction,ns,receiver.last_tx_ns);got30=true;}
+  if(!got30&&age>=LP_ESTIMATE_INTERVAL(25000000)*16&&age<=LP_ESTIMATE_INTERVAL(40000000)*16&&project(old,tick,epoch,&ns)){record(&prediction,ns,receiver.last_tx_ns);got30=true;}
   if(!got60&&age>=UINT64_C(50000000)*16&&age<=UINT64_C(75000000)*16&&project(old,tick,epoch,&ns)){record(&frozen60,ns,receiver.last_tx_ns);got60=true;}
  }
  if((hold_state==1||hold_state==2)&&receiver.last_us>=hold_start&&receiver.last_us<hold_until&&
@@ -104,7 +107,7 @@ static bool discipline(uint64_t tick,uint64_t epoch,uint64_t now){
  if(!lp_rx_estimate(&receiver,tick,epoch,now,&original))return false;
  if(hold_state==1&&now<hold_until)return model.valid;
  if(model.valid&&history[0].physical==receiver.last_tick)return true;
- if(qualified_points<4||receiver.last_tick<qualified_first_tick||receiver.last_tick-qualified_first_tick<UINT64_C(180000000)*16||thermal.tick!=receiver.last_tick||!gm_predict(&thermal,tick,&target))return false;
+ if(qualified_points<4||receiver.last_tick<qualified_first_tick||receiver.last_tick-qualified_first_tick<LP_TRAIN_US*16||thermal.tick!=receiver.last_tick||!gm_predict(&thermal,tick,&target))return false;
  int32_t slew=0;
  if(project(&model,tick,epoch,&previous)){
   const uint64_t magnitude=target>=previous?target-previous:previous-target;
@@ -193,6 +196,9 @@ bool n30_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
 void n30_rc8_snapshot_sample(struct n30_lora_view* out,uint64_t sampled,uint64_t now){
  if(!out)return;
  expire(now);memset(out,0,sizeof *out);const struct lp_rx* r=&receiver;
+#ifdef R2_LORA_DUAL_PROFILE
+ out->mr=lp_setting()!=0;out->gap_ms=SX1262_GAP_MS;
+#endif
  out->tz_id=r->tz.id;out->tz_offset_min=r->tz.offset_min;
  out->sampled_us=sampled;out->generation=generation;out->state=enabled?1:0;
  out->emitter=r->scope.emitter;out->emitter_boot=r->scope.boot;out->root=r->scope.root;out->root_boot=r->scope.root_boot;out->parent=r->scope.parent;out->parent_boot=r->scope.parent_boot;out->stream=r->scope.stream;out->source_epoch=r->scope.epoch;out->kind=r->scope.kind;out->scale=1;

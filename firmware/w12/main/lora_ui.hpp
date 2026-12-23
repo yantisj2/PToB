@@ -16,7 +16,11 @@ inline LoRaUiPhase lora_ui_phase(const w12_lora_view& v,bool configured,uint64_t
  if(!v.time_valid)return LoRaUiPhase::Withdrawn;
  if(!v.edge_tick)return LoRaUiPhase::WaitPair;
  if(v.age_ms>=120000)return LoRaUiPhase::PairOld;
+#ifdef R2_LORA_DUAL_PROFILE
+ if(v.fit_span_ms<(v.mr?90000u:180000u))return LoRaUiPhase::Training;
+#else
  if(v.fit_span_ms<180000)return LoRaUiPhase::Training;
+#endif
  return LoRaUiPhase::FitWait;
 }
 inline const char* lora_ui_label(LoRaUiPhase phase){

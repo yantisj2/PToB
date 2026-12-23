@@ -125,6 +125,9 @@ void utc(int y, const char *title, uint32_t sec) {
 }
 using hv4::face_rms;
 bool show_dial(const DisplayState &s) {
+#ifdef R2_LORA_DUAL_PROFILE
+    if(s.precision_lora)return s.lora_early?face_rms(s)<10000:face_rms(s)!=UINT32_MAX;
+#endif
     return face_rms(s) <= 200 && (s.precision_lora || s.r2_relative_lock);
 }
 void invert(int x, int y, int w, int h) {

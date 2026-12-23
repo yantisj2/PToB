@@ -1,0 +1,63 @@
+// Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
+// Exercise both actual SX1262 receiver cores against the authenticated codec.
+#include "lora_core.h"
+#include "lora_passive.h"
+#include "sx1262_profile.h"
+#include <assert.h>
+#ifdef PTOB_HV4
+#define CORE(name) w12_rc8_##name
+#define VIEW w12_lora_view
+#else
+#define CORE(name) n30_rc8_##name
+#define VIEW n30_lora_view
+#endif
+
+int main(void){
+ const struct r2_group_config group={.id=11,.epoch=1,.psk={1,2,3}};
+ const uint64_t base=UINT64_C(1700000000000000000);
+ uint8_t context[16],wire[112],prior[112];
+ assert(CORE(init)(2,0,group.id,group.epoch,group.psk));
+ uint64_t at=1000000;
+ for(unsigned run=0;run<3;run++){
+  const bool mr=run==1;
+  sx1262_profile(mr);
+  assert(LP_SCHEDULE==(mr?9u:8u)&&LP_BEAT_US*LP_META_BEATS==360000000);
+  assert(LP_TRAIN_US==(mr?90000000:180000000)&&LP_WINDOW_US==(mr?150000000:300000000));
+  assert(SX1262_GAP_MS==(mr?42410:72410));
+  const uint32_t gen=CORE(switch)(true);
+  struct VIEW view;
+  if(run){
+   assert(!CORE(receive)(prior,112,at*16,run+1,at,at,gen));
+   CORE(snapshot)(&view,at);
+   assert(!view.metadata_known&&!view.utc_us&&!view.trained);
+  }
+  struct lp_packet meta={.kind=LP_META,.schedule=LP_SCHEDULE,.serial=run+1,.cursor=run*20,
+    .scope={.emitter=1,.boot=22,.root=1,.root_boot=22,.epoch=5,.stream=run+1,.seed=7,.kind=1},
+    .utc_ns=base+at*1000,.tz={2,-360},.time_valid=true};
+  assert(!lp_context(context,&meta.scope,LP_SCHEDULE,&group));
+  assert(!lp_encode(prior,112,&meta,context,&group));
+  assert(!CORE(receive)(prior,112,at*16,run+1,at,at,gen));
+  at+=1000000;
+  for(unsigned i=0;i<9;i++,at+=LP_BEAT_US){
+   struct lp_packet packet={.kind=LP_SYNC,.schedule=LP_SCHEDULE,.cursor=meta.cursor+2*i};
+   assert(!lp_encode(wire,112,&packet,context,&group));
+   assert(!CORE(receive)(wire,24,at*16,run+1,at,at,gen));
+   packet.kind=LP_FOLLOW;packet.utc_ns=base+at*1000-(mr?49664000:99328000);
+   assert(!lp_encode(wire,112,&packet,context,&group));
+   const uint64_t now=at+2500000;
+   assert(CORE(receive)(wire,32,now*16,run+1,now,now,gen));
+   CORE(clock)(now*16,run+1,now);CORE(snapshot)(&view,now);
+   assert(view.mr==mr&&view.metadata_known&&view.event_ns==base+at*1000);
+   assert(view.trained==(i>=6)&&!view.authority&&!view.assurance);
+   if(i>=6)assert(view.model_valid&&view.utc_us==base/1000+now);
+#ifdef PTOB_HV4
+   if(i>=2)assert(view.predictions&&view.prediction_rms<=1);
+#else
+   if(i>=2)assert(view.watch_prediction_n&&view.watch_rms_ns<=1);
+   if(i>=7)assert(view.prediction_n);
+#endif
+  }
+  assert(CORE(switch)(false));CORE(snapshot)(&view,at);
+  assert(!view.utc_us&&!view.metadata_known&&!view.trained);
+ }
+}

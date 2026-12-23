@@ -10,7 +10,10 @@ bool time(const Model& m,uint64_t now,uint64_t& utc){
  utc=m.utc_us+(now-m.utc_at_us);return true;
 }
 bool saver_time(const Model& m,uint64_t now,uint64_t& utc){return time(m,now,utc)&&m.state==State::Follow&&m.source!=Source::None;}
-bool analog_time(const Model& m,uint64_t now,uint64_t& utc){return saver_time(m,now,utc)&&(m.locked||m.source==Source::Rc9||corrected_face(m,now));}
+bool analog_time(const Model& m,uint64_t now,uint64_t& utc){if(m.source==Source::LoRa&&m.state==State::Acquire&&m.lora.metadata_known&&m.lora.watch_valid&&
+    m.lora.watch_prediction_n&&m.lora.watch_rms_ns<10000&&m.lora.watch_age_ms<n30_gap_ms(&m.lora))
+  return time(m,now,utc);
+ return saver_time(m,now,utc)&&(m.locked||m.source==Source::Rc9||corrected_face(m,now));}
 bool pps_on(const Model& m,uint64_t now){uint64_t utc;return (!m.mode_pending||m.source==Source::LoRa)&&(m.locked||m.source==Source::Rc9)&&analog_time(m,now,utc)&&utc%1000000<250000;}
 bool precision_current(const Model& m,uint64_t now){return current(m,now)&&m.precision.valid&&now<m.precision.until_us;}
 void LockTimer::update(Model& m,uint64_t now){

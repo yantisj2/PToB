@@ -27,6 +27,9 @@ struct DisplayState {
     uint8_t packet_mask=0,signal_bars=0,cadence_hz=0,menu_item=255,menu_progress=0;
     int8_t clients=-1,temperature_c=INT8_MIN,saver_position=-1;
     bool portrait_hold=false,portrait_show_hold=false;
+#ifdef R2_LORA_DUAL_PROFILE
+    bool lora_mr=false,lora_early=false;
+#endif
     bool lora_supported=false,lora_requested=false,ble_model_live=false;
     uint32_t ble_model_utc=0,ble_model_rms=UINT32_MAX,portrait_hold_s=UINT32_MAX;
     const char* menu_feedback="";

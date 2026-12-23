@@ -20,7 +20,12 @@ double n30_lora_decay_fast(double seconds){
  const double slow=n30_lora_decay(seconds);const double twice=slow*slow;return twice*twice;
 }
 void gm_clear(struct gm_clock* c){if(c)memset(c,0,sizeof *c);}
-bool gm_ready(const struct gm_clock* c){return c&&c->points>=4&&c->tick>=c->first_tick&&c->tick-c->first_tick>=UINT64_C(180000000)*16;}
+#ifdef R2_LORA_DUAL_PROFILE
+#include "lora_passive_schedule.h"
+#else
+#define LP_TRAIN_US UINT64_C(180000000)
+#endif
+bool gm_ready(const struct gm_clock* c){return c&&c->points>=4&&c->tick>=c->first_tick&&c->tick-c->first_tick>=LP_TRAIN_US*16;}
 static bool delta(uint64_t tick,uint64_t anchor,double* dt,uint64_t* nominal){
  if(tick<anchor)return false;
  const uint64_t d=tick-anchor;

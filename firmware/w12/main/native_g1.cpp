@@ -3065,6 +3065,9 @@ bool r2_host_sync(){
   if(ready)recovery.synced(micros());
 #ifdef V12_R2_FIELD_CLIENT
   const bool admit=ready&&
+#ifdef PTOB_MR_OBSERVER
+    false&& // Bench receiver. Only a later explicit BLE start may admit a peer.
+#endif
 #ifdef PTOB_TWATCH
     watch_can_admit&&(watch_host_resume_pending||(!boot_client_attempted&&!boot_client_cancelled));
   if(admit){watch_host_resume_pending=false;boot_client_cancelled=false;boot_client_attempted=true;}

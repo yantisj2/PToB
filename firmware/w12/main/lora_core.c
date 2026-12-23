@@ -3,6 +3,11 @@
 // Passive wire3/schedule8 receiver. No BLE model, transmitter or clock authority.
 #include "lora_core.h"
 #include "lora_passive_core.h"
+#ifdef R2_LORA_DUAL_PROFILE
+#include "sx1262_profile.h"
+#include "lora_receiver_watch.h"
+static struct lp_receiver_watch observer;
+#endif
 #include <string.h>
 static struct lp_rx receiver;
 // Per-emitter ordering survives RX OFF/ON; full tables never evict history.
@@ -24,12 +29,20 @@ bool w12_rc8_init(uint64_t factory,uint64_t source,uint64_t id,uint32_t epoch,co
 }
 uint32_t w12_rc8_switch(bool on){
  if(generation==UINT32_MAX){enabled=false;return 0;}
+#ifdef R2_LORA_DUAL_PROFILE
+ memset(&observer,0,sizeof observer);
+#endif
  ++generation;enabled=on;lp_rx_clear(&receiver);time_valid=false;current_tick=current_epoch=current_us=meta_us=0;return generation;
 }
 void w12_rc8_clock(uint64_t tick,uint64_t epoch,uint64_t now){
  if(!enabled)return;
  lp_rx_expire(&receiver,now);
- if(!tick||!epoch||(current_epoch==epoch&&(tick<current_tick||now<current_us))){lp_rx_clear(&receiver);time_valid=false;return;}
+ if(!tick||!epoch||(current_epoch==epoch&&(tick<current_tick||now<current_us))){
+#ifdef R2_LORA_DUAL_PROFILE
+  lp_receiver_watch_fence(&observer,4);
+#endif
+  lp_rx_clear(&receiver);time_valid=false;return;
+ }
  current_tick=tick;current_epoch=epoch;current_us=now;
  (void)lp_rx_discipline(&receiver,tick,epoch,now);
 }
@@ -46,15 +59,24 @@ bool w12_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
   // No independent UTC age/source-error interval exists on this no-GNSS target.
   // Authenticated observation leases are not calibrated age/accuracy bounds.
   if(!lp_rx_meta(&receiver,&packet,&group,NULL,local,now)){inc(&rejected);return false;}
+#ifdef R2_LORA_DUAL_PROFILE
+  if(!lp_receiver_watch_meta(&observer,&packet,&group,epoch,local,now))lp_receiver_watch_fence(&observer,2);
+#endif
   replay[peer].emitter=packet.scope.emitter;lp_replay_commit(&replay[peer].floor,&packet);time_valid=packet.time_valid;meta_us=local;inc(&metadata);return false;
  }
  if(!receiver.cached||!time_valid){inc(&rejected);return false;}
  if(packet.kind==LP_SYNC){
   const bool ok=lp_rx_sync(&receiver,packet.cursor,tick,epoch,local,now);
+#ifdef R2_LORA_DUAL_PROFILE
+  if(ok)(void)lp_receiver_watch_sync(&observer,packet.cursor,tick,epoch,local,now);
+#endif
   if(!ok)inc(&rejected);
   return false;
  }
  const bool ok=lp_rx_follow(&receiver,&packet,NULL,epoch,now);
+#ifdef R2_LORA_DUAL_PROFILE
+ if(ok&&!lp_receiver_watch_follow(&observer,&packet,epoch,now,false,0))lp_receiver_watch_fence(&observer,4);
+#endif
  if(!ok)inc(&rejected);
  else for(unsigned peer=0;peer<ReplayPeers;++peer)if(replay[peer].emitter==receiver.scope.emitter){
   const uint32_t next=packet.cursor<=UINT32_MAX-2?packet.cursor+2:UINT32_MAX;
@@ -66,6 +88,9 @@ bool w12_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
 void w12_rc8_snapshot(struct w12_lora_view* out,uint64_t now){
  if(!out)return;
  lp_rx_expire(&receiver,now);memset(out,0,sizeof *out);const struct lp_rx* r=&receiver;
+#ifdef R2_LORA_DUAL_PROFILE
+ out->mr=lp_setting()!=0;out->gap_ms=SX1262_GAP_MS;
+#endif
  out->sampled_us=now;out->generation=generation;out->state=enabled?1:0;
  out->emitter=r->scope.emitter;out->emitter_boot=r->scope.boot;out->root=r->scope.root;out->root_boot=r->scope.root_boot;out->parent=r->scope.parent;out->parent_boot=r->scope.parent_boot;out->stream=r->scope.stream;out->source_epoch=r->scope.epoch;out->kind=r->scope.kind;out->scale=1;
  memcpy(out->context,r->context,16);out->sequence=r->highest;out->corrected_sequence=r->highest;out->accepted=r->accepted;out->rejected=rejected;out->replayed=replayed;out->unmatched=r->missing;out->metadata=metadata;
@@ -91,5 +116,14 @@ void w12_rc8_snapshot(struct w12_lora_view* out,uint64_t now){
    out->model_tick16=r->display_tick;out->model_ns=r->display_ns;
   }else if(!r->have_pair)out->state=3;
  }
+#ifdef R2_LORA_DUAL_PROFILE
+ uint64_t watch_ns;
+ if(enabled&&out->time_valid&&r->have_pair&&current_us<=now&&now-current_us<250000&&
+    lp_receiver_watch_time(&observer,current_tick,current_epoch,current_us,&watch_ns)){
+  out->watch_us=watch_ns/1000;out->watch_at=current_us;
+  out->predictions=observer.predictions;out->prediction_rms=lp_receiver_watch_rms(&observer);
+  out->prediction_last=observer.last_error;
+ }
+#endif
  // assurance/authority remain zero: no independently bounded admission or relay.
 }

@@ -182,6 +182,9 @@ if(PTOB_N30_STANDARD_BLE)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_N30_STANDARD_BLE=1 V12_LORA_FORCED_OFF=1)
 else()
   target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_RC9=1 PTOB_N30_LORA_RX_ONLY=1)
+  if(PTOB_ESP_P1)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_DUAL_PROFILE=1 PTOB_ESP_LORA_PROFILES=1)
+  endif()
 # Passive fixed500 namespace; the N30 pipeline has no measured bias prior.
 # Engineering symbol model: (12 + 4.25 + 8) * 2^11 / 500k = 99.328ms.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_PASSIVE_SLOW=1 R2_LORA_FIXED500_EXPERIMENT=1 R2_LORA_FIXED500_EVENT_DELAY_NS=99328000)

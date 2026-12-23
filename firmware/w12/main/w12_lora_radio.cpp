@@ -6,6 +6,9 @@
 #include "native_lora.hpp"
 #include "w12_lora.hpp"
 #include "lora_core.h"
+#ifdef R2_LORA_DUAL_PROFILE
+#include "sx1262_profile.h"
+#endif
 #include "lora_owner_gate.hpp"
 #include "w12_fine_clock.hpp"
 #include "w12_lora_board.hpp"
@@ -263,7 +266,17 @@ void finish_worker(uint32_t generation,uint64_t begin){
  if(owner.drained())stop_at=0;
  portEXIT_CRITICAL(&mux);
 }
-bool configured_receiver(){return PTOB_W12_LORA_ENABLED&&w12_rc8_init(PTOB_W12_FACTORY_ID,PTOB_W12_LORA_TX_FACTORY,PTOB_W12_GROUP_ID,PTOB_W12_KEY_EPOCH,PTOB_W12_GROUP_KEY);}
+bool configured_receiver(){
+#ifdef R2_LORA_DUAL_PROFILE
+ bool mr=ptob_node.lora_profile==9;
+#ifdef PTOB_MR_OBSERVER
+ if(!ptob_node.lora)mr=true;
+#endif
+ sx1262_profile(mr);
+ if(ptob_node.lora==3){off_intent=true;policy.set(w12::LoRaMode::KeepOff);}
+ else if(ptob_node.lora==1)policy.set(w12::LoRaMode::KeepOn);
+#endif
+ return PTOB_W12_LORA_ENABLED&&w12_rc8_init(PTOB_W12_FACTORY_ID,PTOB_W12_LORA_TX_FACTORY,PTOB_W12_GROUP_ID,PTOB_W12_KEY_EPOCH,PTOB_W12_GROUP_KEY);}
 W12_STACK_FRAME void worker_step(bool configured){
   const auto begin=now();bool permit,locked,cycle,change,held,rc9_current;uint8_t mode;uint32_t generation,serial;bool tripped;
   portENTER_CRITICAL(&mux);permit=allowed;serial=cancel_serial;tripped=emergency;locked=ble_locked&&begin>=ble_at&&begin-ble_at<250000;cycle=cycle_pending&&permit&&request_serial==serial;change=mode_pending&&permit&&request_serial==serial;mode=requested_mode;cycle_pending=mode_pending=false;portEXIT_CRITICAL(&mux);
@@ -332,5 +345,15 @@ W12_STACK_FRAME bool queue_mode(w12::LoRaMode mode,bool cycle){
 }
 }
 bool w12_lora_mode(w12::LoRaMode mode){return queue_mode(mode,false);}
+#ifdef R2_LORA_DUAL_PROFILE
+bool w12_lora_profile(bool mr){
+ portENTER_CRITICAL(&mux);
+ const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&owner.drained()&&
+   !core_generation&&!emergency&&!basic.failed&&published.off_acknowledged&&!published.active;
+ if(ok)sx1262_profile(mr);
+ portEXIT_CRITICAL(&mux);
+ return ok;
+}
+#endif
 bool w12_lora_cycle(){return queue_mode(w12::LoRaMode::Auto,true);}
 void w12_lora_snapshot(w12_lora_view& out){portENTER_CRITICAL(&mux);out=published;out.requested=owner.requested&&allowed;out.request_generation=owner.generation;out.off_ack_generation=owner.off_ack;out.off_acknowledged=owner.drained();if(!out.requested||published_serial!=cancel_serial){out.utc_us=out.until_us=0;out.state=0;}if(emergency){out.fault=true;out.active=false;out.until_us=0;out.error=-ETIMEDOUT;out.spi_retired=out.capture_released=out.off_acknowledged=false;}portEXIT_CRITICAL(&mux);}

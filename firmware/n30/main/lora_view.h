@@ -9,6 +9,9 @@ extern "C" {
 // Immutable worker snapshot. Unknown bounds/boots stay unknown; polling cannot
 // renew an original event, META context or physical120s timing lease.
 struct n30_lora_view {
+#ifdef R2_LORA_DUAL_PROFILE
+ bool mr;uint32_t gap_ms;
+#endif
  uint16_t tz_id;int16_t tz_offset_min;
  // Boot-RAM descriptive cache and explicitly unqualified human watch.
  bool metadata_cached,watch_valid;uint8_t watch_state,watch_reason,watch_prediction_mode;
@@ -46,6 +49,20 @@ struct n30_lora_view {
  uint8_t mode,stage,opcode;uint32_t transition_remaining_ms;
  bool off_acknowledged,spi_retired,capture_released,reset_asserted,ble_locked;
 };
+static inline uint32_t n30_gap_ms(const struct n30_lora_view* v){
+#ifdef R2_LORA_DUAL_PROFILE
+ return v->gap_ms;
+#else
+ (void)v;return 35000;
+#endif
+}
+static inline bool n30_mr(const struct n30_lora_view* v){
+#ifdef R2_LORA_DUAL_PROFILE
+ return v->mr;
+#else
+ (void)v;return false;
+#endif
+}
 #ifdef __cplusplus
 }
 #endif

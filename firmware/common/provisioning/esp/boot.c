@@ -189,6 +189,8 @@ bool ptob_boot(const char *source)
     ptob_node.id=owner.store.device;
     for(unsigned i=0;i<6;i++)ptob_node.factory[i]=ptob_node.id>>(8*(5-i));
     ptob_node.clockwise=settings.clockwise;
+    ptob_node.lora=settings.lora;
+    ptob_node.lora_profile=settings.lora_profile;
     memcpy(ptob_node.name,settings.name,sizeof ptob_node.name);
     for(unsigned i=0;i<settings.count;i++)
         if(!ps_alias(&settings,row_id(i),scratch.aliases[i]))return false;

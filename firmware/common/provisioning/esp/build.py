@@ -121,7 +121,12 @@ def main():
     parser.add_argument('--hv4-gm-v43', action='store_true',
                         help='Dual-role S3R2, L76K RX39, battery, V4.3 SX1262 and fault journal')
     parser.add_argument('--corese-deps', type=Path, help='Pinned M5GFX and M5Unified parent')
+    parser.add_argument('--mr-observer', action='store_true',
+                        help='Bench only. Park BLE at boot and default an unspecified SX1262 receiver to MR')
     args = parser.parse_args()
+    sx1262 = args.hv4_gm_v43 or (args.board == 'n30' and not args.standard_ble)
+    if args.mr_observer and (not sx1262 or args.public_review):
+        parser.error('MR observer requires a private N30 dual or HV4 V4.3 build')
     large = args.board in LARGE
     if large and any((args.standard_ble, args.name_map, args.radiolib, args.p1_upgrade_from)):
         parser.error('Use the common board profile without individual device or radio options')
@@ -172,6 +177,8 @@ def main():
                    PTOB_REGISTRY_HEADER=HERE/'registry.h', PTOB_FINE_HEADER=HERE/'fine.h',
                    PTOB_LORA_HEADER=HERE/'lora.h', V12_R2_RC7_TX_ESTIMATE_LAB='ON',
                    V12_R2_G1_LISTENING_PERCENT='100', CCACHE_ENABLE='OFF')
+    if args.mr_observer:
+        options.update(PTOB_MR_OBSERVER='ON')
     if board == 'hv4':
         options.update(HV4_RX=39, HV4_GM='OFF', HV4_PRIMARY='OFF', HV4_FEM=0,
                        PTOB_W12_GNSS_INDICATORS='OFF')
@@ -212,6 +219,10 @@ def main():
                    public_commit=revision, source_sha256=source, estimated_relay=not standard,
                    fine_clock=True, rc9=not standard, lora_rx=not standard, standard_ble=standard,
                    listening_percent=100, status='FAILED')
+    if sx1262:
+        receipt.update(lora_schedules=[8, 9], lora_tx=False, mr_observer=args.mr_observer,
+                       ble_parked_at_boot=args.mr_observer, mr_delay_ns=49664000,
+                       mr_calibration='ENGINEERING_UNVERIFIED')
     if dual:
         receipt.update(artifact_class='PTOB_HV4_GM', profile='GM', runtime_modes=['GM', 'RC'],
                        boot_mode='P1_ENROLLMENT', rc9=False, gm7_serving=True, gm_tx_residual_ns=4090,
@@ -238,6 +249,17 @@ def main():
         if (out/table).read_bytes() != (out/'expected.bin').read_bytes():
             raise ValueError('Unexpected partition table')
         inspect(out, board, app, table, source, dual)
+        if sx1262:
+            rows = json.loads((target/'compile_commands.json').read_text())
+            for unit in ('native_main.cpp', 'native_g1.cpp', 'lora_passive.c', 'lora_passive_core.c',
+                         'lora_core.c', 'store.c', 'w12_lora_radio.cpp' if dual else 'native_lora.cpp'):
+                selected = [r for r in rows if Path(r['file']).name == unit]
+                if len(selected) != 1:
+                    raise ValueError('Missing SX1262 source '+unit)
+                flags = selected[0]['command'].split()
+                if ('-DR2_LORA_DUAL_PROFILE=1' not in flags or '-DPTOB_ESP_LORA_PROFILES=1' not in flags
+                        or ('-DPTOB_MR_OBSERVER=1' in flags) != args.mr_observer):
+                    raise ValueError('Incorrect SX1262 configuration for '+unit)
         if dual:
             rows = json.loads((target/'compile_commands.json').read_text())
             for unit in ('native_main.cpp', 'native_g1.cpp', 'boot.c', 'store.c', 'gm7_monitor.cpp'):

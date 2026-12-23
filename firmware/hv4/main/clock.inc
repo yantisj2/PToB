@@ -44,12 +44,20 @@ void face(const DisplayState &s, int sec, const char *title=nullptr) {
     const char* source=!s.valid?(s.ble_rx_enabled?"BLE":"OFF"):
         !std::strcmp(s.role,"HOLD")?"EST":s.precision_lora?"LORA":show_dial(s)?"LOCK":"BLE";
     clock_base(sec,s.panel.utc?"UTC":shown_zone(s),source);
+#ifdef R2_LORA_DUAL_PROFILE
+    if(s.lora_early)text(1,44,"PRED RMS");
+    else
+#endif
     text(1,44,s.precision_lora?"LINK RMS":"SYNC RMS");
     metric(1,55,face_rms(s),face_rms(s)!=UINT32_MAX);
     for(int i=0;i<4;++i)for(int col=0;col<2;++col)
         line(61+i*5+col,61,61+i*5+col,61-(s.signal_bars>i?3+i*4:0));
     instrument(s,105,32,sec);
+#ifdef R2_LORA_DUAL_PROFILE
+    if(s.precision_lora)centered(105,56,s.lora_mr?"15s":"30s");
+#else
     if(s.precision_lora)centered(105,56,"30s");
+#endif
     else if(s.panel.live&&s.cadence_hz){
         std::snprintf(buf,sizeof buf,"%uHz",unsigned(s.cadence_hz));
         centered(105,56,buf);

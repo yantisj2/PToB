@@ -12,6 +12,9 @@ namespace hv4 {
 template<class State> uint32_t face_rms(const State &s) {
     if (!s.valid || s.r2_mode_pending || !std::strcmp(s.role, "HOLD"))
         return UINT32_MAX;
+#ifdef R2_LORA_DUAL_PROFILE
+    if (s.lora_early)return s.rms_ns;
+#endif
     if (s.precision_lora)
         return s.precision_live && s.lora_time_valid ? s.rms_ns : UINT32_MAX;
     return s.panel.live ? s.ble_model_rms : UINT32_MAX;

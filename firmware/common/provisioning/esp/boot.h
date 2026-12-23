@@ -10,6 +10,7 @@ struct ptob_config {
     uint32_t epoch;
     uint8_t factory[6],secret[32];
     bool clockwise, gm;
+    uint8_t lora, lora_profile;
     char name[25];
 };
 extern struct ptob_config ptob_node;

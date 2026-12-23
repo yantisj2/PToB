@@ -700,6 +700,9 @@ void pps(const gnss_pps::Observation& edge){
 #ifdef PTOB_W12_LORA_RX
   w12_lora_view lv;w12_lora_snapshot(lv);uint64_t lora_utc=0;
   state.lora_mode=lv.mode;
+#ifdef R2_LORA_DUAL_PROFILE
+  state.lora_mr=lv.mr;
+#endif
 #ifdef PTOB_W12_PORTRAIT
   shown_lora=state.lora_requested=lv.mode!=uint8_t(w12::LoRaMode::KeepOff);
 #endif
@@ -742,6 +745,19 @@ void pps(const gnss_pps::Observation& edge){
     state.hold_1us_ms=0;
    }
   }
+#ifdef R2_LORA_DUAL_PROFILE
+  // Early presentation never enters the common clock, watchdog or relay.
+  if(!common_ns&&lv.requested&&lv.active&&!lv.fault&&lv.metadata_known&&lv.time_valid&&
+     lv.watch_us&&lv.predictions&&lv.prediction_rms<10000&&lv.age_ms<lv.gap_ms&&
+     lora_now>=lv.watch_at&&lora_now-lv.watch_at<250000){
+   selected_utc=lv.watch_us+(lora_now-lv.watch_at);selected_at=lora_now;
+   state.utc=uint32_t(selected_utc/1000000);state.valid=true;state.gps_source=false;
+   state.precision_lora=state.lora_early=true;state.precision_live=false;
+   state.r2_relative_lock=false;state.rms_ns=lv.prediction_rms;
+   state.role="ACQ";state.followed_clock=state.lora_emitter;
+  }
+  if(state.precision_lora&&lv.age_ms>=lv.gap_ms)state.role="HOLD";
+#endif
 #ifdef PTOB_RC9
   const auto rc9_clock=v12::r2_rc9_status();uint64_t rc9_utc=0;
   state.rc9_serving=rc9_clock.serving;state.rc9_clients=rc9_clock.clients;
@@ -954,6 +970,12 @@ void stop_all(){
   }
 #endif
 #ifdef PTOB_W12_LORA_RX
+#ifdef R2_LORA_DUAL_PROFILE
+  else if(!std::strcmp(action,"lora lr")||!std::strcmp(action,"lora mr")){
+    const bool ok=w12_lora_profile(!std::strcmp(action,"lora mr"));
+    last_command={nonce,admitted,ok,"LORA_PROFILE",ok?"VOLATILE_RX_ONLY":"DRAIN_RX_OFF_FIRST"};
+  }
+#endif
   else if(!std::strcmp(action,"lora auto")||!std::strcmp(action,"lora on")||!std::strcmp(action,"lora off")){
    const bool ok=w12_lora_mode(!std::strcmp(action,"lora auto")?w12::LoRaMode::Auto:!std::strcmp(action,"lora on")?w12::LoRaMode::KeepOn:w12::LoRaMode::KeepOff);
    last_command={nonce,admitted,ok,"LORA_RX",ok?"VOLATILE_RX_MODE":"OWNER_UNAVAILABLE"};
@@ -1391,6 +1413,9 @@ extern "C" void app_main(){
   usb_serial_jtag_driver_config_t console{};console.rx_buffer_size=512;console.tx_buffer_size=4096;
   if(usb_serial_jtag_driver_install(&console)!=ESP_OK){boot_fatal("USB_DRIVER");return;}
   if(!ptob_boot(V12_BUILD_ID))return;
+#ifdef PTOB_MR_OBSERVER
+  ble_parked=true;
+#endif
 #endif
   uint8_t factory[6]{};esp_read_mac(factory,ESP_MAC_EFUSE_FACTORY);
   std::snprintf(factory_text,sizeof(factory_text),"%02x:%02x:%02x:%02x:%02x:%02x",

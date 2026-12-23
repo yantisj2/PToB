@@ -127,12 +127,12 @@ class ClockSelection {
  }
  static void apply(Model& m,const n30_lora_view& l){
   m.utc_at_us=l.sampled_us;m.utc_us=l.utc_us;m.until_us=l.until_us;
-  m.valid=true;m.locked=l.age_ms<35000;m.state=m.locked?State::Follow:State::Hold;m.source=Source::LoRa;m.hz=0;m.delivery=UINT16_MAX;m.rms_ns=l.watch_valid?l.watch_prediction_n?l.watch_rms_ns:UINT32_MAX:l.model_kind?l.prediction_recent_rms_ns:l.link_samples>=4?l.link_rms_ns:UINT32_MAX;
+  m.valid=true;m.locked=l.age_ms<n30_gap_ms(&l);m.state=m.locked?State::Follow:State::Hold;m.source=Source::LoRa;m.hz=0;m.delivery=UINT16_MAX;m.rms_ns=l.watch_valid?l.watch_prediction_n?l.watch_rms_ns:UINT32_MAX:l.model_kind?l.prediction_recent_rms_ns:l.link_samples>=4?l.link_rms_ns:UINT32_MAX;
  }
  static void apply_watch(Model& m,const n30_lora_view& l){
   m.utc_at_us=l.watch_sampled_us;m.utc_us=l.watch_utc_us;
   m.until_us=l.watch_sampled_us>UINT64_MAX-SnapshotMaxUs?UINT64_MAX:l.watch_sampled_us+SnapshotMaxUs;
-  m.valid=true;m.locked=false;m.state=l.watch_age_ms>=35000?State::Hold:State::Acquire;m.source=Source::LoRa;m.hz=0;
+  m.valid=true;m.locked=false;m.state=l.watch_age_ms>=n30_gap_ms(&l)?State::Hold:State::Acquire;m.source=Source::LoRa;m.hz=0;
   m.serving=false;m.delivery=UINT16_MAX;m.rms_ns=l.watch_prediction_n?l.watch_rms_ns:UINT32_MAX;m.precision={};
  }
 };
