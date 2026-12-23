@@ -24,18 +24,21 @@ class Browser(unittest.TestCase):
                     config += '\nbattery_installed = false'
                 if target in (Target.T096, Target.HT1):
                     config += '\nboot_mode = "GM"\nlora = "tx"'
-                pages = stage(config, target, device=7, generation=generation, group_id=13,
-                              epoch=2**32-1, psk=bytes(range(32)), names={10:'Zone 1',5:'Test'},
-                              map_generation=generation, prefs_generation=generation)
-                cases.append(dict(target=target.name.lower(), generation=str(generation),
-                                  expected={'EMP'[k-1]:v.hex() for k,v in pages.items()}))
+                profiles = ('lr', 'mr') if target in (Target.T096, Target.HT1) else ('lr',)
+                for profile in profiles:
+                    text = config + ('\nlora_profile = "mr"' if profile == 'mr' else '')
+                    pages = stage(text, target, device=7, generation=generation, group_id=13,
+                                  epoch=2**32-1, psk=bytes(range(32)), names={10:'Zone 1',5:'Test'},
+                                  map_generation=generation, prefs_generation=generation)
+                    cases.append(dict(profile=profile, target=target.name.lower(), generation=str(generation),
+                                      expected={'EMP'[k-1]:v.hex() for k,v in pages.items()}))
         subprocess.run(['node','--input-type=module','-e', """
 import {records} from './browser.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-for (const {target,generation,expected} of JSON.parse(fs.readFileSync(0))) {
+for (const {target,generation,profile,expected} of JSON.parse(fs.readFileSync(0))) {
   const n = BigInt(generation)
-  const pages = records({target, generation:n, mapGeneration:n, prefsGeneration:n,
+  const pages = records({target, loraProfile:profile, generation:n, mapGeneration:n, prefsGeneration:n,
     silicon:'0000000000000007', group:'000000000000000d', name:'Béta', epoch:4294967295,
     key:Uint8Array.from({length:32},(_,i)=>i), role:['t096','ht1'].includes(target)?'GM':'RC',
     lora:['t096','ht1'].includes(target)?2:0, rotation:Number(target==='n30'), battery:Number(target==='t096'),

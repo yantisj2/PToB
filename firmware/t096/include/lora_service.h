@@ -51,6 +51,18 @@ _Static_assert(sizeof(struct r2_lora_view)<=104,"LoRa view with retained observe
 #define R2_LORA_FIT_HOLD_MS 24000u
 #define R2_LORA_SIGNAL_HOLD_MS 12000u
 #endif
+/* Pair age starts at SYNC, before FOLLOW can be authenticated. Wait until
+ * the second missing slot has exhausted launch jitter and the pending
+ * window. This is display hysteresis only, never a clock authority lease. */
+#ifdef R2_LORA_DUAL_PROFILE
+#define R2_LORA_GAP_MS ((uint32_t)((LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US)/1000))
+#define R2_LORA_TRAIN_S ((unsigned)LP_ESTIMATE_INTERVAL(180))
+#define R2_LORA_HISTORY_S ((unsigned)LP_ESTIMATE_INTERVAL(300))
+#else
+#define R2_LORA_GAP_MS 35000u
+#define R2_LORA_TRAIN_S 180u
+#define R2_LORA_HISTORY_S 300u
+#endif
 /* Minimum deadband for relative propagation estimates; not an accuracy bound. */
 #define R2_LORA_TOF_FLOOR_NS UINT32_C(1000)
 void r2_lora_name_publish(const char *);

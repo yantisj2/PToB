@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 #include "../src/ui_render.c"
+#ifdef R2_LORA_DUAL_PROFILE
+uint32_t lp_radio_setting;
+#endif
 static uint8_t fb[R2_UI_FRAME_BYTES];
 static void text_at(int x,int y,const char *word,uint8_t color){
  uint8_t expected[R2_UI_FRAME_BYTES]={0};label(expected,x,y,word,1,color);unsigned n=0;
@@ -23,6 +26,22 @@ int main(int argc,char **argv){assert(argc==2);
  r2_ui_render(fb,&m,&s,1000);text_at(13,62,"LORA SYNC",C_AMBER);text_at(13,82,"WAIT META",C_AMBER);text_at(26,122,"SYNCING",C_DIM);save(argv[1],"wait-meta");
  assert(!r2_ui_display_time(&m,1000,&utc,&coarse)&&!r2_ui_analog(&m,1000));
  m.lora.context_known=true;r2_ui_render(fb,&m,&s,1000);text_at(13,82,"WAIT PAIR",C_AMBER);save(argv[1],"wait-pair");
+#ifdef R2_LORA_DUAL_PROFILE
+ assert(!strcmp(R2_LORA_PERIOD_TEXT,"30s")&&R2_LORA_GAP_MS==72410);
+ lp_radio_setting=1;
+ assert(!strcmp(R2_LORA_PERIOD_TEXT,"15s")&&R2_LORA_GAP_MS==42410);
+ r2_ui_render(fb,&m,&s,1000);text_at(13,101,"15s PAIRS",C_DIM);
+ struct r2_ui_model probe=m;
+ probe.lora.link_samples=4;probe.lora.fit_span_ms=45000;
+ char progress[24];lora_sync_progress(progress,&probe.lora);
+ assert(!strcmp(progress,"45/90s"));
+ probe.lora.rx_age_ms=42409;
+ assert(lora_sync_phase(&probe,1000)==UI_LORA_SYNC_TRAIN);
+ assert(lora_sync_phase(&probe,1001)==UI_LORA_SYNC_GAP);
+ probe.lora.rx_age_ms=17900;
+ assert(lora_sync_phase(&probe,1000)==UI_LORA_SYNC_TRAIN);
+ lp_radio_setting=0;
+#endif
  m.lora.link_samples=4;m.lora.fit_span_ms=90000;m.lora.rx_age_ms=m.lora.age_ms=14000;m.lora.time_valid=true;
  r2_ui_render(fb,&m,&s,1000);text_at(19,62,"LORA RX",C_AMBER);text_at(16,82,"TRAINING",C_AMBER);text_at(19,133,"90/180s",C_AMBER);save(argv[1],"training-watch");
  assert(!r2_ui_display_time(&m,1000,&utc,&coarse)&&!r2_ui_analog(&m,1000));

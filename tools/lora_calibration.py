@@ -21,7 +21,13 @@ def score(values):
                 max_abs_ns=magnitudes[-1], over_1us=sum(x >= 1000 for x in magnitudes))
 
 
-def delivered(edges, scope, start):
+def phase(delta, relative):
+    # The radio time coordinate is aligned to physical PPS. An uncommissioned
+    # whole-second label can only support a signed phase comparison.
+    return (delta + 500000000) % 1000000000 - 500000000 if relative else delta
+
+
+def delivered(edges, scope, start, relative):
     schedule, _, emitter, boot, source_epoch, _, epoch, delay = scope
     if schedule == 9 and not delay:
         raise ValueError('Apply a measured correction before scoring MR delivery')
@@ -44,13 +50,13 @@ def delivered(edges, scope, start):
                 emitter, boot, source_epoch, delay):
             excluded['other_context'] += 1
         else:
-            errors.append(row['utc_ns'] - row['rmc_utc_us'] * 1000)
+            errors.append(phase(row['utc_ns'] - row['rmc_utc_us'] * 1000, relative))
     return dict(start_utc_s=start, expected_pps=1800, positioned_pps=len(samples),
                 missing_or_invalid_pps=1800-len(samples), excluded=dict(excluded),
                 valid_coverage=len(errors)/1800, delivered_minus_pps=score(errors))
 
 
-def summarize(rows, *, stream=None, start=None):
+def summarize(rows, *, stream=None, start=None, relative=False):
     events, edges, units, scopes = {}, {}, set(), set()
     excluded = Counter()
     for row in rows:
@@ -60,7 +66,8 @@ def summarize(rows, *, stream=None, start=None):
         if data.get('found') and 'edge_tick' in data:
             units.add((data['boot'], data['source']))
             if not (data['reference_seen'] and data['reference_fix'] and data['reference_pps']
-                    and not data.get('reference_hold') and data['association'] == 1
+                    and not data.get('reference_hold') and (data['association'] == 1
+                    or (relative and data['association'] == 0))
                     and data['rmc_utc_us'] > 0 and data['rmc_utc_us'] % 1000000 == 0
                     and 0 <= data['rmc_at_us']-data['arrival_us'] <= 500000):
                 excluded['unpositioned_pps'] += 1
@@ -105,14 +112,15 @@ def summarize(rows, *, stream=None, start=None):
             excluded['invalid_bracket'] += 1
             continue
         ref = a['rmc_utc_us']*1000 + ((tick-left)*1000000000 + span//2)//span
-        errors.append(event-ref)
-    result = dict(schedule=schedule, stream=stream_id, applied_ns=delay, observed_pairs=len(events),
+        errors.append(phase(event-ref, relative))
+    result = dict(basis='relative_pps_phase' if relative else 'associated_pps',
+                  schedule=schedule, stream=stream_id, applied_ns=delay, observed_pairs=len(events),
                   missing_counter_values=max(events)-min(events)+1-len(events),
                   positioned_edges=len(ticks), excluded=dict(excluded), event_phase=score(errors))
     if start is not None:
         if stream is not None:
             raise ValueError('Score an isolated stream without a stream filter')
-        result['window'] = delivered(edges, scope, start)
+        result['window'] = delivered(edges, scope, start, relative)
         return result
     if len(errors) >= 20:
         correction = round(median(errors[:20]))
@@ -127,10 +135,12 @@ def summarize(rows, *, stream=None, start=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('capture', type=Path)
+    parser.add_argument('--relative-pps', action='store_true',
+                        help='Measure signed phase modulo one second, allowing unqualified UTC labels')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--stream', type=int, help='Calibrate this stream after a restart')
     mode.add_argument('--start-utc-s', type=int, help='Score 1800 PPS seconds from this UTC second')
     args = parser.parse_args()
     with args.capture.open() as log:
         rows = (json.loads(line) for line in log if line.strip())
-        print(json.dumps(summarize(rows, stream=args.stream, start=args.start_utc_s), indent=2))
+        print(json.dumps(summarize(rows, stream=args.stream, start=args.start_utc_s, relative=args.relative_pps), indent=2))

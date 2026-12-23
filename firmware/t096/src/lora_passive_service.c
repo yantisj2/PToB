@@ -1020,12 +1020,12 @@ static void __attribute__((noinline)) report(uint64_t now){
   if(live){
    v.utc_us=ns/1000;v.until_us=r->physical_deadline_us;v.display_until_us=observed?UINT64_MAX:v.until_us;
    v.choice=selected?RC8_SELECT_LORA:RC8_SELECT_NONE;v.state=RC8_AVAILABLE;
-   v.display_held=selected&&v.rx_age_ms>=LP_ESTIMATE_INTERVAL(35000);
+   v.display_held=selected&&v.rx_age_ms>=R2_LORA_GAP_MS;
   }else if(observed){
    v.utc_us=observed_ns/1000;v.until_us=0;v.display_until_us=UINT64_MAX;v.state=RC8_EXPIRED;
    /* Independent RF clocks remain usable while BLE is primary. Only the
     * explicit selected flags may change the main watch's source. */
-   v.display_acquiring=selected&&w->rx.display_acquiring&&v.rx_age_ms<LP_ESTIMATE_INTERVAL(35000);
+   v.display_acquiring=selected&&v.rx_age_ms<R2_LORA_GAP_MS;
    v.display_held=selected&&!v.display_acquiring;
    v.age_ms=lp_receiver_watch_age(now,w->rx.display_us);
   }
@@ -1907,7 +1907,7 @@ static int __attribute__((noinline)) tx_complete(const struct r2_lora_hw_event *
  if(kind==LP_META||kind==LP_DISC){lp_tx_control_complete(&role.tx.core);
 #ifdef R2_LORA_PASSIVE_SLOW
   /* The received delay is measured from this actual control event, not its
-   * earlier reservation. Keep the recurring30s grid separate. */
+   * earlier reservation. Keep the recurring pair grid separate. */
   role.tx.reservation.slot_us=role.tx.core.slot_us=event;
 #endif
 #ifdef R2_LORA_PASSIVE_SLOW
@@ -1988,7 +1988,7 @@ static int receive_step(uint64_t now){
   * prediction. Capture this absolute horizon before advancing the cursor. */
  bool wait_control=r->prediction&&owner.next_control_us&&owner.next_control_us<r->hint_us&&now<=owner.next_control_us+LP_CONTROL_RETIRE_US;
 #endif
- /* Every30s grid point is a possible control opportunity. Listen on DTS
+ /* Every pair grid point is a possible control opportunity. Listen on DTS
   * before its SYNC even on precision-only slots; actual DISC is120s and
   * META300s. Successful FOLLOW chains the next prediction, never authority. */
  if(owner.next_control_us&&now+LP_RX_TUNE_LEAD_US>=owner.next_control_us&&owner.phy!=R2_LORA_DTS){

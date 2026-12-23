@@ -51,3 +51,15 @@ class Calibration(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize(rows, start=1000)
         self.assertEqual(summarize(rows, stream=4)['observed_pairs'],39)
+
+    def test_uncommissioned_label(self):
+        rows = list(capture())
+        for row in rows:
+            if row.get('found'):
+                row['association'] = 0
+                row['rmc_utc_us'] += 1000000
+        self.assertEqual(summarize(rows)['positioned_edges'], 0)
+        relative = summarize(rows, relative=True)
+        self.assertEqual(relative['basis'], 'relative_pps_phase')
+        self.assertEqual(relative['estimated_delay_ns'], 50000000)
+        self.assertEqual(relative['held_out']['rms_ns'], 300)

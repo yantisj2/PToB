@@ -636,6 +636,13 @@ static bool analog_clock_at(uint8_t *fb, const ui_snapshot_t *s, int cx, int cy)
              cx + radial_x(i, outer), cy + radial_y(i, outer),
              i % 5u == 0u ? C_WHITE : C_DIM));
     }
+#ifdef R2_LORA_DUAL_PROFILE
+#define R2_LORA_PERIOD_TEXT (lp_setting()?"15s":"30s")
+#define R2_LORA_PAIR_TEXT (lp_setting()?"15s PAIRS":"30s PAIRS")
+#else
+#define R2_LORA_PERIOD_TEXT "30s"
+#define R2_LORA_PAIR_TEXT "30s PAIRS"
+#endif
     /* Two-digit beat frequency, independent of screen/LED refresh cadence.
      * Center the complete marking using actual 5x7 and italic glyph bounds. */
     char rate[4];
@@ -649,7 +656,7 @@ static bool analog_clock_at(uint8_t *fb, const ui_snapshot_t *s, int cx, int cy)
     R2_UI_BOOL_CALL(inset_badge(fb,cx-14,cy+7,29,13,C_LCD));
     if(s->native_lora_source){
 #ifdef R2_LORA_PASSIVE_SLOW
-        R2_UI_BOOL_CALL(label(fb,cx-8,cy+10,"30s",1,rate_color));
+        R2_UI_BOOL_CALL(label(fb,cx-8,cy+10,R2_LORA_PERIOD_TEXT,1,rate_color));
 #else
         /* .25 Hz is the four-second physical timing cadence. Compact only
          * the dot's empty columns to fit the original 29px inset. */
@@ -733,7 +740,7 @@ static bool lora_sync_panel(uint8_t *fb,const ui_snapshot_t *s,int top){
     uint16_t color=C_AMBER;char samples[16];
     switch(s->native_lora_phase){
     case UI_LORA_SYNC_META:second="WAIT META";third="LISTENING";break;
-    case UI_LORA_SYNC_PAIR:second="WAIT PAIR";third="30s PAIRS";break;
+    case UI_LORA_SYNC_PAIR:second="WAIT PAIR";third=R2_LORA_PAIR_TEXT;break;
     case UI_LORA_SYNC_TRAIN:first="LORA RX";second="TRAINING";R2_UI_BOOL_CALL(snprintf(samples,sizeof samples,"%u PAIRS",s->native_lora_samples));third=samples;break;
     case UI_LORA_SYNC_GAP:second="PAIR GAP";R2_UI_BOOL_CALL(snprintf(samples,sizeof samples,"%u PAIRS",s->native_lora_samples));third=samples;break;
     case UI_LORA_SYNC_OFF:first="LORA OFF";second="RX DISABLED";break;
