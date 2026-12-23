@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.16)
 set(IDF_TARGET esp32s3)
 if(PTOB_ESP_P1)
- set(PROJECT_VER "0.1.37")
+ set(PROJECT_VER "0.1.38")
 else()
  set(PROJECT_VER "0.1.36")
 endif()
