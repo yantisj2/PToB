@@ -1,5 +1,7 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
 #include "boot.h"
+#include "setup_restart.h"
+#include "esp_attr.h"
 #include "esp_setup.h"
 #include "esp_random.h"
 #include "esp_system.h"
@@ -9,11 +11,69 @@
 #include <stdio.h>
 #if defined(PTOB_N30) && !defined(PTOB_TWATCH) && !defined(PTOB_CORESE)
 #include <fcntl.h>
+#include "driver/uart.h"
 #else
 #include "driver/usb_serial_jtag.h"
 #endif
 #include <string.h>
 #include <unistd.h>
+
+/* No flash mutation or ROM strap. Only an intentional software restart
+ * consumes this one-shot request. Ordinary boots keep the two-second window. */
+#define SETUP_MAGIC UINT64_C(0x5034534554555031)
+static RTC_NOINIT_ATTR volatile uint64_t setup_once;
+static struct ptob_restart restart;
+static portMUX_TYPE restart_lock = portMUX_INITIALIZER_UNLOCKED;
+
+void ptob_setup_prepared(void)
+{
+    portENTER_CRITICAL(&restart_lock);
+    restart.prepared = true;
+    portEXIT_CRITICAL(&restart_lock);
+}
+
+bool ptob_setup_request(uint64_t nonce, uint64_t now, bool ready)
+{
+    portENTER_CRITICAL(&restart_lock);
+    bool ok = ptob_restart_request(&restart, nonce, now, ready);
+    portEXIT_CRITICAL(&restart_lock);
+    return ok;
+}
+
+bool ptob_setup_pending(void)
+{
+    portENTER_CRITICAL(&restart_lock);
+    bool pending = restart.nonce != 0;
+    portEXIT_CRITICAL(&restart_lock);
+    return pending;
+}
+
+void ptob_setup_frame(uint64_t nonce, uint64_t request)
+{
+    portENTER_CRITICAL(&restart_lock);
+    ptob_restart_frame(&restart, nonce, request);
+    portEXIT_CRITICAL(&restart_lock);
+}
+
+void ptob_setup_poll(uint64_t now, bool ready)
+{
+    if (!ptob_setup_pending()) return;
+    portENTER_CRITICAL(&restart_lock);
+    bool completed = restart.completed;
+    portEXIT_CRITICAL(&restart_lock);
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && !defined(PTOB_CORESE)
+    bool drained = completed && uart_wait_tx_done(UART_NUM_0, 0) == ESP_OK;
+#else
+    bool drained = completed && usb_serial_jtag_wait_tx_done(0) == ESP_OK;
+#endif
+    portENTER_CRITICAL(&restart_lock);
+    bool reboot = ptob_restart_poll(&restart, now, ready, drained);
+    portEXIT_CRITICAL(&restart_lock);
+    if (reboot) {
+        setup_once = SETUP_MAGIC;
+        esp_restart();
+    }
+}
 
 struct ptob_config ptob_node;
 static struct ps_esp owner;
@@ -38,7 +98,8 @@ static bool setup(const char *source, bool enrolled)
     esp_fill_random(&s->boot,sizeof s->boot);
     if(!s->boot)return false;
     const uint64_t start=millis();
-    bool active=!enrolled;
+    bool active=!enrolled || (esp_reset_reason()==ESP_RST_SW && setup_once==SETUP_MAGIC);
+    setup_once=0;
     char line[180],reply[512];
     unsigned used=0;
     while(active || millis()-start<2000){

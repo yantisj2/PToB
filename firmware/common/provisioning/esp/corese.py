@@ -44,5 +44,19 @@ def prepare_common(root, out, deps):
     insert(main, '  if(!n30_console::init()){v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=CONSOLE_DRIVER\\n");return;}', '')
     insert(main, 'extern "C" void app_main(){',
            'extern "C" void app_main(){\n  if(!n30_console::init() || !ptob_boot(V12_BUILD_ID))return;')
+    insert(main, 'CORESE_TARGET version=0.1.36', 'CORESE_TARGET version=0.1.37')
+    insert(main, '    last_command={nonce,admitted,ok,"PREPARE_UPDATE"',
+           '    if(ok)ptob_setup_prepared();\n    last_command={nonce,admitted,ok,"PREPARE_UPDATE"')
+    insert(main, '  }else if(update_gate.latched()){last_command.reason=',
+           '''  }else if(!std::strcmp(action,"enter_setup")){
+    const bool ok=ptob_setup_request(nonce,admitted,update_gate.stage==v12::UpdateStage::Ready);
+    last_command={nonce,admitted,ok,"ENTER_SETUP",ok?"P4_REBOOT":"PREPARE_UPDATE_READY_REQUIRED"};
+  }else if(update_gate.latched()){last_command.reason=''')
+    insert(main, '    poll_update_drain(now);',
+           '    poll_update_drain(now);\n    ptob_setup_poll(micros(),update_gate.stage==v12::UpdateStage::Ready);')
+    log = runtime/'bounded_log.cpp'
+    insert(log, 'if(ending&&end_offset==end_length){',
+           'if(ending&&end_offset==end_length){ptob_setup_frame(current_frame.nonce,current_frame.request_us);')
+    log.write_text('#include "boot.h"\n'+log.read_text())
     with (runtime/'live.cmake').open('a') as cmake:
         cmake.write('\ninclude("${PTOB_P1_DIR}/common.cmake")\n')

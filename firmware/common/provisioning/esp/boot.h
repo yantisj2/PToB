@@ -13,6 +13,11 @@ struct ptob_config {
     char name[25];
 };
 extern struct ptob_config ptob_node;
+void ptob_setup_prepared(void);
+bool ptob_setup_request(uint64_t nonce, uint64_t now, bool ready);
+bool ptob_setup_pending(void);
+void ptob_setup_frame(uint64_t nonce, uint64_t request);
+void ptob_setup_poll(uint64_t now, bool ready);
 bool ptob_boot(const char *source);
 const char *ptob_registry_name(uint64_t id);
 #ifdef __cplusplus

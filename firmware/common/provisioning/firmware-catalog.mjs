@@ -13,6 +13,9 @@ const layouts = {
   hv4: 'HV4_OTA_P1',
   w12: 'W12_FACTORY_P1',
   n30: 'N30_OTA_P1',
+  corese: 'CORESE_FACTORY_P1',
+  ss3: 'SS3_FACTORY_P1',
+  twatch: 'TWATCH_FACTORY_P1',
 };
 function fields(record, names) {
   const allowed = new Set(names.split(' '));
@@ -100,9 +103,21 @@ export async function verifyCatalog(envelope, trust = pin) {
       'board layout chip version file sha256 size_bytes runtime_modes load_address application_end_exclusive erase_alignment install_allowed' +
         (nordic
           ? ''
-          : ' slot configuration_address configuration_bytes preserve_partition_table full_erase_allowed required_partition_table_sha256 required_partition_sector_sha256 build_id'),
+          : ' slot configuration_address configuration_bytes preserve_partition_table full_erase_allowed required_partition_table_sha256 required_partition_sector_sha256 build_id setup_entry lora_rx rc9 estimated_relay fine_clock standard_ble'),
     );
-    check(JSON.stringify(row.runtime_modes) === JSON.stringify(nordic ? ['GM', 'RC'] : ['RC']));
+    const large = ['ss3', 'corese', 'twatch'].includes(b);
+    const primary = b === 'hv4' && row.standard_ble === false;
+    const dual = (b === 'w12' || b === 'n30') && row.standard_ble === false;
+    check(JSON.stringify(row.runtime_modes) === JSON.stringify(nordic || primary ? ['GM', 'RC'] : ['RC']));
+    if (!nordic) {
+      check(row.setup_entry === 'enter_setup' && typeof row.standard_ble === 'boolean' &&
+        !(large && row.standard_ble) && row.fine_clock === (b !== 'ss3' && b !== 'twatch') &&
+        row.estimated_relay === (primary || dual) && row.rc9 === (dual || b === 'twatch') &&
+        row.lora_rx === (primary || dual || b === 'twatch') &&
+        row.slot === (b === 'n30' || b === 'hv4' ? 'app0' : 'factory') &&
+        row.configuration_address === (b === 'n30' ? 0x33a000 : 0x400000) &&
+        row.configuration_bytes === 0x6000);
+    }
     check(
       Object.hasOwn(layouts, b) &&
         !boards.has(b) &&
@@ -114,7 +129,7 @@ export async function verifyCatalog(envelope, trust = pin) {
         row.size_bytes >= 8 &&
         row.erase_alignment === 4096 &&
         row.load_address === (nordic ? 0x26000 : 0x10000) &&
-        row.application_end_exclusive === (nordic ? (b === 'ht1' ? 0xd7000 : 0xd5000) : 0x110000) &&
+        row.application_end_exclusive === (nordic ? (b === 'ht1' ? 0xd7000 : 0xd5000) : large ? 0x210000 : primary ? 0x150000 : 0x110000) &&
         row.load_address + Math.ceil(row.size_bytes / 4096) * 4096 <=
           row.application_end_exclusive &&
         row.chip === (nordic ? 'nRF52840' : 'ESP32-S3') &&

@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 # Public W12 successor: one RC receiver profile. No legacy bench roster or GM.
 set(IDF_TARGET esp32s3)
-set(PROJECT_VER "0.2.72")
+if(PTOB_ESP_P1)
+ set(PROJECT_VER "0.2.73")
+else()
+ set(PROJECT_VER "0.2.72")
+endif()
 set(PTOB_GM_SUCCESSOR ON)
 set(COMPONENTS main)
 set(V12_R2_PROFILE "r2-g1")

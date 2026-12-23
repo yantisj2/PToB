@@ -1,3 +1,6 @@
+#ifdef PTOB_ESP_P1
+#include "boot.h"
+#endif
 #include "console_shape.hpp"
 #include "console_power.hpp"
 // Selected N30 adapter; provenance in imports.json.
@@ -115,7 +118,11 @@ void output(void*){
         const int written=n30_console::write(data+at,chunk);
         if(written<=0){if(written<0){portENTER_CRITICAL(&log_mux);increment(stats.write_errors);portEXIT_CRITICAL(&log_mux);}break;}
         at+=size_t(written);portENTER_CRITICAL(&log_mux);add(stats.transmitted,unsigned(written));portEXIT_CRITICAL(&log_mux);
-        if(ending&&end_offset==end_length){portENTER_CRITICAL(&log_mux);completed_frame_nonce=current_frame.nonce;portEXIT_CRITICAL(&log_mux);frame_active=ending=false;offset=end_offset=end_length=0;}
+        if(ending&&end_offset==end_length){
+#ifdef PTOB_ESP_P1
+          ptob_setup_frame(current_frame.nonce,current_frame.request_us);
+#endif
+          portENTER_CRITICAL(&log_mux);completed_frame_nonce=current_frame.nonce;portEXIT_CRITICAL(&log_mux);frame_active=ending=false;offset=end_offset=end_length=0;}
         continue;
       }
       if(current_line.length&&line_offset<current_line.length&&now>=current_line.deadline){

@@ -12,7 +12,7 @@ export function assetURL(pin) {
   require(typeof pin.tag === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(pin.tag) &&
     !pin.tag.includes('..') && !pin.tag.endsWith('.') && !pin.tag.endsWith('.lock'))
   require(['stable','prerelease'].includes(pin.channel) &&
-    ['t096','ht1','w12','n30','hv4'].includes(pin.board) &&
+    ['t096','ht1','w12','n30','hv4','corese','ss3','twatch'].includes(pin.board) &&
     typeof pin.version === 'string' && /^\d+\.\d+\.\d+$/.test(pin.version))
   return 'https://github.com/'+repository+'/releases/download/'+pin.tag+
          '/ptob-'+pin.board+'-'+pin.version+'.bin'
@@ -22,7 +22,8 @@ export async function verifyPreview({manifest, signature, key, pin, revoked, ass
   const url = assetURL(pin)
   require(manifest instanceof Uint8Array && manifest.length <= 65536 &&
     signature instanceof Uint8Array && signature.length === 64 &&
-    asset instanceof Uint8Array && asset.length > 0 && asset.length <= 1048576)
+    asset instanceof Uint8Array && asset.length > 0 && asset.length <=
+    (['corese','ss3','twatch'].includes(pin.board) ? 0x200000 : pin.board === 'hv4' ? 0x140000 : 0x100000))
   const raw = new Uint8Array(manifest)
   const image = new Uint8Array(asset)
   require(await crypto.subtle.verify('Ed25519',key,signature,raw))
@@ -33,7 +34,7 @@ export async function verifyPreview({manifest, signature, key, pin, revoked, ass
     catalog.tag === pin.tag && catalog.channel === pin.channel &&
     /^[0-9a-f]{40}$/.test(pin.commit) && catalog.source_commit === pin.commit &&
     catalog.supported_upgrades.length === 0 && catalog.supported_downgrades.length === 0 &&
-    Array.isArray(catalog.images) && catalog.images.length <= 5 &&
+    Array.isArray(catalog.images) && catalog.images.length <= 8 &&
     new Set(catalog.images.map(i=>i.board)).size === catalog.images.length)
   const row = catalog.images.find(i=>i.board === pin.board)
   require(row && row.install_allowed === false && row.version === pin.version &&

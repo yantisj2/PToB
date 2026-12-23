@@ -533,7 +533,15 @@ void stop_all(){
   if(!std::strcmp(action,"off")){stop_all();v12::capture_stop();last_command={nonce,admitted,true,"OFF","STOP_REQUEST_ONLY"};}
   else if(!std::strcmp(action,"prepare_update")){
     const bool ok=update_gate.begin(admitted);if(ok){stop_all();v12::capture_stop();}
+#ifdef PTOB_ESP_P1
+    if(ok)ptob_setup_prepared();
+#endif
     last_command={nonce,admitted,ok,"PREPARE_UPDATE",ok?"ORIGINAL_2S_DRAIN":"LATCHED_OR_EXHAUSTED"};
+#ifdef PTOB_ESP_P1
+  }else if(!std::strcmp(action,"enter_setup")){
+    const bool ok=ptob_setup_request(nonce,admitted,update_gate.stage==v12::UpdateStage::Ready);
+    last_command={nonce,admitted,ok,"ENTER_SETUP",ok?"P4_REBOOT":"PREPARE_UPDATE_READY_REQUIRED"};
+#endif
   }else if(update_gate.latched()){last_command.reason="UPDATE_GATE_LATCHED";}
   // Presentation owns no BLE resource. Retain ticket/boot/maintenance guards,
   // then admit it before the shared radio-ownership fence.
@@ -869,7 +877,11 @@ extern "C" void app_main(){
     " max_data=191 max_GMs=4 activities=6 syncs=2 adv_sets=2 mtu=247"
     " precision=UNAVAILABLE GM=DISABLED LoRa=OFF WiFi=OFF PTS=OFF\n",
     V12_UNIT,factory_text,unsigned(identity),session,V12_SOURCE_REVISION,V12_BUILD_ID);
+#ifdef PTOB_ESP_P1
+  std::printf("N30_TARGET version=0.2.98 profile=RC GPS=ABSENT flash_mb=8 console=UART0_43_44 hardware=UNVALIDATED\n");
+#else
   std::printf("N30_TARGET version=0.2.27 profile=RC GPS=ABSENT flash_mb=8 console=UART0_43_44 hardware=UNVALIDATED\n");
+#endif
   if(!identity||!session){std::printf("W12_V12_FATAL reason=FACTORY_OR_BOOT_BINDING peripherals=UNTOUCHED\n");return;}
   for(const auto byte:factory)fine_factory=(fine_factory<<8)|byte;
   n30_timing_init();
@@ -1029,6 +1041,9 @@ extern "C" void app_main(){
     g1_task_diagnostics(now);
 #endif
     poll_update_drain(now);
+#ifdef PTOB_ESP_P1
+    ptob_setup_poll(micros(),update_gate.stage==v12::UpdateStage::Ready);
+#endif
     if(power_off.ready(update_gate.stage,gpio_get_level(GPIO_NUM_0)==0,now)){
       const int rc=n30::power_off();update_gate.stage=v12::UpdateStage::Fault;
       v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=POWER_OFF rc=%d\n",rc);

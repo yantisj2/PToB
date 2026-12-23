@@ -11,6 +11,14 @@ from node_config import stage, Target
 
 
 class EspStorage(unittest.TestCase):
+    def test_setup_restart_guard(self):
+        test = Path(__file__).resolve().parent/'esp/tests/setup_restart.c'
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp)/'restart'
+            subprocess.run([os.getenv('CC', 'cc'), '-std=c11', '-Wall', '-Werror',
+                            test, '-o', exe], check=True)
+            subprocess.run([exe], check=True, timeout=5)
+
     def test_setup_and_restart(self):
         here = Path(__file__).resolve().parent
         tests = here/'esp/tests'

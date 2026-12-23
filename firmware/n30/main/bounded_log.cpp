@@ -1,3 +1,6 @@
+#ifdef PTOB_ESP_P1
+#include "boot.h"
+#endif
 #include "bounded_log.hpp"
 #include "client_lifecycle.hpp"
 #include "n30_console.hpp"
@@ -99,7 +102,11 @@ void output(void*){
         const int written=n30_console::write(data+at,chunk);
         if(written<=0){if(written<0){portENTER_CRITICAL(&log_mux);increment(stats.write_errors);portEXIT_CRITICAL(&log_mux);}break;}
         at+=size_t(written);portENTER_CRITICAL(&log_mux);add(stats.transmitted,unsigned(written));portEXIT_CRITICAL(&log_mux);
-        if(ending&&end_offset==end_length){frame_active=ending=false;offset=end_offset=end_length=0;}
+        if(ending&&end_offset==end_length){
+#ifdef PTOB_ESP_P1
+          ptob_setup_frame(current_frame.nonce,current_frame.request_us);
+#endif
+          frame_active=ending=false;offset=end_offset=end_length=0;}
         continue;
       }
       if(current_line.length&&line_offset<current_line.length&&now>=current_line.deadline){

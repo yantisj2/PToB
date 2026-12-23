@@ -161,7 +161,12 @@ void ss3_next_page(){if(v12::r2_td_status().enabled)page=(page+1)%v12::TdPageCou
   char elf[65]{};const auto* app=esp_app_get_description();
   for(unsigned i=0;i<32;++i)std::snprintf(elf+2*i,3,"%02x",app->app_elf_sha256[i]);
   const auto lcd=sticks3::display_progress();const auto td=v12::r2_td_survey();
-  response.format("SS3_RC7_ID profile=PTOB_SS3_RC_0.1.7_V17 factory_mac=%s source=%s build=%s elf_sha256=%s GNSS=ABSENT LoRa=OFF WiFi=OFF PTS=OFF precision=UNQUALIFIED lcd=%lu/%lu/%lu/%lu/%lu/%lu/%u tds=%lu/%lu/%u/%u/%u",factory_text,V12_SOURCE_REVISION,V12_BUILD_ID,elf,
+#ifdef PTOB_ESP_P1
+  response.format("SS3_RC7_ID profile=PTOB_SS3_RC_0.1.8_V17"
+#else
+  response.format("SS3_RC7_ID profile=PTOB_SS3_RC_0.1.7_V17"
+#endif
+  " factory_mac=%s source=%s build=%s elf_sha256=%s GNSS=ABSENT LoRa=OFF WiFi=OFF PTS=OFF precision=UNQUALIFIED lcd=%lu/%lu/%lu/%lu/%lu/%lu/%u tds=%lu/%lu/%u/%u/%u",factory_text,V12_SOURCE_REVISION,V12_BUILD_ID,elf,
     (unsigned long)lcd.frames,(unsigned long)lcd.errors,(unsigned long)lcd.worker_ms,(unsigned long)lcd.paint_ms,(unsigned long)lcd.io_timeouts,(unsigned long)lcd.io_errors,unsigned(lcd.pending),
     (unsigned long)td.generation,(unsigned long)td.closing_ms,unsigned(td.handle),unsigned(td.phase),unsigned(td.flags));
   sticks3::mesh_status(response);
@@ -512,7 +517,15 @@ void command(const char* text){
   if(!std::strcmp(action,"off")){stop_all();v12::capture_stop();last_command={nonce,admitted,true,"OFF","STOP_REQUEST_ONLY"};}
   else if(!std::strcmp(action,"prepare_update")){
     const bool ok=update_gate.begin(admitted);if(ok){stop_all();v12::capture_stop();}
+#ifdef PTOB_ESP_P1
+    if(ok)ptob_setup_prepared();
+#endif
     last_command={nonce,admitted,ok,"PREPARE_UPDATE",ok?"ORIGINAL_2S_DRAIN":"LATCHED_OR_EXHAUSTED"};
+#ifdef PTOB_ESP_P1
+  }else if(!std::strcmp(action,"enter_setup")){
+    const bool ok=ptob_setup_request(nonce,admitted,update_gate.stage==v12::UpdateStage::Ready);
+    last_command={nonce,admitted,ok,"ENTER_SETUP",ok?"P4_REBOOT":"PREPARE_UPDATE_READY_REQUIRED"};
+#endif
   }else if(update_gate.latched()){last_command.reason="UPDATE_GATE_LATCHED";}
 #ifdef V12_R2_RC7_TX_ESTIMATE_LAB
   else if(!std::strcmp(action,"watchdog-test")){
@@ -870,6 +883,9 @@ extern "C" void app_main(){
     g1_task_diagnostics(now);
 #endif
     poll_update_drain(now);
+#ifdef PTOB_ESP_P1
+    ptob_setup_poll(micros(),update_gate.stage==v12::UpdateStage::Ready);
+#endif
 #ifdef V12_SS3
     bool update_ui=now-last_ui>=50000;
 #else

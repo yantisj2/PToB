@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 set(IDF_TARGET esp32s3)
-set(PROJECT_VER "0.1.0")
+if(PTOB_ESP_P1)
+ set(PROJECT_VER "0.1.1")
+else()
+ set(PROJECT_VER "0.1.0")
+endif()
 set(core "${CMAKE_CURRENT_LIST_DIR}/../w12")
 set(EXTRA_COMPONENT_DIRS "${core}/main")
 set(COMPONENTS main esp_adc)

@@ -394,10 +394,22 @@ void stop_all(){
   if(!std::strcmp(action,"off")){stop_all();v12::capture_stop();last_command={nonce,admitted,true,"OFF","STOP_REQUEST_ONLY"};}
   else if(!std::strcmp(action,"prepare_update")){
     const bool ok=update_gate.begin(admitted);if(ok){stop_all();v12::capture_stop();n30_display_request_poweroff();}
+#ifdef PTOB_ESP_P1
+    if(ok)ptob_setup_prepared();
+#endif
     last_command={nonce,admitted,ok,"PREPARE_UPDATE",ok?"ORIGINAL_2S_DRAIN":"LATCHED_OR_EXHAUSTED"};
   }else if(!std::strcmp(action,"bootrom")){
-    const bool ok=bootrom.request(nonce,admitted,update_gate.stage==v12::UpdateStage::Ready&&n30_display_power_ready());
+    const bool ok=
+#ifdef PTOB_ESP_P1
+      !ptob_setup_pending()&&
+#endif
+      bootrom.request(nonce,admitted,update_gate.stage==v12::UpdateStage::Ready&&n30_display_power_ready());
     last_command={nonce,admitted,ok,"BOOTROM",ok?"ACK_THEN_ROM":"PREPARE_UPDATE_READY_REQUIRED"};
+#ifdef PTOB_ESP_P1
+  }else if(!std::strcmp(action,"enter_setup")){
+    const bool ok=ptob_setup_request(nonce,admitted,update_gate.stage==v12::UpdateStage::Ready&&!bootrom.nonce&&n30_display_power_ready());
+    last_command={nonce,admitted,ok,"ENTER_SETUP",ok?"P4_REBOOT":"PREPARE_UPDATE_READY_REQUIRED"};
+#endif
   }else if(update_gate.latched()){last_command.reason="UPDATE_GATE_LATCHED";}
   // Presentation owns no BLE resource. Retain ticket/boot/maintenance guards,
   // then admit it before the shared radio-ownership fence.
@@ -877,6 +889,9 @@ extern "C" void app_main(){
     const uint64_t now=micros();
     g1_task_diagnostics(now);
     poll_update_drain(now);
+#ifdef PTOB_ESP_P1
+    ptob_setup_poll(micros(),update_gate.stage==v12::UpdateStage::Ready&&!bootrom.nonce&&n30_display_power_ready());
+#endif
     if(bootrom.nonce&&bootrom.poll(micros(),update_gate.stage==v12::UpdateStage::Ready&&n30_display_power_ready(),v12::watch_completed_frame(),n30_console::drained()==ESP_OK)){
       REG_WRITE(RTC_CNTL_OPTION1_REG,RTC_CNTL_FORCE_DOWNLOAD_BOOT);
       esp_restart();

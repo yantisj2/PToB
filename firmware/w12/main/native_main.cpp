@@ -905,7 +905,15 @@ void stop_all(){
   if(!std::strcmp(action,"off")){stop_all();v12::capture_stop();last_command={nonce,admitted,true,"OFF","STOP_REQUEST_ONLY"};}
   else if(!std::strcmp(action,"prepare_update")){
     const bool ok=update_gate.begin(admitted);if(ok){stop_all();v12::capture_stop();}
+#ifdef PTOB_ESP_P1
+    if(ok)ptob_setup_prepared();
+#endif
     last_command={nonce,admitted,ok,"PREPARE_UPDATE",ok?"ORIGINAL_2S_DRAIN":"LATCHED_OR_EXHAUSTED"};
+#ifdef PTOB_ESP_P1
+  }else if(!std::strcmp(action,"enter_setup")){
+    const bool ok=ptob_setup_request(nonce,admitted,update_gate.stage==v12::UpdateStage::Ready);
+    last_command={nonce,admitted,ok,"ENTER_SETUP",ok?"P4_REBOOT":"PREPARE_UPDATE_READY_REQUIRED"};
+#endif
   }else if(update_gate.latched()){last_command.reason="UPDATE_GATE_LATCHED";}
 #ifdef PTOB_HV4_GM
   else if(!std::strcmp(action,"profile gm")||!std::strcmp(action,"profile rc")){
@@ -1601,6 +1609,9 @@ extern "C" void app_main(){
     g1_task_diagnostics(now);
 #endif
     poll_update_drain(now);
+#ifdef PTOB_ESP_P1
+    ptob_setup_poll(micros(),update_gate.stage==v12::UpdateStage::Ready);
+#endif
     if(power_off.ready(update_gate.stage,gpio_get_level(GPIO_NUM_0)==0,now)){
       const int rc=w12::power_off();update_gate.stage=v12::UpdateStage::Fault;
       v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=POWER_OFF rc=%d\n",rc);

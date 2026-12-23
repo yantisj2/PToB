@@ -281,6 +281,21 @@ the loader's partition and erase behavior before declaring compatibility.
 Neither a merged full-flash image nor an arbitrary third-party partition
 table is supported. These builds have no SD loader or slot-switch control.
 
+For common applications whose verified manifest has `setup_entry` equal
+to `enter_setup`, request `v12 status <nonce>` and verify the complete V3
+response, including the source commit, build ID, device, session and faults.
+Use `v12 do <ticket> <nonce> <factory> <session> prepare_update`. Require
+the original two-second drain to reach `update_stage=2` and
+`application_drained=1`. Poll with fresh status requests as needed. Use
+the latest ticket, a new nonce and the same device and boot with action
+`enter_setup`. Expect `action=ENTER_SETUP accepted=1 reason=P4_REBOOT`.
+The one-shot software reboot requires the matching V3 frame and drained
+transmit driver within 1.5 seconds. It leaves ROM boot, installation and
+partition selection untouched. Reconnect and send `identify` followed by LF.
+Verify the P4 source equals the reviewed build ID before transferring any
+records. On refusal, timeout or ambiguous reset, stop and inspect. This
+sequence has offline coverage only.
+
 Before starting radio services, an enrolled image listens for
 `identify` followed by LF for two seconds. An unenrolled image enters
 setup directly. The console is UART0 on N30 and USB Serial/JTAG on the other five ESP boards.

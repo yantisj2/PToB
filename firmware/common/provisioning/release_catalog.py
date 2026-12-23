@@ -94,6 +94,11 @@ def esp_candidate(path, board, receipt):
                     sha256=digest(data), size_bytes=len(data), runtime_modes=modes, load_address=65536,
                     application_end_exclusive=0x10000+capacity, build_id=build)
     require(all(row[k] == v for k, v in expected.items()), 'Unexpected ESP layout or image')
+    if 'setup_entry' in row:
+        require(row['setup_entry'] == 'enter_setup' and receipt['public_commit'].encode() in data
+                and all(marker in data for marker in (b'enter_setup', b'P4_REBOOT', b'prepare_update')),
+                'Missing V3 setup binding')
+        expected['setup_entry'] = 'enter_setup'
     return dict(expected, chip='ESP32-S3', version=row['version'], **features), data
 
 

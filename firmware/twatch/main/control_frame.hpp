@@ -5,8 +5,8 @@ namespace watch {
 // The software-maintenance wire has a fixed field set. No maps, parent lists,
 // historical event populations, battery history or satellite arrays enter it.
 template<class Frame,class Mesh> void control_mesh(Frame& f,const Mesh& m,const char* profile,const char* enrollment){
- f.format("W12_R2_STATUS profile=%s enrollment_sha=%s self=3 control=1 mode=%u requested=%u following=%u serving=%u owner_busy=%u off_ack=%u fault=%u group_id=%016llx key_epoch=%u client_identity=%016llx precision=UNAVAILABLE WiFi=OFF PTS=OFF\n",
-  profile,enrollment,unsigned(m.mode),unsigned(m.requested),unsigned(m.following),unsigned(m.serving),unsigned(m.owner_busy),unsigned(m.off_ack),unsigned(m.fault),(unsigned long long)m.group_id,unsigned(m.key_epoch),(unsigned long long)m.client_identity);
+ f.format("W12_R2_STATUS profile=%s enrollment_sha=%s self=3 control=1 mode=%u requested=%u following=%u serving=%u owner_busy=%u off_ack=%u fault=%u rx_fault=%u group_id=%016llx key_epoch=%u client_identity=%016llx precision=UNAVAILABLE WiFi=OFF PTS=OFF\n",
+  profile,enrollment,unsigned(m.mode),unsigned(m.requested),unsigned(m.following),unsigned(m.serving),unsigned(m.owner_busy),unsigned(m.off_ack),unsigned(m.fault),unsigned(m.rx_capture.fault),(unsigned long long)m.group_id,unsigned(m.key_epoch),(unsigned long long)m.client_identity);
 }
 struct ControlUi {uint32_t frames=0,errors=0;uint8_t face=0;bool ready=false,asleep=false,display_off=false;};
 template<class Frame,class Power,class Gnss> void control_ui(Frame& f,const ControlUi& u,const Power& p,const Gnss& g,bool fine_off,bool fine_fault){

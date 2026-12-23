@@ -55,7 +55,11 @@ def inspect(out, board, app, table, source, dual=False):
                 json.loads((out/'target/v12_build_identity.json').read_text())['build_id'])
     if not re.fullmatch('[0-9a-f]{64}', identity) or identity.encode() not in (out/app).read_bytes():
         raise ValueError('Missing P4 build identity in application')
-    row.update(build_id=identity, version=json.loads((out/'target/project_description.json').read_text())['project_version'])
+    binary = (out/app).read_bytes()
+    if not all(marker in binary for marker in (b'enter_setup', b'P4_REBOOT', b'prepare_update',
+                                                b'W12_R2_STATUS', b' client_identity=', b' rx_fault=')):
+        raise ValueError('Missing V3 setup or status capability')
+    row.update(build_id=identity, setup_entry='enter_setup', version=json.loads((out/'target/project_description.json').read_text())['project_version'])
     manifest = dict(format=1, setup='P4', provisioning='P1', status='development-not-flashable',
                     release_approved=False, supported_upgrades=[], supported_downgrades=[],
                     source_sha256=source, images=[row])
