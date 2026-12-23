@@ -71,12 +71,7 @@ bool gm_dial(const DisplayState& s){
     if(!p.gm.serving)return s.r2_relative_lock && gm_rms(s)<=200;
     return p.gps&&p.pps&&p.fix&&p.gm.eligible&&gm_rms(s)<=200;
 }
-// Receiving mesh time never grants authority to originate it. Use the
-// selected receiver clock until GM7 actually takes ownership.
-bool mesh_face(const DisplayState& s){
-    return !s.panel.gm.serving && s.valid && !s.r2_mode_pending &&
-           (s.panel.live || s.precision_lora || !std::strcmp(s.role,"HOLD"));
-}
+using hv4::mesh_face;
 void gm_face(const DisplayState& s, int mesh_sec){
     const auto& p=s.panel;
     const auto& g=p.gm;

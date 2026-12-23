@@ -17,6 +17,12 @@ template<class State> uint32_t face_rms(const State &s) {
     return s.panel.live ? s.ble_model_rms : UINT32_MAX;
 }
 #ifdef PTOB_HV4_GM
+// Receiving mesh time never grants authority to originate it. Use the
+// selected receiver clock until GM7 actually takes ownership.
+template<class State> bool mesh_face(const State& s){
+    return !s.panel.gm.serving && s.valid && !s.r2_mode_pending &&
+           (s.panel.live || s.precision_lora || !std::strcmp(s.role,"HOLD"));
+}
 // GM profile also covers receivers waiting for nomination or on standby.
 // A local fit and a LoRa link estimate cannot substitute for BLE sync.
 template<class State> uint32_t gm_rms(const State& s){

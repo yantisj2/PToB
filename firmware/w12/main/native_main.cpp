@@ -814,8 +814,8 @@ void pps(const gnss_pps::Observation& edge){
   else
 #endif
 #ifdef PTOB_HV4_GM
-  if(shown_gm&&page==display_pages::Front)
-    ui_deadline.painted(now_us,panel.gps!=0,panel.gps?uint64_t(local.ns/1000):0);
+  if(shown_gm&&page==display_pages::Front&&!hv4::mesh_face(state))
+    ui_deadline.painted(now_us,panel.gps&&panel.fix&&panel.pps,panel.gps&&panel.fix&&panel.pps?uint64_t(local.ns/1000):0);
   else
 #endif
   ui_deadline.painted(selected_at,state.valid,selected_utc);
@@ -828,9 +828,9 @@ void pps(const gnss_pps::Observation& edge){
 #endif
   ui_rms_ns=state.rms_ns;
 #ifdef PTOB_HV4_GM
-  if(shown_gm&&(page==display_pages::Front||page==display_pages::Precision))
+  if(shown_gm&&(page==display_pages::Precision||(page==display_pages::Front&&!hv4::mesh_face(state))))
     ui_rms_ns=hv4::gm_rms(state);
-  if(shown_gm&&page==display_pages::Front){
+  if(shown_gm&&page==display_pages::Front&&!hv4::mesh_face(state)){
     ui_valid=panel.gps&&panel.fix&&panel.pps;
     ui_utc=ui_valid?panel.gps:0;
     ui_utc_us=ui_valid?uint64_t(local.ns/1000):0;
