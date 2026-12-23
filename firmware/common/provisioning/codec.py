@@ -65,8 +65,8 @@ def enrollment(target, record, *, names=None, lora=0, lora_profile='lr'):
         raise ValueError('Receiver-only profile')
     data = bytearray(encode(record))
     if type(lora) is not int or lora not in range(4) or (lora and (
-            target not in (Target.T096, Target.HT1) or record.kind != 1 or
-            (lora == 2 and record.role != 1))):
+            target not in (Target.T096, Target.HT1, Target.HV4, Target.N30) or record.kind != 1 or
+            (lora == 2 and (record.role != 1 or target not in (Target.T096, Target.HT1))))):
         raise ValueError('Unsupported LoRa mode')
     if lora_profile not in ('lr', 'mr') or (lora_profile == 'mr' and not lora):
         raise ValueError('Unsupported LoRa profile')

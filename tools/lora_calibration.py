@@ -27,6 +27,34 @@ def phase(delta, relative):
     return (delta + 500000000) % 1000000000 - 500000000 if relative else delta
 
 
+def oscillator(edges, epoch, ticks, seconds):
+    """Nonoverlapping local timer intervals, each spanning one nominal pair period."""
+    rates, changes = [], []
+    first = previous = last_rate = None
+    gaps = 0
+    for tick in ticks:
+        edge = edges[epoch, tick]
+        if previous is not None and (
+                edge['sequence'] != previous['sequence'] + 1
+                or edge['rmc_utc_us'] - previous['rmc_utc_us'] != 1000000
+                or not 15990000 <= tick - previous['edge_tick'] <= 16010000):
+            gaps += 1
+            first = last_rate = None
+        previous = edge
+        if first is None:
+            first = tick
+        elif edge['sequence'] - edges[epoch, first]['sequence'] == seconds:
+            rate = (tick - first - seconds * 16000000) * 1e9 / (seconds * 16000000)
+            rates.append(rate)
+            if last_rate is not None:
+                changes.append(abs(rate - last_rate))
+            first, last_rate = tick, rate
+    return dict(interval_s=seconds, intervals=len(rates), discontinuities=gaps,
+                median_ppb=median(rates) if rates else None,
+                min_ppb=min(rates, default=None), max_ppb=max(rates, default=None),
+                adjacent_intervals=len(changes), max_step_ppb=max(changes, default=None))
+
+
 def delivered(edges, scope, start, relative):
     schedule, _, emitter, boot, source_epoch, _, epoch, delay = scope
     if schedule == 9 and not delay:
@@ -116,6 +144,7 @@ def summarize(rows, *, stream=None, start=None, relative=False):
     result = dict(basis='relative_pps_phase' if relative else 'associated_pps',
                   schedule=schedule, stream=stream_id, applied_ns=delay, observed_pairs=len(events),
                   missing_counter_values=max(events)-min(events)+1-len(events),
+                  timer_vs_pps=oscillator(edges, epoch, ticks, 15 if schedule == 9 else 30),
                   positioned_edges=len(ticks), excluded=dict(excluded), event_phase=score(errors))
     if start is not None:
         if stream is not None:

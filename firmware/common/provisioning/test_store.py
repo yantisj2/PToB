@@ -126,7 +126,7 @@ def tearDownModule():
 
 class Transactions(unittest.TestCase):
     def test_mr_profile(self):
-        for target in (Target.T096, Target.HT1):
+        for target in (Target.T096, Target.HT1, Target.HV4, Target.N30):
             f, rt, group, epoch = Fixture(target), Runtime(), Q(), U()
             keys = Keys((c.c_ubyte*32)(), c.pointer(group), c.pointer(epoch))
             self.assertTrue(f.write(enrollment(target,FIRST,lora=1,lora_profile='mr')))
@@ -149,7 +149,9 @@ class Transactions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 enrollment(t,FIRST,lora=2)
         with self.assertRaises(ValueError):
-            enrollment(Target.N30,FIRST,lora=1)
+            enrollment(Target.W12,FIRST,lora=1)
+        with self.assertRaises(ValueError):
+            enrollment(Target.HV4,replace(FIRST,role=1),lora=2)
 
     def test_runtime_snapshot(self):
         for t in Target:

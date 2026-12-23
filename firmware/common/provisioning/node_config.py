@@ -28,7 +28,7 @@ def parse(text, target):
     except tomllib.TOMLDecodeError:
         raise ValueError('Invalid TOML. Check quotes and duplicate options.') from None
     allowed = {'name', 'boot_mode'}
-    if target in (Target.T096, Target.HT1):
+    if target in (Target.T096, Target.HT1, Target.HV4, Target.N30):
         allowed.update(('lora','lora_profile'))
     if target == Target.T096:
         allowed.add('battery_installed')
@@ -49,7 +49,7 @@ def parse(text, target):
         raise ValueError('battery_installed must be true or false')
     if prefs.screen_rotation not in (None, 'clockwise', 'counterclockwise'):
         raise ValueError('screen_rotation must be clockwise or counterclockwise')
-    if prefs.lora not in ('default','rx','tx','off') or (prefs.lora == 'tx' and prefs.boot_mode != 'GM'):
+    if prefs.lora not in ('default','rx','tx','off') or (prefs.lora == 'tx' and (prefs.boot_mode != 'GM' or target not in (Target.T096, Target.HT1))):
         raise ValueError('Use rx, off or tx (GM only) for lora')
     if prefs.lora_profile not in ('lr', 'mr') or (prefs.lora_profile == 'mr' and prefs.lora == 'default'):
         raise ValueError('Select lr or mr with an explicit radio mode for MR')

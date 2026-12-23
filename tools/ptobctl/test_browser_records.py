@@ -24,7 +24,9 @@ class Browser(unittest.TestCase):
                     config += '\nbattery_installed = false'
                 if target in (Target.T096, Target.HT1):
                     config += '\nboot_mode = "GM"\nlora = "tx"'
-                profiles = ('lr', 'mr') if target in (Target.T096, Target.HT1) else ('lr',)
+                if target in (Target.HV4, Target.N30):
+                    config += '\nlora = "rx"'
+                profiles = ('lr', 'mr') if target in (Target.T096, Target.HT1, Target.HV4, Target.N30) else ('lr',)
                 for profile in profiles:
                     text = config + ('\nlora_profile = "mr"' if profile == 'mr' else '')
                     pages = stage(text, target, device=7, generation=generation, group_id=13,
@@ -41,7 +43,7 @@ for (const {target,generation,profile,expected} of JSON.parse(fs.readFileSync(0)
   const pages = records({target, loraProfile:profile, generation:n, mapGeneration:n, prefsGeneration:n,
     silicon:'0000000000000007', group:'000000000000000d', name:'Béta', epoch:4294967295,
     key:Uint8Array.from({length:32},(_,i)=>i), role:['t096','ht1'].includes(target)?'GM':'RC',
-    lora:['t096','ht1'].includes(target)?2:0, rotation:Number(target==='n30'), battery:Number(target==='t096'),
+    lora:['t096','ht1'].includes(target)?2:Number(['hv4','n30'].includes(target)), rotation:Number(target==='n30'), battery:Number(target==='t096'),
     names:new Map([['000000000000000a','Zone 1'],['0000000000000005','Test']])})
   assert.deepEqual(Object.keys(pages),Object.keys(expected))
   for (const op in pages) assert.ok(Buffer.from(pages[op]).toString('hex')===expected[op], target+op)

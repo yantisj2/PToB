@@ -152,8 +152,8 @@ export function validate(m) {
   if ('loraProfile' in m) {
     check(m.dual && ['lr', 'mr'].includes(m.loraProfile), 'Choose LR or MR with dual timing.');
     if (m.loraProfile === 'mr')
-      check(m.nodes.every(n => ['ht1','t096','ss3','corese'].includes(n.target) || n.rx === false),
-        'MR requires T096 or HT1. Disable LoRa on unsupported receivers first.');
+      check(m.nodes.every(n => ['ht1','t096','hv4','n30','ss3','corese'].includes(n.target) || n.rx === false),
+        'MR requires T096, HT1, HTV4 or N30. Disable LoRa on unsupported receivers first.');
   }
   check(!('dual' in m) || typeof m.dual === 'boolean', 'Check dual timing.');
   check(
@@ -249,7 +249,7 @@ export function project(m, id) {
   return { node, names, revision: m.revision };
 }
 export function radioDefault(m, node) {
-  if (!['t096', 'ht1'].includes(node.target)) return 'default';
+  if (!['t096', 'ht1', 'hv4', 'n30'].includes(node.target)) return 'default';
   if (m.dual && m.tx === node.id) return 'tx';
   if (m.dual === false || node.rx === false) return 'off';
   return m.dual ? 'rx' : 'default';

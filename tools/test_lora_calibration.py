@@ -17,6 +17,19 @@ def capture():
 
 
 class Calibration(unittest.TestCase):
+    def test_timer_rate_and_gap(self):
+        rows = list(capture())
+        for row in rows:
+            if row.get('found'):
+                row['edge_tick'] += 16 * row['sequence']
+                if row['sequence'] == 301:
+                    row['reference_fix'] = False
+        timer = summarize(rows)['timer_vs_pps']
+        self.assertEqual((timer['intervals'], timer['adjacent_intervals']), (38, 36))
+        self.assertEqual(timer['discontinuities'], 1)
+        self.assertEqual(timer['median_ppb'], 1000)
+        self.assertEqual(timer['max_step_ppb'], 0)
+
     def test_frozen(self):
         rows = list(capture())
         result = summarize(rows)

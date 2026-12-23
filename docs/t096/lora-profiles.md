@@ -92,6 +92,8 @@ Without this option, the tool requires association 1. For cross-receiver windows
 confirm that the reported RMC labels cover the same interval using the captured
 stream and pair cursors.
 
+The `timer_vs_pps` summary measures the raw 16 MHz timer against positioned PPS over nonoverlapping intervals of 15 s for MR or 30 s for LR. Positive ppb means the timer runs fast. A gap breaks the interval and the adjacent rate comparison. This summary covers the capture epoch, including training, even when filtering radio events by stream. Compare the rate changes with delivered phase and coverage for each receiver separately.
+
 If capture began before the restart, pass `--stream NUMBER` to select the new stream for calibration. The first 20 eligible pairs estimate the median receive correction. All later pairs are held out. Review invalid brackets, dropped records, phase tails and physical conditions. The candidate command is printed only for a raw MR run with at least 20 held-out samples. The tool never sends a command. Apply the measured correction with the receiver off. Re-enable the receiver, request a fresh train and collect an independent validation run. Confirm delivery using shadow records with valid maps, input LORA and the intended delay. Retain NO_MAP, unpositioned and missing populations separately. Event calibration and delivered-clock error are distinct measurements.
 
 ## Score a fixed window

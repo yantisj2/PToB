@@ -186,7 +186,7 @@ async function run() {
     } else if (cmd === 'projection' || cmd === 'plan') {
       const projection = project(m, v.node);
       projection.lora = radioDefault(m, projection.node);
-      if (['t096','ht1'].includes(projection.node.target))
+      if (['t096','ht1','hv4','n30'].includes(projection.node.target))
         projection.loraProfile = m.loraProfile ?? 'lr';
       if (cmd === 'projection') {
         setupOptions(m, v.node);
@@ -223,6 +223,8 @@ async function run() {
         ? {
             name: n.name,
             role: n.role,
+            lora: ['default', 'rx', 'tx', 'off'].indexOf(radioDefault(m, n)),
+            loraProfile: projection.loraProfile,
             runtime_modes: n.role === 'GM' ? ['GM', 'RC'] : ['RC'],
             group: PUBLIC.group,
             epoch: PUBLIC.epoch,

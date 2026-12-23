@@ -48,7 +48,12 @@ class Mesh(unittest.TestCase):
         self.cmd('timing','--dual','on','--tx','gm','--lora-profile','mr')
         self.assertEqual(self.cmd('plan','--node','gm')['loraProfile'], 'mr')
         self.cmd('timing','--dual','on','--lora-profile','sr',fail=True)
-        self.cmd('add','--node','v4','--target','hv4','--name','Field',fail=True)
+        for i, board in enumerate(('hv4','n30'), 2):
+            self.cmd('add','--node',board,'--target',board,'--name',board)
+            self.cmd('bind','--node',board,'--target',board,'--silicon',f'{i:016x}')
+            plan = self.cmd('plan','--node',board)
+            self.assertEqual((plan['loraProfile'],plan['lora']), ('mr','rx'))
+        self.cmd('add','--node','w','--target','w12','--name','Field',fail=True)
         self.cmd('timing','--dual','on','--lora-profile','lr')
         self.assertEqual(self.cmd('plan','--node','gm')['loraProfile'], 'lr')
 
@@ -160,7 +165,7 @@ class Mesh(unittest.TestCase):
         with self.assertRaises(Refused):
             cli['execute'](args, client)
         self.assertFalse(writes)
-        client.fields['version'] = '0.15.476'
+        client.fields['version'] = '0.15.478'
         with self.assertRaises(Refused):
             cli['execute'](args, client)
         client.fields['version'] = '0.15.474'
