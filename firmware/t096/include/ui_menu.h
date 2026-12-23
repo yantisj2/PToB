@@ -35,6 +35,8 @@ bool ht1_preferences_save(const uint8_t choice[HT1_PREFS]);
 unsigned ht1_setting(unsigned field);
 void ht1_publish_settings(const uint8_t c[HT1_PREFS]);
 unsigned ht1_runtime(void);
+void ht1_set_gm(bool gm,bool serving);
+enum {HT1_FORCE_GNSS=8,HT1_FORCE_PPS=16};
 enum {HT1_RUNTIME_GPS_OFF=1,HT1_RUNTIME_SYNC=2,HT1_RUNTIME_FIXED=4};
 void ht1_save_setting(unsigned field,unsigned value);
 bool ht1_boot_mode(bool fallback);
@@ -97,7 +99,9 @@ static inline void ht1_select(struct r2_ui_menu *m){
  case HT1_SETTINGS:
   if(i==HT1_SET_BACK){m->settings=HT1_ROOT;m->item=R2_MENU_SETTINGS;}
   else if(i==HT1_SET_TZ){m->settings=HT1_TZ;m->item=0;}
-  else if(i<=HT1_SET_LED){c[i==HT1_SET_GPS?HT1_GPS_OFF:HT1_SYNC]^=1;m->save=1;}
+  else if(i<=HT1_SET_LED){
+   if(ht1_runtime()&(i==HT1_SET_GPS?HT1_FORCE_GNSS:HT1_FORCE_PPS))break;
+   c[i==HT1_SET_GPS?HT1_GPS_OFF:HT1_SYNC]^=1;m->save=1;}
   else {m->settings=HT1_SAVER+i-HT1_SET_SAVER;m->item=ht1_choice(m,m->settings);}
   break;
  case HT1_TZ:

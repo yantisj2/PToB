@@ -117,6 +117,9 @@ int r2_service_configure(const struct r2_identity *id,
   bool restored;
   if (r2_watchdog_restore_rc(&restored) && (!e->rc7_leaf || restored))
     target = restored;
+#ifdef CONFIG_BOARD_HT1
+  ht1_set_gm(!target,false);
+#endif
   struct r2_enrollment gm = enrollment;
 #ifdef RC_LOCAL_MESH
   /* On a scan miss, start ordinary election in the shared credential

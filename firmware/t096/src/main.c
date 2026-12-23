@@ -930,8 +930,11 @@ int main(void)
     struct r2_clock local_clock;r2_time_copy(&local_clock);r2_service_clock(&local_clock);
     struct r2_service_status service;r2_service_snapshot(&service);
 #ifdef CONFIG_BOARD_HT1
-    sync_led(&service,platform_ready&&normal_started&&maintenance.phase==R2_IDLE&&
-             !poweroff_requested&&!r2_ui_poweroff_requested()&&!service.profile_pending);
+    bool led_active=platform_ready&&normal_started&&maintenance.phase==R2_IDLE&&
+             !poweroff_requested&&!r2_ui_poweroff_requested()&&!service.profile_pending;
+    ht1_set_gm(!service.profile_rc,led_active&&service.serving&&!service.follower&&
+               !service.error&&!service.closing);
+    sync_led(&service,led_active);
 #endif
     r2_timing_sample(&service,now);
     if(maintenance.phase==R2_IDLE&&!poweroff_requested&&!r2_ui_poweroff_requested())

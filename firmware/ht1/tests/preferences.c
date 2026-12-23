@@ -57,6 +57,20 @@ int main(void){
  memcpy(m.choice,wanted,sizeof wanted);
  choose(&m,HT1_SET_GPS);choose(&m,HT1_SET_LED);
  assert(m.choice[HT1_GPS_OFF]!=wanted[HT1_GPS_OFF]&&m.choice[HT1_SYNC]);
+ struct r2_ui_menu test={.settings=HT1_SETTINGS};
+ test.choice[HT1_GPS_OFF]=test.choice[HT1_SYNC]=1;
+ ht1_publish_settings(test.choice);
+ ht1_set_gm(true,false);
+ assert(ht1_runtime()==(HT1_FORCE_GNSS|HT1_RUNTIME_SYNC));
+ test.item=HT1_SET_GPS;ht1_select(&test);
+ assert(test.choice[HT1_GPS_OFF]&&!test.save);
+ ht1_set_gm(true,true);
+ assert(ht1_runtime()==(HT1_FORCE_GNSS|HT1_FORCE_PPS));
+ test.item=HT1_SET_LED;ht1_select(&test);
+ assert(test.choice[HT1_SYNC]&&!test.save);
+ ht1_set_gm(true,false);assert(ht1_runtime()==(HT1_FORCE_GNSS|HT1_RUNTIME_SYNC));
+ ht1_set_gm(false,true);assert(ht1_runtime()==(HT1_RUNTIME_SYNC|HT1_RUNTIME_GPS_OFF));
+ ht1_publish_settings(m.choice);
  choose(&m,HT1_SET_TZ);
  for(unsigned id=1;id<=119;id++){
   unsigned index=ht1_zone_index(id);

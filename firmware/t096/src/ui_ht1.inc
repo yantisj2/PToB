@@ -551,6 +551,7 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
  static const char *const title[]={"MENU","SETTINGS","SAVER","DISPLAY","TIMEZONE","ZONES","CITY","OFFSET"};
  static const char *const timers[]={"30 SEC","2 MIN","5 MIN","15 MIN","30 MIN","NEVER","BACK"};
  const uint8_t *c=menu->choice;
+ unsigned forced=ht1_runtime();
  const char *settings[]={"TIMEZONE >",c[HT1_GPS_OFF]?"GNSS OFF":"GNSS ON",c[HT1_SYNC]?"LED SYNC":"LED GNSS","SCREENSAVER>","DISPLAY OFF>","BACK"};
  const char *tz[]={c[HT1_MANUAL]?"AUTO OFF":"AUTO ON","SELECT ZONE","UTC OFFSET","BACK"};
  unsigned city=ht1_zone_index(c[HT1_ZONE_ID]);
@@ -585,7 +586,11 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
    char buf[16];
    const char *name="BACK";
    if(!page)name=items[i];
-   else if(page==HT1_SETTINGS)name=settings[i];
+   else if(page==HT1_SETTINGS){
+    name=settings[i];
+    if(i==HT1_SET_GPS&&(forced&HT1_FORCE_GNSS)){name="GNSS ON";style|=MENU_DISABLED;}
+    if(i==HT1_SET_LED&&(forced&HT1_FORCE_PPS)){name="LED PPS";style|=MENU_DISABLED;}
+   }
    else if(page==HT1_TZ){
     name=tz[i];
     if(i==(c[HT1_MANUAL]?1u+c[HT1_FIXED]:0u))style|=MENU_CURRENT;
@@ -620,6 +625,8 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
   if(page==HT1_SETTINGS&&menu->item>=HT1_SET_SAVER&&menu->item<HT1_SET_BACK)
    note=timers[ht1_choice(menu,HT1_SAVER+menu->item-HT1_SET_SAVER)];
   else if(page==HT1_OFF||page==HT1_SAVER)note=timers[ht1_choice(menu,page)];
+  else if(page==HT1_SETTINGS&&((menu->item==HT1_SET_GPS&&(forced&HT1_FORCE_GNSS))||
+          (menu->item==HT1_SET_LED&&(forced&HT1_FORCE_PPS))))note="GM AUTO";
   else if(page==HT1_SETTINGS&&menu->item)note=menu->item==HT1_SET_BACK?"MENU":"TOGGLE";
   else if(!c[HT1_MANUAL])note="AUTO";
   else if(!c[HT1_FIXED])note=ht1_city(city);

@@ -36,6 +36,37 @@ K_MUTEX_DEFINE(gm7_thread_api);
 void r2_gm7_thread_lock(void) { k_mutex_lock(&gm7_thread_api, K_FOREVER); }
 void r2_gm7_thread_unlock(void) { k_mutex_unlock(&gm7_thread_api); }
 '''
+   if not mhat41:
+    # ll_reset has joined the radio owners. A one-shot scan timeout or
+    # preemption may still be queued when the LLL turns off the ticker IRQ.
+    # Stop only controller transients, never application or flash tickers.
+    s=replace(s,'\tll_reset();\n\n\terr = lll_deinit();',"""
+	ll_reset();
+
+#if defined(CONFIG_BT_OBSERVER)
+	/* Complete the THREAD operations while the ticker IRQ can still run.
+	 * Already expired/absent one-shots report failure. ticker_deinit
+	 * remains the final empty-list check, with its assertion intact. */
+#if defined(CONFIG_BT_CTLR_ADV_EXT) && !defined(CONFIG_BT_CTLR_SCAN_AUX_USE_CHAINS)
+	BUILD_ASSERT(CONFIG_BT_CTLR_SCAN_AUX_SET == 1);
+#endif
+	static const uint8_t transient[] = {
+		TICKER_ID_LLL_PREEMPT, TICKER_ID_SCAN_STOP,
+#if defined(CONFIG_BT_CTLR_ADV_EXT) && defined(CONFIG_BT_CTLR_SCAN_AUX_USE_CHAINS)
+		TICKER_ID_SCAN_AUX,
+#elif defined(CONFIG_BT_CTLR_ADV_EXT)
+		TICKER_ID_SCAN_AUX_BASE,
+#endif
+	};
+	for (size_t i = 0; i < ARRAY_SIZE(transient); i++) {
+		volatile uint32_t done = TICKER_STATUS_BUSY;
+		uint32_t ret = ticker_stop(TICKER_INSTANCE_ID_CTLR, TICKER_USER_ID_THREAD,
+					   transient[i], ull_ticker_status_give, (void *)&done);
+		(void)ull_ticker_status_take(ret, &done);
+	}
+#endif
+
+	err = lll_deinit();""")
    s=replace(s,'#define USER_TICKER_NODES         0','#define USER_TICKER_NODES         4 /* GM7 complete events and cold survey */')
    s=replace(s,'#define TICKER_USER_THREAD_VENDOR_OPS 0','#define TICKER_USER_THREAD_VENDOR_OPS 3 /* bounded GM7 submissions/drain */')
    if mhat41:

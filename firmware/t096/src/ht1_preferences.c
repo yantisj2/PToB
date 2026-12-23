@@ -22,7 +22,19 @@ void ht1_publish_settings(const uint8_t c[HT1_PREFS]){
  if(c[HT1_MANUAL])v|=(c[HT1_FIXED]<<2)|(c[HT1_ZONE_ID]<<8)|(c[HT1_HOUR]<<16);
  __atomic_store_n(&runtime_settings,v,__ATOMIC_RELEASE);
 }
-unsigned ht1_runtime(void){return __atomic_load_n(&runtime_settings,__ATOMIC_ACQUIRE);}
+/* Role changes never write preferences. Keep force bits below the zone ID. */
+static uint8_t forced;
+void ht1_set_gm(bool gm,bool serving){
+ unsigned mask=gm?HT1_FORCE_GNSS|(serving?HT1_FORCE_PPS:0):0;
+ __atomic_store_n(&forced,mask,__ATOMIC_RELEASE);
+}
+unsigned ht1_runtime(void){
+ unsigned v=__atomic_load_n(&runtime_settings,__ATOMIC_ACQUIRE);
+ unsigned mask=__atomic_load_n(&forced,__ATOMIC_ACQUIRE);
+ if(mask&HT1_FORCE_GNSS)v&=~HT1_RUNTIME_GPS_OFF;
+ if(mask&HT1_FORCE_PPS)v&=~HT1_RUNTIME_SYNC;
+ return v|mask;
+}
 
 /* A snapshot consists of two complemented words tagged 1xxx and 01xx.
  * XOR 0x6000 places 0x54xx outside the valid hour range even after a

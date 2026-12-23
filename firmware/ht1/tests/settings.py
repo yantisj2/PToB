@@ -61,6 +61,7 @@ int main(void){
     run('receiver', '-DR2_GM7_NATIVE', gnss, app/'src/uc6580_setup.c')
     profile = out / 'profile.c'
     profile.write_text((app/'tests/watchdog_profile_test.c').read_text().split('int main(', 1)[0] + '''
+void ht1_set_gm(bool gm,bool serving){assert(!gm&&!serving);}
 bool ht1_boot_mode(bool fallback){return true;}
 unsigned ht1_setting(unsigned field){return field==HT1_HOP?3:field==HT1_BLE_OFF;}
 int main(void){
