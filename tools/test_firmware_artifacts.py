@@ -42,6 +42,19 @@ class RetentionTests(unittest.TestCase):
                     storage.grouping(root, dict(public, **override))
         self.assertEqual(len(set(groups)), 3)
 
+    def test_hv4_common_primary(self):
+        root = self.repo/'artifacts'/'offline'
+        root.mkdir(parents=True)
+        row = dict(artifact_class='PTOB_HV4_GM', common_image=True, profile='GM',
+                   enrollment_mode='RUNTIME_STORAGE_V1', runtime_modes=['GM','RC'],
+                   status='PUBLIC_REVIEW_ONLY', public_review=True, source_dirty=False,
+                   sx1262='v4.3', battery=True, gnss_rx=39)
+        self.assertIn('common-hv4-gm-v43', storage.grouping(root, row))
+        for change in (dict(source_dirty=True), dict(sx1262='v4.2'), dict(gnss_rx=38),
+                       dict(commissioning=True), dict(registry_sha256='a'*64)):
+            with self.assertRaises(ValueError):
+                storage.grouping(root, dict(row, **change))
+
     def test_reference_examples_have_distinct_generic_and_device_groups(self):
         generic = self.build(profile='FOLLOWER')
         r = storage.read(generic / 'receipt.json')

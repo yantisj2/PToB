@@ -9,6 +9,33 @@ It requires the HV4 OTA layout with app0 selected and six configuration
 sectors after the journal. A W12 factory image is incompatible. The instructions
 below cover the separate board-specific builds.
 
+## Dual-role P1 image
+
+This separate common build requires verified S3R2 hardware, L76K on RX39,
+PPS41, battery divider, free GPIO16 and the V4.3 KCT8103L front end. It
+enables passive LoRa, the fault journal, BLE100 estimated RC relay and
+GM7 primary with the +4,090 ns experimental transmit adjustment. The
+adjustment is specific to the evaluated hardware. Check journal capacity
+before maintenance. Use the existing HV4 P1 app0 layout only.
+
+From a clean checkout with the locked ESP-IDF environment active, run
+
+```sh
+python -B firmware/common/provisioning/esp/build.py hv4 --hv4-gm-v43 \
+  --public-review --out artifacts/local/hv4-dual
+```
+
+This offline build embeds no credentials and grants no installation
+approval. The P4 enrollment role selects the boot default. An existing
+RC enrollment remains RC. To boot GM, use a GM enrollment and rebind
+the map to its new generation. A runtime menu switch drains the old
+owners, clears clock context and starts discovery again. GM listens
+for local mesh locators first. After 15 seconds without a selection,
+it uses the enrolled group as a seed for isolated formation. A locator
+does not grant admission or qualify a source. GNSS dwell, GM7 election
+and the accuracy limits below still apply. The base RC image rejects GM
+records. Set RC before reverting to a base image.
+
 ## Board selection
 
 The target supports the 16 MB flash, 2 MB PSRAM ESP32-S3R2 assembly.

@@ -47,7 +47,9 @@ class EspStorage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/'p4'
             for board in ('n30', 'w12', 'hv4'):
-                flags = ['-DPTOB_'+board.upper()+'=1']
+                flags = ['-DPTOB_'+board.upper()+'=1', '-DPTOB_ESP_P1=1']
+                if board == 'hv4':
+                    flags.append('-DPTOB_HV4_GM=1')
                 subprocess.run([os.getenv('CC', 'cc'), '-std=c11', '-Wall', '-Werror', *flags,
                                 '-I'+str(here), '-I'+str(tests), tests/'p4.c', here/'store.c',
                                 '-o', exe, *([] if sys.platform == 'darwin' else ['-lcrypto'])], check=True)

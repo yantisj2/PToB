@@ -2160,11 +2160,11 @@ void clear_mesh_metadata(){
 #if defined(PTOB_HV4_PRIMARY) && defined(PTOB_ESP_P1)
 // Run only after a drained profile change or at cold startup. Give authenticated
 // local locators the first opportunity before forming an isolated GNSS mesh.
+uint64_t gm_search_since=0;
 bool gm_mesh_ready(uint64_t now){
-  static uint64_t search_since=0;
   if(!provision.group.id){
-    if(!search_since)search_since=now;
-    if(now-search_since<15000000)return false;
+    if(!gm_search_since)gm_search_since=now;
+    if(now-gm_search_since<15000000)return false;
     stop_scan();
     if(scan||fault||ble_gap_disc_active()||ble_gap_conn_active())return false;
     auto trial=provision.group;
@@ -2174,7 +2174,7 @@ bool gm_mesh_ready(uint64_t now){
     own_address=address;
     provision.group.id=trial.id;
   }
-  search_since=0;
+  gm_search_since=0;
   auto& owner=hv4::gm::owner;
   if(owner.group.id!=provision.group.id){
     const auto prior=owner.sequence;
@@ -2552,7 +2552,7 @@ void parent_diagnostic_poll(uint64_t now){
     Periodic p{};while(periodic.pop(p)){};
     periodic_rx::scope(None);
 #if defined(PTOB_HV4_PRIMARY) && defined(PTOB_ESP_P1)
-    if(gm_profile!=gm_requested)clear_mesh_context(now);
+    if(gm_profile!=gm_requested){gm_search_since=0;clear_mesh_context(now);}
 #endif
   }
   const auto completed=micros();

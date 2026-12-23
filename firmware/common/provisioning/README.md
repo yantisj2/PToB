@@ -3,7 +3,7 @@
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
 T096 and HT1 common images include [USB setup and persistent writes](../../../tools/ptobctl/README.md)
-in a dedicated startup mode. N30, W12 and HV4 RC have experimental [ESP startup
+in a dedicated startup mode. N30, W12 and HV4 have experimental [ESP startup
 and storage adapters](#esp-development-images). Development images require separate review before installation.
 
 The [HT1 USB chart prototype](../../../docs/ht1/minimap.md#usb-chart-prototype-for-offline-testing)
@@ -27,7 +27,7 @@ boot_mode = "RC"
 | Option | Meaning | If omitted |
 | --- | --- | --- |
 | `name` | Advertised name, 1–24 UTF-8 bytes | Required |
-| `boot_mode` | `"RC"` on all targets, `"GM"` on T096 and HT1 | `"RC"` |
+| `boot_mode` | `"RC"` on all targets, `"GM"` on T096, HT1 and dual-role HV4 | `"RC"` |
 | `battery_installed` | T096 only, `true` or `false` | Unknown |
 | `screen_rotation` | N30 only, `"clockwise"` or `"counterclockwise"` | `"clockwise"` |
 
@@ -277,7 +277,7 @@ require hardware validation. No ESP target is enabled in the live CLI.
 [codec.py](codec.py) constructs staging bytes. [store.c](store.c) consumes
 little-endian records directly from stable read-only mappings. The factory ID
 must come from the target identity adapter. Never select a destination by name.
-All ESP profiles here are RC-only. T096 and HT1 accept GM or RC intent.
+T096, HT1 and the [dual-role HV4](../../../docs/hv4/build.md#dual-role-p1-image) accept GM or RC intent. Other ESP profiles require RC.
 DC is separate. No record authorizes timing, persists admission or pins mesh
 selection. Require fresh authenticated admission in each new context.
 

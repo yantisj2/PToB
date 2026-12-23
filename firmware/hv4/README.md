@@ -10,8 +10,10 @@ or measure a received clock against GNSS.
 
 The [common RC review image](../common/provisioning/README.md#esp-public-review)
 uses P4 setup on the HV4 OTA layout. It omits GNSS, GM switching, battery
-measurement, LoRa and journal capture. The primary features below apply to
-the corresponding device-bound builds.
+measurement, LoRa and journal capture. The [dual-role P1 image](../../docs/hv4/build.md#dual-role-p1-image)
+supports the V4.3 S3R2 with RX39 L76K, battery and fine clock. Set
+`boot_mode = "GM"` during setup for a GM default. The USER switch lasts
+until reboot.
 
 | Grandmaster · ACTIVE | Receiver · BLE |
 | :---: | :---: |
@@ -62,7 +64,7 @@ and gaps limit the comparison. Absolute transmit accuracy remains unknown.
 to open the menu or select an item. Release between holds. The menu closes
 after 15 idle seconds. The second button resets the board.
 
-- **Switch to RC / GM** requires the GM build and active BLE100. Switching clears the previous clock and parent and requires fresh admission. Reboot restores the build default.
+- **Switch to RC / GM** requires the GM build and active BLE100. Switching clears the previous clock and parent and requires fresh admission. Reboot restores the P1 boot preference or device-bound build default.
 - **Bluetooth** controls BLE service. In RC, choose Auto or require a minimum relay depth of 1, 2 or 3. Turning BLE off stops GM service.
 - **LoRa** toggles passive SX1262 reception and opens Link Details on equipped builds.
 - **Clock Zone** selects UTC or AUTO. AUTO uses the received zone in RC and US Central time in GM. GM follows the March and November daylight saving transitions using GNSS UTC.
