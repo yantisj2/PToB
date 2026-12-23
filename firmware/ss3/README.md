@@ -31,30 +31,18 @@ an earlier layout. These are not hardware captures or accuracy measurements.
 | Reference inputs | Remote GM reports only. No local GNSS, external PPS, LoRa, Wi-Fi or PTS service. |
 | USB | Diagnostic CDC console; not the T096 UTS1 timing interface required by the macOS client. |
 
-The receiver uses the current [coarse TZ profile](../../protocol/time-zone-v1/README.md):
-GM7 revision 4, direct JOIN revision 5 and RC capability/control revision 8.
-G1/GR3/RC7 precision payloads are unchanged. Its software servo uses W12's
-bounded fast acquisition, channel-aware rate fit and continuous phase steering
-with SS3's existing capture path. W12 GPIO routing and calibration do not transfer.
-The receiver front clock follows fresh authenticated parent TZ metadata and
-falls back to UTC when it expires; diagnostic timestamps remain UTC.
+The receiver uses fresh [time-zone data](../../protocol/time-zone-v1/README.md)
+from its parent and returns to UTC when that data expires. Diagnostic pages
+always use UTC.
 
 ## Get started
 
-1. **Confirm the hardware.** This target is the StickS3 K150, not a generic
-   ESP32-S3 board. Follow the [build guide](../../docs/ss3/build.md) for pinned
-   public dependencies, offline checks and preview generation.
-2. **Prepare trust and names.** Supply private enrollment, a verified factory
-   binding and the [shared registry](../../registry/README.md). Credentials and
-   device identity are separate from aliases and local source discovery.
-   Keep enrolled images private.
-3. **Arrange a compatible mesh.** Match the selected wire profile before
-   installation. Use the exact-device recovery, bounded drain, app-only write
-   and readback checks in the build guide; the builder itself opens no hardware.
-4. **Explore TD first.** Boot into passive diagnostics and use the side button
-   to browse the pages. Inspect report freshness and scope. To receive timing,
-   switch from Health to Relay Client with the main-button hold described below;
-   timing still requires authenticated admission and fresh physical corrections.
+1. Follow the [K150 build guide](../../docs/ss3/build.md) for dependencies,
+   offline checks and the installation procedure. Verify the factory ID
+   against the [registry](../../registry/README.md). Keep enrolled images private.
+2. Use **Time Diagnostics** to check reception and the age of nearby reports.
+3. To receive time, hold the main button on **Health** for **1.5 s**.
+   Check the selected parent and lock after the receiver authenticates.
 
 ## Screens and controls
 
@@ -84,38 +72,16 @@ do not request a firmware sleep operation.
 
 ## Understand freshness and timing
 
-Epoch birth belongs to the mesh, independently of the current leader or SS3's
-boot. Passive TD has no admitted UTC clock: **ELAPSED EST** projects a signed
-announcement's UTC using local elapsed time. **LIVE/LAST** describes the original
-report deadline; the estimate never trains a clock or grants timing permission.
-Missing signed birth or UTC stays unknown.
+- **ELAPSED EST** estimates mesh age from a signed announcement. In passive
+  mode it does not mean the StickS3 has synchronized its clock.
+- **LIVE / LAST** refers to the original report deadline. A brief display
+  hold cannot renew a stale report.
+- **Reference** shows the grandmaster’s measurements. StickS3 has no local
+  GNSS receiver. HOT status alone cannot confirm continuous standby readiness.
 
-Reference values describe the GM, not StickS3 output. Expired or mismatched
-reference data becomes unknown; reports without HDOP cannot supply it. Observed
-HOT dwell and scan gaps are descriptive evidence, not proof of continuous
-standby readiness. A **150 ms** display hold affects presentation only.
-
-Time Zone reports are passive observations in TD. Their original 750 ms receipt
-lease is separate from the epoch announcement horizon and never admits timing.
-The GM owns seasonal/DST changes; SS3 consumes its current ID/offset pair.
-
-In receiver mode, source expiry, physical correction matching and radio ownership
-remain independent of display activity. Estimated relay TX does not claim actual
-RF capture. Fresh authentication is required after a source-context change.
-
-## Development and limits
-
-The [build guide](../../docs/ss3/build.md) owns dependencies, profile selection,
-offline tests and installation guards. Read the
-[cutover record](../../docs/ss3/cutover.md), [import provenance](imports/2026-10-16.json),
-[notices](NOTICE.md) and [changelog](../../CHANGELOG.md) for source history.
-The [family timing schematic](https://ptob.dev/hardware/esp32-s3/timing/) illustrates
-W12 paths; its optional GNSS/PPS inputs do not imply StickS3 support.
-
-Independent UTC/output precision, calibrated relay RF timing, optical scanout
-and continuous reliability remain unqualified. Builds, synthetic previews and
-observations on other targets cannot qualify this device. A generic public
-enrolled binary and installation/recovery tool are not supplied.
+Estimated relay transmission time and absolute UTC accuracy remain unverified.
+See the [build guide](../../docs/ss3/build.md) for profile compatibility and
+[notices](NOTICE.md) for dependencies.
 
 Copyright (c) 2026 Jonathan Yantis. Original documentation: [MIT](../../LICENSE).
 Preserved dependency notices apply.

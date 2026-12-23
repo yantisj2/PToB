@@ -185,3 +185,32 @@ pulse gaps, subject to system-clock steps. Neither is silently folded into
 one-second period jitter. Empty populations remain unknown, and partial captures
 retain errors. These remain software timestamp measurements, including IRQ
 latency and system-clock slew, rather than independently measured output error.
+
+## Compare standalone GPS and BLE HAT pulses
+
+On the [standalone GPS Pi](../../gateways/pi5/gnss/README.md), wait for GNSS
+lock and unplug Ethernet. Record 600 seconds with the same phase and tail
+statistics as the
+[BLE HAT experiment](../../evidence/pi5/2026-11-02/README.md).
+
+```sh
+python3 /opt/ptob/pi5-gnss/capture.py --seconds 600 --out "$HOME/gps-pps-600.json"
+```
+
+Archive the complete window, GNSS eligibility, missing opportunities, phase RMS,
+absolute P99 and maximum, OS/package versions, power and thermal conditions and
+workload. Retain failed attempts and loss/recovery windows. Compare the GPIO IRQ
+phase populations on their own terms. GPIO phase RMS is the root mean square
+distance from each Linux PPS timestamp to the nearest local system-clock
+second. The timestamps include interrupt-path variation and the response of
+the GPPS-disciplined clock. Chrony's tracking RMS is its separate servo
+estimate. Independent UTC or electrical output measurements need their own
+witness and uncertainty budget.
+
+On a reviewed kernel with the matching RP1 kernel headers and a C compiler,
+run the [input-only RP1 PPS observer](../../gateways/pi5/pio/README.md#capture) from the
+checkout with `--target gps`. It records GPIO6 on the RP1 clock with 40 ns
+ticks and pairs these edges with Linux PPS assertions. Use within-block period
+scatter for the capture comparison. The RP1 oscillator is uncalibrated, and
+the firmware markers add a wider bracket when relating its edges to system
+time. The GPS profile uses the driver interface and sends no samples to chrony.

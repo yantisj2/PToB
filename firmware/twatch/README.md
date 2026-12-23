@@ -1,14 +1,15 @@
 # LILYGO T-Watch Ultra
 
-[Install and configure the firmware](../../docs/firmware-setup.md)
-
 A PToB timing watch with four faces, authenticated BLE time and passive LoRa
 fallback. Built for the **T-Watch Ultra V1 with SX1262**, ESP32-S3 and
 **410 × 502 AMOLED**. The watch remembers your selected face.
 
-| Digital | Instrument | Solar | Shadow |
-| :---: | :---: | :---: | :---: |
-| [<img src="../../docs/twatch/images/digital.png" width="205" alt="Segmented digital time and timing status">](../../docs/twatch/images/digital.png) | [<img src="../../docs/twatch/images/instrument.png" width="205" alt="Olive mechanical dial with pilot hands and timing complications">](../../docs/twatch/images/instrument.png) | [<img src="../../docs/twatch/images/solar.png" width="205" alt="Solar path, twilight bands, moon and four corner subdials">](../../docs/twatch/images/solar.png) | [<img src="../../docs/twatch/images/shadow.png" width="205" alt="GNSS satellite reception, physical PPS and shadow mean and P99 error">](../../docs/twatch/images/shadow.png) |
+[Install and configure the firmware](../../docs/firmware-setup.md)
+
+[<img src="../../docs/twatch/images/digital.png" width="164" alt="Segmented digital time and timing status">](../../docs/twatch/images/digital.png)
+[<img src="../../docs/twatch/images/instrument.png" width="164" alt="Olive mechanical dial with pilot hands and timing complications">](../../docs/twatch/images/instrument.png)
+[<img src="../../docs/twatch/images/solar.png" width="164" alt="Solar path, twilight bands, moon and four corner subdials">](../../docs/twatch/images/solar.png)
+[<img src="../../docs/twatch/images/shadow.png" width="164" alt="GNSS satellite reception, physical PPS and shadow mean and P99 error">](../../docs/twatch/images/shadow.png)
 
 **Digital** puts time and timing status at a glance. **Instrument** uses smooth
 analog complications for reception, lock, RMS, hold and battery reserve.
@@ -62,74 +63,38 @@ clock. Both history screens retain up to 24 hours in RAM and reset at reboot.
 
 <img src="../../docs/twatch/images/battery.png" width="205" alt="Battery app showing charge percentage, display-on time and uptime">
 
-BLE is preferred, with LoRa receiving in parallel when enabled. **HOLD** means
-the watch is keeping time from its last valid clock; it can continue until reboot,
-but its accuracy is unknown. **RX SRC** shows the fresh BLE source when received,
-with its device alias when available. **BLE RMS**, **RC1 RMS** and **RC2 RMS**
-identify a fresh receiver fit on that path, including during acquisition.
-**LOR RMS** is the fallback. The Digital face shows clock status separately in
-the **PLL** field. RMS uses ns, us, ms or s. Expired or missing evidence stays
-`--` once the Digital face has settled. Its status fields keep recent
-feedback through brief gaps. **BLE P99** is a sampled sub-1 µs hold-duration statistic for the BLE
-receiver, not a prediction of the common clock’s holdover accuracy. Neither
-metric certifies UTC accuracy. Shadow shows receiver RMS in its header and keeps
-GNSS comparison error statistics separate below.
+### Read the timing indicators
 
-In **BLE100 AUTO**, the watch stays on a healthy direct GM. When following a
-relay, it samples up to three alternate relays and the active GM while the
-current stream supplies time. A healthy relay can hand off to the GM or a
-shorter authenticated path after sustained reception and fresh admission.
-If timing is lost, the watch can start a survey sooner. Holdover bridges the
-gap until the new source supplies fresh timing.
+The watch prefers BLE and listens for LoRa in parallel. It can switch
+to a stronger direct source or shorter route after fresh authentication.
+For LoRa alone, leave **LoRa** on and turn **BLE** off in Settings.
 
-For LoRa-only operation, leave **LoRa** enabled and turn **BLE** off in Settings.
-The watch continues receiving LoRa during BLE shutdown. **BLE OFF** confirms
-controller retirement. Both radios discover local sources within the enrolled
-trust group. A changed source needs fresh authenticated timing before it can
-drive the clock.
+- **RX SRC** identifies the BLE source. **PLL** shows clock status.
+- **BLE**, **RC1**, **RC2** and **LOR RMS** report how closely the receiver
+  model fits packets on that path. Missing readings show `--`.
+- **HOLD** uses the last clock estimate. It can continue until reboot with
+  unknown accuracy. **BLE P99** reports sampled hold duration below 1 µs.
 
 ## Shadow PPS
 
-Swipe to **Shadow** to power the GNSS receiver automatically. Leaving the face,
-opening an app or sleeping the display switches its main supply off; GNSS backup
-power is preserved. The face progresses through satellite search, fix, physical
-PPS, ten seconds of settling and measurement. The sweep shows acquisition;
-the pulse marker flashes only for a captured PPS edge.
+Swipe to **Shadow** to turn on GNSS. Wait for a fix, a pulse per second
+(PPS) and ten seconds of settling. The pulse marker flashes on each captured
+edge. Leaving the face, opening an app or sleeping the screen turns off
+the main GNSS supply.
 
-The comparison uses the BLE receiver model, including when common-clock
-delivery is enabled; it does not measure the common clock’s electrical output.
+**MEAN** is the signed difference between the BLE receiver clock and
+local GNSS pulses. **P99 ABS** is the 99th percentile of absolute error.
+Here P99 measures error instead of hold duration. `~` marks approximate
+values and `--` means no eligible reading.
 
-**MEAN** is signed clock offset; **P99 ABS** is the 99th percentile of absolute
-offset, with **RMS** and sample count below. Here P99 is an error statistic; on
-the other faces it remains the sampled sub-1 µs hold duration. `~` marks coarse
-histogram tails. Missing evidence stays `--`. Collection requires fresh selected
-BLE/RC1/RC2 timing and an independent GNSS fix/PPS reference. LoRa, RC9 and local
-HOLD show waiting. Source/context changes, GNSS reference loss, PPS gaps and a
-new visit restart the ten-second window. A short BLE permission gap hides the
-numbers and excludes uncertain pulses; previously scored samples from that
-same context resume only after a fresh eligible PPS.
+Shadow needs current BLE timing and an independent GNSS reference. LoRa,
+RC9 and HOLD show waiting. A source change or reference loss restarts
+settling. GNSS only checks the receiver model. It does not steer the watch,
+change the Solar location or measure electrical output.
 
-GNSS is a read-only witness: it does not discipline BLE, admit a mesh, supply
-clock authority or update Solar's fixed location. Receiver bias and absolute UTC
-accuracy remain unqualified. GNSS reception, timing accuracy and power savings require field validation.
-Installation uses the separately authorized exact-device procedure.
-
-The [device measurement note](../../docs/twatch/shadow-pps-note.md) records the
-tested unit's local BLE/LoRa adjustments, fresh post-correction residuals and
-finite shared-clock checks, including observed coarse/holdover drift.
-
-The [longer BLE/LoRa test](../../docs/twatch/dual-radio-test.md) prepares separate
-offset measurements, held-out validation and shared-clock handover and holdover
-trials. The firmware records parallel BLE/LoRa PPS and implements one clock controller
-with BLE fine timing, LoRa coarse fallback and learned-rate HOLD. Shared delivery
-defaults to disabled; an exact-device profile enables reviewed local operation.
-The tested profile remains provisional. Physical PPS precision and longer
-handover/holdover acceptance require the full measurement campaign.
-
-For work with GNSS off, [common-clock snapshots](../../docs/twatch/gnss-free-snapshot.md)
-expose both receiver models and the delivered clock at one causal local tick.
-They measure service and model consistency; they do not supply an independent
-accuracy witness.
+[Measurement results](../../docs/twatch/shadow-pps-note.md) ·
+[Dual-radio tests](../../docs/twatch/dual-radio-test.md) ·
+[Checks with GNSS off](../../docs/twatch/gnss-free-snapshot.md)
 
 ## Build and flash
 
@@ -180,16 +145,13 @@ Tides are nearby predictions, not measured beach conditions. Expired coverage
 shows unavailable. Brightness is currently manual; automatic solar brightness
 is not enabled.
 
-## Development status
+## Limits and recovery
 
-This is an experimental source target. BLE roaming/failover, wrist recognition,
-independent timing accuracy and battery endurance still need field qualification.
-LoRa sleeps between learned transmit windows, with generous receive margins.
-A missed window restores continuous listening until the schedule is reacquired.
-Battery savings and physical wake reliability remain unmeasured.
-A persistent BLE fault or owner stall triggers a watch restart after five
-minutes. The watch retains the fault and restart record in flash for later USB
-readout. See the [radio recovery guide](../../docs/twatch/build.md#radio-fault-recovery-and-retained-evidence).
+Wrist wake, battery life, roaming and absolute timing accuracy remain
+experimental. A missed LoRa window returns the radio to continuous listening.
+After five minutes of a persistent BLE fault or stall the watch restarts and
+saves a [fault record](../../docs/twatch/build.md#radio-fault-recovery-and-retained-evidence)
+for USB readout.
 
 [Changes](CHANGELOG.md) · [Build and diagnostics](../../docs/twatch/build.md) ·
 [Power plan](../../docs/twatch/power.md) · [Source provenance](imports.json) ·

@@ -40,6 +40,37 @@ The LoRa receiver has its own acquisition, usable-time, human-HOLD, OFF and faul
 states. Its packets and model cannot train the BLE fitter, renew BLE admission,
 restore a BLE permission or keep the BLE owner from being supervised.
 
+## Receiver timing limits
+
+For a path through one admitted RC7 relay, correction age includes both
+upstream delay and time since reception. A permission message cannot refresh
+a correction or extend its signed deadline.
+
+| Receiver | Acquisition | Trained clock in the same capture epoch |
+| --- | --- | --- |
+| N30 | Below 300 ms | Below 500 ms after a fresh mapped correction |
+| W12 common image | Below 300 ms | Up to 500 ms after a fresh mapped correction |
+
+With automatic selection, W12 and N30 keep the current relay through the
+correction deadline. After expiry a competing relay needs a 16-point lead
+(4 dB with equal history). An explicit choice or a lost binding overrides
+this preference. N30 reports relay readiness as **TX**, **BLE RX+TX** and
+`N30_UI rc7_tx=1`.
+
+P1 BLE100 and relay-enabled W12 builds begin renewal halfway through the
+lease. While synchronized to the same relay, BLE100 allows up to 12 seconds
+to connect and two seconds for the exchange, both capped by lease expiry.
+Periodic timing continues during renewal. A W12 display can keep advancing
+for 250 ms during a brief gap without extending precision lock.
+
+On N30, a direct GM follow-up may match a saved timestamp from the same
+radio session while both signed deadlines are current. After 15 seconds
+without corrected timing progress, eligible nearby reception can trigger
+BLE recovery. Recovery allows two seconds to drain before fresh admission.
+The no-time restart interval is 12 minutes when armed. Healthy LoRa or learned
+boot information suppresses absence restarts. Actual faults retain 120-second
+supervision.
+
 ## Safety and progress obligations
 
 | Boundary | Required behavior |

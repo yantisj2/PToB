@@ -151,6 +151,26 @@ within a boot. An expired observation confers no authority.
 
 ## On-demand display and shadow PPS diagnostics
 
+The status field `ui_logic:[age_ms,flags]` describes the current display
+snapshot. Add the applicable flag values to interpret a combination.
+
+| Value | Meaning |
+| ---: | --- |
+| 1 | Valid time |
+| 2 | Current BLE permission |
+| 4 | LoRa primary |
+| 8 | Visual loss grace |
+| 16 | Fresh snapshot |
+| 32 | Local GM |
+| 64 | RC local HOLD |
+| 128 | Maintained clock |
+
+`ui_input[0]` timestamps the last completed whole-page model.
+`ui_close_result` reports display shutdown separately from the last drawing
+error in `ui[5]`. Neither a completed page nor a cached source label establishes
+live timing. USB page indices 0–5 select Clock, RF, Precision, System, Shadow
+PPS and optional LoRa, respectively.
+
 The `clock` reply includes `ui_critical` and `shadow_pps` in ordinary GM/RC
 images. These snapshots are serialized on request. They add no log stream or
 runtime flash writes.

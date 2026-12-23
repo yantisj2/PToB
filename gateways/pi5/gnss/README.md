@@ -2,11 +2,12 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-This profile targets a Raspberry Pi 5 Model B, including the 4 GB model, with
-the **Hacker Gadgets RTL-SDR/LoRa/GPS/RTC HAT for Raspberry Pi**. It uses
-Raspberry Pi OS Lite, arm64, Debian 13. After package installation it can
-discipline the Pi and serve timing without the BLE mesh or an Internet time
-source. Independent UTC calibration is pending. Check the HAT silkscreen and
+Use a Raspberry Pi 5 Model B and the **Hacker Gadgets RTL-SDR/LoRa/GPS/RTC
+HAT** as a standalone GPS time server. After setup, it can serve NTP and
+Ethernet PTP without internet access or a BLE mesh. Absolute UTC accuracy
+remains unverified.
+
+The image uses Raspberry Pi OS Lite (arm64, Debian 13). Check the HAT silkscreen and
 revision against the [manufacturer's instructions](https://hackergadgets.com/pages/rpi-aio-instruction).
 
 | Stage | Reference configuration |
@@ -116,39 +117,16 @@ receiver side alone points to the switch or the path to the header. Receiver
 settings and serial timing messages can describe a scheduled pulse. An
 electrical observation confirms the pulse reached the pin.
 
+### Serve NTP on the local network
+
 For a LAN NTP client, add `allow YOUR_BENCH_CIDR` to
 `/etc/chrony/ptob-gnss.d/clients.conf`, check `sudo chronyd -p`, and restart
 chrony outside a capture. Query from an admitted peer to verify wire replies.
 On GNSS loss, chrony's ordinary holdover and leap handling governs NTP. It has
 no local-stratum override.
 
-## Repeat the BLE HAT PPS experiment
-
-With GNSS locked and Ethernet unplugged, record a fixed 600-second window on the
-GNSS Pi using the same phase and tail statistics as the
-[BLE HAT experiment](../../../evidence/pi5/2026-11-02/README.md).
-
-```sh
-python3 /opt/ptob/pi5-gnss/capture.py --seconds 600 --out "$HOME/gps-pps-600.json"
-```
-
-Archive the complete window, GNSS eligibility, missing opportunities, phase RMS,
-absolute P99 and maximum, OS/package versions, power and thermal conditions and
-workload. Retain failed attempts and loss/recovery windows. Compare the GPIO IRQ
-phase populations on their own terms. GPIO phase RMS is the root mean square
-distance from each Linux PPS timestamp to the nearest local system-clock
-second. The timestamps include interrupt-path variation and the response of
-the GPPS-disciplined clock. Chrony's tracking RMS is its separate servo
-estimate. Independent UTC or electrical output measurements need their own
-witness and uncertainty budget.
-
-On a reviewed kernel with the matching RP1 kernel headers and a C compiler,
-run the [input-only RP1 PPS observer](../pio/README.md#capture) from the
-checkout with `--target gps`. It records GPIO6 on the RP1 clock with 40 ns
-ticks and pairs these edges with Linux PPS assertions. Use within-block period
-scatter for the capture comparison. The RP1 oscillator is uncalibrated, and
-the firmware markers add a wider bracket when relating its edges to system
-time. The GPS profile uses the driver interface and sends no samples to chrony.
+For a comparison with the BLE gateway, follow the
+[600-second PPS test](../../../docs/pi5/timing.md#compare-standalone-gps-and-ble-hat-pulses).
 
 ## Verify Ethernet timing
 

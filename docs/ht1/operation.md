@@ -214,6 +214,27 @@ already begun. USB events retain the old and new parent identities.
 The live counters reset at boot. Export the USB event stream to retain field
 evidence across reboots. [USB event and counter format](build.md#stability-timing-events)
 
+## Relay timing limits
+
+HT1 starts serving once eight complete one-second samples average at least
+90% usable time, with a live authenticated parent, a valid fit and continuous
+PLL tracking. An established RC3 can retain qualification through a short
+gap if its last 16 samples average at least 90% and its last eight average
+at least 75%. All live output checks still apply.
+
+| Path | Maximum correction age, including upstream time |
+| --- | --- |
+| Direct acquisition | 250 ms |
+| Qualified direct path | 375 ms |
+| One relay upstream (RC2) | 500 ms |
+| Two relays upstream (RC3) | 625 ms |
+
+Missing packets cannot extend source or session deadlines. An empty relay
+packet withdraws precision service. With two or more upstream relays,
+**EST** can remain on screen below 750 ms with a continuous clock map and
+current source and parent permissions. Its UTC error is unknown. Neither
+the display nor an active packet train guarantees BLE or USB output.
+
 ## Mobile RC selection
 
 HT1 and T096 share [GM change recovery](../t096/build.md#recovery-after-a-gm-change).

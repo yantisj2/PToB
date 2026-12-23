@@ -28,29 +28,19 @@ They are framebuffer captures, not photographs or calibrated accuracy results.
 | Mesh diagnostics | Passive GM7 ANN, STATUS, ROLE, GNSS and WITHDRAW reception; legacy GS/GD reports remain readable. |
 | Holdover diagnostics | BLE-trained frozen shadow clocks; sampled P95/P99/MAX error and P99 sub-1 µs hold duration. Shadow trials do not steer delivered time. |
 | Local time | Instrument and register follow fresh GM time-zone/DST metadata; missing or expired metadata falls back to UTC. Timing calculations and diagnostics stay UTC. |
-| Backlight | Automatic adjustment when an LTR553 is detected; filtered raw light counts, readable minimum and manual override. Missing sensor retains brightness150. |
+| Backlight | Automatic adjustment when an LTR553 is detected; filtered raw light counts, readable minimum and manual override. Missing sensor retains brightness 150. |
 | Runtime | LCD/touch and timing have separate owners; graphics and shadow workspace use PSRAM. No GM, relay, local GNSS, LoRa or Wi-Fi service. |
 
 ## Get started
 
-1. **Prepare the bare board and build tools.** Check the board identity and free
-   GPIO6/7, then follow the [build guide](../../docs/corese/build.md) for pinned
-   public dependencies, offline tests and renderer previews.
-2. **Prepare trust and names.** Supply private PSK enrollment, a verified factory
-   binding and the [shared registry](../../registry/README.md). These are local
-   build inputs; enrolled images contain secrets and stay private.
-3. **Provide a discoverable source.** CoreSE learns the local group ID and key
-   epoch from a G1 locator or authenticated GM announcement using its trusted
-   PSK. A fresh authenticated JOIN must succeed before timing is admitted.
-   RC9 capability alone cannot supply the group needed for cold discovery.
-4. **Install through the exact-device procedure.** The build opens no hardware.
-   Installation requires the guide's identity, recovery, bounded drain, app-only
-   write and readback checks. After boot, inspect the selected source and fresh
-   timing before interpreting precision or reference values.
-
-Mesh selection has no fixed group-ID allowlist. After source loss and completed
-radio cleanup, the receiver can discover another local context and authenticate
-again. It never learns secret keys from advertisements.
+1. Verify the board and leave GPIO6 and GPIO7 free. Use the
+   [build guide](../../docs/corese/build.md) for dependencies and offline checks.
+2. Match the factory ID to the [registry](../../registry/README.md).
+   Keep enrollment keys and personalized firmware private.
+3. Provide a compatible grandmaster or relay. An RC9 announcement alone
+   cannot supply the group information needed at startup.
+4. Follow the guide’s recovery, app-only installation and readback steps.
+   Check the source and age of the latest correction on **Quality**.
 
 ## Explore the screens
 
@@ -61,7 +51,7 @@ pages; **FACE** changes the clock presentation and **HOME** returns to the launc
 | --- | --- |
 | PToB / Time register | What time is available, from which source? The main face pairs causal RMS with sampled P99 hold seconds. |
 | Reference Watch / face3 | Time, reported SV/FIX/PPS/QUAL, GNSS observation duration, HOT nominee and unchanged-selection timer, with independent report ages. |
-| Epoch Counter / face4 | Time through milliseconds, modeled-phase vernier, sampled P99 sub-1us hold duration, mesh age and signed UTC birth/founder. |
+| Epoch Counter / face4 | Time through milliseconds, modeled-phase vernier, sampled P99 sub-1 µs hold duration, mesh age and signed UTC birth/founder. |
 | [Mesh](../../docs/images/corese-mesh.png) | Who is ACTIVE, who is nominated HOT, and what has that standby actually reported? Selection age and self-report freshness are separate. |
 | Path | Which admitted root and relays lead to this receiver? Node boots, trains and epochs identify the path. |
 | [Quality](../../docs/images/corese-quality.png) | How well does the local clock predict received timing? Shows RMS, signed relative offset, matched/refused packets, source age and remaining validity. |
@@ -76,72 +66,30 @@ still needs exact-device validation.
 
 ## Automatic brightness
 
-The display task detects the optional LTR553 by part/manufacturer ID and enables
-ambient sensing only, with proximity disabled. It samples at about4Hz, filters
-brief shadows/noise and uses20% hysteresis with faster brightening and slower
-dimming. Automatic brightness stays within150–255; sensor loss returns gradually
-to150. The automatic floor matches the previous fixed brightness; lower settings
-require a manual override. These are driver settings, not percentages of measured luminance. The
-backlight has coarse hardware levels, verified through PMIC register readback.
-The timing owner, GM preference and readout grace remain independent.
+The display starts in **AUTO** at 150. With an LTR553 ambient light sensor,
+brightness adjusts between 150 and 255. Without one it stays at 150.
 
-Console `ui light` reports raw channels, filtered counts, freshness, requested and
-verified brightness, errors and I/O time. `ui brightness 32` through
-`ui brightness 255` selects a temporary manual setting; `ui brightness auto`
-restores automatic control. Settings are RAM-only and boot starts in AUTO at150.
-Standard CoreS3-SE specifications omit the sensor, so availability is discovered
-on the actual unit rather than inferred from its label. Raw counts are not lux.
+Use `ui light` to check the sensor and brightness. Enter `ui brightness 32`
+through `ui brightness 255` for a temporary manual level or `ui brightness auto`
+to restore automatic control. These are device levels, not percentages.
 
 ## Interpret precision and history
 
-**Causal RMS** is internal prediction quality. **REL OFFSET** is a fresh signed
-prediction residual for the selected root/boot/epoch. Counter tick size, these
-statistics and sampled holdover duration are different quantities; none proves
-absolute UTC or physical PPS accuracy. Gaps between BLE witnesses remain
-unmeasured. RC9 can provide functional UTC, but cannot populate local fine RMS,
-relative offset or precision lock.
+- **Causal RMS** measures prediction error. **REL OFFSET** shows the latest
+  signed error for the selected source. Neither measures absolute UTC accuracy.
+- **HOLD** can show the last delivered clock in amber for up to 500 ms.
+  **LAST REPORT**, **CACHED** and **LAST GM** identify older readings.
+- **Reference** reports the grandmaster’s observations. HDOP describes
+  satellite geometry. **ACC UNKNOWN** means timing accuracy is unavailable.
+- **HOT** nomination and the standby’s own readiness report are separate.
+  Check the age of each on **Mesh**.
 
-On builds with RC9, the receiver accepts authenticated TIME v1 and passive TIME v2 from a
-compatible publisher. See the [RC9 contract](../w12/main/rc9/README.md).
+On builds with [RC9](../w12/main/rc9/README.md), fallback time has no
+fine RMS, relative offset or precision lock. In automatic mode a healthy
+direct grandmaster takes priority. Switching sources requires fresh admission.
 
-Reference values describe the reporting GM. HDOP is satellite geometry, not
-timing accuracy; legacy reports without HDOP leave it unknown. `VAR NONE` means
-no variance was reported, and `ACC UNKNOWN` preserves unknown accuracy. PDOP,
-VDOP, antenna health and UTC traceability are unavailable.
-
-Expired reports may remain amber **LAST REPORT / CACHED**; an empty timing
-selection may show **LAST GM**. A changed root, incarnation or epoch hides the
-previous source's values. ACTIVE/HOT timers describe observed identity/boot
-continuity, not uninterrupted remote operation. A HOT nomination and the
-standby's own fresh readiness report are separate evidence.
-
-A labeled amber **HOLD** may retain the last delivered clock for at most
-**500 ms** after physical delivery, with unknown error. It withholds current
-path, precision, offset and source-pulse indications. Clock numerals and sampled precision readouts survive brief gaps for less than
-500ms as amber LAST/CACHED values. Repeated invalid snapshots do not renew this
-grace; changed scope, fault and RC9 remove cached fine statistics. Clock numerals
-keep the last physical-delivery deadline and original time-zone expiry. Neither
-history, shadow trials nor a display refresh extends timing permission.
-
-BLE100 AUTO stays with a healthy direct GM. While following a relay, CoreSE
-surveys the GM first and samples up to three alternate RC1/RC2 relays while the
-current stream supplies time. Strong reception means sustained, advancing
-authenticated timing reports and corrections. A successful survey of the GM or
-a shorter route still requires fresh admission and a current physical timing
-model before it can supply live time. RC3 and RC4 are eligible through normal
-discovery and admission. A brief delivery gap can trigger an earlier survey.
-
-## Development and limits
-
-The [build guide](../../docs/corese/build.md) owns dependency pins, current wire
-selection, source overlays, offline checks and installation details. The
-[diagnostic reference](../../docs/corese/diagnostics.md) defines fields and
-freshness; [source notices](NOTICE.md) and codec provenance identify dependencies.
-See the [changelog](CHANGELOG.md) for version changes and finite observations.
-
-Native tests and captures do not qualify continuous diagnostic reception,
-physical failover, RF endpoint delay or independent UTC/output accuracy.
-Private enrollment, device bindings, recovery images and raw logs stay local.
+[Field definitions and expiry](../../docs/corese/diagnostics.md) ·
+[Source notices](NOTICE.md)
 
 Copyright (c) 2026 Jonathan Yantis. Original documentation: [MIT](../../LICENSE).
 Preserved dependency notices apply.
