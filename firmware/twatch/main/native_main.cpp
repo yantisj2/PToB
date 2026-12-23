@@ -484,6 +484,12 @@ void stop_all(){
       last_command={nonce,admitted,ok,"TIMING_START",ok?"FINITE_VOLATILE_OBSERVER":"ACTIVE_OR_INVALID_BOUNDS"};
     }
   }
+#ifdef R2_LORA_DUAL_PROFILE
+  else if(!std::strcmp(action,"lora lr")||!std::strcmp(action,"lora mr")){
+    const bool ok=n30_lora_profile(!std::strcmp(action,"lora mr"));
+    last_command={nonce,admitted,ok,"LORA_PROFILE",ok?"VOLATILE_RX_ONLY":"REQUIRE_DRAINED_OFF"};
+  }
+#endif
   else if(!std::strcmp(action,"lora auto")||!std::strcmp(action,"lora on")||!std::strcmp(action,"lora off")){
     const auto mode=!std::strcmp(action,"lora on")?n30::LoRaMode::KeepOn:!std::strcmp(action,"lora off")?n30::LoRaMode::KeepOff:n30::LoRaMode::Auto;
     const bool ok=n30_lora_mode(mode);last_command={nonce,admitted,ok,"LORA_MODE",ok?"VOLATILE_RX_ONLY":"DISABLED_FAULT_OR_RESOURCE"};

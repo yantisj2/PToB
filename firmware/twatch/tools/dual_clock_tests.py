@@ -50,7 +50,7 @@ def main():
     with (out / 'failover-compile.log').open('w') as log:
         subprocess.run([cxx, '-std=c++20', *flags, '-I' + str(out / 'active'), *inc,
                         '-DPTOB_TWATCH=1', '-DPTOB_N30=1', '-DV12_R2_ENABLED=1',
-                        str(failover), str(out / 'thermal.o'), '-o', str(out / 'failover')],
+                        '-DR2_LORA_DUAL_PROFILE=1', str(failover), str(out / 'thermal.o'), '-o', str(out / 'failover')],
                        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=60)
     with (out / 'failover.log').open('w') as log:
         subprocess.run([str(out / 'failover')], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=20)
@@ -60,7 +60,7 @@ def main():
     with (out / 'study-compile.log').open('w') as log:
         subprocess.run([cxx, '-std=c++20', *flags, '-I' + str(study), *inc,
                         '-DPTOB_TWATCH=1', '-DPTOB_N30=1', '-DV12_R2_ENABLED=1',
-                        str(failover), str(out / 'thermal.o'), '-o', str(out / 'study-runtime')],
+                        '-DR2_LORA_DUAL_PROFILE=1', str(failover), str(out / 'thermal.o'), '-o', str(out / 'study-runtime')],
                        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=60)
     with (out / 'study-runtime.log').open('w') as log:
         subprocess.run([str(out / 'study-runtime')], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=20)

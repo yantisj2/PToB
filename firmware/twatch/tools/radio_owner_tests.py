@@ -35,10 +35,15 @@ def main():
  cxx=os.environ.get('CXX','/opt/homebrew/opt/llvm/bin/clang++' if Path('/opt/homebrew/opt/llvm/bin/clang++').exists() else 'clang++')
  flags=['-DPTOB_TWATCH_LORA_DYNAMIC_RX=1','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-fsanitize=address,undefined','-fno-sanitize-recover=all','-DN30_LORA_OWNER_SOURCE="'+str(APP/'main/native_lora.cpp')+'"']
  flags+=['-I'+str(x) for x in (out,APP/'main',APP/'tests',N30/'main',N30/'tests/lora_fakes',W12/'main',W12/'legacy')]
- for case in ('baseline','recovery','sleep'):
+ profiles=fake[:fake.rindex('#ifdef PTOB_N30_TEST_REAL_RC8')]
+ profiles=profiles.replace('tx[1]==11&&tx[2]==6','tx[1]==expected_sf&&tx[2]==6')
+ (out/'profiles.cpp').write_text('#include "boot.h"\nptob_config ptob_node{}; unsigned expected_sf=10; uint32_t lp_radio_setting;\n'+profiles+'\n#include "lora_profiles_native.inc"\n')
+ for case in ('baseline','recovery','sleep','profiles'):
+  if case=='profiles':
+   flags+=['-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_PASSIVE_SLOW=1','-DR2_LORA_FIXED500_EXPERIMENT=1','-DR2_LORA_FIXED500_EVENT_DELAY_NS=99328000','-I'+str(APP.parent/'common/provisioning/esp'),'-I'+str(APP.parent/'t096/protocol')]
   with (out/(case+'-build.log')).open('w') as log:subprocess.run([cxx,*flags,out/(case+'.cpp'),'-o',out/case],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=60)
   with (out/(case+'.log')).open('w') as log:subprocess.run([out/case],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
- sources=[source,gpio,APP/'main/native_lora.cpp',APP/'main/lora_shadow.hpp',APP/'main/lora_shadow_input.h',APP/'main/radio_recovery.hpp',APP/'tests/lora_fault_recovery_native.inc',APP/'tests/lora_sleep_native.inc',Path(__file__)]
+ sources=[source,gpio,APP/'tests/lora_profiles_native.inc',APP/'main/native_lora.cpp',APP/'main/lora_shadow.hpp',APP/'main/lora_shadow_input.h',APP/'main/radio_recovery.hpp',APP/'tests/lora_fault_recovery_native.inc',APP/'tests/lora_sleep_native.inc',Path(__file__)]
  (out/'receipt.json').write_text(json.dumps({'status':'PASS','hardware_access':False,'scope':'SYNTHETIC_PERIPHERALS_ACTUAL_WATCH_RADIO_OWNER','sources':{str(x):hashlib.sha256(x.read_bytes()).hexdigest() for x in sources}},indent=2)+'\n')
  print('PASS watch SX1262 actual owner baseline, fault recovery and scheduled sleep; no hardware')
 if __name__=='__main__':main()

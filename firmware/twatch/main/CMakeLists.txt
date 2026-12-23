@@ -98,5 +98,5 @@ configure_file("${PTOB_DUAL_CLOCK_HEADER}" "${CMAKE_CURRENT_BINARY_DIR}/twatch_d
 
 if(PTOB_ESP_P1)
   include("${CMAKE_CURRENT_LIST_DIR}/../../common/provisioning/esp/common.cmake")
-  target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_TWATCH=1)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_TWATCH=1 R2_LORA_DUAL_PROFILE=1 PTOB_ESP_LORA_PROFILES=1)
 endif()

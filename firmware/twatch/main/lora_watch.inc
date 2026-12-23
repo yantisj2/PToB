@@ -58,7 +58,7 @@ if(LP_FIXED_EVENT_DELAY_NS<0){
  if(model.valid&&project(&model,tick,epoch,&predicted)){prior=&model;have=true;
   const bool frozen=model.tick==held_model.tick&&model.ns==held_model.ns&&model.epoch==held_model.epoch&&model.physical==held_model.physical&&at>=hold_start&&at<hold_until;
   watch.prediction_mode=frozen?3:2;}
- else{have=watch_project(&watch_model,tick,epoch,&predicted);watch.prediction_mode=watch.at&&at-watch.at>=35000000?4:1;}
+ else{have=watch_project(&watch_model,tick,epoch,&predicted);watch.prediction_mode=watch.at&&at-watch.at>=LP_ESTIMATE_INTERVAL(35000000)?4:1;}
  if(have){record(&watch_forecast,predicted,ns);inc(&watch.predictions);watch.error_at=at;const uint64_t age=tick>=prior->physical?(tick-prior->physical)/16000:UINT64_MAX;watch.last_age_ms=age>UINT32_MAX?UINT32_MAX:(uint32_t)age;}
  if(watch.tick){
   const uint64_t delta=tick-watch.tick,remote=ns-watch.ns;
@@ -97,5 +97,5 @@ static void watch_snapshot(struct n30_lora_view* out,uint64_t sampled,uint64_t n
  const uint64_t span=watch.tick>=watch.first_tick?(watch.tick-watch.first_tick)/16000:0;out->watch_span_ms=span>UINT32_MAX?UINT32_MAX:(uint32_t)span;out->watch_reason=watch.reason;
  uint64_t ns=0;out->watch_valid=enabled&&watch.admitted&&watch_model.valid&&sampled<=now&&now-sampled<=250000&&current_us==sampled&&watch_project(&watch_model,current_tick,current_epoch,&ns);
  out->watch_sampled_us=sampled;out->watch_utc_us=out->watch_valid?ns/1000:0;out->watch_rate_ppb=(int32_t)llround(watch_model.rate*.001);
- out->watch_state=!out->watch_valid?watch.reason?5:0:out->watch_age_ms>=35000?3:!out->metadata_known?4:out->state==2?2:1;
+ out->watch_state=!out->watch_valid?watch.reason?5:0:out->watch_age_ms>=n30_gap_ms(out)?3:!out->metadata_known?4:out->state==2?2:1;
 }

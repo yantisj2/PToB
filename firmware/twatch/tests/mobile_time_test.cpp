@@ -78,6 +78,23 @@ int main(){
  // No synthetic refresh extends a stale radio snapshot or source permission.
  assert(!usable(coarse,at+250000));s.service_until_us=at;assert(!ble_candidate(s,d,at,false).fresh);
  n30_lora_view rx{};rx.requested=rx.active=true;rx.sampled_us=at;rx.watch_pairs=1;rx.watch_age_ms=100;
+#ifdef R2_LORA_DUAL_PROFILE
+ for(bool mr:{false,true}){
+  auto test=rx;test.mr=mr;test.gap_ms=mr?42410:72410;
+  test.metadata_known=test.time_valid=test.watch_valid=true;
+  test.watch_sampled_us=at;test.watch_utc_us=123456789;
+  assert(!lora_candidate(test,at).clock.time_valid);
+  test.watch_prediction_n=1;test.watch_rms_ns=10000;
+  assert(!lora_candidate(test,at).clock.time_valid);
+  test.watch_rms_ns=9999;test.watch_age_ms=test.gap_ms-1;
+  auto early=lora_candidate(test,at);
+  assert(early.fresh&&!early.clock.locked&&early.clock.time_valid);
+  ++test.watch_age_ms;
+  auto old=lora_candidate(test,at);
+  assert(old.clock.holding&&!old.fresh&&!old.clock.lora_receiving);
+ }
+ rx.gap_ms=35000;
+#endif
  assert(lora_candidate(rx,at).clock.lora_receiving);
  rx.watch_age_ms=35000;assert(!lora_candidate(rx,at).clock.lora_receiving);
  rx.watch_age_ms=100;assert(!lora_candidate(rx,at+250000).clock.lora_receiving);

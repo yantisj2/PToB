@@ -48,7 +48,9 @@ int main(){
  assert(!row.ble.calibration_match&&row.ble.correction==watchdual::profile.ble_existing_ns+watchdual::ble_extra(false));
  assert(row.ble.utc_ns==UTC+pps_us*1000+watchdual::ble_extra(false));
  assert(watchdual::ble_extra(false)==(watchdual::profile.study_fixed_priors?watchdual::profile.ble_incremental_ns:0));
- assert(watchdual::lora_extra(false)==(watchdual::profile.study_fixed_priors?watchdual::profile.lora_correction_ns:0));
+ assert(watchdual::lora_extra(radio,false)==(watchdual::profile.study_fixed_priors?watchdual::profile.lora_correction_ns:0));
+ auto mr=radio;mr.mr=true;mr.emitter=watchdual::profile.lora_emitter;mr.root=watchdual::profile.lora_root;
+ assert(!watchdual::lora_calibrated(mr)&&!watchdual::lora_extra(mr,false));
  // Backend expiry and authentication remain mandatory after failover.
  v12::test_status.service_until_us=shadow_fake::now;watchdual::poll(shadow_fake::now);assert(watchdual::clock().mode==Mode::Hold);
  shadow_fake::now+=62500;ble(99);v12::test_status.following=false;lora(watchdual::profile.lora_emitter);watchdual::poll(shadow_fake::now);
@@ -56,7 +58,7 @@ int main(){
  shadow_fake::now+=62500;lora(77);watchdual::poll(shadow_fake::now);assert(watchdual::clock().mode==Mode::LoRa&&!watchdual::clock().calibrated);
  const auto& snap=watchdual::state->snapshot;
  assert(snap.ble.edge==snap.lora.edge&&snap.lora.edge==snap.clock.tick);
- assert(!snap.lora.calibration_match&&snap.lora.correction==watchdual::lora_extra(false));
+ assert(!snap.lora.calibration_match&&snap.lora.correction==watchdual::lora_extra(radio,false));
  assert(snap.lora.utc_ns&&snap.lora.available<snap.clock.tick);
  v12::ConsoleFrame snapshot;watchdual::snapshot_frame(snapshot);
  assert(!snapshot.failed&&snapshot.rows==1&&snapshot.length<6000);

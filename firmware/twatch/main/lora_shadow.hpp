@@ -7,13 +7,14 @@ struct LoRaSleepView {uint64_t sleep_us=0,rx_us=0,at=0,last_transition=0;uint32_
 // Authenticated receive schedule. No estimator update or permission grant.
 class LoRaShadow {
  public:
- static constexpr uint64_t Beat=30000000,Meta=360000000,Lead=2000000,Tail=8000000,WakeLead=0;
+ static constexpr uint64_t Meta=360000000,Lead=2000000,Tail=8000000,WakeLead=0;
  struct View {
   uint64_t next_sync=0,next_meta=0,rx_us=0,sleep_us=0,unknown_us=0,inactive_us=0,last_us=0;
   uint32_t pairs=0,qualified=0,covered=0,outside=0,misses=0,resets=0,meta_seen=0;
   uint8_t reason=0;bool tracking=false,meta_phase=false,would_rx=true,active=false;
  } v;
  private:
+ uint64_t beat_=30000000;
  uint8_t context_[16]{};uint64_t epoch_=0,last_sync_=0,last_meta_=0;
  uint32_t cursor_=0;bool context_known_=false;
  static void inc(uint32_t& n){if(n!=UINT32_MAX)++n;}
@@ -28,6 +29,10 @@ class LoRaShadow {
  void fence(uint8_t why){if(v.tracking||v.qualified)inc(v.resets);v.tracking=false;v.qualified=0;v.reason=why;v.would_rx=true;v.next_sync=0;v.next_meta=0;v.meta_phase=false;last_sync_=last_meta_=0;}
  public:
  // Drop the complete forecast: a single later packet cannot resume sleep.
+ void profile(bool mr){
+  const uint64_t beat=mr?15000000:30000000;
+  if(beat!=beat_){fence(3);context_known_=false;beat_=beat;}
+ }
  void lose(uint8_t why){fence(why);}
  // Wake two seconds before the physical event; startup fits inside this lead.
  bool receive_due(uint64_t at)const {return covered(at)||at>UINT64_MAX-WakeLead||covered(at+WakeLead);}
@@ -58,9 +63,9 @@ class LoRaShadow {
    if(!valid){fence(8);v.meta_phase=false;last_sync_=0;}
   }else if(kind==4&&valid&&pair_at){ // Completed authenticated SYNC/FOLLOW pair.
    inc(v.pairs);
-   if(last_sync_&&cursor==cursor_+2&&pair_at>last_sync_&&gap(pair_at-last_sync_,Beat)<=Lead){if(v.qualified<4)++v.qualified;}
+   if(last_sync_&&cursor==cursor_+2&&pair_at>last_sync_&&gap(pair_at-last_sync_,beat_)<=Lead){if(v.qualified<4)++v.qualified;}
    else {if(last_sync_)fence(6);v.qualified=1;}
-   last_sync_=pair_at;cursor_=cursor;v.next_sync=pair_at<=UINT64_MAX-Beat?pair_at+Beat:0;
+   last_sync_=pair_at;cursor_=cursor;v.next_sync=pair_at<=UINT64_MAX-beat_?pair_at+beat_:0;
   }
   v.tracking=v.qualified>=4&&v.meta_phase&&v.next_sync&&v.next_meta;
   if(v.tracking)v.reason=1;

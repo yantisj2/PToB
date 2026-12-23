@@ -13,6 +13,13 @@ static LoRaShadow trained(){
  assert(s.v.tracking&&s.v.qualified==4&&s.v.meta_phase);return s;
 }
 int main(){
+ LoRaShadow mr;mr.profile(true);mr.tick(1000000);mr.observe(2,ctx,1,0,1000000,0,true);
+ for(unsigned i=0;i<24;i++)pair(mr,i,8000000+15000000ULL*i);
+ mr.observe(2,ctx,1,48,361000000,0,true);
+ assert(mr.v.tracking&&mr.v.next_meta==721000000);
+ pair(mr,24,368000000);
+ assert(mr.v.next_sync==383000000&&!mr.receive_due(380999999)&&mr.receive_due(381000000));
+ mr.profile(false);assert(!mr.v.tracking&&!mr.v.next_sync&&mr.receive_due(381000000));
  auto s=trained();assert(s.v.next_sync==368000000);s.tick(366000000);assert(s.v.would_rx);
  pair(s,12,368000000);assert(s.v.tracking&&s.v.outside==0);
  assert(!s.receive_due(370500000)); // Complete FOLLOW: no tail dwell.

@@ -73,9 +73,9 @@ template<class... V> uint64_t fingerprint(V... values){uint64_t h=UINT64_C(14695
 uint64_t deadline(uint64_t tick,uint64_t now,uint64_t until){return until>now&&until-now<(UINT64_MAX-tick)/20?tick+(until-now)*20:tick;}
 bool ble_calibrated(const v12::R2Status& s){return profile.enabled&&s.root_identity==profile.ble_root&&
  (s.rc7_bound?s.joined_peer:0)==profile.ble_parent&&uint8_t(s.rc7_bound?s.rc7_depth:0)==profile.ble_depth;}
-bool lora_calibrated(const n30_lora_view& s){return profile.enabled&&s.emitter==profile.lora_emitter&&s.root==profile.lora_root;}
+bool lora_calibrated(const n30_lora_view& s){return profile.enabled&&!n30_mr(&s)&&s.emitter==profile.lora_emitter&&s.root==profile.lora_root;}
 int32_t ble_extra(bool match){return profile.enabled&&(match||profile.study_fixed_priors)?profile.ble_incremental_ns:0;}
-int32_t lora_extra(bool match){return profile.enabled&&(match||profile.study_fixed_priors)?profile.lora_correction_ns:0;}
+int32_t lora_extra(const n30_lora_view& s,bool match){return profile.enabled&&!n30_mr(&s)&&(match||profile.study_fixed_priors)?profile.lora_correction_ns:0;}
 bool corrected(uint64_t ns,int32_t correction,uint64_t& out){
  if(!ns||ns>uint64_t(INT64_MAX)||int64_t(ns)<=-int64_t(correction)||
     (correction>0&&ns>uint64_t(INT64_MAX)-uint64_t(correction)))return false;
@@ -121,7 +121,7 @@ void init(uint64_t boot,bool (*reader)(uint64_t*)){
  f.bridge.xtal_lower20=counter_bridge.xtal_before20;f.bridge.xtal_upper20=counter_bridge.xtal_after20;
  if(!mapped)f.bridge.xtal20=0; // Keep refusal widths/epochs visible, never fabricate a map.
  const auto& l=f.radio;
- f.scope=fingerprint(l.emitter,l.emitter_boot,l.root,l.root_boot,l.stream,l.source_epoch,l.capture_epoch,l.request_generation,lora_extra(lora_calibrated(l)));
+ f.scope=fingerprint(l.emitter,l.emitter_boot,l.root,l.root_boot,l.stream,l.source_epoch,l.capture_epoch,l.request_generation,lora_extra(l,lora_calibrated(l)));
  for(auto v:l.context)f.scope=mix(f.scope,v);
  f.changed=!prior.active||prior.radio.model_tick16!=l.model_tick16||prior.radio.model_ns!=l.model_ns||prior.scope!=f.scope||prior.radio.state!=l.state||prior.radio.until_us!=l.until_us;
  f.published=f.changed?completed:prior.published;
@@ -155,7 +155,7 @@ void init(uint64_t boot,bool (*reader)(uint64_t*)){
  lo.eligible=strict_lora(l,observed)&&f.bridge.radio.epoch==l.capture_epoch&&f.bridge.convert(tick,native,enclosure)&&lora_project(l,native,ns,&lora_rate);
  lo.calibrated=lora_calibrated(l);lo.tick=tick;lo.until=f.until;lo.scope=f.scope;lo.id=l.edge_tick;lo.domain=l.capture_epoch;
  lo.enclosure_ns=enclosure;lo.rate_ppb=lora_rate;
- if(lo.eligible)corrected(ns,lora_extra(lo.calibrated),lo.utc_ns);
+ if(lo.eligible)corrected(ns,lora_extra(l,lo.calibrated),lo.utc_ns);
  s.ble_ready=bo.live(tick);s.lora_ready=lo.live(tick);
  // All three values below refer to this causal, post-publication tick. This
  // is a model snapshot, never a PPS edge or an additional physical RF sample.
@@ -173,7 +173,7 @@ void init(uint64_t boot,bool (*reader)(uint64_t*)){
  auto& lr=snap.lora;lr.scope=lo.scope;lr.domain=lr.epoch=lo.domain;lr.generation=l.request_generation;
  lr.available=f.published;lr.until=lo.until;lr.edge=tick;lr.id=lo.id;lr.enclosure=lo.enclosure_ns;
  lr.requested=l.requested;lr.owner=l.active&&!l.fault;lr.auth=lr.strict=strict_lora(l,observed);
- lr.map=lo.eligible;lr.eligible=s.lora_ready;lr.utc_ns=lo.utc_ns;lr.correction=lora_extra(lo.calibrated);lr.calibration_match=lo.calibrated;
+ lr.map=lo.eligible;lr.eligible=s.lora_ready;lr.utc_ns=lo.utc_ns;lr.correction=lora_extra(l,lo.calibrated);lr.calibration_match=lo.calibrated;
  lr.reason=lr.eligible?0:!lr.strict?3:!lr.map?4:5;lr.bridge_epoch=f.bridge.radio.epoch;
  if(f.bridge.radio.after>=f.bridge.radio.before&&f.bridge.radio.after-f.bridge.radio.before<=UINT32_MAX/50)lr.worker_bracket_ns=uint32_t((f.bridge.radio.after-f.bridge.radio.before)*50);
  if(f.bridge.xtal_upper20>=f.bridge.xtal_lower20&&f.bridge.xtal_upper20-f.bridge.xtal_lower20<=UINT32_MAX/50)lr.main_bracket_ns=uint32_t((f.bridge.xtal_upper20-f.bridge.xtal_lower20)*50);
@@ -215,7 +215,7 @@ void edge(const WatchPpsCapture& e,const v12::G1GpsShadow::Reference& ref,bool f
  for(unsigned i=0;i<8;++i){const auto& f=s.frozen[(s.head+7-i)%8];if(!f.active)continue;
   if(f.changed&&e.tick20>=f.lo&&e.tick20<=f.active){lr.reason=2;break;}
   if(f.active>=e.tick20)continue;
-  const auto& l=f.radio;lr.calibration_match=lora_calibrated(l);lr.correction=lora_extra(lr.calibration_match);lr.scope=f.scope;lr.domain=lr.epoch=l.capture_epoch;lr.generation=l.request_generation;lr.id=l.edge_tick;
+  const auto& l=f.radio;lr.calibration_match=lora_calibrated(l);lr.correction=lora_extra(l,lr.calibration_match);lr.scope=f.scope;lr.domain=lr.epoch=l.capture_epoch;lr.generation=l.request_generation;lr.id=l.edge_tick;
   lr.available=f.active;lr.until=f.until;lr.requested=l.requested;lr.owner=l.active&&!l.fault;
   lr.auth=lr.strict=strict_lora(l,e.seen_us);
   lr.bridge_epoch=f.bridge.radio.epoch;

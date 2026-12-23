@@ -85,6 +85,35 @@ through `clock read`. Its optional reviewed study profile can carry fixed
 engineering priors onto unmatched paths while retaining unknown calibration.
 Ordinary profiles default to matching-only extra corrections.
 
+## Passive LoRa profiles in the P1 image
+
+The [ESP P1 builder](../../firmware/common/provisioning/esp/build.py) enables
+both [Standard LoRa profiles](../../protocol/standard-lora/contract.md) on the
+SX1262 watch. The device-specific builder below retains LR. In P1 settings,
+choose `lora = "rx"` or `lora = "off"` and `lora_profile = "lr"` or
+`lora_profile = "mr"`. The default is LR reception. Neither profile transmits.
+
+The Settings screen shows the selected cadence. To change it for this boot,
+send the framed command `lora off`, wait for `lora diag` to confirm OFF,
+retired SPI, released capture and asserted reset, then send `lora mr` or
+`lora lr` followed by `lora on`. A busy receiver refuses profile changes.
+Each restart requires fresh authenticated META and new pairs. Replay floors
+survive the change. BLE remains preferred.
+
+| P1 receiver | LR | MR |
+| --- | ---: | ---: |
+| Spreading factor and pair spacing | SF11, 30 s | SF10, 15 s |
+| Minimum training span and fit window | 180 s, 300 s | 90 s, 150 s |
+| Display HOLD threshold including launch and FOLLOW margins | 72.41 s | 42.41 s |
+| Uncalibrated HeaderValid delay model | 99.328 ms | 49.664 ms |
+
+Before full training, the P1 face can use a current observer prediction with
+recent RMS below 10 µs. That reading has no clock authority. The original
+120 s physical limit, 420 s observation lease and 360 s META cadence stay
+fixed. Sleep requires four consecutive pairs and an observed META interval.
+MR omits the LR calibration correction, including fixed study priors. Absolute
+UTC accuracy and physical sleep behavior require independent validation.
+
 ## Inputs and build
 
 Use ignored owner-only device, enrollment and shared registry files. Device schema:

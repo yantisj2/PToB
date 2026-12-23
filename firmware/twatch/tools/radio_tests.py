@@ -27,5 +27,12 @@ for name in ('lora_core_test.c','lora_hold_test.c'):
  exe=out/('watch-'+name.removesuffix('.c'))
  subprocess.run([*flags,REPO/'firmware/n30/tests'/name,*objects,'-o',exe],check=True,timeout=40)
  subprocess.run([exe],check=True,timeout=30)
+# Exercise profile changes against this target's own observer and estimator.
+profiles=REPO/'firmware/n30/tests/sx1262_profiles.c'
+esp=REPO/'firmware/common/provisioning/esp'
+subprocess.run([*flags,'-DR2_LORA_DUAL_PROFILE=1','-I'+str(esp),'-Wno-default-const-init-var-unsafe',
+                profiles,*[src for src in sources if src.name!='lora_packets.c'],'-o',out/'profiles'],check=True,timeout=40)
+subprocess.run([out/'profiles'],check=True,timeout=30)
+sources += [profiles,esp/'sx1262_profile.h']
 sources += [REPO/q for q in cases]+[n30_core,REPO/'firmware/n30/main/lora_watch.inc',APP/'main/lora_watch.inc',APP/'main/lora_shadow_input.h',Path(__file__)]
 (out/'receipt.json').write_text(json.dumps(dict(status='PASS',scope='REAL_CODEC_CORE_SYNTHETIC_RF_NOT_HARDWARE',sources={str(x):hashlib.sha256(x.read_bytes()).hexdigest() for x in sources}),indent=2)+'\n')

@@ -6,6 +6,9 @@
 #include "native_lora.hpp"
 #include "n30_lora.hpp"
 #include "lora_core.h"
+#ifdef R2_LORA_DUAL_PROFILE
+#include "sx1262_profile.h"
+#endif
 #include "lora_shadow.hpp"
 #include "lora_shadow_input.h"
 #include "lora_owner_gate.hpp"
@@ -53,7 +56,7 @@ uint32_t header_capture=0,header_generation=0,header_serial=0;uint64_t header_un
 uint64_t capture_epoch=0;
 uint8_t requested_mode=0;bool mode_pending=false,cycle_pending=false,ble_locked=false,allowed=false,ble_parked=false;
 bool ble_lock_observed=false; // Worker-owned actual fresh policy input.
-bool resources=false,capture_active=false,capture_ready=false,inflight=false,latched=false,failed=false,off_intent=false;
+bool resources=false,spi_bus_owned=false,capture_active=false,capture_ready=false,inflight=false,latched=false,failed=false,off_intent=false;
 bool cleanup_failed=false,published_cleanup_fault=false;
 bool recover_pending=false;uint64_t recover_requested_at=0;
 uint32_t recover_owner_generation=0,recover_cancel_serial=0;
@@ -61,7 +64,7 @@ bool timer_enabled=false,timer_started=false,map_enabled=false,edge_enabled=fals
 uint32_t capture_drops=0,capture_invalid=0;
 watch::LoRaSleepView sleep_state,sleep_published;
 bool radio_sleeping=false;
-uint64_t last_stack_sample=0;
+uint64_t last_stack_sample_us=0;
 uint32_t stack_unused=0;
 watch_lora_history_evidence history_published{UINT64_MAX,0};
 watch::LoRaShadow shadow;watch::LoRaShadow::View shadow_published;
@@ -152,6 +155,18 @@ bool on_map(mcpwm_cap_channel_handle_t,const mcpwm_capture_event_data_t* e,void*
  portENTER_CRITICAL_ISR(&mux);if(capture_active&&e&&uint32_t(reinterpret_cast<uintptr_t>(cookie))==core_generation){map_capture=e->cap_value;map_serial++;}portEXIT_CRITICAL_ISR(&mux);return false;
 }
 void map_clear(){mapping.reset();qualified_map={};}
+void release_partial_capture(){
+ // A complete capture allocation stays with this worker for the next ON.
+ // An incomplete one has never enabled capture or registered a callback.
+ for(auto* channel:{&map_channel,&edge_channel})if(*channel){
+  if(mcpwm_del_capture_channel(*channel)==ESP_OK)*channel=nullptr;
+  else cleanup_fault(-EIO);
+ }
+ if(cap_timer&&!edge_channel&&!map_channel){
+  if(mcpwm_del_capture_timer(cap_timer)==ESP_OK)cap_timer=nullptr;
+  else cleanup_fault(-EIO);
+ }
+}
 int capture_start(){
  if(!cap_timer){
   mcpwm_capture_timer_config_t cfg{};cfg.group_id=0;cfg.clk_src=MCPWM_CAPTURE_CLK_SRC_APB;
@@ -226,6 +241,7 @@ int resources_start(){
  if(gpio_config(&inputs)!=ESP_OK)return -EIO;
  spi_bus_config_t bus{};bus.mosi_io_num=34;bus.miso_io_num=33;bus.sclk_io_num=35;bus.quadwp_io_num=bus.quadhd_io_num=-1;bus.max_transfer_sz=sizeof tx;
  if(spi_bus_initialize(SPI2_HOST,&bus,SPI_DMA_CH_AUTO)!=ESP_OK)return -EIO;
+ spi_bus_owned=true;
  spi_device_interface_config_t device{};device.clock_speed_hz=2000000;device.spics_io_num=-1;device.queue_size=1;
  if(spi_bus_add_device(SPI2_HOST,&device,&spi)!=ESP_OK)return -EIO;
  portENTER_CRITICAL(&mux);resources=true;portEXIT_CRITICAL(&mux);return 0;
@@ -244,8 +260,14 @@ int start(){
  if(permit)rc=gpio_set_level(Reset,1)==ESP_OK?0:-EIO;else rc=-ECANCELED;portEXIT_CRITICAL(&mux);
  if(rc)return rc;
  vTaskDelay(pdMS_TO_TICKS(10));
- // Same passive schedule8 fixed PHY as T096. RX-only, V3 TCXO1.8V/RF switch.
- const uint8_t standby[]={0},tcxo[]={2,0,1,64},cal[]={0x7f},image[]={0xe1,0xe9},regulator[]={1},type[]={1},switching[]={1},bases[]={0,0},freq[]={0x39,0xa6,0x66,0x66},mod[]={11,6,4,0},fallback[]={0x20};
+ // Passive Fixed500 PHY. RX-only, V3 TCXO1.8V/RF switch.
+ const uint8_t standby[]={0},tcxo[]={2,0,1,64},cal[]={0x7f},image[]={0xe1,0xe9},regulator[]={1},type[]={1},switching[]={1},bases[]={0,0},freq[]={0x39,0xa6,0x66,0x66},mod[]={
+#ifdef R2_LORA_DUAL_PROFILE
+ uint8_t(lp_setting()?10:11),
+#else
+ 11,
+#endif
+ 6,4,0},fallback[]={0x20};
  #define CMD(op,args) do{rc=command(op,args,sizeof args);if(rc)return rc;}while(0)
  CMD(0x80,standby);CMD(0x97,tcxo);CMD(0x89,cal);CMD(0x98,image);CMD(0x96,regulator);CMD(0x8a,type);CMD(0x9d,switching);CMD(0x8f,bases);CMD(0x86,freq);CMD(0x8b,mod);CMD(0x93,fallback);
  #undef CMD
@@ -372,8 +394,8 @@ void publish(){
  view.rx_done=hardware.rx_done;view.crc_bad=hardware.crc_bad;view.malformed=hardware.malformed;view.spi_ok=hardware.spi_ok;view.spi_error=hardware.spi_error;view.invalid_capture=hardware.invalid_capture;view.capture_overflow=0;view.map_accepted=hardware.map_accepted;view.map_rejected=hardware.map_rejected;view.map_soft_refused=hardware.map_soft_refused;view.map_hard_reset=hardware.map_hard_reset;view.capture_bound_ns=hardware.capture_bound_ns;view.rssi_dbm=hardware.rssi_dbm;view.snr_quarter_db=hardware.snr_quarter_db;view.error=hardware.error;view.stage=hardware.stage;view.opcode=hardware.opcode;view.work_max_us=hardware.work_max_us;view.heartbeat_ms=uint32_t(now()/1000);
  // FreeRTOS scans the unused stack. Its fill pattern retains the low-water
  // mark between reads, including across an unplugged interval.
- if(!last_stack_sample||available-last_stack_sample>=1000000){
-  stack_unused=uxTaskGetStackHighWaterMark(nullptr);last_stack_sample=available;
+ if(!last_stack_sample_us||available-last_stack_sample_us>=1000000){
+  stack_unused=uxTaskGetStackHighWaterMark(nullptr);last_stack_sample_us=available;
  }
  view.stack_unused=stack_unused;
  view.map_bracket_ns=hardware.map_bracket_ns;
@@ -394,6 +416,11 @@ void publish(){
 void retire_capture(){
  reset_radio();owned.enabled=false;radio_sleeping=false;shadow.tick(now(),false);
  if(capture_active||edge_enabled||map_enabled||current_enabled||timer_enabled||timer_started)capture_stop();
+ if(cap_timer&&!current_channel)release_partial_capture();
+ if(spi_bus_owned&&!resources){
+  if(spi_bus_free(SPI2_HOST)==ESP_OK)spi_bus_owned=false;
+  else cleanup_fault(-EIO);
+ }
  if(core_generation){(void)n30_rc8_switch(false);portENTER_CRITICAL(&mux);core_generation=0;portEXIT_CRITICAL(&mux);}
 }
 void finish_worker(uint32_t generation,uint64_t begin){
@@ -401,11 +428,24 @@ void finish_worker(uint32_t generation,uint64_t begin){
  if(!owner.requested&&!stop_at&&!owner.drained())stop_at=begin;
  const auto at=now();const bool timely=!stop_at||(at>=stop_at&&at-stop_at<200000);
  if(!timely&&!failed){cleanup_failed=true;failed=true;hardware.error=-ETIMEDOUT;}
- owner.finish(generation,timely&&!owned.enabled&&!capture_active&&!edge_enabled&&!map_enabled&&!current_enabled&&!timer_started&&!timer_enabled&&(!resources||gpio_get_level(Reset)==0),!inflight);
+ const bool resources_retired=(!cap_timer||current_channel)&&(!spi_bus_owned||resources);
+ owner.finish(generation,timely&&resources_retired&&!owned.enabled&&!capture_active&&!edge_enabled&&!map_enabled&&!current_enabled&&!timer_started&&!timer_enabled&&(!resources||gpio_get_level(Reset)==0),!inflight);
  if(owner.drained())stop_at=0;
  portEXIT_CRITICAL(&mux);
 }
-bool configured_receiver(){const bool ok=PTOB_TWATCH_LORA_DYNAMIC_RX&&n30_rc8_init(PTOB_N30_FACTORY_ID,0,PTOB_N30_GROUP_ID,PTOB_N30_KEY_EPOCH,PTOB_N30_GROUP_KEY);if(ok)watch_lora_shadow_set_observer(watch_lora_shadow_event);return ok;}
+bool configured_receiver(){
+#ifdef R2_LORA_DUAL_PROFILE
+ sx1262_profile(ptob_node.lora_profile==9);
+ if(ptob_node.lora==3){
+  off_intent=true;policy.set(n30::LoRaMode::KeepOff);
+  // Establish the same physical reset proof as a runtime OFF without
+  // releasing reset, starting capture or issuing a radio command.
+  const int rc=resources_start();
+  if(rc||gpio_get_level(Reset)!=0){cleanup_fault(rc?rc:-EIO);return false;}
+ }
+ else if(ptob_node.lora==1)policy.set(n30::LoRaMode::KeepOn);
+#endif
+ const bool ok=PTOB_TWATCH_LORA_DYNAMIC_RX&&n30_rc8_init(PTOB_N30_FACTORY_ID,0,PTOB_N30_GROUP_ID,PTOB_N30_KEY_EPOCH,PTOB_N30_GROUP_KEY);if(ok)watch_lora_shadow_set_observer(watch_lora_shadow_event);return ok;}
 void worker_step(bool configured){
   const auto begin=now();bool permit,locked,cycle,change,parked;uint8_t mode;uint32_t generation,serial;bool tripped;uint64_t hold_id,hold_at;
   portENTER_CRITICAL(&mux);permit=allowed;parked=ble_parked;serial=cancel_serial;tripped=emergency;locked=ble_locked&&begin>=ble_at&&begin-ble_at<250000;cycle=cycle_pending&&permit&&request_serial==serial;change=mode_pending&&permit&&request_serial==serial;mode=requested_mode;cycle_pending=mode_pending=false;hold_id=hold_pending_id;hold_at=hold_pending_us;hold_pending_id=0;portEXIT_CRITICAL(&mux);
@@ -433,6 +473,9 @@ void worker_step(bool configured){
   if(want!=owner.requested&&!owner.request(want)){failed=true;hardware.error=-EOVERFLOW;want=false;}
   generation=(want||owned.enabled||capture_active||inflight)?owner.begin():owner.generation;active_serial=serial;portEXIT_CRITICAL(&mux);
   if(want&&!owned.enabled){
+#ifdef R2_LORA_DUAL_PROFILE
+   shadow.profile(lp_setting()!=0);
+#endif
    const auto next=n30_rc8_switch(true);portENTER_CRITICAL(&mux);core_generation=next;portEXIT_CRITICAL(&mux);const int rc=next?start():-EOVERFLOW;
    if(rc&&rc!=-ECANCELED)fault(rc);
    owned.enabled=rc==0;
@@ -477,6 +520,18 @@ void n30_lora_control(bool locked,uint64_t sampled,bool permit,bool parked){
  portEXIT_CRITICAL(&mux);
  if(permit_changed&&task)xTaskNotifyGive(task);
 }
+#ifdef R2_LORA_DUAL_PROFILE
+bool n30_lora_profile(bool mr){
+ portENTER_CRITICAL(&mux);
+ const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&!recover_pending&&owner.drained()&&
+  !core_generation&&!emergency&&!basic.failed&&!published_cleanup_fault&&published.off_acknowledged&&
+  published.request_generation==owner.generation&&published.off_ack_generation==owner.off_ack&&
+  !published.active&&published.spi_retired&&published.capture_released&&published.reset_asserted;
+ if(ok)sx1262_profile(mr);
+ portEXIT_CRITICAL(&mux);
+ return ok;
+}
+#endif
 bool n30_lora_mode(n30::LoRaMode mode){
  if(!PTOB_TWATCH_LORA_DYNAMIC_RX||uint8_t(mode)>2)return false;
  // Mode changes express operator intent. A fault remains latched even on ON;

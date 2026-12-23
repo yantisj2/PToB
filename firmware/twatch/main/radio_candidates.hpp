@@ -29,17 +29,24 @@ inline void fill_ble_candidate(Candidate& c,const v12::R2Status& s,const Display
 }
 inline void fill_lora_candidate(Candidate& c,const n30_lora_view& l,uint64_t now){
  new(&c) Candidate;auto& w=c.clock;w.source=Source::LOR;w.lora_on=l.requested&&l.active&&!l.fault;
+ const auto gap=n30_gap_ms(&l);
  // Fresh authenticated timing-pair reception, independent of source selection.
  w.lora_receiving=w.lora_on&&now>=l.sampled_us&&now-l.sampled_us<250000&&
-  ((l.watch_pairs&&l.watch_age_ms<35000)||(l.accepted&&l.age_ms<35000));
+  ((l.watch_pairs&&l.watch_age_ms<gap)||(l.accepted&&l.age_ms<gap));
  if(w.lora_receiving&&l.rssi_dbm>-127&&l.rssi_dbm<=20)w.source_rssi=l.rssi_dbm;
  uint64_t utc=0;const bool strict=n30::lora_time(l,now,utc);
- uint64_t observer_utc=0;const bool observer=n30::lora_watch_time(l,now,observer_utc);
- if(!strict)utc=observer_utc;
+ uint64_t observer_utc=0;
+#ifdef R2_LORA_DUAL_PROFILE
+ const bool early=l.watch_prediction_n&&l.watch_rms_ns<10000;
+#else
+ const bool early=true;
+#endif
+ const bool observer=early&&n30::lora_watch_time(l,now,observer_utc);
+ if(!strict&&observer)utc=observer_utc;
  w.time_valid=strict||observer;w.utc_us=utc;w.sampled_us=now;
  w.until_us=strict?std::min(l.until_us,now+250000):now+250000;
  const auto age=observer?l.watch_age_ms:l.age_ms;
- c.fresh=w.time_valid&&age<35000;w.holding=w.time_valid&&!c.fresh;
+ c.fresh=w.time_valid&&l.metadata_known&&age<gap;w.holding=w.time_valid&&!c.fresh;
  w.local_time=w.holding;w.locked=strict&&c.fresh;
  // This prediction remains observational even when its numerical RMS is low.
  w.rms_ns=c.fresh&&l.watch_prediction_n?l.watch_rms_ns:UINT32_MAX;
