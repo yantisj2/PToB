@@ -74,7 +74,8 @@ class Parser(base.Parser):
    for key in ('rate_ppb','phase_ns'):base.require(re.fullmatch(r'-?(?:0|[1-9][0-9]*)',q.get(key,'')) and -2**31<=int(q[key])<2**31,'LoRa signed '+key)
    for key in ('link_rms_ns','link_samples','reference_age_ms','snapshot_age_ms'):base.require(q.get(key,'').isdigit() and int(q[key])<2**32,'LoRa model '+key)
    base.require(int(q['link_samples'])<=16 and (q['trained']=='1' or q['link_rms_ns']==str(2**32-1)),'Untrained LoRa fit quality')
-   for key,value in {'wire':'3','schedule':'8','frequency_hz':'922400000','SF':'11','BW_hz':'500000','CR':'8','RX_ONLY':'1','model_delay_ns':'99328000','calibration':'LR2021_ENGINEERING_UNVERIFIED'}.items():base.require(p.get(key)==value,'LoRa profile '+key)
+   mr=m.get('lora_schedules')==[8,9] and p.get('schedule')=='9'
+   for key,value in {'wire':'3','schedule':'9' if mr else '8','frequency_hz':'922400000','SF':'10' if mr else '11','BW_hz':'500000','CR':'8','RX_ONLY':'1','model_delay_ns':'49664000' if mr else '99328000','calibration':'LR2021_ENGINEERING_UNVERIFIED'}.items():base.require(p.get(key)==value,'LoRa profile '+key)
    base.require(p.get('mode') in ('AUTO','KEEP_ON','KEEP_OFF') and p.get('state') in ('0','1','2','3'),'LoRa state/mode')
    base.require(rows['W12_LORA_COUNTERS'].get('TX')=='FORBIDDEN' and rows['W12_LORA_ORIGINAL'].get('bound')=='UNKNOWN','LoRa authority/role')
    base.require(h.get('timestamp')=='HARDWARE_HEADER_VALID_FINE20' and h.get('physical_bias')=='UNKNOWN','LoRa physical endpoint')

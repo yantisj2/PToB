@@ -59,6 +59,18 @@ int main([[maybe_unused]] int argc,[[maybe_unused]] char** argv){
  radio.edge_tick=radio.model_tick16=ticks()*4/5;radio.model_ns=radio.utc_us*1000;
  radio.capture_epoch=1;radio.link_samples=8;radio.link_rms_ns=123;
  v12::R2Status mesh;mesh.requested=true;
+#ifdef R2_LORA_DUAL_PROFILE
+ radio.mr=true;radio.gap_ms=42410;
+ radio.watch_us=radio.utc_us;radio.watch_at=now;radio.predictions=1;radio.prediction_rms=10000;
+ radio.state=1;radio.model_valid=false;
+ DisplayState blocked;apply(blocked,mesh);assert(!blocked.lora_early);
+ radio.prediction_rms=9999;
+ DisplayState early;apply(early,mesh);
+ assert(early.valid&&early.lora_early&&!early.precision_live&&early.lora_mr&&early.rms_ns==9999);
+ assert(!early.lora_time_valid&&early.timing_source==DisplayState::Lora&&!std::strcmp(early.role,"ACQ"));
+ radio.age_ms=radio.gap_ms;DisplayState expired;apply(expired,mesh);assert(!expired.lora_early);
+ radio.age_ms=0;radio.state=2;radio.model_valid=true;
+#endif
  observe(mesh);
 #ifdef PTOB_RC9
  v12::child_demand.client_until_us=now+360000000;v12::child_demand.clients=1;
@@ -68,6 +80,11 @@ int main([[maybe_unused]] int argc,[[maybe_unused]] char** argv){
  assert(s.precision_lora&&s.precision_live&&s.rms_ns==123&&s.lora_link_samples==8&&s.timing_source==DisplayState::Lora);
  assert(s.lora_ui_phase==w12::LoRaUiPhase::Live&&s.lora_utc_us==radio.utc_us&&s.lora_sampled_us==now);
  assert(s.valid&&s.utc==1700000000&&!std::strcmp(s.role,"LORA"));
+#ifdef R2_LORA_DUAL_PROFILE
+ radio.age_ms=radio.gap_ms;DisplayState gap;apply(gap,mesh);
+ assert(gap.valid&&!std::strcmp(gap.role,"HOLD"));
+ radio.age_ms=0;
+#endif
  const auto valid=radio;
 #ifdef PTOB_W12_PORTRAIT
  if(argc==2&&!std::strcmp(argv[1],"saver")){

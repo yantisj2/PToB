@@ -908,7 +908,21 @@ python3 firmware/w12/tools/radio_dependencies.py --dest artifacts/radiolib-7.8.1
 # --fine-clock --radiolib artifacts/radiolib-7.8.1
 ```
 
-Without `--radiolib` the radio is OFF. With the pinned dependency and fine clock,
+For a P1 dual development image, use the shared builder with the pinned SDK
+environment active. The [radio guide](lr2021.md) covers LR and MR,
+the bench observer option and runtime controls.
+
+```sh
+python3 -B firmware/common/provisioning/esp/build.py w12 \
+  --radiolib artifacts/radiolib-7.8.1 --out artifacts/local/w12-p1-dual
+python3 -B firmware/w12/tools/lora_tests.py --idf "$IDF_PATH" --out artifacts/w12-radio-check
+python3 -B firmware/w12/tools/dual_display_tests.py --out artifacts/w12-display-check
+```
+
+These offline tests simulate radio and display inputs. They do not establish
+RF interoperability or absolute accuracy.
+
+For the device-specific builder, without `--radiolib` the radio is OFF. With the pinned dependency and fine clock,
 reception discovers authenticated field transmitters from META. Trust enrollment
 remains separate from runtime discovery; a new source/context requires fresh
 physical timing pairs. Four per-emitter replay floors survive RX OFF/ON without

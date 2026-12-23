@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Jonathan Yantis.
-// Passive wire3/schedule8 receiver. No BLE model, transmitter or clock authority.
+// Passive wire3 receiver. No BLE model, transmitter or clock authority.
 #include "lora_core.h"
 #include "lora_passive_core.h"
 #ifdef R2_LORA_DUAL_PROFILE

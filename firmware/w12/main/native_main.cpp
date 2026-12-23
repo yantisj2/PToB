@@ -755,6 +755,9 @@ void pps(const gnss_pps::Observation& edge){
    state.precision_lora=state.lora_early=true;state.precision_live=false;
    state.r2_relative_lock=false;state.rms_ns=lv.prediction_rms;
    state.role="ACQ";state.followed_clock=state.lora_emitter;
+#ifndef PTOB_HV4
+   state.timing_source=DisplayState::Lora;
+#endif
   }
   if(state.precision_lora&&lv.age_ms>=lv.gap_ms)state.role="HOLD";
 #endif

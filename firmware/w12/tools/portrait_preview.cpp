@@ -322,6 +322,20 @@ int main(int argc, char** argv) {
     s.rms_ns = s.lora_link_rms_ns;
     s.precision_lora = s.precision_live = true;
     save(out, "fallback", s);
+#ifdef R2_LORA_DUAL_PROFILE
+    s.page = display_pages::Front;
+    s.lora_time_valid = true;
+    save(out, "lr", s);
+    assert(!std::strcmp(portrait::cadence(s),"30s"));
+    s.lora_mr = true;
+    save(out, "mr", s);
+    assert(!std::strcmp(portrait::cadence(s),"15s"));
+    s.lora_time_valid = s.precision_live = false;
+    s.lora_early = true;
+    s.rms_ns = 9999;
+    save(out, "mr-acquiring", s);
+    assert(!std::strcmp(portrait::source(s),"ACQ"));
+#endif
 
     s = following();
     s.page = display_pages::LoraRx;

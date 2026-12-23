@@ -39,17 +39,40 @@ extern "C" void w12_rc8_snapshot(w12_lora_view* o,uint64_t n){*o={};o->sampled_u
 #else
 extern "C" void w12_test_packet(uint8_t*,unsigned,uint32_t,uint64_t);
 #endif
+#ifdef R2_LORA_DUAL_PROFILE
+struct { uint8_t lora,lora_profile; } ptob_node{};
+#endif
 #include "../main/w12_lora_radio.cpp"
 unsigned wired_edges=0;
 void irq(uint32_t flags){const bool high=gpio_get_level(14);test_irq|=flags;if(!high&&gpio_get_level(14)){++wired_edges;on_edge(fake::us*20,capture_epoch);}}
 void step(bool locked,uint64_t advance=2000){fake::us+=advance;w12_lora_control(locked,fake::us,true);worker_step(true);}
 int main(int argc,char** argv){
- assert(argc==2&&configured_receiver());const auto mode=argv[1];
+ assert(argc==2);const auto mode=argv[1];
+ const bool mr=!std::strcmp(mode,"wire9");
+#ifdef R2_LORA_DUAL_PROFILE
+#ifndef PTOB_MR_OBSERVER
+ if(mr)ptob_node={1,9};
+#else
+ if(!mr)ptob_node={1,0};
+#endif
+ if(!std::strcmp(mode,"off9"))ptob_node={3,9};
+#endif
+ assert(configured_receiver());
  if(!std::strcmp(mode,"capture"))fake::capture_fail=true;
  if(!std::strcmp(mode,"heartbeat-wrap"))fake::us=(UINT64_C(1)<<32)*1000-200000;
  step(false,0);
  if(!std::strcmp(mode,"capture")){worker_step(true);assert(failed&&!owned.enabled&&!fake::capture&&owner.drained()&&!fake::gpio[12]&&!fake::gpio[4]);return 0;}
- assert(test_freq==922.4f&&test_bw==500.0f&&test_sf==11&&test_cr==8&&test_preamble==12&&test_sync==0x12&&test_irq_mask==RADIOLIB_IRQ_RX_DEFAULT_FLAGS);
+#ifdef R2_LORA_DUAL_PROFILE
+ if(!std::strcmp(mode,"off9")){
+  assert(!resources&&!owned.enabled&&!fake::capture&&owner.drained()&&LP_SCHEDULE==9);
+  assert(w12_lora_profile(false)&&LP_SCHEDULE==8);
+  assert(w12_lora_mode(w12::LoRaMode::KeepOn)&&!w12_lora_profile(true));step(false);
+  assert(owned.enabled&&test_sf==11);return 0;
+ }
+ assert(!w12_lora_profile(!mr));
+ assert(LP_TRAIN_US==(mr?90000000:180000000)&&LP_WINDOW_US==(mr?150000000:300000000));
+#endif
+ assert(test_freq==922.4f&&test_bw==500.0f&&test_sf==(mr?10:11)&&test_cr==8&&test_preamble==12&&test_sync==0x12&&test_irq_mask==RADIOLIB_IRQ_RX_DEFAULT_FLAGS);
  assert(test_irq_dio==8&&test_irq_gpio==14&&test_dio_modes[11]==2&&test_dio_modes[9]==0&&test_dio_modes[10]==0&&test_dio_modes[5]==0&&test_dio_modes[6]==0);
  assert(owned.enabled&&fake::capture&&fake::gpio[4]&&!fake::gpio[3]);
  w12_lora_view live;w12_lora_snapshot(live);assert(!live.reset_asserted);
@@ -59,23 +82,37 @@ int main(int argc,char** argv){
   assert(failed&&!owner.drained()&&hardware.error==-ETIMEDOUT);return 0;
  }
 #ifdef PTOB_W12_TEST_REAL_PASSIVE
- if(!std::strcmp(mode,"wire8")||!std::strcmp(mode,"wire8-revoke")){
+ if(mr||!std::strcmp(mode,"wire8")||!std::strcmp(mode,"wire8-revoke")){
   constexpr uint64_t base=1700000000000000000;
   auto packet=[&](unsigned kind,uint32_t cursor,uint64_t ns){
    w12_test_packet(test_packet,kind,cursor,ns);test_size=kind==2?112:kind==3?24:32;
    irq(RADIOLIB_LR2021_IRQ_LORA_HEADER_VALID);step(false);assert(gpio_get_level(14)==1);
-   fake::us+=kind==2?700000:100000;const auto edges=wired_edges;irq(RADIOLIB_LR2021_IRQ_RX_DONE);assert(wired_edges==edges);step(false);
+   fake::us+=kind==2?(mr?380000:700000):100000;const auto edges=wired_edges;irq(RADIOLIB_LR2021_IRQ_RX_DONE);assert(wired_edges==edges);step(false);
   };
   packet(2,0,base+fake::us*1000);
   for(unsigned i=0;i<9;++i){
-   const auto at=fake::us;packet(3,2*i,0);packet(4,2*i,base+at*1000-99328000);step(false);
-   if(i<8)fake::us=at+30000000;
+   const auto at=fake::us;packet(3,2*i,0);packet(4,2*i,base+at*1000-(mr?49664000:99328000));step(false);
+#ifdef R2_LORA_DUAL_PROFILE
+   w12_lora_view check;w12_lora_snapshot(check);
+   assert(check.mr==mr&&check.trained==(i>=6)&&check.event_ns==base+at*1000);
+   assert(check.gap_ms==(mr?42410:72410));
+   if(i>=2)assert(check.predictions&&check.prediction_rms<=1&&check.watch_us);
+#endif
+   if(i<8)fake::us=at+(mr?15000000:30000000);
   }
   w12_lora_view view;w12_lora_snapshot(view);
   assert(view.state==2&&view.trained&&view.model_valid&&view.accepted==9&&view.link_samples==9&&view.link_rms_ns<=1);
   assert(view.root==1&&view.emitter==1&&view.root_boot==22&&view.capture_epoch==1&&view.utc_us>0);
   assert(view.authority==0&&view.assurance==0&&view.created_ns==0&&view.expires_ns==0);
   assert(wired_edges==19&&!hardware.invalid_capture&&!hardware.crc_bad&&!hardware.spi_error&&!capture_drops);
+#ifdef R2_LORA_DUAL_PROFILE
+  assert(w12_lora_mode(w12::LoRaMode::KeepOff)&&!w12_lora_profile(!mr));step(false);
+  assert(owner.drained()&&w12_lora_profile(!mr));
+  assert(w12_lora_mode(w12::LoRaMode::KeepOn));step(false);w12_lora_snapshot(view);
+  assert(test_sf==(mr?11:10)&&view.mr!=mr&&!view.metadata_known&&!view.watch_us&&!view.utc_us);
+  packet(2,0,base+fake::us*1000);w12_lora_snapshot(view);
+  assert(!view.metadata_known&&view.replayed==1);
+#endif
   if(!std::strcmp(mode,"wire8-revoke")){
    const auto old_epoch=capture_epoch;assert(v12::lora_request(false,0));w12_lora_control(false,fake::us,true);worker_step(true);w12_lora_snapshot(view);
    assert(capture_epoch>old_epoch&&view.active&&view.requested&&!view.utc_us&&!view.trained&&!view.accepted);

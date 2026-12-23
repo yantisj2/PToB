@@ -116,7 +116,15 @@ void clock_digits(int y,uint32_t seconds,bool valid){
 int arm(int phase,int r){
  const int n=r*sine60[phase%60];return (n+(n<0?-50:50))/100;
 }
-void dial(uint32_t sec,uint8_t hz,int cy){
+const char* cadence(const DisplayState& s){
+#ifdef R2_LORA_DUAL_PROFILE
+ if(s.timing_source==DisplayState::Lora)return s.lora_mr?"15s":"30s";
+#else
+ (void)s;
+#endif
+ return nullptr;
+}
+void dial(uint32_t sec,uint8_t hz,int cy,const char* period=nullptr){
  // Existing native primitives draw directly in rotated native coordinates.
  const int native_x=127-cy;
  auto spoke=[native_x](int phase,int in,int out){
@@ -126,7 +134,8 @@ void dial(uint32_t sec,uint8_t hz,int cy){
  for(int i=0;i<60;++i)spoke(i,17,i%5?17:i%15?15:14);
  spoke((sec%43200+360)/720,0,8);spoke((sec%3600+30)/60,0,13);spoke(sec%60,0,15);
  rect(39,cy-1,3,3);
- if(hz){char n[8];std::snprintf(n,sizeof n,"%uHz",hz);rect(29,cy+7,23,7,false);center(cy+8,n,true);}
+ if(period){rect(29,cy+7,23,7,false);center(cy+8,period,true);}
+ else if(hz){char n[8];std::snprintf(n,sizeof n,"%uHz",hz);rect(29,cy+7,23,7,false);center(cy+8,n,true);}
 }
 void quality(char (&out)[12],uint32_t ns){
  if(ns==UINT32_MAX)std::strcpy(out,"--");
@@ -137,6 +146,9 @@ void quality(char (&out)[12],uint32_t ns){
 const char* source(const DisplayState& s){
  if(!s.valid)return "--";
  if(!std::strcmp(s.role,"HOLD"))return "HOLD";
+#ifdef R2_LORA_DUAL_PROFILE
+ if(s.lora_early&&s.precision_lora)return "ACQ";
+#endif
  if(s.timing_source==DisplayState::Lora&&s.lora_time_valid)return "LORA";
  if(s.timing_source==DisplayState::Rc9)return "RC9";
  if(s.timing_source==DisplayState::Ble&&s.ble_model_live)return s.r2_connection;
@@ -178,21 +190,26 @@ void clock(const DisplayState& s){
  const char* src=source(s);
  const bool hold=!std::strcmp(src,"HOLD");
  const bool ble=s.ble_model_live&&s.timing_source==DisplayState::Ble&&!hold&&s.valid;
- const bool lor=s.timing_source==DisplayState::Lora&&s.lora_time_valid&&s.valid;
+#ifdef R2_LORA_DUAL_PROFILE
+ const bool early=s.lora_early&&s.precision_lora;
+#else
+ constexpr bool early=false;
+#endif
+ const bool lor=s.timing_source==DisplayState::Lora&&(s.lora_time_valid||early)&&s.valid;
  const bool lock=ble&&s.r2_relative_lock&&s.ble_model_rms!=UINT32_MAX;
  mast(s,src,2);
- source_strip(s,hold?"--":src,17);
+ source_strip(s,hold&&!lor?"--":src,17);
  const uint32_t sec=local_day_second(s);
  clock_digits(30,sec,s.valid);
- if(ble||lor)dial(sec,ble?s.cadence_hz:0,65);
+ if(ble||lor)dial(sec,ble?s.cadence_hz:0,65,cadence(s));
  else{
   center(57,hold?(s.portrait_show_hold?"HOLD":"WAIT"):ble?"SYNCING":s.valid&&!std::strcmp(src,"--")?"WAIT":s.role);
   if(hold&&s.portrait_show_hold&&s.portrait_hold_s!=UINT32_MAX)std::snprintf(n,sizeof n,"AGE %us",unsigned(s.portrait_hold_s));
   else std::snprintf(n,sizeof n,"%s",s.valid?"REL CLOCK":"SOURCE WAIT");
   center(72,n,true);
  }
- bezel(88,125);center(92,lor?"LINK RMS":"SYNC RMS",true);
- char metric[12];quality(metric,lor?s.lora_link_rms_ns:ble?s.ble_model_rms:UINT32_MAX);
+ bezel(88,125);center(92,early?"PRED RMS":lor?"LINK RMS":"SYNC RMS",true);
+ char metric[12];quality(metric,early?s.rms_ns:lor?s.lora_link_rms_ns:ble?s.ble_model_rms:UINT32_MAX);
  if(ble){
   // Same outlined shackle and body as the N30 sync RMS panel.
   if(lock){
@@ -211,7 +228,7 @@ void saver(const DisplayState& s,unsigned pos){
  const char* src=source(s);
  source_strip(s,src,top);
  bezel(top+12,top+53);
- dial(local_day_second(s),s.timing_source==DisplayState::Ble?s.cadence_hz:0,top+33);
+ dial(local_day_second(s),s.timing_source==DisplayState::Ble?s.cadence_hz:0,top+33,cadence(s));
  mast(s,src,top+55);
  lamps(s.packet_mask);
 }
@@ -229,7 +246,11 @@ void precision(const DisplayState& s){
  center(108,"UTC SOURCE",true);center(118,source(s));
 }
 void lora(const DisplayState& s){
+#ifdef R2_LORA_DUAL_PROFILE
+ center(7,s.lora_mr?"MR 15s":"LR 30s");
+#else
  center(7,"LORA RX");
+#endif
  char emitter[6],n[20];alias_text(emitter,sizeof emitter,s.lora_emitter);std::snprintf(n,sizeof n,"%s / UTC",emitter);center(21,n,true);
  clock_digits(32,uint32_t(s.lora_utc_us/1000000),s.lora_time_valid);
  using Phase=w12::LoRaUiPhase;

@@ -180,8 +180,13 @@ W12_STACK_FRAME int start(){
  // GC1109 rail settling, with cancellation observed on every10ms interval.
  for(unsigned i=0;i<10;++i){if(cancelled())return -ECANCELED;vTaskDelay(pdMS_TO_TICKS(10));}
  module.spiConfig.timeout=30;radio.irqDioNum=w12::lora_board::IrqDio;
- // Same passive wire3/schedule8 PHY; W12 XTAL0V, explicit header, CRC2, private sync0x12.
- int rc=checked(radio.begin(922.4f,500.0f,11,8,0x12,10,12,0.0f));
+ // Freeze the same setting used by the codec before opening RX.
+#ifdef R2_LORA_DUAL_PROFILE
+ const uint8_t sf=lp_setting()?10:11;
+#else
+ constexpr uint8_t sf=11;
+#endif
+ int rc=checked(radio.begin(922.4f,500.0f,sf,8,0x12,10,12,0.0f));
  // RadioLib's table convenience API discards status. Check every DIO command.
  for(const uint8_t dio:w12::lora_board::SwitchDios){
   const uint8_t function[]={dio,uint8_t(RADIOLIB_LR2021_DIO_FUNCTION_RF_SWITCH|(dio==5?RADIOLIB_LR2021_DIO_SLEEP_PULL_UP:RADIOLIB_LR2021_DIO_SLEEP_PULL_AUTO))};

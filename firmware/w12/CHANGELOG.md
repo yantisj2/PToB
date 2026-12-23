@@ -1,5 +1,9 @@
 # W12 changelog
 
+## 0.2.74 — P1 dual receiver candidate
+
+- Add [passive MR and LR selection](../../docs/w12/lr2021.md), cadence on the portrait dial and a display-only acquisition estimate. Keep Standard BLE and legacy device builds separate.
+
 ## 0.2.72 — Receiver updates since the first 0.2.72 build
 
 - Give new relay connections four seconds and same-parent renewal up to
