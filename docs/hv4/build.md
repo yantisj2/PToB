@@ -316,11 +316,39 @@ advance. A GNSS packet count alone does not establish PPS continuity.
 Keep the parent, source epoch and relay depth with any measurements.
 The display reports relative phase and the current offsets remain provisional.
 
-SX1262 reception starts without cached metadata. Schedule 8 sends pairs
-every 30 seconds and metadata every 12 beats. During acquisition the
-hardware can count good packets before the authenticated pair count advances.
-Allow a full metadata cycle plus a pair before diagnosing a quiet link.
-Check CRC, invalid capture and SPI errors separately.
+### Passive LoRa reception
+
+The [dual-role P1 image](#dual-role-p1-image) supports two wire 3
+profiles on the V4.3 SX1262. Each uses one spreading factor for all
+packets and sends authenticated metadata every 360 seconds.
+
+| Profile | Schedule | Spreading factor | Pair interval | Beats per META |
+| --- | --- | --- | --- | --- |
+| LR (default) | 8 | SF11 | 30 s | 12 |
+| MR | 9 | SF10 | 15 s | 24 |
+
+Select the receive profile in enrollment for a persistent change. For a
+temporary switch, use a fresh ticket and nonce with each framed console
+action. Request `lora off`, then poll `lora diag` until `active=0` and
+`off_ack=1`. Request `lora mr` or `lora lr`, followed by `lora on`
+or `lora auto`. Check the action acknowledgements and confirm `schedule`,
+`SF` and `RX_ONLY=1` in the diagnostics. A reboot restores the boot policy.
+
+Reception starts without cached metadata. Allow a full metadata cycle
+plus a pair for fresh admission. The hardware can count good packets
+before accepting a pair. Check CRC, invalid capture and SPI errors
+separately. The LoRa dial shows the pair interval. An acquiring clock
+can show a provisional prediction below 10 µs RMS. This does not establish
+lock or grant permission to relay. The receiver allows two missed pairs
+before indicating HOLD.
+
+For a private receiver test, replace `--public-review` in the dual-role
+build with `--mr-observer` and choose a fresh output directory. This parks
+BLE at boot and selects MR when enrollment leaves LoRa unspecified. The
+MR delay starts at an unverified 49,664,000 ns. Only this isolated build
+accepts `--hv4-mr-delay-ns N` to fix a measured delay for a specific test.
+Keep the calibration data separate from subsequent validation. A delay
+fit against a local GNSS witness does not qualify UTC accuracy.
 
 ## Private device configuration
 

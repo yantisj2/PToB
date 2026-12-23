@@ -81,8 +81,8 @@ fresh client-admission API and the30s qualified BLE clock-selection
 dwell; old timing authority
 cannot resume. Menu LoRa OFF/ON requests explicit volatile
 KEEP OFF/KEEP ON. AUTO and KEEP ON receive continuously, including while BLE
-is selected; `lora auto` restores AUTO, which is also selected at boot. No LoRa
-TX mode exists.
+is selected. `lora auto` restores AUTO, the boot default unless P1
+enrollment requests continuous reception or OFF. No LoRa TX mode exists.
 
 LoRa AUTO is continuous independent reception; a BLE-owner fault does not
 withdraw it. Explicit all-OFF, maintenance, power-off and actual LoRa faults
@@ -91,8 +91,8 @@ ordinary observer-line slots (overflow/expiry counted), with the original
 priority CRC frame buffers and response deadlines.
 
 A screensaver wake click consumes the complete gesture and keeps its page.
-LoRa dials show `30s`; BLE dials retain their received correction rate. Learned
-authenticated BLE/LoRa timezone offsets remain in display-only RAM for the boot
+LoRa dials show `30s` for LR or `15s` for MR. BLE dials retain their received
+correction rate. Learned authenticated BLE/LoRa timezone offsets remain in display-only RAM for the boot
 session, including across source expiry. New metadata updates the preference;
 reboot starts at UTC until metadata is learned. Timing permissions still expire.
 
@@ -409,7 +409,37 @@ maximum routine UTC-slot render-start lateness, excluding forced navigation;
 I2C transfer and panel scanout still add latency. No physical PPS output or
 independently measured display-edge/UTC accuracy is established.
 
-## Passive LoRa wire3 / schedule8 receiver
+## P1 dual timing
+
+To build an N30 RC receiver with BLE and passive SX1262 reception, use
+a clean checkout, the locked ESP-IDF environment and a fresh output path.
+
+```sh
+python -B firmware/common/provisioning/esp/build.py n30 \
+  --public-review --out artifacts/local/n30-dual
+```
+
+The separate `--standard-ble` image omits LoRa. The dual image defaults
+to LR (wire 3 schedule 8, SF11, 30-second pairs). MR uses wire 3
+schedule 9, SF10 for all packets and 15-second pairs. Both require
+fresh authenticated metadata, sent every 360 seconds. An acquiring
+watch may show provisional time below 10 µs prediction RMS. The receiver allows
+two missed pairs before indicating HOLD. Neither prediction RMS nor a live dial measures UTC
+accuracy.
+
+Use enrollment for a persistent receive profile. For a temporary change,
+send `lora off` and wait for `active=0` and `off_ack=1` in `lora diag`.
+Send `lora mr` or `lora lr` before `lora on` or `lora auto`. Use a fresh
+ticket and nonce for each framed action. Check the acknowledgements and
+verify the new `schedule`, `SF` and `RX_ONLY=1`. Reboot restores the
+boot policy.
+
+For a private test replace `--public-review` with `--mr-observer`.
+This parks BLE at boot and selects MR when enrollment leaves LoRa
+unspecified. The unverified MR delay is 49,664,000 ns. N30 has no GNSS
+witness. Keep receiver corrections specific to the measured hardware.
+
+## Device-bound LoRa receiver on wire 3 schedule 8
 
 Add `--lora-rx` to enable passive reception and discover authenticated field
 transmitters. Shared group enrollment authenticates packets; it does not pin
@@ -429,9 +459,9 @@ There are no NVS enrollment or mode writes.
 The Heltec V3 route uses SPI2 SCK9/MOSI10/MISO11/NSS8, reset12, BUSY13, DIO1 14,
 DIO2 RF switch and DIO3 1.8V TCXO. All packet classes use 922.4 MHz, SF11,
 BW500 kHz, CR4/8, preamble 12, explicit header and CRC, with sync word 0x1424.
-Match the T096 passive wire version 3 **schedule 8**: META 112 bytes every 300 s;
-SYNC 24 bytes followed by FOLLOW 32 bytes every 30 s; no DISC packets. Sizes include
-MAC16. Older schedule 3/5/7 packets are rejected. There is no TX, ACK or ranging.
+On wire 3 schedule 8, a 112-byte META arrives every 360 seconds. A 24-byte
+SYNC and 32-byte FOLLOW form a pair every 30 seconds. Sizes include MAC16.
+The schedule omits DISC. Older schedule 3/5/7 packets are rejected. There is no TX, ACK or ranging.
 [Board/source references](../../firmware/n30/imports/2026-10-20-lora.json).
 
 The receiver selects SX1262 boosted gain (`0x08ac = 0x96`) and checks its
@@ -443,11 +473,11 @@ antenna performance require physical verification.
 For a reception check, compare changes in RXdone/CRCbad, RSSI/SNR, META count,
 accepted pairs and capture/map refusals separately. AUTO and KEEP ON already
 listen continuously; BLE lock does not turn LoRa off. A cold receiver must
-receive authenticated META before timing pairs can be admitted: missing the
-first META can add another300s wait. The unqualified local observer shows
+receive authenticated META before timing pairs can be admitted. Missing the
+first META can add another 360 seconds of waiting. The unqualified local observer shows
 estimated digital UTC from its first accepted pair and actual prior-prediction
-error from pair two. Original precision qualification still needs at least180s
-of fresh physical training. Retained same-context META descriptions can support
+error from pair two. The estimator requires at least 180 seconds of fresh
+physical training for LR, or 90 seconds for MR on the P1 dual image. Retained same-context META descriptions can support
 an explicitly unqualified observer after a missed refresh; they never renew
 live grants. Time availability alone therefore does not measure RF coverage. The current
 500kHz bandwidth trades sensitivity for airtime; a narrower PHY requires matched
