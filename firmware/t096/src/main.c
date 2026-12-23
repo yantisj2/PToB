@@ -764,10 +764,12 @@ static void lora_ui_view(struct r2_ui_model *m){
 #include "ht1_sync_led.h"
 static void __attribute__((noinline)) sync_led(const struct r2_service_status *s,bool active){
  static uint64_t poll_at,pulse_end,root,boot;
- static bool via_ble;
+ static bool via_ble,steady;
+ static uint32_t epoch,source_epoch;
+ static uint64_t incarnation;
  if(!(ht1_runtime()&HT1_RUNTIME_SYNC)){poll_at=pulse_end=0;return;}
  uint64_t now=r2_time_now_us();
- if(!active){r2_capture_pps_led(false,false);poll_at=pulse_end=0;return;}
+ if(!active||s->error||s->closing){r2_capture_pps_led(false,false);poll_at=pulse_end=0;return;}
  if(!poll_at)r2_capture_pps_led(false,false);
  if(now<poll_at)return;
  poll_at=now+5000;
@@ -778,11 +780,21 @@ static void __attribute__((noinline)) sync_led(const struct r2_service_status *s
  if(s->profile_rc||s->follower){
   if(!r2_service_rf_clock_try(&sample,at,now,NULL,NULL))return;
  }
+ /* Do not disarm TIMER2 on a missed sample or a short lease gap. A
+  * known change of clock or capture domain invalidates the pending edge. */
  bool ble=ht1_led_live(&sample,now);
+ if(steady&&pulse_end>now&&at.epoch==epoch&&s->profile_incarnation==incarnation&&
+    (s->profile_rc||s->follower)&&(!s->root_boot||s->root_boot==boot)&&
+    (!s->source_epoch||s->source_epoch==source_epoch)&&
+    (!sample.root||sample.root==root)&&(!sample.boot||sample.boot==boot)&&
+    (!sample.source_epoch||sample.source_epoch==source_epoch))return;
  if(!ble)r2_lora_rf_clock(&sample,at,now);
- if(pulse_end>now&&via_ble==ble&&root==sample.root&&boot==sample.boot&&ht1_led_live(&sample,now))return;
+ if(!steady&&pulse_end>now&&via_ble==ble&&root==sample.root&&boot==sample.boot&&ht1_led_live(&sample,now))return;
  via_ble=ble;root=sample.root;boot=sample.boot;
- uint32_t delay=ht1_led_delay(&sample,now);
+ steady=ble&&sample.rate_valid&&!sample.provisional&&s->precision.rms_valid&&
+        s->precision.rms_ns<200&&s->precision.authorized&&s->precision.map_valid;
+ epoch=at.epoch;source_epoch=sample.source_epoch;incarnation=s->profile_incarnation;
+ uint32_t delay=ht1_led_project(&sample,now,steady?R2_UI_SAVER_OUTAGE_MS*1000u:0);
  ht1_led_schedule(at,delay);
  pulse_end=delay?now+delay+125000:0;
 }

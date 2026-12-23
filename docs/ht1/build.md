@@ -155,8 +155,13 @@ the installed bootloader and protected regions against the delivered unit.
 
 The PPS edge remains an nRF GPIOTE/PPI input to the shared capture timer.
 In GNSS mode the white LED uses that same edge through GPIOTE/PPI.
-SYNC reuses the LED channels for TIMER2 compare events. It arms within
-20 ms of a projected BLE or LoRa UTC second covered by the source lease.
+GM mode forces GNSS on. While serving as GM the LED follows hardware PPS.
+The menu locks only the overridden controls and preserves the saved choices.
+SYNC uses TIMER2 to mark the next BLE or LoRa UTC second. A live, authorized
+BLE map with a measured rate and RMS below 200 ns can arm one indicator
+pulse up to 250 ms ahead, matching the screensaver outage tolerance.
+This visual prediction grants no extra clock or relay authority. Other samples
+require an edge within 20 ms and inside the original source lease.
 TIMER2 ends either pulse after 125 ms. GNSS Off drains the UART before
 removing receiver power and leaves the shared radio capture timer running. The USB `clock` reply reports route availability
 in `pps_led_hw` and the sampled level in `pps_led`.

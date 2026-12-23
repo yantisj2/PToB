@@ -145,7 +145,10 @@ int main(void){
 #include "ui_menu.h"
 #include "ht1_sync_led.h"
 #include "capture.h"
-struct r2_service_status {bool profile_rc,follower;};
+#include "ui.h"
+struct r2_service_status {bool profile_rc,follower,closing;int error;
+ uint64_t root_boot,profile_incarnation;uint32_t source_epoch;
+ struct r2_radio_precision_view precision;};
 static struct r2_rf_clock_sample ble_clock,lora_clock;
 static unsigned prefs=HT1_RUNTIME_SYNC,arms,delay;
 static uint64_t tick=1000;
@@ -173,6 +176,18 @@ int main(void){
  s.follower=true;tick+=5000;sync_led(&s,true);assert(!delay);
  ble_clock.fresh_until_us=90000;tick+=5000;sync_led(&s,true);assert(delay==15000);
  sync_led(&s,false);assert(!delay);
+ s.profile_rc=true;s.follower=false;
+ s.precision=(struct r2_radio_precision_view){.rms_valid=true,.rms_ns=199,.authorized=true,.map_valid=true};
+ ble_clock.rate_valid=true;ble_clock.time_ns=765000000;ble_clock.fresh_until_us=tick+10000;
+ sync_led(&s,true);assert(delay==235000);unsigned first=arms;
+ ble_clock.fresh=false;
+ for(unsigned i=0;i<69;i++){tick+=5000;sync_led(&s,true);assert(arms==first&&delay==235000);}
+ tick+=20000;sync_led(&s,true);assert(!delay);
+ ble_clock.fresh=true;ble_clock.fresh_until_us=tick+100000;
+ s.precision.rms_ns=200;tick+=5000;sync_led(&s,true);assert(!delay);
+ s.precision.rms_ns=199;tick+=5000;sync_led(&s,true);assert(delay==235000);
+ ble_clock.fresh=false;s.root_boot=3;tick+=5000;sync_led(&s,true);assert(!delay);
+ puts("PASS sub-200 ns LED hold, 200 ns cutoff, unchanged lease and root reset");
  puts("PASS SYNC prefers BLE, falls back to LoRa, rejects local GM and short leases, cancels on stop");
 }
 ''')
