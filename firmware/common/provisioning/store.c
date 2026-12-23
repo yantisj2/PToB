@@ -4,7 +4,7 @@
 
 _Static_assert(PS_DATA + PS_ROWS * PS_ROW == PS_COMMIT, "page geometry");
 
-static bool target_ok(enum ps_target t) { return t >= PS_T096 && t <= PS_HT1; }
+static bool target_ok(enum ps_target t) { return t >= PS_T096 && t <= PS_TWATCH; }
 
 bool ps_offset(enum ps_target t, enum ps_kind k, unsigned bank, uint32_t *offset)
 {

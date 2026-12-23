@@ -8,7 +8,7 @@ static const struct {
     uint8_t type, subtype;
     uint32_t address, size;
 } layout[] = {
-#ifdef PTOB_N30
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && !defined(PTOB_CORESE)
     {"nvs", 1, 2, 0x9000, 0x5000},
     {"otadata", 1, 0, 0xe000, 0x2000},
     {"app0", 0, 16, 0x10000, 0x32a000},
@@ -27,7 +27,11 @@ static const struct {
 #else
     {"nvs", 1, 2, 0x9000, 0x6000},
     {"phy_init", 1, 1, 0xf000, 0x1000},
+#if defined(PTOB_SS3) || defined(PTOB_TWATCH) || defined(PTOB_CORESE)
+    {"factory", 0, 0, 0x10000, 0x200000},
+#else
     {"factory", 0, 0, 0x10000, 0x100000},
+#endif
     {"ptob_cfg", 1, 0x40, 0x400000, 6 * PS_PAGE}
 #endif
 };
@@ -58,7 +62,8 @@ static const esp_partition_t *config_partition(void)
 
 bool ps_esp_open(struct ps_esp *e, enum ps_target board)
 {
-    if (!e || e->partition || (board != PS_N30 && board != PS_W12 && board != PS_HV4)) return false;
+    if (!e || e->partition || (board != PS_N30 && board != PS_W12 && board != PS_HV4 &&
+            board != PS_SS3 && board != PS_CORESE && board != PS_TWATCH)) return false;
     const esp_partition_t *p = config_partition();
     uint8_t mac[6];
     if (!p || esp_efuse_mac_get_default(mac) != ESP_OK || (mac[0] & 1)) return false;

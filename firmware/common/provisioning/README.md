@@ -3,7 +3,7 @@
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
 T096 and HT1 common images include [USB setup and persistent writes](../../../tools/ptobctl/README.md)
-in a dedicated startup mode. N30, W12 and HV4 have experimental [ESP startup
+in a dedicated startup mode. N30, W12, HV4, SS3, CoreSE and T-Watch have experimental [ESP startup
 and storage adapters](#esp-development-images). Development images require separate review before installation.
 
 The [HT1 USB chart prototype](../../../docs/ht1/minimap.md#usb-chart-prototype-for-offline-testing)
@@ -184,6 +184,31 @@ from the 3072-byte table digest. Only the application is a candidate release
 asset. Keep compiler outputs, logs, table, bootloader and local receipts out
 of distribution. Review builds authorize no installation or upgrade.
 
+For the N30 or W12 dual-radio RC profiles, omit `--standard-ble` and
+provide `--radiolib /path/to/RadioLib` for W12 only. These include RC9 and
+experimental estimated relay. For HV4 V4.3 GM/RC replace `--standard-ble`
+with [`--hv4-gm-v43`](../../../docs/hv4/build.md#dual-role-p1-image).
+
+The three additional RC receivers use the same public-review restrictions.
+CoreSE needs full Git history for its pinned receiver overlay and the two
+[locked display libraries](../../corese/dependencies.lock.json).
+
+```sh
+builder=firmware/common/provisioning/esp/build.py
+python -B "$builder" ss3 --public-review --out artifacts/local/review-ss3
+python -B "$builder" corese --corese-deps artifacts/corese-deps --public-review --out artifacts/local/review-corese
+python -B "$builder" twatch --public-review --out artifacts/local/review-twatch
+```
+
+SS3 (target 6), CoreSE (7) and T-Watch (8) require the proposed
+[2 MiB factory slot](esp/large.csv) with six configuration sectors at
+0x400000. They accept an RC name, group enrollment and a separate name map.
+Only N30 accepts display rotation. Common T-Watch keeps dynamic LoRa reception
+with per-device fine capture and calibrated dual-clock delivery disabled.
+These layouts have no approved conversion from device-bound installations.
+Check the exact reviewed application identity and partition sector before
+considering any update. A matching version string alone is insufficient.
+
 The [HV4 S3R2](../../../docs/hv4/build.md) profile requires 16 MiB flash,
 its native OLED and power routing, and GPIO16 free for fine capture. It
 disables battery measurement, GNSS, SX1262 and the primary fault journal.
@@ -258,7 +283,7 @@ table is supported. These builds have no SD loader or slot-switch control.
 
 Before starting radio services, an enrolled image listens for
 `identify` followed by LF for two seconds. An unenrolled image enters
-setup directly. The console is UART0 on N30 and USB Serial/JTAG on W12 and HV4.
+setup directly. The console is UART0 on N30 and USB Serial/JTAG on the other five ESP boards.
 Setup restarts after three minutes. The experimental P4 client supports
 enrollment, replacement of the name map, N30 preferences, revocation,
 abort and reboot. Each staged write has a 60-second deadline. Check

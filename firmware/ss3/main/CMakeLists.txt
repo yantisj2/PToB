@@ -85,3 +85,8 @@ if(V12_UNIT STREQUAL "C3" AND V12_R2_PROFILE STREQUAL "r2-g1")
 endif()
 
 set_source_files_properties("../legacy/m5stick_s3/ui.cpp" "ss3_native_display.cpp" PROPERTIES COMPILE_OPTIONS "-O2")
+
+if(PTOB_ESP_P1)
+  include("${CMAKE_CURRENT_LIST_DIR}/../../common/provisioning/esp/common.cmake")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_SS3=1)
+endif()

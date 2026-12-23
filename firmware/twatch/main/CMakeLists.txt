@@ -95,3 +95,8 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_PASSIVE_SLOW=1 R2_LO
 set_source_files_properties("${w12}/main/native_g1.cpp" PROPERTIES COMPILE_OPTIONS "-Os")
 
 configure_file("${PTOB_DUAL_CLOCK_HEADER}" "${CMAKE_CURRENT_BINARY_DIR}/twatch_dual_clock_config.h" COPYONLY)
+
+if(PTOB_ESP_P1)
+  include("${CMAKE_CURRENT_LIST_DIR}/../../common/provisioning/esp/common.cmake")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_TWATCH=1)
+endif()

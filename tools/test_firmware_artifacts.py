@@ -42,6 +42,21 @@ class RetentionTests(unittest.TestCase):
                     storage.grouping(root, dict(public, **override))
         self.assertEqual(len(set(groups)), 3)
 
+    def test_common_receiver_review_profiles(self):
+        for kind in ('PTOB_SS3_RC', 'PTOB_TWATCH_RC', 'CORESE_LIVE_CLIENT', 'PTOB_N30_RC', 'PTOB_W12_RC'):
+            dual = kind in ('PTOB_N30_RC', 'PTOB_W12_RC')
+            row = dict(artifact_class=kind, common_image=True, profile='RC',
+                       enrollment_mode='RUNTIME_STORAGE_V1', runtime_modes=['RC'],
+                       status='PUBLIC_REVIEW_ONLY', public_review=True, source_dirty=False,
+                       listening_percent=100, standard_ble=False, rc9=dual or kind=='PTOB_TWATCH_RC',
+                       lora_rx=dual or kind=='PTOB_TWATCH_RC', estimated_relay=dual, common_board_profile=not dual)
+            root = self.repo/'artifacts'
+            self.assertIn('common-rc', storage.grouping(root, row))
+            for change in (dict(registry_sha256='a'*64), dict(source_dirty=True),
+                           dict(estimated_relay=not dual), dict(runtime_modes=['GM'])):
+                with self.assertRaises(ValueError):
+                    storage.grouping(root, dict(row, **change))
+
     def test_hv4_common_primary(self):
         root = self.repo/'artifacts'/'offline'
         root.mkdir(parents=True)

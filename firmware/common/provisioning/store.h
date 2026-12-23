@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 enum { PS_PAGE = 4096, PS_COMMIT = 4092, PS_ROWS = 128, PS_ROW = 29, PS_DATA = 380 };
-enum ps_target { PS_T096 = 1, PS_HV4, PS_N30, PS_W12, PS_HT1 };
+enum ps_target { PS_T096 = 1, PS_HV4, PS_N30, PS_W12, PS_HT1, PS_SS3, PS_CORESE, PS_TWATCH };
 enum ps_kind { PS_ENROLL = 1, PS_MAP, PS_PREFS };
 enum ps_state { PS_QUARANTINE, PS_EMPTY, PS_CLEANUP, PS_ACTIVE, PS_STALE };
 struct ps_view {

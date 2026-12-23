@@ -685,6 +685,11 @@ extern "C" bool IRAM_ATTR clock_reference_bt_bracket(uint64_t* before,uint64_t* 
   time->half_slots=observed.half_slots;time->half_us=observed.half_us;return true;
 }
 extern "C" void app_main(){
+#ifdef PTOB_ESP_P1
+  usb_serial_jtag_driver_config_t console{};console.rx_buffer_size=512;console.tx_buffer_size=4096;
+  if(usb_serial_jtag_driver_install(&console)!=ESP_OK){std::printf("W12_V12_FATAL reason=CONSOLE_DRIVER\n");return;}
+  if(!ptob_boot(V12_BUILD_ID))return;
+#endif
   uint8_t factory[6]{};esp_read_mac(factory,ESP_MAC_EFUSE_FACTORY);
   std::snprintf(factory_text,sizeof(factory_text),"%02x:%02x:%02x:%02x:%02x:%02x",
     factory[0],factory[1],factory[2],factory[3],factory[4],factory[5]);
@@ -712,8 +717,10 @@ extern "C" void app_main(){
   // Proven K150 USJ PHY restoration before logger or any RF owner.
   if(!sticks3::usb_console_start()){v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=SS3_USB_PHY\n");return;}
 #else
+#ifndef PTOB_ESP_P1
   usb_serial_jtag_driver_config_t console{};console.rx_buffer_size=512;console.tx_buffer_size=4096;
   if(usb_serial_jtag_driver_install(&console)!=ESP_OK){std::printf("W12_V12_FATAL reason=CONSOLE_DRIVER\n");return;}
+#endif
   #endif
   if(!v12::log_start()){v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=CONSOLE_WORKER\n");return;}
 #ifdef V12_SS3

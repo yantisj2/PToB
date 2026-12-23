@@ -114,7 +114,9 @@ int ps_setup_line(struct ps_setup *s, const char *source, const char *line,
             "\",\"boot\":\"%016" PRIx64 "\",\"setup\":true,\"p4\":1,\"next\":%" PRIu32
             ",\"storage\":%u,\"generation\":%" PRIu64 ",\"map_state\":%u,\"map_generation\":%" PRIu64
             ",\"prefs_state\":%u,\"prefs_generation\":%" PRIu64 "}\n",
-            store->target==PS_N30?"n30":store->target==PS_HV4?"hv4":"w12",source,store->device,s->boot,s->next,
+            store->target==PS_N30?"n30":store->target==PS_HV4?"hv4":
+            store->target==PS_SS3?"ss3":store->target==PS_CORESE?"corese":
+            store->target==PS_TWATCH?"twatch":"w12",source,store->device,s->boot,s->next,
             (unsigned)e.state,e.generation,(unsigned)m.state,m.generation,(unsigned)p.state,p.generation);
     } else {
         uint8_t raw[88];

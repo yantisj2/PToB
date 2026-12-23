@@ -1641,6 +1641,9 @@ void publish(uint64_t begin){const auto now=micros();uint64_t tick=0;
 }
 }
 bool r2_init(uint64_t boot,const uint8_t factory[6]){
+#ifdef PTOB_ESP_P1
+  enrollment::load_p1_group();provision=enrollment::provision;
+#endif
   const auto device=native_device_binding();uint64_t id=0;for(unsigned i=0;i<6;i++)id=(id<<8)|factory[i];
   if(initialized||!boot||!device||std::memcmp(factory,device->factory,6)||id!=provision.identity||!mesh_enrollment_valid()||!r2_group_name(provision.name,std::strlen(provision.name))||!provision.map_bound_us||provision.map_bound_us>50000)return false;
 #ifdef V12_SS3

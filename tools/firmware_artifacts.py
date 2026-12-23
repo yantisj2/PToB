@@ -176,13 +176,21 @@ def grouping(root, r):
                 and r.get('source_dirty') is False))
           and identity is None and not device and 'registry_sha256' not in r and not r.get('commissioning')):
         identity = 'common-hv4-gm-v43'
-    elif (kind in ('PTOB_N30_RC', 'PTOB_W12_RC', 'PTOB_HV4_RC') and r.get('common_image') is True
+    elif (kind in ('PTOB_N30_RC', 'PTOB_W12_RC', 'PTOB_HV4_RC', 'PTOB_SS3_RC',
+                   'PTOB_TWATCH_RC', 'CORESE_LIVE_CLIENT') and r.get('common_image') is True
           and r.get('profile') == 'RC' and r.get('enrollment_mode') == 'RUNTIME_STORAGE_V1'
           and (r['status'] in ('DEVELOPMENT_NOT_FLASHABLE', 'FAILED') or
                (((r['status'] == 'BUILD_COMPLETE_PHYSICAL_UNKNOWN' and r.get('commissioning') is True)
                  or (r['status'] == 'PUBLIC_REVIEW_ONLY' and r.get('public_review') is True
                      and not r.get('commissioning') and 'registry_sha256' not in r))
-                and r.get('standard_ble') is True and r.get('source_dirty') is False))
+                and (r.get('standard_ble') is True or
+                     (r['status'] == 'PUBLIC_REVIEW_ONLY' and r.get('standard_ble') is False
+                      and r.get('runtime_modes') == ['RC'] and r.get('listening_percent') == 100
+                      and ((kind in ('PTOB_N30_RC', 'PTOB_W12_RC') and r.get('rc9') is True
+                            and r.get('lora_rx') is True and r.get('estimated_relay') is True)
+                           or (kind in ('PTOB_SS3_RC', 'PTOB_TWATCH_RC', 'CORESE_LIVE_CLIENT')
+                               and r.get('common_board_profile') is True and r.get('estimated_relay') is False))))
+                and r.get('source_dirty') is False))
           and identity is None and not device):
         identity = 'common-rc'
     elif kind in ('PTOB_HV4_RC', 'PTOB_HV4_GM') and r.get('binding') == 'OFFLINE_BOOT_BLOCKED':

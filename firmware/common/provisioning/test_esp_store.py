@@ -15,7 +15,7 @@ class EspStorage(unittest.TestCase):
         here = Path(__file__).resolve().parent
         tests = here/'esp/tests'
         pages = []
-        for target in (Target.HV4, Target.N30, Target.W12):
+        for target in (Target.HV4, Target.N30, Target.W12, Target.SS3, Target.CORESE, Target.TWATCH):
             for gen in (1, 2):
                 text = 'name = "Desk"'
                 if target == Target.HV4 and gen == 2:
@@ -46,7 +46,7 @@ class EspStorage(unittest.TestCase):
         tests = here/'esp/tests'
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/'p4'
-            for board in ('n30', 'w12', 'hv4'):
+            for board in ('n30', 'w12', 'hv4', 'ss3', 'corese', 'twatch'):
                 flags = ['-DPTOB_'+board.upper()+'=1', '-DPTOB_ESP_P1=1']
                 if board == 'hv4':
                     flags.append('-DPTOB_HV4_GM=1')

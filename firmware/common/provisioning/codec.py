@@ -22,6 +22,9 @@ class Target(IntEnum):
     N30 = 3
     W12 = 4
     HT1 = 5
+    SS3 = 6
+    CORESE = 7
+    TWATCH = 8
 
 
 class Kind(IntEnum):

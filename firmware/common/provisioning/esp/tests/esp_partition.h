@@ -12,7 +12,7 @@ typedef struct {
     unsigned type, subtype, address, size, erase_size, encrypted, readonly;
 } esp_partition_t;
 static esp_partition_t table[] = {
-#ifdef PTOB_N30
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && !defined(PTOB_CORESE)
     {"nvs", 1, 2, 0x9000, 0x5000, 4096, 0, 0},
     {"otadata", 1, 0, 0xe000, 0x2000, 4096, 0, 0},
     {"app0", 0, 16, 0x10000, 0x32a000, 4096, 0, 0},
@@ -31,7 +31,11 @@ static esp_partition_t table[] = {
 #else
     {"nvs", 1, 2, 0x9000, 0x6000, 4096, 0, 0},
     {"phy_init", 1, 1, 0xf000, 0x1000, 4096, 0, 0},
+#if defined(PTOB_SS3) || defined(PTOB_TWATCH) || defined(PTOB_CORESE)
+    {"factory", 0, 0, 0x10000, 0x200000, 4096, 0, 0},
+#else
     {"factory", 0, 0, 0x10000, 0x100000, 4096, 0, 0},
+#endif
     {"ptob_cfg", 1, 64, 0x400000, 0x6000, 4096, 0, 0}
 #endif
 };

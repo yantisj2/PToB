@@ -7,7 +7,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <stdio.h>
-#ifdef PTOB_N30
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && !defined(PTOB_CORESE)
 #include <fcntl.h>
 #else
 #include "driver/usb_serial_jtag.h"
@@ -45,7 +45,7 @@ static bool setup(const char *source, bool enrolled)
         if(active && millis()-start>=180000)esp_restart();
         if(s->action && millis()>=s->expires)ps_setup_cancel(s);
         char ch;
-#ifdef PTOB_N30
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && !defined(PTOB_CORESE)
         if(read(STDIN_FILENO,&ch,1)!=1){vTaskDelay(1);continue;}
 #else
         // Same RX ring as the native console. The uninstalled VFS has
@@ -59,7 +59,7 @@ static bool setup(const char *source, bool enrolled)
         memset(line,0,sizeof line);
         used=0;
         if(n>0){
-#ifdef PTOB_N30
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && !defined(PTOB_CORESE)
             if(fwrite(reply,1,n,stdout)!=(size_t)n || fflush(stdout))return false;
 #else
             if(usb_serial_jtag_write_bytes(reply,n,pdMS_TO_TICKS(500))!=n)return false;
@@ -96,15 +96,21 @@ const char *ptob_registry_name(uint64_t id)
 
 bool ptob_boot(const char *source)
 {
-#ifdef PTOB_N30
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && !defined(PTOB_CORESE)
     const enum ps_target target=PS_N30;
+#elif defined(PTOB_SS3)
+    const enum ps_target target=PS_SS3;
+#elif defined(PTOB_CORESE)
+    const enum ps_target target=PS_CORESE;
+#elif defined(PTOB_TWATCH)
+    const enum ps_target target=PS_TWATCH;
 #elif defined(PTOB_HV4)
     const enum ps_target target=PS_HV4;
 #else
     const enum ps_target target=PS_W12;
 #endif
     if(!ps_esp_open(&owner,target))return false;
-#ifdef PTOB_N30
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && !defined(PTOB_CORESE)
     int flags=fcntl(STDIN_FILENO,F_GETFL,0);
     if(flags<0 || fcntl(STDIN_FILENO,F_SETFL,flags|O_NONBLOCK)<0)return false;
     bool ready=setup(source,ps_scan(&owner.store,PS_ENROLL).state==PS_ACTIVE);

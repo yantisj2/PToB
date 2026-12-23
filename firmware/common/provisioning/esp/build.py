@@ -18,9 +18,12 @@ sys.path.insert(0, str(HERE.parent))
 from codec import projection
 
 
+LARGE = ('ss3', 'corese', 'twatch')
+
+
 def source_digest():
     paths = ['firmware/' + part for part in (
-        'n30', 'w12', 'hv4', 'common/provisioning', 't096/include', 't096/src', 't096/protocol')]
+        'n30', 'w12', 'hv4', 'ss3', 'corese', 'twatch', 'common/provisioning', 't096/include', 't096/src', 't096/protocol')]
     names = subprocess.check_output(['git', 'ls-files', '--cached', '--others',
                                      '--exclude-standard', '-z', '--', *paths], cwd=ROOT)
     files = {os.fsdecode(n): storage.digest(ROOT/os.fsdecode(n))
@@ -31,7 +34,7 @@ def source_digest():
 
 def inspect(out, board, app, table, source, dual=False):
     size = (out/app).stat().st_size
-    capacity = 0x140000 if dual else 0x100000
+    capacity = 0x200000 if board in LARGE else 0x140000 if dual else 0x100000
     if not 0 < size <= capacity or source_digest() != source:
         raise ValueError('Application exceeds partition or source changed during build')
     cfg = (out/'target/sdkconfig').read_text().splitlines()
@@ -41,7 +44,7 @@ def inspect(out, board, app, table, source, dual=False):
     row = dict(board=board, layout='HV4_OTA_P1' if board == 'hv4' else 'N30_OTA_P1' if board=='n30' else board.upper()+'_FACTORY_P1', file=app, sha256=storage.digest(out/app),
                size_bytes=size, load_address=0x10000, application_end_exclusive=0x10000+capacity,
                required_partition_table_sha256=storage.digest(out/table), runtime_modes=['GM', 'RC'] if dual else ['RC'])
-    row.update(slot='factory' if board == 'w12' else 'app0', preserve_partition_table=True,
+    row.update(slot='factory' if board in ('w12', *LARGE) else 'app0', preserve_partition_table=True,
                configuration_address=0x33a000 if board=='n30' else 0x400000,
                configuration_bytes=0x6000, full_erase_allowed=False)
     table_bytes = (out/table).read_bytes()
@@ -100,7 +103,7 @@ def bind_upgrade(out, board, current, registry, revision):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('board', choices=['n30', 'w12', 'hv4'])
+    parser.add_argument('board', choices=['n30', 'w12', 'hv4', *LARGE])
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--radiolib', type=Path)
     parser.add_argument('--standard-ble', action='store_true',
@@ -112,12 +115,18 @@ def main():
                         help='Build a clean common RC application with no device or registry inputs')
     parser.add_argument('--hv4-gm-v43', action='store_true',
                         help='Dual-role S3R2, L76K RX39, battery, V4.3 SX1262 and fault journal')
+    parser.add_argument('--corese-deps', type=Path, help='Pinned M5GFX and M5Unified parent')
     args = parser.parse_args()
+    large = args.board in LARGE
+    if large and any((args.standard_ble, args.name_map, args.radiolib, args.p1_upgrade_from)):
+        parser.error('Use the common board profile without individual device or radio options')
+    if bool(args.corese_deps) != (args.board == 'corese'):
+        parser.error('--corese-deps is required only for CoreS3-SE')
     dual = args.hv4_gm_v43
     if dual and (args.board != 'hv4' or args.standard_ble or args.radiolib or args.name_map or args.p1_upgrade_from):
         parser.error('HV4 dual role requires the common V4.3 profile without other inputs')
-    if args.public_review and not dual and (not args.standard_ble or args.name_map or args.p1_upgrade_from):
-        parser.error('Public review requires --standard-ble without registry or device inputs')
+    if args.public_review and (args.name_map or args.p1_upgrade_from):
+        parser.error('Public review excludes registry and device inputs')
     if args.public_review and subprocess.check_output(['git','status','--porcelain'], cwd=ROOT):
         parser.error('Public review requires a clean revision')
     if args.p1_upgrade_from and (not args.standard_ble or
@@ -138,13 +147,15 @@ def main():
     out = args.out.resolve()
     board = args.board
     target = out / 'target'
-    table_csv = HERE / ('partitions.csv' if board == 'w12' else board+'.csv')
+    table_csv = HERE / ('large.csv' if large else 'partitions.csv' if board == 'w12' else board+'.csv')
     sdk = Path(os.environ['IDF_PATH']).resolve()
     if ROOT / 'artifacts' / 'local' not in out.parents:
         parser.error('Use a fresh directory under artifacts/local/')
+    if board != 'w12' and args.radiolib:
+        parser.error('RadioLib applies only to W12')
     if board == 'w12' and not standard and not args.radiolib:
         parser.error('W12 requires --radiolib pointing to RadioLib 7.8.1')
-    lock = json.loads((ROOT/'firmware'/('w12' if board == 'hv4' else board)/'dependencies.lock.json').read_text())
+    lock = json.loads((ROOT/'firmware'/('w12' if board in ('hv4', 'corese', 'twatch') else board)/'dependencies.lock.json').read_text())
     for path, key in [(sdk, 'esp_idf')] + ([(args.radiolib, 'radiolib')] if args.radiolib else []):
         if (subprocess.check_output(['git','rev-parse','HEAD'], cwd=path, text=True).strip() != lock[key]['commit']
                 or subprocess.check_output(['git','status','--porcelain'], cwd=path)):
@@ -159,7 +170,11 @@ def main():
     if board == 'hv4':
         options.update(HV4_RX=39, HV4_GM='OFF', HV4_PRIMARY='OFF', HV4_FEM=0,
                        PTOB_W12_GNSS_INDICATORS='OFF')
-    if dual:
+    if large:
+        options.update(V12_R2_RC7_TX_ESTIMATE_LAB='OFF')
+        if board == 'twatch':
+            options.update(PTOB_DUAL_CLOCK_HEADER=HERE/'watch_clock.h')
+    elif dual:
         options.update(HV4_GM='ON', HV4_PRIMARY='ON', HV4_FEM=43,
                        PTOB_W12_GNSS_INDICATORS='ON', PTOB_W12_FINE_CLOCK='ON', PTOB_RC9='OFF')
     elif standard:
@@ -174,7 +189,12 @@ def main():
     else:
         options.update(PTOB_W12_FINE_CLOCK='ON', PTOB_W12_LORA_RX='ON', PTOB_RC9='ON',
                        PTOB_RADIOLIB=args.radiolib.resolve())
-    command = [sys.executable, str(sdk/'tools/idf.py'), '-C', str(ROOT/'firmware'/board),
+    project = ROOT/'firmware'/board
+    if board == 'corese':
+        project = out/'source/firmware/corese'
+        options.update(CORESE_LIVE='ON', CORESE_DEPENDENCIES=args.corese_deps.resolve(),
+                       PTOB_P1_DIR=HERE, CORESE_SOURCE_SHA=source, CORESE_RUNTIME=out/'runtime')
+    command = [sys.executable, str(sdk/'tools/idf.py'), '-C', str(project),
                '-B', str(target), '-G', 'Unix Makefiles']
     for key, value in options.items():
         command.extend(['-D', f'{key}={value}'])
@@ -191,7 +211,15 @@ def main():
         receipt.update(artifact_class='PTOB_HV4_GM', profile='GM', runtime_modes=['GM', 'RC'],
                        boot_mode='P1_ENROLLMENT', rc9=False, gm7_serving=True, gm_tx_residual_ns=4090,
                        gnss_rx=39, battery=True, sx1262='v4.3', fault_journal=True)
+    if large:
+        receipt.update(estimated_relay=False, rc9=board == 'twatch', lora_rx=board == 'twatch',
+                       fine_clock=board == 'corese', common_board_profile=True)
+        if board == 'corese':
+            receipt['artifact_class'] = 'CORESE_LIVE_CLIENT'
     try:
+        if board == 'corese':
+            from corese import prepare_common
+            prepare_common(ROOT, out, args.corese_deps.resolve())
         target.mkdir()
         (target/'sdkconfig').write_text('CONFIG_PARTITION_TABLE_CUSTOM=y\n'
             f'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="{table_csv}"\n'
@@ -214,6 +242,13 @@ def main():
                         'W12_GNSS_VERIFIED_INPUTS=1', 'PTOB_W12_FINE_CLOCK=1',
                         'V12_R2_RC7_TX_ESTIMATE_LAB=1', 'V12_R2_G1_LISTENING_PERCENT=100')):
                     raise ValueError('Missing dual role configuration for '+unit)
+        if large:
+            rows = json.loads((target/'compile_commands.json').read_text())
+            for unit in ('native_main.cpp','native_g1.cpp','boot.c','esp_store.c'):
+                selected = [r for r in rows if Path(r['file']).name == unit]
+                if len(selected) != 1 or not all(flag in selected[0]['command'].split()
+                        for flag in ('-DPTOB_ESP_P1=1', '-DPTOB_'+board.upper()+'=1')):
+                    raise ValueError('Missing P1 boot integration for '+unit)
         if standard:
             rows = json.loads((target/'compile_commands.json').read_text())
             for row in rows:
