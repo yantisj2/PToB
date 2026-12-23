@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 # Public SS3 successor: one RC receiver profile. No legacy bench roster or GM.
 set(IDF_TARGET esp32s3)
 if(PTOB_ESP_P1)
- set(PROJECT_VER "0.1.8")
+ set(PROJECT_VER "0.1.9")
 else()
  set(PROJECT_VER "0.1.7")
 endif()

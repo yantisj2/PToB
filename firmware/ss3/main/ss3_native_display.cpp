@@ -1,3 +1,6 @@
+#ifdef PTOB_ESP_P1
+#include "boot.h"
+#endif
 #include "periodic_rx.hpp"
 #include "td_publication.hpp"
 #include "ss3_native_display.hpp"
@@ -234,7 +237,12 @@ void sticks3::display_status(){
 bool sticks3::power_command(bool download) {
  // M5PM1 SYS_CMD: documented key0xA0 + reset2 / download3. Re-read
  // identity and use the already owned PM1 bus; never alter rails/hold/efuses.
- constexpr uint8_t target[]{0x14,0xc1,0x9f,0xd5,0x60,0xdc};uint8_t mac[6]{},id=0,model=0,hw=0;
+#ifdef PTOB_ESP_P1
+ const auto& target=ptob_node.factory;
+#else
+ constexpr uint8_t target[]{0x14,0xc1,0x9f,0xd5,0x60,0xdc};
+#endif
+ uint8_t mac[6]{},id=0,model=0,hw=0;
  if(esp_read_mac(mac,ESP_MAC_EFUSE_FACTORY)!=ESP_OK || std::memcmp(mac,target,6) ||
     !pm1 || !read(0,id) || !read(1,model) || !read(2,hw) || id!=0x50 || model!=0x20 || hw!=0x05)return false;
  vTaskDelay(pdMS_TO_TICKS(120));

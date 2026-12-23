@@ -162,7 +162,7 @@ void ss3_next_page(){if(v12::r2_td_status().enabled)page=(page+1)%v12::TdPageCou
   for(unsigned i=0;i<32;++i)std::snprintf(elf+2*i,3,"%02x",app->app_elf_sha256[i]);
   const auto lcd=sticks3::display_progress();const auto td=v12::r2_td_survey();
 #ifdef PTOB_ESP_P1
-  response.format("SS3_RC7_ID profile=PTOB_SS3_RC_0.1.8_V17"
+  response.format("SS3_RC7_ID profile=PTOB_SS3_RC_0.1.9_V17"
 #else
   response.format("SS3_RC7_ID profile=PTOB_SS3_RC_0.1.7_V17"
 #endif
@@ -699,8 +699,9 @@ extern "C" bool IRAM_ATTR clock_reference_bt_bracket(uint64_t* before,uint64_t* 
 }
 extern "C" void app_main(){
 #ifdef PTOB_ESP_P1
-  usb_serial_jtag_driver_config_t console{};console.rx_buffer_size=512;console.tx_buffer_size=4096;
-  if(usb_serial_jtag_driver_install(&console)!=ESP_OK){std::printf("W12_V12_FATAL reason=CONSOLE_DRIVER\n");return;}
+  // The K150 PHY can still be detached after a PM1 restart. Restore it
+  // before waiting for first enrollment, with no radio owners running.
+  if(!sticks3::usb_console_start())return;
   if(!ptob_boot(V12_BUILD_ID))return;
 #endif
   uint8_t factory[6]{};esp_read_mac(factory,ESP_MAC_EFUSE_FACTORY);
@@ -727,8 +728,10 @@ extern "C" void app_main(){
   // logger/host initialization. The LCD owner holds the splash asynchronously.
   ui_ready=display_init();
   if(!ui_ready){v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=SS3_LCD\n");return;}
+#ifndef PTOB_ESP_P1
   // Proven K150 USJ PHY restoration before logger or any RF owner.
   if(!sticks3::usb_console_start()){v12::fault_watchdog_fatal();std::printf("W12_V12_FATAL reason=SS3_USB_PHY\n");return;}
+#endif
 #else
 #ifndef PTOB_ESP_P1
   usb_serial_jtag_driver_config_t console{};console.rx_buffer_size=512;console.tx_buffer_size=4096;

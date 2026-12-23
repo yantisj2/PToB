@@ -15,8 +15,14 @@ sticks3::USBRecoveryPolicy policy;
 uint32_t before_conf=0,before_mux=0,last_error=0,max_wall_us=0;
 bool attached=false;
 bool reattach() {
+#ifndef PTOB_ESP_P1
  constexpr uint8_t target[]{0x14,0xc1,0x9f,0xd5,0x60,0xdc};uint8_t mac[6]{};
  if(esp_read_mac(mac,ESP_MAC_EFUSE_FACTORY)!=ESP_OK || std::memcmp(mac,target,6))return false;
+#else
+ uint8_t mac[6]{};
+ if(esp_read_mac(mac,ESP_MAC_EFUSE_FACTORY)!=ESP_OK || (mac[0]&1) ||
+    std::all_of(mac,mac+6,[](uint8_t b){return !b;}))return false;
+#endif
  const int64_t began=esp_timer_get_time();
  before_conf=USB_SERIAL_JTAG.conf0.val;before_mux=RTCCNTL.usb_conf.val;
  // Stop/free the owned ISR before resetting its registers or discarding queues.
@@ -34,6 +40,9 @@ bool reattach() {
  usb_serial_jtag_ll_phy_disable_vref_override();
  usb_serial_jtag_ll_phy_enable_pad(true);
  usb_serial_jtag_driver_config_t config{};config.rx_buffer_size=256;config.tx_buffer_size=2048;
+#ifdef PTOB_ESP_P1
+ config.rx_buffer_size=512;config.tx_buffer_size=4096;
+#endif
  const esp_err_t rc=usb_serial_jtag_driver_install(&config);last_error=uint32_t(rc);attached=rc==ESP_OK;
  policy.attached(uint64_t(esp_timer_get_time())/1000);
  max_wall_us=std::max(max_wall_us,uint32_t(esp_timer_get_time()-began));
