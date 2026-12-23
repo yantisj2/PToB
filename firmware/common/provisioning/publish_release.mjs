@@ -111,7 +111,19 @@ export async function publish({ m, assets }, token, send = fetch) {
   const metadata = {
     tag_name: m.tag,
     target_commitish: m.source_commit,
-    name: m.tag,
+    name: m.images.map(row => row.board.toUpperCase() + ' ' + row.version).join(', '),
+    body: [
+      'Common PToB applications for runtime setup. No mesh credentials are included.',
+      ...m.images.map(row => '- **' + row.board.toUpperCase() + '** · ' + row.version + ' · ' +
+        row.runtime_modes.join('/') + ' · ' + row.layout + (row.install_allowed
+          ? ' · Only signed upgrade paths are supported.'
+          : ' · Download only. No automatic installation or upgrade.')),
+      '',
+      'These are raw application binaries. Do not flash at address zero or copy to a UF2 drive. Preserve the bootloader, settings and diagnostics.',
+      '',
+      'Verify the detached Ed25519 signature against the pinned release key and check the application SHA-256 before use.',
+      'Source commit ' + m.source_commit,
+    ].join('\n'),
     prerelease: m.channel === 'prerelease',
     make_latest: 'false',
   };

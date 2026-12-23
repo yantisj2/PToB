@@ -24,8 +24,9 @@ class Preview(unittest.TestCase):
                     sha256=rc.digest(data)), data
 
     def stage(self, boards, tag='fw-1'):
-        with patch.object(rc, 'inspect', self.fake):
-            return rc.stage(tag, 'prerelease', '1'*40, [(b, self.root) for b in boards])
+        with tempfile.TemporaryDirectory() as folder, patch.object(rc, 'inspect', self.fake):
+            (Path(folder)/'receipt.json').write_text(json.dumps({'source_sha256':'b'*64}))
+            return rc.stage(tag, 'prerelease', '1'*40, [(b, folder) for b in boards])
 
     def test_selected_only(self):
         for names in (['n30'], ['t096','n30']):
@@ -33,6 +34,7 @@ class Preview(unittest.TestCase):
             expected = {'ptob-'+b+'-'+self.versions[b]+'.bin' for b in names}
             self.assertEqual({p.name for p in out.iterdir()}, expected | {'ptob-manifest-v1.json'})
             meta = json.loads((out/'ptob-manifest-v1.json').read_bytes())
+            self.assertEqual(meta['source_sha256'], 'b'*64)
             self.assertIs(meta['release_approved'], False)
             self.assertEqual(meta['supported_upgrades'], [])
             self.assertEqual([i['board'] for i in meta['images']], sorted(names))
