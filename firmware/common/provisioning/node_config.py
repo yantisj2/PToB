@@ -42,7 +42,7 @@ def parse(text, target):
     prefs = Preferences(**data)
     if prefs.boot_mode not in ('RC', 'GM'):
         raise ValueError('boot_mode must be RC or GM')
-    if prefs.boot_mode == 'GM' and target not in (Target.T096, Target.HT1):
+    if prefs.boot_mode == 'GM' and target not in (Target.T096, Target.HT1, Target.HV4):
         raise ValueError('This target supports only boot_mode = "RC"')
     if prefs.battery_installed is not None and type(prefs.battery_installed) is not bool:
         raise ValueError('battery_installed must be true or false')

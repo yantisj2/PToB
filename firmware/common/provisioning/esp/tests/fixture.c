@@ -32,7 +32,7 @@ int main(void)
             struct ps_runtime rt;
             uint8_t key[32]; uint64_t group; uint32_t epoch;
             assert(ps_boot(&owner.store,&rt,(struct ps_keys){key,&group,&epoch})==PS_ACTIVE);
-            assert(group==9 && epoch==g && key[0]==g && rt.role==2);
+            assert(group==9 && epoch==g && key[0]==g && rt.role==(t==PS_HV4 && g==2 ? 1 : 2));
             char name[25];assert(ps_alias(&rt,13,name) && !strcmp(name,"Peer"));
             if(t==PS_N30)assert(rt.clockwise==(g==1));
         }

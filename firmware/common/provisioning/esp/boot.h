@@ -9,7 +9,7 @@ struct ptob_config {
     uint64_t id,group;
     uint32_t epoch;
     uint8_t factory[6],secret[32];
-    bool clockwise;
+    bool clockwise, gm;
     char name[25];
 };
 extern struct ptob_config ptob_node;

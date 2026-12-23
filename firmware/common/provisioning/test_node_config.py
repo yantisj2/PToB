@@ -39,7 +39,7 @@ class NodeConfig(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Unknown option') as error:
                 parse(EXAMPLE + k + ' = "CANARY"',Target.T096)
             self.assertNotIn('CANARY',str(error.exception))
-        for t in (Target.HV4,Target.W12,Target.N30):
+        for t in (Target.W12,Target.N30):
             with self.assertRaises(ValueError):
                 parse(EXAMPLE.replace('"RC"','"GM"'),t)
         with self.assertRaises(ValueError):
@@ -48,7 +48,7 @@ class NodeConfig(unittest.TestCase):
     def test_boot_from_preferences(self):
         names = projection(ROOT/'registry/example.json')
         for target in Target:
-            for device, mode in ((3,'GM'),(4,'RC')) if target in (Target.T096,Target.HT1) else ((4,'RC'),):
+            for device, mode in ((3,'GM'),(4,'RC')) if target in (Target.T096,Target.HT1,Target.HV4) else ((4,'RC'),):
                 with self.subTest(target=target,device=device,mode=mode):
                     text = f'name = "Roof {device}"\nboot_mode = "{mode}"'
                     if target == Target.T096:

@@ -93,7 +93,11 @@ static bool enrollment_ok(const uint8_t *p, enum ps_target target)
         p[40] != 1 || p[43] > 3 || (p[43] == 2 && p[41] != 1))) return false;
     if (p[40] == 2) return filled(p+28, 12, 0) && filled(p+41, 59, 0);
     return p[40] == 1 && number(p+28) && word(p+36) &&
-        (p[41] == 2 || (p[41] == 1 && (target == PS_T096 || target == PS_HT1))) &&
+        (p[41] == 2 || (p[41] == 1 && (target == PS_T096 || target == PS_HT1
+#if !defined(PTOB_ESP_P1) || defined(PTOB_HV4_GM)
+          || target == PS_HV4
+#endif
+        ))) &&
         name_ok(p+44, p[42]) && filled(p+44+p[42], 24-p[42], 0) &&
         !filled(p+68, 32, 0);
 }

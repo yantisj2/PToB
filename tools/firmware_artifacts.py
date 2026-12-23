@@ -167,6 +167,15 @@ def grouping(root, r):
             and r.get('enrollment_mode') == 'RUNTIME_STORAGE_V1' and identity is None
             and r.get('profile') == 'MESH' and not device):
         identity = 'common-mesh'
+    elif (kind == 'PTOB_HV4_GM' and r.get('common_image') is True
+          and r.get('profile') == 'GM' and r.get('runtime_modes') == ['GM', 'RC']
+          and r.get('enrollment_mode') == 'RUNTIME_STORAGE_V1'
+          and r.get('sx1262') == 'v4.3' and r.get('gnss_rx') == 39 and r.get('battery') is True
+          and (r['status'] in ('DEVELOPMENT_NOT_FLASHABLE', 'FAILED') or
+               (r['status'] == 'PUBLIC_REVIEW_ONLY' and r.get('public_review') is True
+                and r.get('source_dirty') is False))
+          and identity is None and not device and 'registry_sha256' not in r and not r.get('commissioning')):
+        identity = 'common-hv4-gm-v43'
     elif (kind in ('PTOB_N30_RC', 'PTOB_W12_RC', 'PTOB_HV4_RC') and r.get('common_image') is True
           and r.get('profile') == 'RC' and r.get('enrollment_mode') == 'RUNTIME_STORAGE_V1'
           and (r['status'] in ('DEVELOPMENT_NOT_FLASHABLE', 'FAILED') or
