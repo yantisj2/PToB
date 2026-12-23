@@ -21,6 +21,12 @@ accepted SYNC. The deadline includes 5.41 s of launch tolerance and the
 pair refreshes this age. Radio faults, physical expiry, source withdrawal
 and context changes remain independent.
 
+From 0.15.477 an admitted, calibrated receiver can show the dial during
+training when its measured pre-update prediction RMS is below 10 µs.
+A missing prediction or a value of exactly 10 µs does not qualify. The
+watch continues training in the background. Early display grants no
+authority to publish time and does not count as trained delivery.
+
 Each profile trains after at least the required elapsed time, nominally seven pairs. Both retain 16 history entries. The clock still uses a one-second slew, a 120 s physical hold and a 420 s META observation lease. Source authority and BLE expiry are unchanged. Relative performance on drifting clocks remains to be measured.
 
 ## Restart timing over USB
@@ -56,7 +62,7 @@ Poll `lora-diag` for the applied schedule, SF and event delay before enabling re
 
 For persistent startup configuration, use the local plan editor with `mesh timing FILE --dual on --lora-profile mr` and the intended `--tx NODE` when applicable. Inspect the existing TX field first. Omission can preserve an existing selection. Review each `mesh plan FILE --node NODE` and apply full enrollment only through the authorized setup workflow. Unsupported receivers must have LoRa disabled. Plan edits alone do not control hardware.
 
-The common Nordic enrollment uses byte 101 for the schedule extension (0 for legacy LR, 9 for MR). The radio mode remains in byte 43. The CLI requires compatible 0.15.475 or 0.15.476 firmware for MR. A names-only update does not change the radio. Restore LR enrollment before downgrading to older software. The experimental MR correction is volatile. Reapply it after a restart or profile switch. The mesh file contains no calibration or runtime mesh binding.
+The common Nordic enrollment uses byte 101 for the schedule extension (0 for legacy LR, 9 for MR). The radio mode remains in byte 43. The CLI requires compatible 0.15.475 through 0.15.477 firmware for MR. A names-only update does not change the radio. Restore LR enrollment before downgrading to older software. The experimental MR correction is volatile. Reapply it after a restart or profile switch. The mesh file contains no calibration or runtime mesh binding.
 
 ## Calibrate a receiver
 

@@ -40,6 +40,18 @@ int main(int argc,char **argv){assert(argc==2);
  assert(lora_sync_phase(&probe,1001)==UI_LORA_SYNC_GAP);
  probe.lora.rx_age_ms=17900;
  assert(lora_sync_phase(&probe,1000)==UI_LORA_SYNC_TRAIN);
+ for(unsigned i=0;i<2;i++){
+  lp_radio_setting=i;
+  probe.lora.display_acquiring=true;probe.lora.observer_available=true;probe.lora.metadata_cached=true;
+  probe.lora.utc_us=43200000000ULL;probe.lora.state=RC8_EXPIRED;probe.lora.display_until_us=UINT64_MAX;
+  probe.lora.prediction_rms_ns=9999;probe.lora.prediction_n=0;
+  assert(!r2_ui_analog(&probe,1000));
+  probe.lora.prediction_n=1;
+  assert(r2_ui_analog(&probe,1000)&&r2_ui_display_time(&probe,1000,&utc,&coarse)&&coarse);
+  r2_ui_render(fb,&probe,&s,1000);save(argv[1],i?"mr-early":"lr-early");
+  probe.lora.prediction_rms_ns=10000;
+  assert(!r2_ui_analog(&probe,1000));
+ }
  lp_radio_setting=0;
 #endif
  m.lora.link_samples=4;m.lora.fit_span_ms=90000;m.lora.rx_age_ms=m.lora.age_ms=14000;m.lora.time_valid=true;

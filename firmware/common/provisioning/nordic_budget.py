@@ -12,10 +12,10 @@ from elftools.elf.elffile import ELFFile
 # profile-aware UI. Per-board aggregate, image and RAM limits are unchanged.
 MESH_TEXT_BYTES = 117736
 LIMITS = {
-    'ht1': dict(image_bytes=700*1024, static_ram=252428, ui=60928,
-                mesh=MESH_TEXT_BYTES, lora=27904, rodata=30976),
-    't096': dict(image_bytes=687*1024, static_ram=252012, ui=52480,
-                 mesh=MESH_TEXT_BYTES, lora=29440, rodata=28672),
+    'ht1': dict(image_bytes=700*1024, static_ram=252428, ui=61440,
+                mesh=MESH_TEXT_BYTES, lora=27904, rodata=30464),
+    't096': dict(image_bytes=687*1024, static_ram=252012, ui=52992,
+                 mesh=MESH_TEXT_BYTES, lora=29440, rodata=28160),
 }
 UNITS = {'ui': ('ui_render', 'ui_service'),
          'mesh': ('rc_dynamic_service', 'gm7_service', 'radio_service'),
