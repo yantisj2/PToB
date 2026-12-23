@@ -120,6 +120,10 @@ def stage(tag, channel, commit, targets, deps=None):
     boards = [board for board, _ in targets]
     require(boards and len(boards) == len(set(boards)) and set(boards) <= ESP | NORDIC.keys(),
             'Explicit unique supported targets required')
+    if channel == 'stable':
+        require(re.fullmatch(r'firmware-v1-[a-z0-9][a-z0-9.-]{0,65}', tag)
+                and not re.search(r'(?:^|[.-])rc[.-]?[0-9]*(?:[.-]|$)', tag),
+                'Stable releases require a firmware-v1- tag without an RC suffix')
     out = OUTPUT/tag
     require(not out.exists() and not out.is_symlink(), 'Preview already exists')
     catalog = dict(format=1, repository='yantisj2/PToB', tag=tag, channel=channel,
@@ -137,7 +141,8 @@ def stage(tag, channel, commit, targets, deps=None):
                     'Stage a separate tag for each source snapshot')
             version = row['version']
             require(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version), 'Expected target version x.y.z')
-            name = f'ptob-{board}-{version}.bin'
+            prefix = 'ptob-v1' if tag.startswith('firmware-v1-') else 'ptob'
+            name = f'{prefix}-{board}-{version}.bin'
             require(row['board'] == board and row['size_bytes'] == len(data)
                     and row['sha256'] == digest(data), 'Image mismatch')
             require(not any(marker in data for marker in (

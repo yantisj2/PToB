@@ -1,14 +1,13 @@
-# PToB v1.0RC1 · Standard BLE
+# PToB v1.0 · Standard BLE
 
-RC1 is the first release candidate for protocol 1.0. The protocol version
-remains 1.0 until the wire format changes. Each target versions its firmware
-independently. Firmware updates that preserve the wire format keep the
-same protocol version.
+The **v1** label on a firmware image identifies this wire format. Match the
+image to your board and use its numeric build version to check for updates.
+A shared protocol version does not imply identical hardware capabilities.
 
-Implementation contract for firmware `a9375a0f`. [Wire Draft 2](../../papers/ptob-1-standard-ble-proposal.pdf)
-describes the byte layouts and authentication inputs at its own reference
-revision. This contract defines what peers must agree on for interoperability.
-Hardware acceptance and the final freeze remain open.
+This specification defines the interoperability requirements for v1.0.
+[Wire Draft 2](../../papers/ptob-1-standard-ble-proposal.pdf) documents an
+earlier reference revision. Each firmware build needs separate hardware
+qualification.
 
 ## Identify the service
 
@@ -91,7 +90,7 @@ forwarding authority. Keep unknown error bounds explicit.
 
 ## Scope and compatibility
 
-| Candidate image | Role in the review | Maximum received relay depth |
+| Test matrix image | Role under review | Maximum received relay depth |
 | --- | --- | ---: |
 | T096 and HT1 common | GM or RC, including on-demand relay | 4 |
 | CoreS3-SE and W12 Standard BLE | Receiver | 4 |

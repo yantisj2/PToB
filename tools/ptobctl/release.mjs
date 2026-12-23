@@ -15,7 +15,7 @@ export function assetURL(pin) {
     ['t096','ht1','w12','n30','hv4','corese','ss3','twatch'].includes(pin.board) &&
     typeof pin.version === 'string' && /^\d+\.\d+\.\d+$/.test(pin.version))
   return 'https://github.com/'+repository+'/releases/download/'+pin.tag+
-         '/ptob-'+pin.board+'-'+pin.version+'.bin'
+         (pin.tag.startsWith('firmware-v1-') ? '/ptob-v1-' : '/ptob-')+pin.board+'-'+pin.version+'.bin'
 }
 
 export async function verifyPreview({manifest, signature, key, pin, revoked, asset}) {

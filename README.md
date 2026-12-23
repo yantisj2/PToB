@@ -17,9 +17,10 @@ gateways and the data behind our results.
 
 ## Protocol
 
-[PToB v1.0RC1](protocol/standard-ble/README.md) is the first release candidate
-for Standard BLE. Timing broadcasts repeat 16 times a second.
-Relays pass along the original source identity and expiry time.
+[PToB v1.0](protocol/standard-ble/README.md) defines the Standard BLE wire
+format. Clocks broadcast timing 16 times a second. Relays preserve the
+original source and expiry time. In the [flasher](https://ptob.dev/flasher/),
+**v1** marks compatibility. Each board has its own firmware version.
 
 [Packet explorer](https://ptob.dev/packet-explorer/) · [Changelog](CHANGELOG.md)
 

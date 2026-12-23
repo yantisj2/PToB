@@ -10,7 +10,21 @@ version for changed bytes. Conflicts at the winning version block that board.
 Never select a repository-wide latest release. PToB 1.0 identifies the wire
 protocol. Firmware versions advance independently.
 
-## Nordic prerelease
+## Stable v1 releases
+
+Use `--channel stable` and a tag such as `firmware-v1-t096-0.15.473`
+for the corresponding reviewed build. The asset is
+`ptob-v1-t096-0.15.473.bin`. The example version is illustrative.
+Use the exact version from the build receipt. Omit RC suffixes for stable
+builds. The manifest keeps protocol `1.0`, setup `P4` and storage `P1`.
+Sign the final manifest with status `signed-release` only after review.
+Preserve previous signed releases and their exact recovery bytes.
+
+For UF2, hash the original bytes of `INFO_UF2.TXT`, including CRLF line endings.
+Verify the loader, export family and predecessor application on hardware.
+Do not derive loader fingerprints from text copied into a terminal.
+
+## Historical Nordic prerelease
 
 [0.15.470 RC 1](https://github.com/yantisj2/PToB/releases/tag/firmware-nordic-0.15.470-rc.1)
 contains the T096 and HT1 application binaries from source

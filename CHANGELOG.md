@@ -1,5 +1,13 @@
 # Changelog
 
+## PToB v1.0 — Standard BLE
+
+- Finalize the [Standard BLE wire contract](protocol/standard-ble/README.md)
+  without changing timing, record formats, mesh credentials or enrollment.
+- Use `v1` for compatibility in the flasher and new stable firmware names.
+  Board versions advance independently. Existing prereleases retain their
+  original names and signatures. Hardware qualification remains per build.
+
 ## Unreleased · Web flasher integration
 
 - [Manual firmware previews](docs/web-flasher-releases.md) select one or more

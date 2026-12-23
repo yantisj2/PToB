@@ -108,13 +108,25 @@ export async function publish({ m, assets }, token, send = fetch) {
     'Push the reviewed source first',
   );
   await request(tagPath, { missing: true });
+  if (m.channel === 'stable')
+    requireOK(
+      /^firmware-v1-[a-z0-9]/.test(m.tag) && !/(?:^|[.-])rc[.-]?[0-9]*(?:[.-]|$)/.test(m.tag),
+      'Expected a stable firmware-v1- tag without an RC suffix',
+    );
+  const labels = {
+    t096: 'T096', ht1: 'HT1', n30: 'Heltec V3 (N30)', hv4: 'Heltec V4',
+    w12: 'W12', corese: 'CoreS3-SE', ss3: 'StickS3', twatch: 'T-Watch',
+  };
   const metadata = {
     tag_name: m.tag,
     target_commitish: m.source_commit,
-    name: m.images.map(row => row.board.toUpperCase() + ' ' + row.version).join(', '),
+    name: 'PToB v1 · ' + m.images.map(row => labels[row.board] + ' ' + row.version).join(', '),
     body: [
-      'Common PToB applications for runtime setup. No mesh credentials are included.',
-      ...m.images.map(row => '- **' + row.board.toUpperCase() + '** · ' + row.version + ' · ' +
+      '[Open the PToB flasher](https://ptob.dev/flasher/) in desktop Chrome. Choose your clock to see compatible updates.',
+      '',
+      'These applications use the PToB v1 wire format. Each board has its own build number. No mesh credentials are included.',
+      '',
+      ...m.images.map(row => '- **' + labels[row.board] + '** · ' + row.version + ' · ' +
         row.runtime_modes.join('/') + ' · ' + row.layout + (row.install_allowed
           ? ' · Only signed upgrade paths are supported.'
           : ' · Download only. No automatic installation or upgrade.')),

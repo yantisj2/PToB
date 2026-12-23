@@ -1,7 +1,7 @@
 # Protocol contracts
 
 Start with the [Standard BLE 1.0 implementation contract](standard-ble/README.md)
-for the v1.0RC1 wire format, target limits and interoperability checks.
+for the v1.0 wire format, target limits and interoperability checks.
 
 The [PToB 1.0 Standard BLE proposal](../papers/ptob-1-standard-ble-proposal.pdf)
 uses SID 12, LE 1M and 16 Hz. Timing uses 190-byte GR3 or RC7/profile 5

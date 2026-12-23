@@ -20,14 +20,14 @@ test('approved preview only, exact draft payload, draft readback before tag publ
     key: publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
   };
   const data = Buffer.alloc(4096, 42);
-  const file = 'ptob-ht1-1.0.1.bin';
+  const file = 'ptob-v1-ht1-1.0.1.bin';
   const preview = {
     format: 1,
     repository: 'yantisj2/PToB',
     setup: 'P4',
     protocol: '1.0',
     provisioning: 'P1',
-    tag: 'firmware-test-1.0.1',
+    tag: 'firmware-v1-ht1-1.0.1',
     channel: 'stable',
     status: 'unsigned-review',
     source_commit: 'a'.repeat(40),
@@ -101,6 +101,9 @@ test('approved preview only, exact draft payload, draft readback before tag publ
         return new Response(corrupt ? 'changed' : uploads[Number(pathname.split('/').pop()) - 1]);
       if (opt.method === 'POST') {
         draft = { ...JSON.parse(opt.body), id: 7 };
+        assert.equal(draft.name, 'PToB v1 · HT1 1.0.1');
+        assert.equal(draft.prerelease, false);
+        assert.equal(draft.make_latest, 'false');
         return Response.json(draft);
       }
       if (opt.method === 'PATCH') {

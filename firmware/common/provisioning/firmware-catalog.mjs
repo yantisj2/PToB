@@ -123,7 +123,7 @@ export async function verifyCatalog(envelope, trust = pin) {
         !boards.has(b) &&
         row.layout === layouts[b] &&
         version.test(row.version) &&
-        row.file === 'ptob-' + b + '-' + row.version + '.bin' &&
+        row.file === (m.tag.startsWith('firmware-v1-') ? 'ptob-v1-' : 'ptob-') + b + '-' + row.version + '.bin' &&
         digest.test(row.sha256) &&
         Number.isSafeInteger(row.size_bytes) &&
         row.size_bytes >= 8 &&

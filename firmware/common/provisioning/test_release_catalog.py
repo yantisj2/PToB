@@ -23,10 +23,17 @@ class Preview(unittest.TestCase):
         return dict(board=board, version=self.versions[board], size_bytes=len(data),
                     sha256=rc.digest(data)), data
 
-    def stage(self, boards, tag='fw-1'):
+    def stage(self, boards, tag='fw-1', channel='prerelease'):
         with tempfile.TemporaryDirectory() as folder, patch.object(rc, 'inspect', self.fake):
             (Path(folder)/'receipt.json').write_text(json.dumps({'source_sha256':'b'*64}))
-            return rc.stage(tag, 'prerelease', '1'*40, [(b, folder) for b in boards])
+            return rc.stage(tag, channel, '1'*40, [(b, folder) for b in boards])
+
+    def test_stable_v1(self):
+        for tag in ('firmware-t096-0.8.1', 'firmware-v1-t096-0.8.1-rc.1', 'firmware-v1-t096-0.8.1-rc1'):
+            with self.assertRaises(ValueError):
+                self.stage(['t096'], tag, 'stable')
+        out = self.stage(['t096'], 'firmware-v1-t096-0.8.1', 'stable')
+        self.assertEqual((out/'ptob-v1-t096-0.8.1.bin').read_bytes(), b't096')
 
     def test_selected_only(self):
         for names in (['n30'], ['t096','n30']):

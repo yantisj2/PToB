@@ -1,10 +1,13 @@
 # T096 changelog
 
-## 0.15.472 release candidate
+## 0.15.472 · PToB v1
 
 - Refresh the build identity for the T096 common-image upgrade trial from
   0.15.471. The radio, clock algorithms, diagnostics and P1 storage layout
-  are unchanged. The candidate requires hardware verification.
+  are unchanged. Two T096 receivers completed the Chrome update
+  from 0.15.471, protected flash readback, saved-plan setup and timing lock.
+  One also completed an unchanged-application restart from DFU. These were
+  functional checks without independent PPS measurement or a long soak.
 
 ## Unreleased
 
