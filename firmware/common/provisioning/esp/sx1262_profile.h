@@ -9,7 +9,7 @@
 #if !defined(PTOB_HV4) || !defined(PTOB_MR_OBSERVER) || PTOB_HV4_MR_DELAY_NS < 1 || PTOB_HV4_MR_DELAY_NS > 1000000000
 #error "Only the isolated HV4 observer can replace its MR prior"
 #endif
-#define SX1262_MR_DELAY_NS ((uint32_t)PTOB_HV4_MR_DELAY_NS)
+#define SX1262_MR_DELAY_NS ((unsigned)PTOB_HV4_MR_DELAY_NS)
 #else
 #define SX1262_MR_DELAY_NS 49664000u
 #endif
