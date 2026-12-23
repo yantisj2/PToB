@@ -37,10 +37,10 @@ void clock_base(int sec,const char* zone,const char* source){
     digits(sec);
     line(0,40,78,40);
 }
-void face(const DisplayState &s, int sec) {
+void face(const DisplayState &s, int sec, const char *title=nullptr) {
     char buf[24];
     std::snprintf(buf,sizeof buf,"RC %.10s",s.valid?s.followed_clock:s.unit_label);
-    heading(buf,s);
+    heading(title?title:buf,s);
     const char* source=!s.valid?(s.ble_rx_enabled?"BLE":"OFF"):
         !std::strcmp(s.role,"HOLD")?"EST":s.precision_lora?"LORA":show_dial(s)?"LOCK":"BLE";
     clock_base(sec,s.panel.utc?"UTC":shown_zone(s),source);
@@ -68,13 +68,26 @@ void gm_metric(const DisplayState& s,int title_y,int value_y){
 }
 bool gm_dial(const DisplayState& s){
     const auto& p=s.panel;
-    return p.gps&&p.pps&&p.fix&&p.gm.eligible&&gm_rms(s)<=200&&
-           (p.gm.serving||s.r2_relative_lock);
+    if(!p.gm.serving)return s.r2_relative_lock && gm_rms(s)<=200;
+    return p.gps&&p.pps&&p.fix&&p.gm.eligible&&gm_rms(s)<=200;
 }
-void gm_face(const DisplayState& s){
+// Receiving mesh time never grants authority to originate it. Use the
+// selected receiver clock until GM7 actually takes ownership.
+bool mesh_face(const DisplayState& s){
+    return !s.panel.gm.serving && s.valid && !s.r2_mode_pending &&
+           (s.panel.live || s.precision_lora || !std::strcmp(s.role,"HOLD"));
+}
+void gm_face(const DisplayState& s, int mesh_sec){
     const auto& p=s.panel;
     const auto& g=p.gm;
     char buf[24];
+    if(mesh_face(s)){
+        const auto role=g.failed?"FAULT":g.armed&&g.eligible&&p.pps&&p.fix?"HOT":
+            !std::strcmp(s.role,"HOLD")?"HOLD":"FOLLOW";
+        std::snprintf(buf,sizeof buf,"GM / %s",role);
+        face(s,mesh_sec,buf);
+        return;
+    }
     std::snprintf(buf,sizeof buf,"GM / %s",gm_role(g));
     heading(buf,s);
     const bool valid=p.gps&&p.pps&&p.fix;

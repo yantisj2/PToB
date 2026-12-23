@@ -3,7 +3,7 @@
 [Install and configure the firmware](../../docs/firmware-setup.md)
 
 HV4 runs on the ESP32-S3 with a 128 × 64 OLED. Use the base board as a BLE
-receiver, or add an L76K with PPS to run an **beta GM7 grandmaster**
+receiver, or add an L76K with PPS to run a **beta GM7 grandmaster**
 or measure a received clock against GNSS.
 
 [Build and configure](../../docs/hv4/build.md) · [Group setup](../../docs/GETTING_STARTED.md) · [Fault diagnostics](../../docs/hv4/diagnostics.md)
@@ -67,7 +67,7 @@ after 15 idle seconds. The second button resets the board.
 - **Switch to RC / GM** requires the GM build and active BLE100. Switching clears the previous clock and parent and requires fresh admission. Reboot restores the P1 boot preference or device-bound build default.
 - **Bluetooth** controls BLE service. In RC, choose Auto or require a minimum relay depth of 1, 2 or 3. Turning BLE off stops GM service.
 - **LoRa** toggles passive SX1262 reception and opens Link Details on equipped builds.
-- **Clock Zone** selects UTC or AUTO. AUTO uses the received zone in RC and US Central time in GM. GM follows the March and November daylight saving transitions using GNSS UTC.
+- **Clock Zone** selects UTC or AUTO. AUTO uses the received zone while following the mesh and US Central time for local GNSS. GM follows the March and November daylight saving transitions using GNSS UTC.
 - **Power Off** opens a confirmation with Cancel selected. Select Shut Down, hold and release. USER wakes the board.
 
 Settings are temporary. After **REQUESTED**, check the resulting state on
@@ -75,7 +75,9 @@ the display. In RC, tap to wake the saver after five idle minutes of lock.
 
 ## Read the clock
 
-The analog dial appears with an eligible clock at **200 ns RMS or below**.
+RC and GM / FOLLOW use received mesh time without requiring local GNSS or PPS.
+Local GNSS and fresh PPS are required for HOT standby and active GM service.
+The analog dial appears with a locked clock at **200 ns RMS or below**.
 Higher or unknown RMS shows sync progress instead. This threshold affects
 the display only. The square next to the battery pulses on physical PPS.
 

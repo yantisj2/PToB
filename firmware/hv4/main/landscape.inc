@@ -153,12 +153,11 @@ void instrument(const DisplayState &s, int cx, int cy, int sec) {
     } else if (s.precision_lora) {
         std::snprintf(info, sizeof info, "N %u", unsigned(s.lora_link_samples));
         centered(cx, cy - 3, info);
-    } else if (p.fix && p.satellites >= 0) {
-        std::snprintf(info, sizeof info, "%02d SV", p.satellites);
-        centered(cx, cy - 3, info);
+    } else if (p.live) {
+        metric(cx - 17, cy - 3, face_rms(s), face_rms(s) != UINT32_MAX);
     } else
-        centered(cx, cy - 3, !p.configured ? "NO GNSS" : p.fix ? "FIX" : "NO FIX");
-    centered(cx, cy + 9, !p.configured ? "PPS OFF" : p.pps ? "PPS OK" : "PPS --");
+        centered(cx, cy - 3, s.ble_rx_enabled ? "SEARCH" : "OFF");
+    centered(cx, cy + 9, s.precision_lora ? "LORA" : hold ? "EST" : "BLE");
 }
 #include "clock.inc"
 #include "controls.inc"
@@ -280,7 +279,7 @@ void render(const DisplayState &s) {
         lora(s);
 #ifdef PTOB_HV4_GM
     }else if(gm&&s.page==display_pages::Front){
-        gm_face(s);
+        gm_face(s,sec);
     }else if(gm&&s.page==display_pages::Network){
         gm_peer(s);
     }else if(gm&&s.page==display_pages::Precision){
