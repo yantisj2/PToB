@@ -200,12 +200,13 @@ python -B "$builder" corese --corese-deps artifacts/corese-deps --public-review 
 python -B "$builder" twatch --public-review --out artifacts/local/review-twatch
 ```
 
-SS3 (target 6), CoreSE (7) and T-Watch (8) require the proposed
-[2 MiB factory slot](esp/large.csv) with six configuration sectors at
-0x400000. They accept an RC name, group enrollment and a separate name map.
+SS3 (target 6), CoreSE (7) and T-Watch (8) reserve the last six sectors of the original factory or app0 slot for configuration.
+The [SS3](esp/ss3.csv), [CoreSE](esp/corese.csv) and [T-Watch](esp/twatch.csv)
+layouts keep the application start, filesystems and any OTA data in place.
+The public application limit is 2 MiB. They accept an RC name, group enrollment and a separate name map.
 Only N30 accepts display rotation. Common T-Watch keeps dynamic LoRa reception
 with per-device fine capture and calibrated dual-clock delivery disabled.
-These layouts have no approved conversion from device-bound installations.
+Ordinary updates never write partition tables. A one-time migration requires separate authorization, verified recovery, an exact original layout and six erased sectors.
 Check the exact reviewed application identity and partition sector before
 considering any update. A matching version string alone is insufficient.
 

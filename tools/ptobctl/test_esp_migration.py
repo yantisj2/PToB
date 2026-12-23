@@ -8,8 +8,8 @@ class LayoutTest(unittest.TestCase):
         for board, rows in m.LAYOUTS.items():
             old = m.encode(rows)
             expected = rows.copy()
-            if board == 'n30':
-                expected[2] = ('app0', 0, 16, 0x10000, 0x32a000)
+            if board in ('n30','corese','ss3','twatch'):
+                expected[2] = (*rows[2][:4], rows[2][4] - 24576)
             expected.insert(6 if board == 'hv4' else 3, ('ptob_cfg', 1, 64, m.configuration_start(board), 24576))
             new = m.encode(expected)
             empty = m.BLANK * 6

@@ -12,7 +12,7 @@ typedef struct {
     unsigned type, subtype, address, size, erase_size, encrypted, readonly;
 } esp_partition_t;
 static esp_partition_t table[] = {
-#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && !defined(PTOB_CORESE)
+#if defined(PTOB_N30) && !defined(PTOB_TWATCH) && !defined(PTOB_CORESE) && !defined(PTOB_SS3)
     {"nvs", 1, 2, 0x9000, 0x5000, 4096, 0, 0},
     {"otadata", 1, 0, 0xe000, 0x2000, 4096, 0, 0},
     {"app0", 0, 16, 0x10000, 0x32a000, 4096, 0, 0},
@@ -28,14 +28,30 @@ static esp_partition_t table[] = {
     {"spiffs", 1, 130, 0x290000, 0x160000, 4096, 0, 0},
     {"coredump", 1, 3, 0x3f0000, 0x10000, 4096, 0, 0},
     {"ptob_cfg", 1, 64, 0x400000, 0x6000, 4096, 0, 0}
+#elif defined(PTOB_CORESE)
+    {"nvs", 1, 2, 0x9000, 0x5000, 4096, 0, 0},
+    {"otadata", 1, 0, 0xe000, 0x2000, 4096, 0, 0},
+    {"factory", 0, 0, 0x10000, 0x6fa000, 4096, 0, 0},
+    {"ptob_cfg", 1, 64, 0x70a000, 0x6000, 4096, 0, 0}
+#elif defined(PTOB_SS3)
+    {"nvs", 1, 2, 0x9000, 0x6000, 4096, 0, 0},
+    {"phy_init", 1, 1, 0xf000, 0x1000, 4096, 0, 0},
+    {"factory", 0, 0, 0x10000, 0x52b000, 4096, 0, 0},
+    {"ptob_cfg", 1, 64, 0x53b000, 0x6000, 4096, 0, 0},
+    {"sys", 1, 129, 0x541000, 0x100000, 4096, 0, 0},
+    {"vfs", 1, 129, 0x641000, 0x1be000, 4096, 0, 0}
+#elif defined(PTOB_TWATCH)
+    {"nvs", 1, 2, 0x9000, 0x5000, 4096, 0, 0},
+    {"otadata", 1, 0, 0xe000, 0x2000, 4096, 0, 0},
+    {"app0", 0, 16, 0x10000, 0x3fa000, 4096, 0, 0},
+    {"ptob_cfg", 1, 64, 0x40a000, 0x6000, 4096, 0, 0},
+    {"app1", 0, 17, 0x410000, 0x400000, 4096, 0, 0},
+    {"ffat", 1, 129, 0x810000, 0x7e0000, 4096, 0, 0},
+    {"coredump", 1, 3, 0xff0000, 0x10000, 4096, 0, 0}
 #else
     {"nvs", 1, 2, 0x9000, 0x6000, 4096, 0, 0},
     {"phy_init", 1, 1, 0xf000, 0x1000, 4096, 0, 0},
-#if defined(PTOB_SS3) || defined(PTOB_TWATCH) || defined(PTOB_CORESE)
-    {"factory", 0, 0, 0x10000, 0x200000, 4096, 0, 0},
-#else
     {"factory", 0, 0, 0x10000, 0x100000, 4096, 0, 0},
-#endif
     {"ptob_cfg", 1, 64, 0x400000, 0x6000, 4096, 0, 0}
 #endif
 };

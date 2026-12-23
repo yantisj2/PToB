@@ -34,6 +34,28 @@ LAYOUTS['hv4'] = [
 ]
 
 
+LAYOUTS['corese'] = [
+    ('nvs', 1, 2, 0x9000, 0x5000),
+    ('otadata', 1, 0, 0xe000, 0x2000),
+    ('factory', 0, 0, 0x10000, 0x700000),
+]
+LAYOUTS['ss3'] = [
+    ('nvs', 1, 2, 0x9000, 0x6000),
+    ('phy_init', 1, 1, 0xf000, 0x1000),
+    ('factory', 0, 0, 0x10000, 0x531000),
+    ('sys', 1, 129, 0x541000, 0x100000),
+    ('vfs', 1, 129, 0x641000, 0x1be000),
+]
+LAYOUTS['twatch'] = [
+    ('nvs', 1, 2, 0x9000, 0x5000),
+    ('otadata', 1, 0, 0xe000, 0x2000),
+    ('app0', 0, 16, 0x10000, 0x400000),
+    ('app1', 0, 17, 0x410000, 0x400000),
+    ('ffat', 1, 129, 0x810000, 0x7e0000),
+    ('coredump', 1, 3, 0xff0000, 0x10000),
+]
+
+
 def encode(rows):
     entries = b''.join(ENTRY.pack(0x50aa, kind, sub, start, size, name.encode('ascii'), 0)
                        for name, kind, sub, start, size in rows)
@@ -42,7 +64,7 @@ def encode(rows):
 
 
 def configuration_start(board):
-    return {'n30': 0x33a000, 'w12': 0x400000, 'hv4': 0x400000}[board]
+    return 0x400000 if board in ('w12', 'hv4') else sum(LAYOUTS[board][2][3:]) - 6 * SECTOR
 
 
 def review(board, original, candidate, reserved):
@@ -53,7 +75,7 @@ def review(board, original, candidate, reserved):
     if reserved != BLANK * 6:
         raise ValueError('Configuration region is occupied or unreadable')
     offset = configuration_start(board)
-    if board == 'n30':
+    if board not in ('hv4', 'w12'):
         rows[2] = (*rows[2][:4], offset - 0x10000)
     rows.insert(len(rows) if board == 'hv4' else 3, ('ptob_cfg', 1, 0x40, offset, 6 * SECTOR))
     sector = encode(rows)

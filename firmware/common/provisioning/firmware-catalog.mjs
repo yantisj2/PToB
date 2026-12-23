@@ -15,7 +15,7 @@ const layouts = {
   n30: 'N30_OTA_P1',
   corese: 'CORESE_FACTORY_P1',
   ss3: 'SS3_FACTORY_P1',
-  twatch: 'TWATCH_FACTORY_P1',
+  twatch: 'TWATCH_OTA_P1',
 };
 function fields(record, names) {
   const allowed = new Set(names.split(' '));
@@ -114,8 +114,8 @@ export async function verifyCatalog(envelope, trust = pin) {
         !(large && row.standard_ble) && row.fine_clock === (b !== 'ss3' && b !== 'twatch') &&
         row.estimated_relay === (primary || dual) && row.rc9 === (dual || b === 'twatch') &&
         row.lora_rx === (primary || dual || b === 'twatch') &&
-        row.slot === (b === 'n30' || b === 'hv4' ? 'app0' : 'factory') &&
-        row.configuration_address === (b === 'n30' ? 0x33a000 : 0x400000) &&
+        row.slot === (['n30','hv4','twatch'].includes(b) ? 'app0' : 'factory') &&
+        row.configuration_address === ({n30:0x33a000,corese:0x70a000,ss3:0x53b000,twatch:0x40a000}[b] ?? 0x400000) &&
         row.configuration_bytes === 0x6000);
     }
     check(

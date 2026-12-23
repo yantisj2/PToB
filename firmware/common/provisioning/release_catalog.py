@@ -72,23 +72,16 @@ def esp_candidate(path, board, receipt):
     data = (path/app).read_bytes()
     table = (path/'target/partition_table/partition-table.bin').read_bytes()
     # Compare bytes with the expected geometry only. This says nothing about a live device.
-    if board in LARGE_FACTORY:
-        # There is no factory migration contract for these boards.
-        sector = esp_migration.encode([
-            ('nvs',1,2,0x9000,0x6000), ('phy_init',1,1,0xf000,0x1000),
-            ('factory',0,0,0x10000,0x200000), ('ptob_cfg',1,64,0x400000,0x6000)])
-        require(table == sector[:3072], 'Unexpected factory layout')
-    else:
-        sector = esp_migration.review(board, esp_migration.encode(esp_migration.LAYOUTS[board]),
+    sector = esp_migration.review(board, esp_migration.encode(esp_migration.LAYOUTS[board]),
                                       table, esp_migration.BLANK * 6)
     capacity = 0x200000 if board in LARGE_FACTORY else 0x140000 if dual_gm else 0x100000
     build = row['build_id']
     require(0 < len(data) <= capacity and re.fullmatch('[0-9a-f]{64}', build)
             and build.encode() in data and digest(data) == receipt['artifacts'][app],
             'Invalid ESP application or build identity')
-    expected = dict(board=board, file=app, slot='app0' if board in ('hv4', 'n30') else 'factory',
-                    layout='HV4_OTA_P1' if board == 'hv4' else 'N30_OTA_P1' if board == 'n30' else board.upper()+'_FACTORY_P1',
-                    configuration_address=0x400000 if board in LARGE_FACTORY else esp_migration.configuration_start(board),
+    expected = dict(board=board, file=app, slot='app0' if board in ('hv4', 'n30', 'twatch') else 'factory',
+                    layout='TWATCH_OTA_P1' if board == 'twatch' else 'HV4_OTA_P1' if board == 'hv4' else 'N30_OTA_P1' if board == 'n30' else board.upper()+'_FACTORY_P1',
+                    configuration_address=esp_migration.configuration_start(board),
                     configuration_bytes=24576, preserve_partition_table=True, full_erase_allowed=False,
                     required_partition_table_sha256=digest(table), required_partition_sector_sha256=digest(sector),
                     sha256=digest(data), size_bytes=len(data), runtime_modes=modes, load_address=65536,
