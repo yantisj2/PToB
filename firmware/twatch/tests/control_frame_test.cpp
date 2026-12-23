@@ -7,7 +7,7 @@
 #include "ble_power.hpp"
 #include <climits>
 #include "control_common_max.inc"
-struct Mesh {uint32_t mode=UINT32_MAX;bool requested=true,following=true,serving=false,owner_busy=false,off_ack=false,fault=false;uint64_t group_id=UINT64_MAX,client_identity=UINT64_MAX;uint32_t key_epoch=UINT32_MAX;};
+struct Mesh {struct {uint32_t fault=UINT32_MAX;} rx_capture;uint32_t mode=UINT32_MAX;bool requested=true,following=true,serving=false,owner_busy=false,off_ack=false,fault=false;uint64_t group_id=UINT64_MAX,client_identity=UINT64_MAX;uint32_t key_epoch=UINT32_MAX;};
 static Mesh mesh;
 static bool fine_off=false;
 static watch::ControlUi ui{UINT32_MAX,UINT32_MAX,3,true,false,false};
