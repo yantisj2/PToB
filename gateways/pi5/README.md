@@ -21,8 +21,7 @@ For a GPS source with its own SD-card image and no mesh dependency, see the
 **[Scripts](tools/README.md)** ·
 **[Linux USB shadow observer](usb/README.md)** ·
 **[RP1 PIO PPS shadow capture](pio/README.md)** ·
-**[Paper and measured results](../../papers/pi5-mhat-gateway/README.md)** ·
-**[Next USB/PTP bridge experiments](../../docs/pi5/bridge-work.md)**
+**[Measurement results](../../evidence/pi5/2026-11-02/README.md)**
 
 ## Current path and limits
 
@@ -39,19 +38,11 @@ For a GPS source with its own SD-card image and no mesh dependency, see the
 | USB/SOF diagnostics | Experimental T096 RC observer with offline replay. The M-HAT PPS path remains the chrony input. |
 | PIO PPS diagnostics | Experimental input-only RP1 PIO capture of the same PPS with offline replay. It sets no clock. |
 
-The [paired Ethernet bench](../../docs/pi5/clock-chain.md#30-minute-ble-and-ethernet-capture)
-compares the PToB-disciplined system clock with the GPS-sourced Ethernet PHC.
-The [GPIO16 service defaults](../../docs/pi5/clock-chain.md#gpio16-continuity)
-require current receiver hold and correction diagnostics. An already qualified
-server can retain local service during eligible RF dips for less than 30 seconds
-since its last live report. A fresh start requires live timing.
-Independent UTC and sub-microsecond output accuracy remain unqualified.
-GPIO PPS uses Linux IRQ timestamps; receiver fit residuals,
-chrony's RMS estimate and raw GPIO phase have different meanings. The native
-PHC's packet timestamp support supplies no external PPS capture or periodic
-output pins. See [clock ownership and recovery](../../docs/pi5/clock-chain.md).
-Dated measurements, all tails and denominators belong in the linked
-[results collection](../../evidence/pi5/2026-11-02/README.md).
+The [Ethernet server](../../docs/pi5/clock-chain.md#gpio16-continuity)
+needs live timing to start. Once qualified, it can continue through eligible
+RF gaps for less than 30 seconds from the last live report. The Pi uses
+Linux interrupt timestamps for GPIO pulses. Neither chrony’s RMS estimate
+nor GPIO phase establishes absolute UTC accuracy.
 
 ## Prepare and operate
 
@@ -76,11 +67,9 @@ during a measurement window. `clock-install` is the narrower Ethernet-chain
 update for an already configured gateway. Build and flash M-HAT firmware through
 its separate exact-device guide, preserving recovery and protected regions.
 
-Trusted credentials remain separate from runtime mesh selection. A source or
-context change requires fresh authenticated admission. Production images must
-not pin one mesh or GM. The monitor distinguishes the currently admitted GM
-from the selected parent and retained source history. It labels stopped PPS as
-holdover and derives Ethernet readiness from fresh guard observations.
+The monitor distinguishes the current grandmaster from the immediate BLE
+parent. **Holdover** indicates that PPS has stopped. Check Ethernet readiness
+separately in the [clock status guide](../../docs/pi5/clock-chain.md).
 
 ## Monitoring
 

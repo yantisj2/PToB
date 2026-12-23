@@ -1,11 +1,10 @@
 # Heltec WiFi LoRa 32 V4 · HV4
 
-[Install and configure the firmware](../../docs/firmware-setup.md)
-
 HV4 runs on the ESP32-S3 with a 128 × 64 OLED. Use the base board as a BLE
-receiver, or add an L76K with PPS to run an **beta GM7 grandmaster**
+receiver, or add an L76K with PPS to run a **beta GM7 grandmaster**
 or measure a received clock against GNSS.
 
+[Install and configure the firmware](../../docs/firmware-setup.md) ·
 [Build and configure](../../docs/hv4/build.md) · [Group setup](../../docs/GETTING_STARTED.md) · [Fault diagnostics](../../docs/hv4/diagnostics.md)
 
 The [common RC review image](../common/provisioning/README.md#esp-public-review)
@@ -37,28 +36,20 @@ Intermittent STATUS reception can delay a [return to the preferred GM](../../evi
 by several minutes. WAIT means the nomination lacks fresh confirmation.
 See [election and handover](../../docs/hv4/build.md#beta-primary).
 
-The GM qualifies its own GNSS and PPS while monitoring the mesh. Both
-32-sample models must be ready and the source must complete a continuous
-60-second dwell. **ACTIVE** means serving. **HOT** means ready on standby.
+A GM needs a GNSS fix, PPS and 60 seconds of continuous qualification.
+**ACTIVE** means serving. **HOT** means ready on standby.
 **NO HOT** means the primary lacks a fresh authenticated standby report.
 
 If dwell starts over, compare the boot session and uptime in the
 [event history](../../docs/hv4/diagnostics.md). A loss of source qualification
 can restart dwell without rebooting the device.
 
-## Measured BLE timing
+The [receiver measurements](../../evidence/hv4/2026-12-16/README.md)
+show how receiver bias and gaps affect comparisons against GNSS.
 
-With a +4,090 ns GM transmit residual, two HT1 receivers measured **71.9 ns**
-and **54.9 ns RMS** against their own GNSS PPS over 30 minutes. They supplied
-972 and 1,718 valid seconds out of 1,800 respectively. On the 921 common
-seconds their midpoint had a −21 ns median and 52.8 ns RMS. Receiver bias
-and gaps limit the comparison. Absolute transmit accuracy remains unknown.
+## One-button controls
 
-[Phase data, exclusions and reproducible statistics](../../evidence/hv4/2026-12-16/README.md)
-
-## Use the USER button
-
-**Tap** to advance a page or highlight the next item. **Hold for two seconds**
+**Tap USER** to advance a page or highlight the next item. **Hold for two seconds**
 to open the menu or select an item. Release between holds. The menu closes
 after 15 idle seconds. The second button resets the board.
 

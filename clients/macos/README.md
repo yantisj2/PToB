@@ -106,18 +106,12 @@ UTC association remain unknown.
 
 ## Continuity, evidence and limits
 
-Same-source quality expiry pauses chrony input while preserving the owned
-process. Source/counter changes fence old training. Automatic rediscovery uses
-fresh helper instances after stale transport errors, with one reader per silicon
-identity. The **500 ms** display hold affects presentation only; withheld UTC
-is withheld immediately. See the [continuous-estimate contract](../../docs/t096/continuous-estimate.md).
+When source quality expires, the client immediately stops sending samples
+to chrony. The daemon keeps running. The display can retain the previous
+value for **500 ms**. A source or counter change resets training.
 
-The [USB timing research draft](../../papers/usb-macos-time-transfer-preprint.pdf)
-and [selected comparison evidence](../../evidence/usb/2026-10-17/README.md) retain
-historical measurements, exact populations, rejections and withheld output.
-Their shared-bus observations do not establish a controlled accuracy comparison.
-Clean-bus validation, independent UTC/endpoint accuracy and continuous precision
-availability remain open. Self-tests and successful builds do not qualify them.
+[How estimates expire](../../docs/t096/continuous-estimate.md) ·
+[USB comparison results and limits](../../evidence/usb/2026-10-17/README.md)
 
 Read [chrony isolation and interpretation](chrony/README.md) before attaching
 another instance. [Source notices](NOTICE.md), [import provenance](imports/2026-10-16.json)

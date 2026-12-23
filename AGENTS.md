@@ -26,6 +26,26 @@ without the hook, run the shared plan/apply routine from the owning repository
 once those builders have stopped. Preserve receipts, failure logs and evidence;
 use ignored `artifacts/local/firmware-retention.json` for explicit candidate pins.
 
+## README review
+
+- Before committing any README change at any depth, use the Impeccable skill
+  to review the final diff and rendered Markdown for clarity, hierarchy,
+  navigation and readability on desktop and mobile. Verify links and claims.
+  Fix issues and repeat the review after edits. If review cannot run, leave
+  the README uncommitted and report the blocker.
+- The root README opens with what PToB does, why a shared clock matters and
+  the measured 62.5 ns two-hop result with its scope and coverage. Get explicit
+  maintainer approval before changing that focus or leading with a protocol
+  or release announcement.
+- Keep one short Protocol section below the introduction. Replace the current
+  version summary in place and link to the specification and changelog.
+  Keep research to a brief synthesis and links to the library and results.
+  Leave individual papers and edition records in the research collection.
+- Write for readers. Put release history in the relevant changelog, technical
+  detail in the appropriate guide or specification, and dated measurements
+  in evidence records. Keep agent instructions here and approval records in
+  their designated review documents. Never add review receipts to a README.
+
 ## Publication discipline
 
 - Import explicitly selected files with recorded provenance; no wholesale sync
