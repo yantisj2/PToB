@@ -4,8 +4,9 @@ Copyright © 2026 Jonathan Yantis. MIT.
 
 A maintainer chooses the boards for each release. Ordinary builds stay local.
 A W12-only release leaves the other boards on their previous approved tags.
-Keep separate stable and prerelease pins for each target. A pin identifies
-the repository, tag, channel, board, firmware version and asset digest.
+The flasher discovers published signed catalogs per target. Stable takes
+priority over prerelease, then the highest numeric version wins. Bump the
+version for changed bytes. Conflicts at the winning version block that board.
 Never select a repository-wide latest release. PToB 1.0 identifies the wire
 protocol. Firmware versions advance independently.
 
@@ -86,9 +87,8 @@ or assets, missing files and truncated downloads.
    dedicated release key. Ship a detached signature alongside the manifest
    and approved assets at
    `https://github.com/yantisj2/PToB/releases/download/<tag>/ptob-<target>-<version>.bin`.
-   Use a new tag for every correction. Change only the selected site pins.
-   Production signing, key rotation, revocation, publication and deployed
-   browser fetch checks remain open.
+   Use a new tag for every correction. Keep the signing key outside Git.
+   Changes to the trust root or the installation contract require site review.
 4. Verify signatures, pins, transitions and the entire download before any
    device drain. Test cross-origin delivery from the deployed site. If needed,
    restrict a read-only relay to approved hosts, tags and filenames.
@@ -96,6 +96,59 @@ or assets, missing files and truncated downloads.
 
 Start browser integration with the [synthetic T096 P4 transcripts](../firmware/common/provisioning/web_p4.md).
 Test setup on an already installed image separately from loader support.
+
+## Release push
+
+Use Node 22 from the repository root. Stage only clean common applications
+from one commit and source snapshot per tag. Use a new lowercase
+`firmware-*` tag. Push the reviewed source commit through the normal Git
+workflow first. Leave the tag uncreated for the publisher. Branch pushes
+and ordinary firmware builds never publish assets.
+
+Keep the original unsigned preview intact. In a separate ignored approval
+directory, place the reviewed `ptob-manifest-v1.json` and its 64-byte
+detached Ed25519 signature `ptob-manifest-v1.sig`. Approval changes
+`release_approved` to true and `status` to `signed-release` for stable or
+`signed-prerelease` for prerelease. Set `radio_startup` only for reviewed
+builds that implement it. Keep `install_allowed` false and
+`supported_upgrades` empty for download-only releases, including ESP.
+
+For Nordic USB installs, set `install_allowed` only on the corresponding
+image and include the tested predecessor in `supported_upgrades`. Each entry
+requires board, version, commit, source digest, size, sha256, matching
+recovery digest and loader digest of INFO_UF2.TXT. The contract uses
+`transport=UF2`, `readback=CURRENT.UF2`, `return=identical-app`,
+`retention=preserve` and `host=1`. Only a separately verified legacy export
+may set `export_family` to 0x239a0071 (decimal in JSON).
+Never sign a device-specific manifest. Do not use a mesh key for signing.
+
+```sh
+tool=firmware/common/provisioning
+approval="artifacts/local/approvals/$tag"
+PTOB_PREVIEW="artifacts/local/release-previews/$tag" node --test "$tool/test_publish_release.mjs"
+node "$tool/publish_release.mjs" "$tag" "$approval"
+# Only after separate publication approval, with GH_TOKEN in the environment
+node "$tool/publish_release.mjs" "$tag" "$approval" --publish
+```
+
+The test uses a temporary key and a simulated GitHub API. The default command
+checks the real signature, preview equality and binary hashes offline.
+Only the final command uses a repository-scoped token with Contents write
+permission. It creates a GitHub draft, uploads just the signed manifest,
+signature and listed preview applications, checks each upload and downloads
+it for byte comparison. It checks the draft again before publishing and
+verifies the new tag points at the selected source. On failure, inspect the
+draft or published tag before retrying. Never replace an existing release.
+Verify the public catalog and downloads after publication. Allow two
+five-minute refresh intervals for the relay and open browser tabs.
+
+The standalone verifier and public bootstrap constants are the selected
+MIT modules shared with the PToB site under `src/lib/`. Their original
+SHA-256 values are `9d8372fb2e5860e24f4cde96da26d9b5373bae153fc7113161a265b3591ee63e`
+for `firmware-catalog.mjs` and
+`06e2e512be6e0544ad4f3c89ceb89e679b45f984ad525afea7722579a2273722`
+for `firmware-pin.mjs`. Keep both implementations in sync when changing
+the release format. Ordinary verification needs no site checkout.
 
 ## Scope of the ESP integration check
 

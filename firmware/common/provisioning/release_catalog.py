@@ -106,6 +106,11 @@ def stage(tag, channel, commit, targets, deps=None):
     with tempfile.TemporaryDirectory(dir=OUTPUT) as tmp:
         for board, folder in sorted(targets):
             row, data = inspect(Path(folder), board, commit, deps)
+            receipt = json.loads((Path(folder)/'receipt.json').read_bytes())
+            source = receipt['source_sha256']
+            require(re.fullmatch('[a-f0-9]{64}', source)
+                    and catalog.setdefault('source_sha256', source) == source,
+                    'Stage a separate tag for each source snapshot')
             version = row['version']
             require(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version), 'Expected target version x.y.z')
             name = f'ptob-{board}-{version}.bin'
