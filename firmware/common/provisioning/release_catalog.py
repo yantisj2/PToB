@@ -17,7 +17,8 @@ from firmware_artifacts import verify_bundle
 import esp_migration
 
 NORDIC = {'t096': 'PTOB_T096_RC7', 'ht1': 'PTOB_HT1_GMRC'}
-ESP = {'w12', 'n30', 'hv4'}
+LARGE_FACTORY = {'ss3', 'corese', 'twatch'}
+ESP = {'w12', 'n30', 'hv4'} | LARGE_FACTORY
 OUTPUT = ROOT/'artifacts/local/release-previews'
 
 
@@ -31,14 +32,31 @@ def require(condition, reason):
 
 
 def esp_candidate(path, board, receipt):
-    require(receipt['profile'] == 'RC' and receipt['runtime_modes'] == ['RC']
-            and receipt['fine_clock'] is True and receipt['listening_percent'] == 100
-            and receipt['status'] == 'PUBLIC_REVIEW_ONLY'
-            and receipt.get('public_review') is True and receipt.get('standard_ble') is True
-            and receipt['artifact_class'] == f'PTOB_{board.upper()}_RC'
-            and all(receipt[k] is False for k in ('estimated_relay', 'rc9', 'lora_rx'))
-            and not {'commissioning', 'registry_sha256', 'factory_mac'} & receipt.keys(),
-            'Expected device-independent Standard BLE review build')
+    dual_gm = board == 'hv4' and receipt['profile'] == 'GM'
+    standard = receipt.get('standard_ble') is True
+    modes = ['GM', 'RC'] if dual_gm else ['RC']
+    profile = 'GM' if dual_gm else 'RC'
+    kind = 'CORESE_LIVE_CLIENT' if board == 'corese' else f'PTOB_{board.upper()}_{profile}'
+    if board in LARGE_FACTORY:
+        require(not standard and receipt.get('common_board_profile') is True,
+                'Expected common factory receiver profile')
+    elif dual_gm:
+        require(not standard and receipt.get('gnss_rx') == 39 and receipt.get('sx1262') == 'v4.3'
+                and receipt.get('battery') is True and receipt.get('gm7_serving') is True
+                and receipt.get('fault_journal') is True and receipt.get('boot_mode') == 'P1_ENROLLMENT',
+                'Expected dual-role HV4 V4.3')
+    elif board == 'hv4':
+        require(standard, 'Expected Standard BLE or dual-role HV4')
+    dual_rc = board in ('n30', 'w12') and not standard
+    features = dict(standard_ble=standard, fine_clock=board not in ('ss3', 'twatch'),
+                    estimated_relay=dual_gm or dual_rc, rc9=dual_rc or board == 'twatch',
+                    lora_rx=dual_rc or dual_gm or board == 'twatch')
+    require(receipt['profile'] == profile and receipt['runtime_modes'] == modes
+            and receipt['listening_percent'] == 100 and receipt['status'] == 'PUBLIC_REVIEW_ONLY'
+            and receipt.get('public_review') is True and receipt['artifact_class'] == kind
+            and all(receipt.get(k) is v for k,v in features.items())
+            and not {'commissioning', 'registry_sha256', 'factory_mac', 'device_id'} & receipt.keys(),
+            'Expected device-independent ESP review profile')
     manifest = (path/'manifest.json').read_bytes()
     require(digest(manifest) == receipt['artifacts']['manifest.json'], 'Changed manifest')
     meta = json.loads(manifest)
@@ -54,21 +72,29 @@ def esp_candidate(path, board, receipt):
     data = (path/app).read_bytes()
     table = (path/'target/partition_table/partition-table.bin').read_bytes()
     # Compare bytes with the expected geometry only. This says nothing about a live device.
-    sector = esp_migration.review(board, esp_migration.encode(esp_migration.LAYOUTS[board]),
-                                  table, esp_migration.BLANK * 6)
+    if board in LARGE_FACTORY:
+        # There is no factory migration contract for these boards.
+        sector = esp_migration.encode([
+            ('nvs',1,2,0x9000,0x6000), ('phy_init',1,1,0xf000,0x1000),
+            ('factory',0,0,0x10000,0x200000), ('ptob_cfg',1,64,0x400000,0x6000)])
+        require(table == sector[:3072], 'Unexpected factory layout')
+    else:
+        sector = esp_migration.review(board, esp_migration.encode(esp_migration.LAYOUTS[board]),
+                                      table, esp_migration.BLANK * 6)
+    capacity = 0x200000 if board in LARGE_FACTORY else 0x140000 if dual_gm else 0x100000
     build = row['build_id']
-    require(0 < len(data) <= 0x100000 and re.fullmatch('[0-9a-f]{64}', build)
+    require(0 < len(data) <= capacity and re.fullmatch('[0-9a-f]{64}', build)
             and build.encode() in data and digest(data) == receipt['artifacts'][app],
             'Invalid ESP application or build identity')
-    expected = dict(board=board, file=app, slot='factory' if board == 'w12' else 'app0',
+    expected = dict(board=board, file=app, slot='app0' if board in ('hv4', 'n30') else 'factory',
                     layout='HV4_OTA_P1' if board == 'hv4' else 'N30_OTA_P1' if board == 'n30' else board.upper()+'_FACTORY_P1',
-                    configuration_address=esp_migration.configuration_start(board),
+                    configuration_address=0x400000 if board in LARGE_FACTORY else esp_migration.configuration_start(board),
                     configuration_bytes=24576, preserve_partition_table=True, full_erase_allowed=False,
                     required_partition_table_sha256=digest(table), required_partition_sector_sha256=digest(sector),
-                    sha256=digest(data), size_bytes=len(data), runtime_modes=['RC'], load_address=65536,
-                    application_end_exclusive=0x110000, build_id=build)
+                    sha256=digest(data), size_bytes=len(data), runtime_modes=modes, load_address=65536,
+                    application_end_exclusive=0x10000+capacity, build_id=build)
     require(all(row[k] == v for k, v in expected.items()), 'Unexpected ESP layout or image')
-    return dict(expected, chip='ESP32-S3', version=row['version']), data
+    return dict(expected, chip='ESP32-S3', version=row['version'], **features), data
 
 
 def inspect(path, board, commit, deps):

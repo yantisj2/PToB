@@ -45,7 +45,7 @@ class Preview(unittest.TestCase):
             self.stage(['t096'])
 
     def test_invalid_selection(self):
-        for names in ([], ['n30','n30'], ['all'], ['ss3']):
+        for names in ([], ['n30','n30'], ['all'], ['invalid']):
             with self.assertRaises(ValueError):
                 self.stage(names)
         for tag in ('../test', 'fw/2', '.lock', 'a..b'):
@@ -85,6 +85,9 @@ class Preview(unittest.TestCase):
         def check(**changes):
             return rc.esp_candidate(self.root, 'w12', dict(receipt, **changes))
         self.assertEqual(check()[1], data)
+        self.assertFalse(check()[0]['lora_rx'])
+        dual = check(standard_ble=False, estimated_relay=True, rc9=True, lora_rx=True)[0]
+        self.assertTrue(dual['lora_rx'] and dual['estimated_relay'] and dual['rc9'])
         for changes in (dict(commissioning=True), dict(registry_sha256='x'), dict(rc9=True),
                         dict(status='DEVELOPMENT_NOT_FLASHABLE'), dict(public_commit='2'*40)):
             with self.assertRaises(ValueError):

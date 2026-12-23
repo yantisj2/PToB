@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
-import {records, identify, provisionBlank, replaceT096} from './browser.mjs'
+import {records, identify, provisionBlank, replaceT096, replaceESP} from './browser.mjs'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 const v = JSON.parse(await readFile(new URL('../../firmware/common/provisioning/web_p4.json',import.meta.url)))
@@ -34,7 +34,7 @@ for (const sample of Object.values(v.interrupted)) {
   await assert.rejects(provisionBlank(replay(run),binding,options))
   assert.equal(run.length,1)
 }
-for (const target of ['hv4','w12','n30']) {
+for (const target of ['hv4','w12','n30','ss3','corese','twatch']) {
   assert.throws(()=>records({...options,target,battery:0,role:'GM',prefsGeneration:1n}))
 }
 for (const field of ['target','silicon','source']) {
@@ -66,3 +66,39 @@ for (const diff of [{generation:2},{map_generation:2},{storage:2},{map_state:4},
   assert.deepEqual(sent,['identify\n'])
 }
 console.log('Replacement rejects changed boots, sequences, generations and unsafe banks')
+
+for (const target of ['n30','w12','hv4','ss3','corese','twatch']) {
+  const b = {...binding,target,runtime_modes:target==='hv4'?['GM','RC']:['RC']}
+  const expected = {...checked,prefsGeneration:7n}
+  const state = {...active,target,prefs_generation:7,prefs_state:3}
+  const settings = {...options,battery:0,rotation:Number(target==='n30'),role:target==='hv4'?'GM':'RC'}
+  const pages = records({...settings,...b,generation:2n,mapGeneration:2n,prefsGeneration:8n})
+  let current, data
+  const exchange = async line => {
+    if (line === 'identify\n') return JSON.stringify(state)+'\n'
+    const raw = Buffer.from(line.slice(2,-1),'hex')
+    const op = String.fromCharCode(raw[18])
+    const body = raw.subarray(20,-4)
+    let reply = 'OK'
+    if (op === 'B') reply='REBOOT'
+    else if (op === 'W') data.push(body)
+    else if (op === 'K') {
+      assert.equal(body.toString(),current)
+      assert.equal(Buffer.concat(data).toString('hex'),hex(pages[current]))
+      if (current==='E') {
+        state.generation++; state.map_state=4
+        if (target==='n30') state.prefs_state=4
+      } else if (current==='M') { state.map_state=3; state.map_generation++ }
+      else { state.prefs_state=3; state.prefs_generation++ }
+      reply='SAVED'
+    } else {
+      current=op; data=[]
+      assert.equal(body.readBigUInt64LE(),op==='P'?7n:1n)
+    }
+    return 'P4 '+(++state.next)+' '+reply+'\n'
+  }
+  if (target==='n30') await assert.rejects(replaceESP(exchange,b,settings,{...expected,prefsGeneration:6n}))
+  await replaceESP(exchange,b,settings,expected)
+  assert.equal(state.map_generation,2)
+  if (target==='n30') assert.equal(state.prefs_generation,8)
+}

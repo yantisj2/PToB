@@ -1,6 +1,6 @@
 // P1 records and P4 setup transport. No port selection, storage or installer.
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
-const ids = new Map(['t096','hv4','n30','w12','ht1'].map((name, i) => [name, i+1]))
+const ids = new Map(['t096','hv4','n30','w12','ht1','ss3','corese','twatch'].map((name, i) => [name, i+1]))
 const enc = new TextEncoder()
 const max = (1n << 64n) - 1n
 const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -49,9 +49,11 @@ function aliases(bytes, names, offset) {
   }
 }
 export function records({target, silicon, generation, group, epoch, name, key, names,
-                         role='RC', lora=0, battery=0, rotation=0, mapGeneration, prefsGeneration}) {
+                         role='RC', runtime_modes, lora=0, battery=0, rotation=0, mapGeneration, prefsGeneration}) {
   const ht = target === 'ht1'
-  require(ids.has(target) && (role === 'RC' || (role === 'GM' && (ht || target === 't096'))))
+  const dualHV4 = target === 'hv4' && Array.isArray(runtime_modes) &&
+    runtime_modes.length === 2 && runtime_modes[0] === 'GM' && runtime_modes[1] === 'RC'
+  require(ids.has(target) && (role === 'RC' || (role === 'GM' && (ht || target === 't096' || dualHV4))))
   require(Number.isInteger(epoch) && epoch > 0 && epoch <= 0xffffffff)
   require(key instanceof Uint8Array && key.length === 32 && key.some(Boolean))
   require(typeof name === 'string' && !/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(name))
@@ -133,6 +135,16 @@ export async function replaceT096(exchange, binding, options, expected) {
   return provision(exchange, binding, options, expected)
 }
 
+// Bind all dependent records to the replacement enrollment, including rotation.
+// The caller must match source and runtime_modes to the same reviewed image.
+export async function replaceESP(exchange, binding, options, expected) {
+  require(['n30','w12','hv4','ss3','corese','twatch'].includes(binding.target) && expected)
+  const generations = [expected.generation, expected.mapGeneration]
+  if (binding.target === 'n30') generations.push(expected.prefsGeneration)
+  require(generations.every(g => typeof g === 'bigint' && g > 0n && g < max))
+  return provision(exchange, binding, options, expected)
+}
+
 export async function replaceHT1(exchange, binding, options, expected) {
   require(binding.target === 'ht1' && expected && typeof expected.generation === 'bigint' &&
           expected.generation > 0n && expected.generation < max)
@@ -152,8 +164,9 @@ async function provision(exchange, binding, options, expected, mapOnly=false) {
   const fields = {E:['storage','generation'], M:['map_state','map_generation'], P:['prefs_state','prefs_generation']}
   if (expected) require(r.boot === expected.boot && r.next === expected.next &&
                         r.generation === expected.generation && (r.target === 'ht1' || r.map_generation === expected.mapGeneration))
-  const pages = records({...options, target:r.target, silicon:r.silicon,
-                         generation:mapOnly ? r.generation : r.generation+1n, mapGeneration:expected ? r.map_generation+1n : 1n, prefsGeneration:1n})
+  if (expected && r.target === 'n30') require(r.prefs_generation === expected.prefsGeneration)
+  const pages = records({...options, target:r.target, silicon:r.silicon, runtime_modes:binding.runtime_modes,
+                         generation:mapOnly ? r.generation : r.generation+1n, mapGeneration:expected ? r.map_generation+1n : 1n, prefsGeneration:expected && r.target === 'n30' ? r.prefs_generation+1n : 1n})
   for (const op of Object.keys(pages)) {
     const [state,gen] = fields[op]
     require(expected ? r[state] === 3 : r[state] === 1 && r[gen] === 0n)
@@ -180,8 +193,8 @@ async function provision(exchange, binding, options, expected, mapOnly=false) {
     require(next.boot === boot && next.next === r.next && next[state] === 3 && next[gen] === r[gen]+1n)
     for (const prev of mapOnly ? ['E','M'] : Object.keys(pages)) {
       const [bank,sequence] = fields[prev]
-      // Replacing enrollment makes the previous display map stale until M commits.
-      const stale = expected && op === 'E' && prev === 'M'
+      // Both dependent banks go stale until each replacement commits.
+      const stale = expected && op === 'E' && (prev === 'M' || prev === 'P')
       if (prev !== op) require(next[bank] === (stale ? 4 : r[bank]) && next[sequence] === r[sequence])
     }
     r = next
