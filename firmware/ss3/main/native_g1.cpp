@@ -110,7 +110,13 @@ bool exclude_direct_gm=false;
 // parent-rebind drain. Diagnostic locator pins remain a separate policy.
 bool relay_only_requested=exclude_direct_gm,upstream_mode_change=false;
 #ifdef V12_SS3
-bool td_enabled=true,td_requested=true,td_mode_change=false,td_test=false,td_test_requested=false,td_test_change=false;
+// A provisioned receiver must join the mesh without a button press.
+#ifdef PTOB_ESP_P1
+constexpr bool start_in_diagnostics=false;
+#else
+constexpr bool start_in_diagnostics=true;
+#endif
+bool td_enabled=start_in_diagnostics,td_requested=start_in_diagnostics,td_mode_change=false,td_test=false,td_test_requested=false,td_test_change=false;
 struct TdRoleCandidate {uint8_t wire[R2_ROLE_AD_BYTES]{};uint64_t id=0,at=0;ble_addr_t address{};bool checked=false,wire_checked=false;uint8_t length=0;};
 // Only advancing signed publications protect a passive survey. Keep the
 // replay floor across survey phases, independently of the locator cache.

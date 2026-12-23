@@ -162,7 +162,7 @@ void ss3_next_page(){if(v12::r2_td_status().enabled)page=(page+1)%v12::TdPageCou
   for(unsigned i=0;i<32;++i)std::snprintf(elf+2*i,3,"%02x",app->app_elf_sha256[i]);
   const auto lcd=sticks3::display_progress();const auto td=v12::r2_td_survey();
 #ifdef PTOB_ESP_P1
-  response.format("SS3_RC7_ID profile=PTOB_SS3_RC_0.1.9_V17"
+  response.format("SS3_RC7_ID profile=PTOB_SS3_RC_0.1.10_V17"
 #else
   response.format("SS3_RC7_ID profile=PTOB_SS3_RC_0.1.7_V17"
 #endif

@@ -1,7 +1,8 @@
 # StickS3 · mesh health and relay diagnostics
 
-The **M5Stack StickS3 (K150)** starts in passive **Time Diagnostics (TD)**.
-Survey nearby clocks and GNSS quality before selecting RC. For PToB 1.0
+The **M5Stack StickS3 (K150)** starts as a receiver after P4 enrollment.
+Device-bound builds start in passive **Time Diagnostics (TD)**. You can
+survey nearby clocks and GNSS quality in TD and switch back to RC. For PToB 1.0
 Standard BLE, build with `--standard-ble` to receive through RC2 without
 estimated transmit timing. Deeper routes require a receiver with RQ9 admission support.
 
