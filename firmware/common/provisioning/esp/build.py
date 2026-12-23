@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline RC image for the proposed ESP P1 layout. Never opens a port."""
+"""Offline common image for the proposed ESP P1 layout. Never opens a port."""
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 import argparse
 import hashlib
@@ -29,17 +29,18 @@ def source_digest():
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
-def inspect(out, board, app, table, source):
+def inspect(out, board, app, table, source, dual=False):
     size = (out/app).stat().st_size
-    if not 0 < size <= 0x100000 or source_digest() != source:
+    capacity = 0x140000 if dual else 0x100000
+    if not 0 < size <= capacity or source_digest() != source:
         raise ValueError('Application exceeds partition or source changed during build')
     cfg = (out/'target/sdkconfig').read_text().splitlines()
     for key in ('PARTITION_TABLE_CUSTOM', 'LIBC_STDIN_LINE_ENDING_LF', 'LIBC_STDOUT_LINE_ENDING_LF'):
         if f'CONFIG_{key}=y' not in cfg:
             raise ValueError('Unexpected effective configuration for '+key)
     row = dict(board=board, layout='HV4_OTA_P1' if board == 'hv4' else 'N30_OTA_P1' if board=='n30' else board.upper()+'_FACTORY_P1', file=app, sha256=storage.digest(out/app),
-               size_bytes=size, load_address=0x10000, application_end_exclusive=0x110000,
-               required_partition_table_sha256=storage.digest(out/table), runtime_modes=['RC'])
+               size_bytes=size, load_address=0x10000, application_end_exclusive=0x10000+capacity,
+               required_partition_table_sha256=storage.digest(out/table), runtime_modes=['GM', 'RC'] if dual else ['RC'])
     row.update(slot='factory' if board == 'w12' else 'app0', preserve_partition_table=True,
                configuration_address=0x33a000 if board=='n30' else 0x400000,
                configuration_bytes=0x6000, full_erase_allowed=False)
@@ -109,8 +110,13 @@ def main():
                         help='Verified installed P1 catalog for exact-device lab commissioning')
     parser.add_argument('--public-review', action='store_true',
                         help='Build a clean common RC application with no device or registry inputs')
+    parser.add_argument('--hv4-gm-v43', action='store_true',
+                        help='Dual-role S3R2, L76K RX39, battery, V4.3 SX1262 and fault journal')
     args = parser.parse_args()
-    if args.public_review and (not args.standard_ble or args.name_map or args.p1_upgrade_from):
+    dual = args.hv4_gm_v43
+    if dual and (args.board != 'hv4' or args.standard_ble or args.radiolib or args.name_map or args.p1_upgrade_from):
+        parser.error('HV4 dual role requires the common V4.3 profile without other inputs')
+    if args.public_review and not dual and (not args.standard_ble or args.name_map or args.p1_upgrade_from):
         parser.error('Public review requires --standard-ble without registry or device inputs')
     if args.public_review and subprocess.check_output(['git','status','--porcelain'], cwd=ROOT):
         parser.error('Public review requires a clean revision')
@@ -118,7 +124,7 @@ def main():
             subprocess.check_output(['git','status','--porcelain'], cwd=ROOT)):
         parser.error('P1 upgrades require a clean Standard BLE build')
     standard = args.standard_ble
-    if args.board == 'hv4' and not standard:
+    if args.board == 'hv4' and not (standard or dual):
         parser.error('HV4 common images require Standard BLE RC')
     if standard and not (args.name_map or args.public_review):
         parser.error('Standard BLE requires --name-map')
@@ -153,7 +159,10 @@ def main():
     if board == 'hv4':
         options.update(HV4_RX=39, HV4_GM='OFF', HV4_PRIMARY='OFF', HV4_FEM=0,
                        PTOB_W12_GNSS_INDICATORS='OFF')
-    if standard:
+    if dual:
+        options.update(HV4_GM='ON', HV4_PRIMARY='ON', HV4_FEM=43,
+                       PTOB_W12_GNSS_INDICATORS='ON', PTOB_W12_FINE_CLOCK='ON', PTOB_RC9='OFF')
+    elif standard:
         options.update(V12_R2_RC7_TX_ESTIMATE_LAB='OFF')
         if board == 'n30':
             options.update(PTOB_N30_STANDARD_BLE='ON', PTOB_N30_DEFERRED_FOLLOWUPS='OFF',
@@ -178,6 +187,10 @@ def main():
                    public_commit=revision, source_sha256=source, estimated_relay=not standard,
                    fine_clock=True, rc9=not standard, lora_rx=not standard, standard_ble=standard,
                    listening_percent=100, status='FAILED')
+    if dual:
+        receipt.update(artifact_class='PTOB_HV4_GM', profile='GM', runtime_modes=['GM', 'RC'],
+                       boot_mode='P1_ENROLLMENT', rc9=False, gm7_serving=True, gm_tx_residual_ns=4090,
+                       gnss_rx=39, battery=True, sx1262='v4.3', fault_journal=True)
     try:
         target.mkdir()
         (target/'sdkconfig').write_text('CONFIG_PARTITION_TABLE_CUSTOM=y\n'
@@ -191,7 +204,16 @@ def main():
                         table_csv, out/'expected.bin'], check=True)
         if (out/table).read_bytes() != (out/'expected.bin').read_bytes():
             raise ValueError('Unexpected partition table')
-        inspect(out, board, app, table, source)
+        inspect(out, board, app, table, source, dual)
+        if dual:
+            rows = json.loads((target/'compile_commands.json').read_text())
+            for unit in ('native_main.cpp', 'native_g1.cpp', 'boot.c', 'store.c', 'gm7_monitor.cpp'):
+                selected = [r for r in rows if Path(r['file']).name == unit]
+                if len(selected) != 1 or not all('-D'+f in selected[0]['command'].split() for f in (
+                        'PTOB_ESP_P1=1', 'PTOB_HV4_GM=1', 'PTOB_HV4_PRIMARY=1', 'HV4_FEM=43',
+                        'W12_GNSS_VERIFIED_INPUTS=1', 'PTOB_W12_FINE_CLOCK=1',
+                        'V12_R2_RC7_TX_ESTIMATE_LAB=1', 'V12_R2_G1_LISTENING_PERCENT=100')):
+                    raise ValueError('Missing dual role configuration for '+unit)
         if standard:
             rows = json.loads((target/'compile_commands.json').read_text())
             for row in rows:

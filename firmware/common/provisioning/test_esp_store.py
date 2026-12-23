@@ -18,6 +18,8 @@ class EspStorage(unittest.TestCase):
         for target in (Target.HV4, Target.N30, Target.W12):
             for gen in (1, 2):
                 text = 'name = "Desk"'
+                if target == Target.HV4 and gen == 2:
+                    text += '\nboot_mode = "GM"'
                 if target == Target.N30 and gen == 2:
                     text += '\nscreen_rotation = "counterclockwise"'
                 records = stage(text, target, device=0x020304050607, generation=gen,
@@ -49,7 +51,8 @@ class EspStorage(unittest.TestCase):
                 subprocess.run([os.getenv('CC', 'cc'), '-std=c11', '-Wall', '-Werror', *flags,
                                 '-I'+str(here), '-I'+str(tests), tests/'p4.c', here/'store.c',
                                 '-o', exe, *([] if sys.platform == 'darwin' else ['-lcrypto'])], check=True)
-                pages = stage('name = "Desk"', Target[board.upper()], device=0x020304050607,
+                text = 'name = "Desk"' + ('\nboot_mode = "GM"' if board == 'hv4' else '')
+                pages = stage(text, Target[board.upper()], device=0x020304050607,
                               generation=1, group_id=9, epoch=1, psk=bytes(range(32)),
                               names={13:'Peer'}, map_generation=1, prefs_generation=1)
                 with subprocess.Popen([exe,board], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:

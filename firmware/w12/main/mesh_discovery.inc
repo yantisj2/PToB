@@ -82,7 +82,9 @@ bool drain_mesh(uint64_t now){
 }
 
 bool select_local_mesh(const Discovery& d,uint64_t now){
-#ifdef PTOB_HV4_GM
+#if defined(PTOB_HV4_GM) && defined(PTOB_ESP_P1)
+  if(gm_profile&&provision.group.id)return true;
+#elif defined(PTOB_HV4_GM)
   if(gm_profile)return true;
 #endif
   if(mesh_draining)return false;

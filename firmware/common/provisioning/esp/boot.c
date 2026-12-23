@@ -113,7 +113,12 @@ bool ptob_boot(const char *source)
     if(!setup(source,ps_scan(&owner.store,PS_ENROLL).state==PS_ACTIVE))return false;
 #endif
     struct ps_keys keys={ptob_node.secret,&ptob_node.group,&ptob_node.epoch};
-    if(ps_boot(&owner.store,&settings,keys)!=PS_ACTIVE || settings.role!=2)return false;
+    if(ps_boot(&owner.store,&settings,keys)!=PS_ACTIVE)return false;
+#ifdef PTOB_HV4_GM
+    ptob_node.gm=settings.role==1;
+#else
+    if(settings.role!=2)return false;
+#endif
     ptob_node.id=owner.store.device;
     for(unsigned i=0;i<6;i++)ptob_node.factory[i]=ptob_node.id>>(8*(5-i));
     ptob_node.clockwise=settings.clockwise;

@@ -229,7 +229,7 @@ class Transactions(unittest.TestCase):
     def test_roles_and_preferences(self):
         gm = replace(FIRST,role=1)
         for t in Target:
-            if t in (Target.HT1,Target.T096):
+            if t in (Target.HT1,Target.T096,Target.HV4):
                 self.assertTrue(Fixture(t).write(enrollment(t,gm)))
             else:
                 with self.assertRaises(ValueError):

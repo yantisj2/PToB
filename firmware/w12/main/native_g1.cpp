@@ -2157,12 +2157,43 @@ void clear_mesh_metadata(){
 #endif
 }
 #include "mesh_discovery.inc"
+#if defined(PTOB_HV4_PRIMARY) && defined(PTOB_ESP_P1)
+// Run only after a drained profile change or at cold startup. Give authenticated
+// local locators the first opportunity before forming an isolated GNSS mesh.
+bool gm_mesh_ready(uint64_t now){
+  static uint64_t search_since=0;
+  if(!provision.group.id){
+    if(!search_since)search_since=now;
+    if(now-search_since<15000000)return false;
+    stop_scan();
+    if(scan||fault||ble_gap_disc_active()||ble_gap_conn_active())return false;
+    auto trial=provision.group;
+    trial.id=ptob_node.group;
+    const auto address=canonical(provision.identity,trial);
+    if(ble_hs_id_set_rnd(address.val)){fault=true;return false;}
+    own_address=address;
+    provision.group.id=trial.id;
+  }
+  search_since=0;
+  auto& owner=hv4::gm::owner;
+  if(owner.group.id!=provision.group.id){
+    const auto prior=owner.sequence;
+    if(!hv4::gm::init(provision.group,provision.identity,boot_id)){fault=true;return false;}
+    owner.sequence=prior;
+  }
+  return true;
+}
+#endif
 W12_STACK_FRAME void active_poll(uint64_t now){
   if(drain_mesh(now))return;
   if(now<radio_resume_at)return;
 #ifdef PTOB_HV4_GM
 #ifdef PTOB_HV4_PRIMARY
+#ifdef PTOB_ESP_P1
+  if(gm_profile&&gm_mesh_ready(now)&&gm_primary_poll())return;
+#else
   if(gm_profile&&gm_primary_poll())return;
+#endif
 #else
   if(gm_profile)hv4::gm::poll();
 #endif
@@ -2217,7 +2248,7 @@ W12_STACK_FRAME void active_poll(uint64_t now){
   const auto precision_work=[&](){periodic_rx::poll();precision_left-=periodic_poll(micros(),precision_left);now=micros();};
   precision_work();
 #ifdef PTOB_HV4_GM
-  if(gm_profile)gm_air_poll(now);
+  if(gm_profile&&provision.group.id)gm_air_poll(now);
 #endif
   if(provision.group.id)relay_poll(micros(),admission_due(now,corrected_clock.covers(now,now))&&admission_policy.allowed(now)&&now>=retry_at);
   precision_work();gatt_poll(micros());precision_work();receive_join(micros());
@@ -2304,7 +2335,13 @@ W12_STACK_FRAME void active_poll(uint64_t now){
   Discovery d{};for(unsigned i=0;i<16&&discoveries.pop(d);i++){
     now=micros();
     if(now<d.at||now-d.at>250000||(mode==R2Mode::Client&&G1Window::start(d.at,window_phase)!=window_start))continue;
+#if defined(PTOB_HV4_PRIMARY) && defined(PTOB_ESP_P1)
+    const bool discovering=gm_profile&&!provision.group.id;
+#endif
     if(!select_local_mesh(d,now)){if(mesh_draining||fault)return;continue;}
+#if defined(PTOB_HV4_PRIMARY) && defined(PTOB_ESP_P1)
+    if(discovering&&!gm_mesh_ready(now))return;
+#endif
 #ifdef PTOB_TWATCH
     watch_standby_observe(d,now);
 #endif
@@ -2514,6 +2551,9 @@ void parent_diagnostic_poll(uint64_t now){
     Incoming in{};while(incoming.pop(in)){};Discovery d{};while(discoveries.pop(d)){};
     Periodic p{};while(periodic.pop(p)){};
     periodic_rx::scope(None);
+#if defined(PTOB_HV4_PRIMARY) && defined(PTOB_ESP_P1)
+    if(gm_profile!=gm_requested)clear_mesh_context(now);
+#endif
   }
   const auto completed=micros();
   portENTER_CRITICAL(&mux);
@@ -2908,7 +2948,12 @@ bool r2_init(uint64_t boot,const uint8_t factory[6]){
   const auto device=native_device_binding();uint64_t id=0;for(unsigned i=0;i<6;i++)id=(id<<8)|factory[i];
   if(initialized||!boot||!device||std::memcmp(factory,device->factory,6)||id!=provision.identity||!mesh_enrollment_valid()||!r2_group_name(provision.name,std::strlen(provision.name))||!provision.map_bound_us||provision.map_bound_us>50000)return false;
 #ifdef PTOB_HV4_GM
-  if(!hv4::gm::init(provision.group,id,boot))return false;
+  auto initial=provision.group;
+#ifdef PTOB_ESP_P1
+  gm_profile=gm_requested=ptob_node.gm;
+  initial.id=ptob_node.group; // Seed only. The radio starts without a selected mesh.
+#endif
+  if(!hv4::gm::init(initial,id,boot))return false;
 #endif
   parent_selection.diagnostic(exclude_direct_gm);boot_id=boot;esp_fill_random(&nonce,sizeof(nonce));if(!nonce||nonce==UINT64_MAX)return false;
   if(provision.group.id)own_address=canonical(id);

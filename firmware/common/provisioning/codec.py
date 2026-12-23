@@ -58,7 +58,7 @@ def _finish(data):
 def enrollment(target, record, *, names=None):
     """P1 except for HT1, whose combined snapshot has its own magic and CRC."""
     target = Target(target)
-    if record.role == 1 and target not in (Target.T096, Target.HT1):
+    if record.role == 1 and target not in (Target.T096, Target.HT1, Target.HV4):
         raise ValueError('Receiver-only profile')
     data = bytearray(encode(record))
     if target != Target.HT1:
