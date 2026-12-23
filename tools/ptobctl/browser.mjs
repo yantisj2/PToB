@@ -64,7 +64,7 @@ export function records({target, silicon, generation, group, epoch, name, key, n
   const E = header(ht ? 'PTOBHT01' : 'PTOBPRV1', ht ? 4092 : 128, generation, silicon)
   view(E).setBigUint64(28, id(group), true)
   view(E).setUint32(36, epoch, true)
-  require(lora === 0 || (['hv4','n30'].includes(target) && [1,3].includes(lora)) || ((ht || target === 't096') &&
+  require(lora === 0 || (['hv4','n30','w12','twatch'].includes(target) && [1,3].includes(lora)) || ((ht || target === 't096') &&
       (lora === 1 || lora === 3 || (lora === 2 && role === 'GM'))))
   E.set([1, role === 'GM' ? 1 : 2, text.length, lora], 40)
   require(loraProfile === 'lr' || (loraProfile === 'mr' && lora !== 0))

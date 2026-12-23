@@ -186,7 +186,7 @@ async function run() {
     } else if (cmd === 'projection' || cmd === 'plan') {
       const projection = project(m, v.node);
       projection.lora = radioDefault(m, projection.node);
-      if (['t096','ht1','hv4','n30'].includes(projection.node.target))
+      if (['t096','ht1','hv4','n30','w12','twatch'].includes(projection.node.target))
         projection.loraProfile = m.loraProfile ?? 'lr';
       if (cmd === 'projection') {
         setupOptions(m, v.node);

@@ -122,16 +122,17 @@ def main():
                         help='Dual-role S3R2, L76K RX39, battery, V4.3 SX1262 and fault journal')
     parser.add_argument('--corese-deps', type=Path, help='Pinned M5GFX and M5Unified parent')
     parser.add_argument('--mr-observer', action='store_true',
-                        help='Bench only. Park BLE at boot and default an unspecified SX1262 receiver to MR')
+                        help='Bench only. Park BLE at boot and default an unspecified receiver to MR')
     parser.add_argument('--hv4-mr-delay-ns', type=int,
                         help='Frozen HTV4 TX-to-HeaderValid delay for an isolated MR observer')
     args = parser.parse_args()
     delay = args.hv4_mr_delay_ns
     if delay is not None and (not args.hv4_gm_v43 or not args.mr_observer or not 1 <= delay <= 1000000000):
         parser.error('--hv4-mr-delay-ns requires --hv4-gm-v43 --mr-observer and 1..1000000000 ns')
-    sx1262 = args.hv4_gm_v43 or (args.board == 'n30' and not args.standard_ble)
-    if args.mr_observer and (not sx1262 or args.public_review):
-        parser.error('MR observer requires a private N30 dual or HV4 V4.3 build')
+    profiles = args.hv4_gm_v43 or args.board == 'twatch' or (
+        args.board in ('n30', 'w12') and not args.standard_ble)
+    if args.mr_observer and (not profiles or args.board == 'twatch' or args.public_review):
+        parser.error('MR observer requires a private W12 dual, N30 dual or HV4 V4.3 build')
     large = args.board in LARGE
     if large and any((args.standard_ble, args.name_map, args.radiolib, args.p1_upgrade_from)):
         parser.error('Use the common board profile without individual device or radio options')
@@ -226,7 +227,7 @@ def main():
                    public_commit=revision, source_sha256=source, estimated_relay=not standard,
                    fine_clock=True, rc9=not standard, lora_rx=not standard, standard_ble=standard,
                    listening_percent=100, status='FAILED')
-    if sx1262:
+    if profiles:
         receipt.update(lora_schedules=[8, 9], lora_tx=False, mr_observer=args.mr_observer,
                        ble_parked_at_boot=args.mr_observer, mr_delay_ns=delay or 49664000,
                        mr_calibration='PPS_FIT_UNQUALIFIED' if delay else 'ENGINEERING_UNVERIFIED')
@@ -256,20 +257,20 @@ def main():
         if (out/table).read_bytes() != (out/'expected.bin').read_bytes():
             raise ValueError('Unexpected partition table')
         inspect(out, board, app, table, source, dual)
-        if sx1262:
+        if profiles:
             rows = json.loads((target/'compile_commands.json').read_text())
             for unit in ('native_main.cpp', 'native_g1.cpp', 'lora_passive.c', 'lora_passive_core.c',
-                         'lora_core.c', 'store.c', 'w12_lora_radio.cpp' if dual else 'native_lora.cpp'):
+                         'lora_core.c', 'store.c', 'w12_lora_radio.cpp' if dual or board == 'w12' else 'native_lora.cpp'):
                 selected = [r for r in rows if Path(r['file']).name == unit]
                 if len(selected) != 1:
-                    raise ValueError('Missing SX1262 source '+unit)
+                    raise ValueError('Missing LoRa profile source '+unit)
                 flags = selected[0]['command'].split()
                 delays = [f for f in flags if f.startswith('-DPTOB_HV4_MR_DELAY_NS=')]
                 if delays != ([f'-DPTOB_HV4_MR_DELAY_NS={delay}'] if delay else []):
                     raise ValueError('Incorrect HTV4 MR delay for '+unit)
                 if ('-DR2_LORA_DUAL_PROFILE=1' not in flags or '-DPTOB_ESP_LORA_PROFILES=1' not in flags
                         or ('-DPTOB_MR_OBSERVER=1' in flags) != args.mr_observer):
-                    raise ValueError('Incorrect SX1262 configuration for '+unit)
+                    raise ValueError('Incorrect LoRa profile configuration for '+unit)
         if dual:
             rows = json.loads((target/'compile_commands.json').read_text())
             for unit in ('native_main.cpp', 'native_g1.cpp', 'boot.c', 'store.c', 'gm7_monitor.cpp'):

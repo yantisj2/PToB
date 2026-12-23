@@ -28,7 +28,7 @@ def parse(text, target):
     except tomllib.TOMLDecodeError:
         raise ValueError('Invalid TOML. Check quotes and duplicate options.') from None
     allowed = {'name', 'boot_mode'}
-    if target in (Target.T096, Target.HT1, Target.HV4, Target.N30):
+    if target in (Target.T096, Target.HT1, Target.HV4, Target.N30, Target.W12, Target.TWATCH):
         allowed.update(('lora','lora_profile'))
     if target == Target.T096:
         allowed.add('battery_installed')

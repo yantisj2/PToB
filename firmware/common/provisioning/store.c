@@ -94,7 +94,7 @@ static bool enrollment_ok(const uint8_t *p, enum ps_target target)
         bool nordic = target == PS_T096 || target == PS_HT1;
         bool supported = nordic;
 #if !defined(PTOB_ESP_P1) || defined(PTOB_ESP_LORA_PROFILES)
-        supported |= target == PS_HV4 || target == PS_N30;
+        supported |= target == PS_HV4 || target == PS_N30 || target == PS_W12 || target == PS_TWATCH;
 #endif
         if (!supported || p[40] != 1 || p[43] > 3 ||
             (p[43] == 2 && (!nordic || p[41] != 1))) return false;
