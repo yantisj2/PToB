@@ -18,7 +18,9 @@ int main(void)
  assert(!memcmp(original,bytes,512));capture(9);assert(!memcmp(original,(const void *)r2_crash_record,512));
  r2_health_crash_saved(original[126]^1);assert(r2_health_crash_pending());
  r2_health_crash_saved(original[126]);assert(!r2_health_crash_pending());
- capture(10);assert(r2_crash_record[4]==2&&r2_crash_record[24]==10&&r2_health_crash_pending());
+ assert(!r2_crash_record[127]&&!memcmp(original,(const void *)r2_crash_record,508));
+ r2_health_init(3);assert(!r2_health_crash_pending());
+ capture(10);assert(r2_crash_record[4]==3&&r2_crash_record[24]==10&&r2_health_crash_pending());
  for(unsigned i=0;i<128;i++){
   memcpy((void *)r2_crash_record,original,512);r2_crash_record[i]^=1;r2_health_init(3);assert(!r2_health_crash_pending()&&!r2_crash_record[0]);
  }

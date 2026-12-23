@@ -322,7 +322,19 @@ static bool crash_bound(void)
 const volatile uint32_t *r2_health_crash_pending(void)
 {return !(r2_gm7_witness_state&R2_WITNESS_HANDOFF)&&crash_bound()?r2_crash_record:NULL;}
 void r2_health_crash_saved(uint32_t crc)
-{if(r2_health_crash_pending()&&r2_crash_record[126]==crc){unsigned key=irq_lock();r2_gm7_witness_state|=R2_WITNESS_HANDOFF;irq_unlock(key);}}
+{
+ if(!r2_health_crash_pending()||r2_crash_record[126]!=crc)return;
+ unsigned key=irq_lock();
+#ifdef R2_FAULT_DURABLE
+ /* fault_boot acknowledges only after a complete, verified flash append
+  * or exact journal match. Retire the retained RAM commit marker then,
+  * so a warm restart cannot resurrect an already archived fault. */
+ r2_crash_record[127]=0;
+ __DMB();
+#endif
+ r2_gm7_witness_state|=R2_WITNESS_HANDOFF;
+ irq_unlock(key);
+}
 int r2_health_crash_read(unsigned chunk,uint8_t out[64])
 {
  if(chunk>=R2_CRASH_DIAG_CHUNKS)return -EINVAL;
