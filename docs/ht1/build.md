@@ -6,8 +6,8 @@ Use the [T096 pinned dependencies](../t096/build.md#prerequisites-and-dependenci
 For PToB 1.0 Standard BLE use the Fixed500 GM/RC image. Follow the
 [common image and node configuration guide](../../firmware/common/provisioning/README.md#one-image-per-nordic-board).
 The [P4 setup host](../../tools/ptobctl/README.md) handles the combined HT1
-snapshot in a separate boot mode. A saved HT1 menu role takes
-precedence over the enrollment boot mode. For a common candidate, pass the
+snapshot in a separate boot mode. The enrolled role applies on each boot. Menu role changes
+last until restart. For a common candidate, pass the
 verified external `unit=(factory, label)` to `control.update_firmware` using
 the SDK Python environment. The host checks the clean bundle, binds the
 factory ID across the USB label change and keeps the original unit lock.

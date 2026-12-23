@@ -1021,7 +1021,7 @@ int main(void)
     r2_shadow_serving(service.serving);
     hot_report(&service,&local_clock,now);
 #if !defined(R2_BOUNDARY_FIELD) || defined(R2_SWITCHABLE_FIELD)
-#ifdef CONFIG_BOARD_HT1
+#if defined(CONFIG_BOARD_HT1) && !defined(R2_COMMON_IMAGE)
     /* Only a completed menu switch changes the user's boot preference.
      * Host maintenance, retries and automatic election remain temporary. */
     static unsigned char requested_mode;
@@ -1035,7 +1035,7 @@ int main(void)
      r2_lora_stop();
 #endif
      int profile_rc=maintenance.phase==R2_IDLE&&platform_ready?r2_service_profile(2,now):-EACCES;
-#ifdef CONFIG_BOARD_HT1
+#if defined(CONFIG_BOARD_HT1) && !defined(R2_COMMON_IMAGE)
      if(!profile_rc)requested_mode=service.profile_rc?1:2;
 #endif
      r2_ui_menu_result(R2_MENU_MODE,profile_rc);if(!profile_rc)r2_ui_profile_flash(!service.profile_rc);

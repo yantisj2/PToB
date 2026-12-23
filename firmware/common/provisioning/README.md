@@ -31,8 +31,7 @@ boot_mode = "RC"
 | `battery_installed` | T096 only, `true` or `false` | Unknown |
 | `screen_rotation` | N30 only, `"clockwise"` or `"counterclockwise"` | `"clockwise"` |
 
-HT1 honors an existing saved menu role before the boot preference. T096
-uses the preference on each boot. Switching modes requires fresh admission.
+HT1 and T096 use the enrolled role on each boot. Switching modes requires fresh admission.
 The board supplies Fixed500 receive correction. GM selection alone never
 grants permission to transmit LoRa.
 

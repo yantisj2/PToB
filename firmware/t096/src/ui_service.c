@@ -617,7 +617,11 @@ bool ht1_boot_mode(bool fallback){
  /* Called once during service configuration, before input or UI startup. */
  ht1_preferences_load(status.menu.choice);
  ht1_publish_settings(status.menu.choice);
- return status.menu.choice[HT1_ROLE]?status.menu.choice[HT1_ROLE]==2:fallback;
+#ifdef R2_COMMON_IMAGE
+ return ht1_start_rc(status.menu.choice[HT1_ROLE],fallback,true);
+#else
+ return ht1_start_rc(status.menu.choice[HT1_ROLE],fallback,false);
+#endif
 }
 unsigned ht1_setting(unsigned field){
  unsigned key=ui_take(),value=status.menu.choice[field];

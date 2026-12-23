@@ -28,6 +28,12 @@ static void choose(struct r2_ui_menu *m,unsigned i){
 }
 
 int main(void){
+ for(unsigned saved=0;saved<=2;saved++){
+  assert(ht1_start_rc(saved,true,true));
+  assert(!ht1_start_rc(saved,false,true));
+  assert(ht1_start_rc(saved,true,false)==(saved!=1));
+  assert(ht1_start_rc(saved,false,false)==(saved==2));
+ }
  uint8_t got[HT1_PREFS],wanted[HT1_PREFS];
  memset(words,255,sizeof words);
  ht1_preferences_load(got);

@@ -39,6 +39,10 @@ void ht1_set_gm(bool gm,bool serving);
 enum {HT1_FORCE_GNSS=8,HT1_FORCE_PPS=16};
 enum {HT1_RUNTIME_GPS_OFF=1,HT1_RUNTIME_SYNC=2,HT1_RUNTIME_FIXED=4};
 void ht1_save_setting(unsigned field,unsigned value);
+/* Common images take their boot role from the enrolled plan on every boot. */
+static inline bool ht1_start_rc(unsigned saved,bool fallback,bool enrolled){
+ return enrolled||!saved?fallback:saved==2;
+}
 bool ht1_boot_mode(bool fallback);
 enum {HT1_ROOT,HT1_SETTINGS,HT1_SAVER,HT1_OFF,HT1_TZ,HT1_GROUP,HT1_ZONE,HT1_OFFSET};
 enum {HT1_SET_TZ,HT1_SET_GPS,HT1_SET_LED,HT1_SET_SAVER,HT1_SET_OFF,HT1_SET_BACK};

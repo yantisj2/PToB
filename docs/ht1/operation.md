@@ -38,14 +38,13 @@ Tap to scroll through 30 seconds, 2, 5, 15 or 30 minutes, Never and Back.
 The dot marks the current choice. Hold to apply or choose Back to cancel.
 Both timers count from the last interaction. If Display Off expires first,
 the display goes dark directly. Never disables only the selected timer.
-The card saves all Settings choices, the last successful **GM** or **RC**
-menu selection, BLE RX, minimum hop and LoRa mode across restarts.
+The common image starts in the enrolled role. Menu and USB role changes
+last until restart. The card saves Settings choices, BLE RX, minimum hop
+and LoRa mode. Explicit LoRa enrollment settings take priority at startup.
 Let **SAVING** finish before removing power.
 **NOT SAVED** means the change is in effect for this session but could not
 be verified in flash. The previous verified record is the fallback.
-With no saved choices, the card uses its image's boot profile and timer
-defaults. USB profile switches are temporary, so maintenance can change
-roles without changing the front-button preference.
+Device-specific review images can still save a front-button role.
 
 For portrait, hold the card upright with USB on the right or left for one
 second. Keep the upper short edge within about 18° of straight up. For
