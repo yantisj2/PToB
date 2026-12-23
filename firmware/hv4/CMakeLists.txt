@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 set(IDF_TARGET esp32s3)
 if(PTOB_ESP_P1)
- set(PROJECT_VER "0.1.1")
+ set(PROJECT_VER "0.1.2")
 else()
  set(PROJECT_VER "0.1.0")
 endif()
