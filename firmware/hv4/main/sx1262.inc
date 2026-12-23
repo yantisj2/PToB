@@ -125,16 +125,18 @@ int resources_start() {
     bus.sclk_io_num = 9;
     bus.quadwp_io_num = bus.quadhd_io_num = -1;
     bus.max_transfer_sz = sizeof tx;
-    if (spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK)
-        return -EIO;
+    const auto bus_result = spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO);
+    if (bus_result != ESP_OK)
+        return -int(bus_result > 0 ? bus_result : EIO);
 
     spi_device_interface_config_t device{};
     device.clock_speed_hz = 2000000;
     device.spics_io_num = -1;
     device.queue_size = 1;
-    if (spi_bus_add_device(SPI2_HOST, &device, &spi) != ESP_OK) {
+    const auto device_result = spi_bus_add_device(SPI2_HOST, &device, &spi);
+    if (device_result != ESP_OK) {
         spi_bus_free(SPI2_HOST);
-        return -EIO;
+        return -int(device_result > 0 ? device_result : EIO);
     }
     portENTER_CRITICAL(&mux);
     resources = true;

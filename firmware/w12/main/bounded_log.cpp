@@ -15,9 +15,16 @@ namespace v12 {
 namespace {
 struct Line {uint16_t length=0;uint64_t deadline=0;char bytes[1536]{};};
 // Match N30's bounded observer capacity, retaining controller/host heap.
-// Priority CRC frames have their own unchanged queue and deadline.
+// Priority CRC frames have their own queue and deadline.
 Ring<Line,ConsoleLines> lines;
+#if defined(PTOB_HV4) && defined(PTOB_ESP_P1)
+// Leave a contiguous frame's worth of RAM for GNSS and SPI DMA. The USB
+// protocol is request/reply. Keep one queued reply plus the transmitting
+// frame and builder. Excess pipelined requests still count as frame drops.
+Ring<ConsoleFrame,1> frames;
+#else
 Ring<ConsoleFrame,2> frames;
+#endif
 portMUX_TYPE log_mux=portMUX_INITIALIZER_UNLOCKED;
 LogStatus stats;
 TaskHandle_t log_task=nullptr;
