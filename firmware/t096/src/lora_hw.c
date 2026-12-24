@@ -900,7 +900,7 @@ int r2_lora_hw_passive_configure(enum r2_lora_passive_phy phy,unsigned channel){
   const uint8_t mod[]={
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 #ifdef R2_LORA_DUAL_PROFILE
-    lp_setting()?10:11,6,4,0};
+    LP_SF,6,4,0};
 #else
     11,6,4,0};
 #endif

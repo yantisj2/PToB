@@ -10,7 +10,7 @@ extern "C" {
 // renew an original event, META context or physical120s timing lease.
 struct n30_lora_view {
 #ifdef R2_LORA_DUAL_PROFILE
- bool mr;uint32_t gap_ms;
+ bool mr,sr;uint32_t gap_ms;
 #endif
  uint16_t tz_id;int16_t tz_offset_min;
  // Boot-RAM descriptive cache and explicitly unqualified human watch.
@@ -54,6 +54,13 @@ static inline uint32_t n30_gap_ms(const struct n30_lora_view* v){
  return v->gap_ms;
 #else
  (void)v;return 35000;
+#endif
+}
+static inline bool n30_sr(const struct n30_lora_view* v){
+#ifdef R2_LORA_DUAL_PROFILE
+ return v->sr;
+#else
+ (void)v;return false;
 #endif
 }
 static inline bool n30_mr(const struct n30_lora_view* v){

@@ -424,6 +424,6 @@ def mutation_command(frame,nonce,action):
   nums=[int(x) for x in checked.split()[2:]]
   base.require(not nums or (0<=nums[0]<2**32 if checked.startswith('timing read ') else 1000<=nums[0]<=600000 and 1<=nums[1]<=64),'Timing command bounds')
  rc9_parent=bool(re.fullmatch(r'rc9-parent (?:auto|[0-9a-f]{16})',action))
- if not dual and not rc1 and not rc9_parent and not window and not timing and not probe and not tx_capture and action not in ('ui page 0','ui page 1','ui page 2','ui page 3','lora diag','lora hold60','rc9 diag','lora auto','lora on','lora off','lora lr','lora mr'):return base.mutation_command(frame,nonce,action)
+ if not dual and not rc1 and not rc9_parent and not window and not timing and not probe and not tx_capture and action not in ('ui page 0','ui page 1','ui page 2','ui page 3','lora diag','lora hold60','rc9 diag','lora auto','lora on','lora off','lora lr','lora mr','lora sr'):return base.mutation_command(frame,nonce,action)
  base.require(base.HEX16.fullmatch(nonce) and int(nonce,16) and nonce!=frame['begin']['nonce'],'Fresh UI request nonce required')
  b=frame['begin'];return f"v12 do {b['ticket']} {nonce} {b['factory']} {b['session']} {action}\n".encode()

@@ -57,8 +57,8 @@ def oscillator(edges, epoch, ticks, seconds):
 
 def delivered(edges, scope, start, relative):
     schedule, _, emitter, boot, source_epoch, _, epoch, delay = scope
-    if schedule == 9 and not delay:
-        raise ValueError('Apply a measured correction before scoring MR delivery')
+    if schedule in (9,10) and not delay:
+        raise ValueError('Apply a measured correction before scoring MR or SR delivery')
     samples = {}
     for (e, _), row in edges.items():
         sec = row['rmc_utc_us'] // 1000000
@@ -123,7 +123,7 @@ def summarize(rows, *, stream=None, start=None, relative=False):
         raise ValueError('Separate receiver, source, boot, stream, profile and capture epochs')
     scope = scopes.pop()
     schedule, sf, emitter, boot, _, stream_id, epoch, delay = scope
-    if (schedule, sf) not in ((8,11), (9,10)):
+    if (schedule, sf) not in ((8,11), (9,10), (10,8)):
         raise ValueError('Unexpected radio profile')
     ticks = sorted(t for e,t in edges if e == epoch)
     errors = []
@@ -144,7 +144,7 @@ def summarize(rows, *, stream=None, start=None, relative=False):
     result = dict(basis='relative_pps_phase' if relative else 'associated_pps',
                   schedule=schedule, stream=stream_id, applied_ns=delay, observed_pairs=len(events),
                   missing_counter_values=max(events)-min(events)+1-len(events),
-                  timer_vs_pps=oscillator(edges, epoch, ticks, 15 if schedule == 9 else 30),
+                  timer_vs_pps=oscillator(edges, epoch, ticks, {8:30,9:15,10:5}[schedule]),
                   positioned_edges=len(ticks), excluded=dict(excluded), event_phase=score(errors))
     if start is not None:
         if stream is not None:
@@ -156,8 +156,8 @@ def summarize(rows, *, stream=None, start=None, relative=False):
         estimate = delay-correction
         result.update(estimated_delay_ns=estimate,
                       held_out=score([e-correction for e in errors[20:]]))
-        if schedule == 9 and delay == 0 and len(errors) >= 40 and 0 < estimate <= 1000000000:
-            result['candidate_usb_payload'] = f'lora mr {estimate:08x}'
+        if schedule in (9, 10) and delay == 0 and len(errors) >= 40 and 0 < estimate <= 1000000000:
+            result['candidate_usb_payload'] = f"lora {'mr' if schedule == 9 else 'sr'} {estimate:08x}"
     return result
 
 

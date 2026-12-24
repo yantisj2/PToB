@@ -67,8 +67,8 @@ export function records({target, silicon, generation, group, epoch, name, key, n
   require(lora === 0 || (['hv4','n30','w12','twatch'].includes(target) && [1,3].includes(lora)) || ((ht || target === 't096') &&
       (lora === 1 || lora === 3 || (lora === 2 && role === 'GM'))))
   E.set([1, role === 'GM' ? 1 : 2, text.length, lora], 40)
-  require(loraProfile === 'lr' || (loraProfile === 'mr' && lora !== 0))
-  if (loraProfile === 'mr') E[101] = 9
+  require(loraProfile === 'lr' || (['mr','sr'].includes(loraProfile) && lora !== 0))
+  if (loraProfile !== 'lr') E[101] = loraProfile === 'mr' ? 9 : 10
   E.set(text, 44)
   E.set(key, 68)
   if (ht) {

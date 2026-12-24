@@ -228,7 +228,7 @@ def main():
                    fine_clock=True, rc9=not standard, lora_rx=not standard, standard_ble=standard,
                    listening_percent=100, status='FAILED')
     if profiles:
-        receipt.update(lora_schedules=[8, 9], lora_tx=False, mr_observer=args.mr_observer,
+        receipt.update(lora_schedules=[8, 9, 10], sr_delay_ns=12416000, sr_calibration='ENGINEERING_UNVERIFIED', lora_tx=False, mr_observer=args.mr_observer,
                        ble_parked_at_boot=args.mr_observer, mr_delay_ns=delay or 49664000,
                        mr_calibration='PPS_FIT_UNQUALIFIED' if delay else 'ENGINEERING_UNVERIFIED')
     if dual:

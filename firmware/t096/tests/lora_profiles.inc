@@ -49,8 +49,22 @@ static void profile_case(unsigned mode){
   return;
  }
  init(true);
- if(mode!=59)change_profile(9,0);
+ if(mode!=59)change_profile(mode==60?10:9,0);
  struct rc8_export m=source();r2_lora_source_publish(&m);
+ if(mode==60){
+  assert(LP_META_PROCESS_US==1131200&&LP_META_BEATS==36&&LP_SF==8);
+  assert(LP_BEAT_US==5000000&&LP_TRAIN_US==30000000&&LP_WINDOW_US==50000000);
+  while(!role.tx.reservation.slot_us&&now_us<20000000)drive_to(now_us+2000);
+  uint64_t first=role.tx.reservation.slot_us;
+  assert(first);
+  drive_to(first+LP_HOUR_US-PRECHARGE_LEAD_US-10000);
+  fprintf(stderr,"SR META=%u SYNC=%u FOLLOW=%u charge=%llu late=%u\n",owner.sent[1],owner.sent[2],owner.sent[3],(unsigned long long)lp_charged(&role.tx.core.durable,now_us),owner.late);
+  assert(owner.sent[1]==20&&owner.sent[2]==720&&owner.sent[3]==720);
+  assert(lp_charged(&role.tx.core.durable,now_us)==82288960);
+  change_profile(8,0);
+  assert(lp_charged(&role.tx.core.durable,now_us)==82288960);
+  return;
+ }
  if(mode==57){
   assert(LP_META_PROCESS_US==1426496&&LP_META_BEATS==24);
   /* Count one hour of slots, excluding boot acquisition and reservation

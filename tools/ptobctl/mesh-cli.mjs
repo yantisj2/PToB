@@ -36,7 +36,7 @@ Targets: ${targets.join(', ')}
   bind       --node ID --target BOARD --silicon 16HEX
   remove     --node ID  (local plan only, does not revoke credentials)
   rename     --name NAME
-  timing     --dual on|off [--tx NODE] [--lora-profile lr|mr]
+  timing     --dual on|off [--tx NODE] [--lora-profile lr|mr|sr]
   rotate-public  --revision N  (upgrade a preview plan, then reprovision each clock)
   import     --from FILE  (accept a newer descendant only)
   registry   --revision N [--metadata REGISTRY]  (bound device names)

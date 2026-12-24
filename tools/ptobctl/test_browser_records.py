@@ -26,9 +26,9 @@ class Browser(unittest.TestCase):
                     config += '\nboot_mode = "GM"\nlora = "tx"'
                 if target in (Target.HV4, Target.N30, Target.W12, Target.TWATCH):
                     config += '\nlora = "rx"'
-                profiles = ('lr', 'mr') if target in (Target.T096, Target.HT1, Target.HV4, Target.N30, Target.W12, Target.TWATCH) else ('lr',)
+                profiles = ('lr', 'mr', 'sr') if target in (Target.T096, Target.HT1, Target.HV4, Target.N30, Target.W12, Target.TWATCH) else ('lr',)
                 for profile in profiles:
-                    text = config + ('\nlora_profile = "mr"' if profile == 'mr' else '')
+                    text = config + (f'\nlora_profile = "{profile}"' if profile != 'lr' else '')
                     pages = stage(text, target, device=7, generation=generation, group_id=13,
                                   epoch=2**32-1, psk=bytes(range(32)), names={10:'Zone 1',5:'Test'},
                                   map_generation=generation, prefs_generation=generation)

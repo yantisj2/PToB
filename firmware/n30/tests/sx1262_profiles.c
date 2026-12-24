@@ -23,12 +23,12 @@ int main(void){
  uint8_t context[16],wire[112],prior[112];
  assert(CORE(init)(2,0,group.id,group.epoch,group.psk));
  uint64_t at=1000000;
- for(unsigned run=0;run<3;run++){
-  const bool mr=run==1;
-  sx1262_profile(mr);
-  assert(LP_SCHEDULE==(mr?9u:8u)&&LP_BEAT_US*LP_META_BEATS==360000000);
-  assert(LP_TRAIN_US==(mr?90000000:180000000)&&LP_WINDOW_US==(mr?150000000:300000000));
-  assert(SX1262_GAP_MS==(mr?42410:72410));
+ for(unsigned run=0;run<4;run++){
+  const bool mr=run==1,sr=run==2;
+  sx1262_select(sr?10:mr?9:8);
+  assert(LP_SCHEDULE==(sr?10u:mr?9u:8u)&&LP_BEAT_US*LP_META_BEATS==(sr?180000000:360000000));
+  assert(LP_TRAIN_US==(sr?30000000:mr?90000000:180000000)&&LP_WINDOW_US==(sr?50000000:mr?150000000:300000000));
+  assert(SX1262_GAP_MS==(sr?13510:mr?42410:72410));
   const uint32_t gen=CORE(switch)(true);
   struct VIEW view;
   if(run){
@@ -47,12 +47,12 @@ int main(void){
    struct lp_packet packet={.kind=LP_SYNC,.schedule=LP_SCHEDULE,.cursor=meta.cursor+2*i};
    assert(!lp_encode(wire,112,&packet,context,&group));
    assert(!CORE(receive)(wire,24,at*16,run+1,at,at,gen));
-   packet.kind=LP_FOLLOW;packet.utc_ns=base+at*1000-(mr?expected_mr:99328000);
+   packet.kind=LP_FOLLOW;packet.utc_ns=base+at*1000-(sr?12416000:mr?expected_mr:99328000);
    assert(!lp_encode(wire,112,&packet,context,&group));
-   const uint64_t now=at+2500000;
+   const uint64_t now=at+LP_FOLLOW_OFFSET_US;
    assert(CORE(receive)(wire,32,now*16,run+1,now,now,gen));
    CORE(clock)(now*16,run+1,now);CORE(snapshot)(&view,now);
-   assert(view.mr==mr&&view.metadata_known&&view.event_ns==base+at*1000);
+   assert(view.sr==sr&&view.mr==mr&&view.metadata_known&&view.event_ns==base+at*1000);
    assert(view.trained==(i>=6)&&!view.authority&&!view.assurance);
    if(i>=6)assert(view.model_valid&&view.utc_us==base/1000+now);
 #ifdef PTOB_HV4

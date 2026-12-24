@@ -40,15 +40,18 @@ int main(int argc,char **argv){assert(argc==2);
  assert(lora_sync_phase(&probe,1001)==UI_LORA_SYNC_GAP);
  probe.lora.rx_age_ms=17900;
  assert(lora_sync_phase(&probe,1000)==UI_LORA_SYNC_TRAIN);
- for(unsigned i=0;i<2;i++){
-  lp_radio_setting=i;
+ lp_radio_setting=lp_profile_word(10,12000000);
+ assert(!strcmp(R2_LORA_PERIOD_TEXT,"5s")&&R2_LORA_GAP_MS==13510);
+ for(unsigned i=0;i<3;i++){
+  lp_radio_setting=i==2?lp_profile_word(10,12000000):i;
+  probe.lora.rx_age_ms=R2_LORA_GAP_MS-1;
   probe.lora.display_acquiring=true;probe.lora.observer_available=true;probe.lora.metadata_cached=true;
   probe.lora.utc_us=43200000000ULL;probe.lora.state=RC8_EXPIRED;probe.lora.display_until_us=UINT64_MAX;
   probe.lora.prediction_rms_ns=9999;probe.lora.prediction_n=0;
   assert(!r2_ui_analog(&probe,1000));
   probe.lora.prediction_n=1;
   assert(r2_ui_analog(&probe,1000)&&r2_ui_display_time(&probe,1000,&utc,&coarse)&&coarse);
-  r2_ui_render(fb,&probe,&s,1000);save(argv[1],i?"mr-early":"lr-early");
+  r2_ui_render(fb,&probe,&s,1000);save(argv[1],i==2?"sr-early":i?"mr-early":"lr-early");
   probe.lora.prediction_rms_ns=10000;
   assert(!r2_ui_analog(&probe,1000));
  }

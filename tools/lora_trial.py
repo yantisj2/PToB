@@ -21,8 +21,8 @@ def restart(query, *, clock=time.monotonic, sleep=time.sleep):
     def sample():
         p = query('lora-diag')
         if (p['result'] or p['fault'] or p['error'] or not p['transmitter']
-                or not p['requested'] or p.get('schedule') not in (8, 9)):
-            raise ValueError('Expected a requested LR or MR transmitter without faults')
+                or not p['requested'] or p.get('schedule') not in (8, 9, 10)):
+            raise ValueError('Expected a requested LR, MR or SR transmitter without faults')
         return p
 
     start = sample()
@@ -53,7 +53,7 @@ def capture(query, seconds, *, clock=time.monotonic, sleep=time.sleep):
     cursor = 0
     while clock() < end:
         p = query('lora-diag')
-        if p['result'] or p['fault'] or p['error'] or p.get('schedule') not in (8, 9):
+        if p['result'] or p['fault'] or p['error'] or p.get('schedule') not in (8, 9, 10):
             raise ValueError('Invalid LR/MR diagnostic state')
         if not p['transmitter']:
             while clock() < end:

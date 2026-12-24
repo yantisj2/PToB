@@ -89,7 +89,7 @@ static bool enrollment_ok(const uint8_t *p, enum ps_target target)
     } else if (memcmp(p, "PTOBPRV1", 8) || word(p+8) != 0x00800001 ||
                p[100] || !filled(p+102, 22, 0) || !filled(p+128, PS_COMMIT-128, 255)) return false;
     if (~sum != word(p+124)) return false;
-    if (p[101] && (p[101] != 9 || !p[43])) return false;
+    if (p[101] && ((p[101] != 9 && p[101] != 10) || !p[43])) return false;
     if (p[43]) {
         bool nordic = target == PS_T096 || target == PS_HT1;
         bool supported = nordic;

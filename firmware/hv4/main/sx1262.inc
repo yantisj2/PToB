@@ -185,7 +185,7 @@ W12_STACK_FRAME int start() {
                   regulator[] = {1}, type[] = {1}, switching[] = {1}, bases[] = {0, 0},
                   freq[] = {0x39, 0xa6, 0x66, 0x66}, mod[]={
 #ifdef R2_LORA_DUAL_PROFILE
- uint8_t(lp_setting()?10:11),
+ uint8_t(LP_SF),
 #else
  11,
 #endif

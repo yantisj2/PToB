@@ -182,8 +182,8 @@ static inline uint32_t lp_bw_packet_budget_us(uint32_t cursor,unsigned bytes){
 #define LP_OWED_META 2u
 
 /* Standard LoRa v1. Only the Nordic radio owner changes this word, after
- * physical closure. Zero is legacy LR. MR stores its measured delay + 1,
- * with 1 reserved for raw HeaderValid calibration. ESP ports stay LR-only. */
+ * physical closure. Zero is legacy LR. MR and SR store delay + 1. Bit 30 selects SR.
+ * A delay of zero selects raw HeaderValid calibration. */
 #ifdef R2_LORA_DUAL_PROFILE
 #ifndef R2_LORA_FIXED500_EXPERIMENT
 #error "Dual profiles require Fixed500"
@@ -192,9 +192,14 @@ extern uint32_t lp_radio_setting;
 static inline uint32_t lp_setting(void){
  return __atomic_load_n(&lp_radio_setting,__ATOMIC_RELAXED);
 }
+#define LP_SR_BIT UINT32_C(0x40000000)
+#define LP_SR ((lp_setting() & LP_SR_BIT)!=0)
+static inline uint32_t lp_profile_word(unsigned schedule,uint32_t delay){
+ return schedule==8?0u:(schedule==10?LP_SR_BIT:0u)|(delay+1u);
+}
 static inline int32_t lp_delay_ns(void){
  uint32_t setting=lp_setting();
- return setting?(int32_t)(setting-1):R2_LORA_FIXED500_EVENT_DELAY_NS;
+ return setting?(int32_t)((setting&~LP_SR_BIT)-1):R2_LORA_FIXED500_EVENT_DELAY_NS;
 }
 #undef LP_SCHEDULE
 #undef LP_FIXED_EVENT_DELAY_NS
@@ -202,21 +207,44 @@ static inline int32_t lp_delay_ns(void){
 #undef LP_BEAT_US
 #undef LP_META_BEATS
 #undef LP_META_PROCESS_US
-#define LP_SCHEDULE (lp_setting()?9u:8u)
+#define LP_SCHEDULE (LP_SR?10u:lp_setting()?9u:8u)
+#define LP_SF (LP_SR?8u:lp_setting()?10u:11u)
+/* The SR frame must complete before the next 5 s slot. All times
+ * reference the original slot or captured edge, never a retry. */
+#undef LP_SYNC_OFFSET_US
+#undef LP_FRAME_END_US
+#undef LP_FOLLOW_OFFSET_US
+#undef LP_FOLLOW_LATEST_US
+#undef LP_LAUNCH_PAD_US
+#undef LP_LAUNCH_LATE_US
+#undef LP_CONTROL_LAUNCH_PAD_US
+#undef LP_CONTROL_LAUNCH_LATE_US
+#undef LP_PENDING_US
+#undef LP_LEASE_US
+#define LP_SYNC_OFFSET_US (LP_SR?UINT64_C(1500000):UINT64_C(7000000))
+#define LP_FRAME_END_US (LP_SR?UINT64_C(4000000):UINT64_C(15000000))
+#define LP_FOLLOW_OFFSET_US (LP_SR?UINT64_C(600000):UINT64_C(2500000))
+#define LP_FOLLOW_LATEST_US (LP_SR?UINT64_C(1400000):UINT64_C(4500000))
+#define LP_LAUNCH_PAD_US (LP_SR?UINT64_C(750000):UINT64_C(2700000))
+#define LP_LAUNCH_LATE_US (LP_SR?UINT64_C(500000):UINT64_C(1000000))
+#define LP_CONTROL_LAUNCH_PAD_US (LP_SR?UINT64_C(900000):UINT64_C(3250000))
+#define LP_CONTROL_LAUNCH_LATE_US (LP_SR?UINT64_C(750000):UINT64_C(3000000))
+#define LP_PENDING_US (LP_SR?UINT64_C(2000000):UINT64_C(7000000))
+#define LP_LEASE_US (LP_SR?UINT64_C(240000000):UINT64_C(420000000))
 #define LP_FIXED_EVENT_DELAY_NS ((int64_t)lp_delay_ns())
-#define LP_PROFILE_NAME (lp_setting()?"RAM_FIXED500_15_360":"RAM_FIXED500_30_360")
-#define LP_BEAT_US (lp_setting()?UINT64_C(15000000):UINT64_C(30000000))
-#define LP_META_BEATS (lp_setting()?24u:12u)
+#define LP_PROFILE_NAME (LP_SR?"RAM_FIXED500_5_180":lp_setting()?"RAM_FIXED500_15_360":"RAM_FIXED500_30_360")
+#define LP_BEAT_US (LP_SR?UINT64_C(5000000):lp_setting()?UINT64_C(15000000):UINT64_C(30000000))
+#define LP_META_BEATS (LP_SR?36u:lp_setting()?24u:12u)
 #define LP_META_PROCESS_US (LP_CONTROL_PROCESS_US+lp_radio_budget(112)-10000u)
-#define LP_ESTIMATE_INTERVAL(us) (UINT64_C(us) >> (lp_setting()!=0))
+#define LP_ESTIMATE_INTERVAL(us) (LP_SR?UINT64_C(us)/6:(UINT64_C(us) >> (lp_setting()!=0)))
 static inline uint32_t lp_radio_budget(unsigned bytes){
  /* Explicit header, CRC, CR4/8, preamble 12, BW500, no LDRO. Each
   * reservation includes the existing 10 ms engineering margin. */
  const uint32_t mr=lp_setting();
  switch(bytes){
- case 112:return mr?436496:797456;
- case 24:return mr?141584:273168;
- case 32:return mr?174352:305936;
+ case 112:return (mr&LP_SR_BIT)?141200:mr?436496:797456;
+ case 24:return (mr&LP_SR_BIT)?51088:mr?141584:273168;
+ case 32:return (mr&LP_SR_BIT)?59280:mr?174352:305936;
  default:return 0;
  }
 }
@@ -225,5 +253,6 @@ static inline uint32_t lp_radio_budget(unsigned bytes){
 #define LP_TRAIN_US LP_ESTIMATE_INTERVAL(180000000)
 #define LP_WINDOW_US LP_ESTIMATE_INTERVAL(300000000)
 #else
+#define LP_SF 11u
 #define LP_ESTIMATE_INTERVAL(us) UINT64_C(us)
 #endif

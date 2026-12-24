@@ -125,17 +125,18 @@ def tearDownModule():
 
 
 class Transactions(unittest.TestCase):
-    def test_mr_profile(self):
+    def test_radio_profiles(self):
         for target in (Target.T096, Target.HT1, Target.HV4, Target.N30, Target.W12, Target.TWATCH):
-            f, rt, group, epoch = Fixture(target), Runtime(), Q(), U()
-            keys = Keys((c.c_ubyte*32)(), c.pointer(group), c.pointer(epoch))
-            self.assertTrue(f.write(enrollment(target,FIRST,lora=1,lora_profile='mr')))
-            for _ in range(2):
+            for profile, schedule in [('mr',9), ('sr',10)]:
+                f, rt, group, epoch = Fixture(target), Runtime(), Q(), U()
+                keys = Keys((c.c_ubyte*32)(), c.pointer(group), c.pointer(epoch))
+                self.assertTrue(f.write(enrollment(target,FIRST,lora=1,lora_profile=profile)))
+                for _ in range(2):
+                    self.assertEqual(lib.ps_boot(f.store,rt,keys),ACTIVE)
+                    self.assertEqual((rt.lora,rt.lora_profile),(1,schedule))
+                self.assertTrue(f.write(enrollment(target,SECOND,lora=1,lora_profile='lr'),expected=1))
                 self.assertEqual(lib.ps_boot(f.store,rt,keys),ACTIVE)
-                self.assertEqual((rt.lora,rt.lora_profile),(1,9))
-            self.assertTrue(f.write(enrollment(target,SECOND,lora=1,lora_profile='lr'),expected=1))
-            self.assertEqual(lib.ps_boot(f.store,rt,keys),ACTIVE)
-            self.assertEqual((rt.lora,rt.lora_profile),(1,0))
+                self.assertEqual((rt.lora,rt.lora_profile),(1,0))
 
     def test_radio_defaults(self):
         for t in (Target.T096, Target.HT1):

@@ -51,8 +51,8 @@ def parse(text, target):
         raise ValueError('screen_rotation must be clockwise or counterclockwise')
     if prefs.lora not in ('default','rx','tx','off') or (prefs.lora == 'tx' and (prefs.boot_mode != 'GM' or target not in (Target.T096, Target.HT1))):
         raise ValueError('Use rx, off or tx (GM only) for lora')
-    if prefs.lora_profile not in ('lr', 'mr') or (prefs.lora_profile == 'mr' and prefs.lora == 'default'):
-        raise ValueError('Select lr or mr with an explicit radio mode for MR')
+    if prefs.lora_profile not in ('lr', 'mr', 'sr') or (prefs.lora_profile != 'lr' and prefs.lora == 'default'):
+        raise ValueError('Select lr, mr or sr with an explicit radio mode for MR or SR')
     return prefs
 
 

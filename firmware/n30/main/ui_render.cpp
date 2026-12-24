@@ -26,7 +26,7 @@ const char* clock_strip_source(const Model& m,bool fresh,bool valid){
 }
 void number(uint8_t* f,int x,int y,unsigned n){static const uint8_t mask[]={0x3f,6,0x5b,0x4f,0x66,0x6d,0x7d,7,0x7f,0x6f};const auto b=mask[n%10];if(b&1)fill(f,x+1,y,4,1);if(b&2)fill(f,x+5,y+1,1,5);if(b&4)fill(f,x+5,y+7,1,5);if(b&8)fill(f,x+1,y+12,4,1);if(b&16)fill(f,x,y+7,1,5);if(b&32)fill(f,x,y+1,1,5);if(b&64)fill(f,x+1,y+6,4,1);}
 void digital(uint8_t* f,int y,bool valid,uint64_t utc){unsigned s=unsigned(utc/1000000%86400),v[]={s/3600/10,s/3600%10,s/60%60/10,s/60%10,s%60/10,s%10};int x=7;for(unsigned i=0;i<6;i++){if(valid)number(f,x,y,v[i]);else fill(f,x+1,y+6,4,1);x+=7;if(i==1||i==3){pixel(f,x,y+4);pixel(f,x,y+8);x+=4;}}}
-void dial(uint8_t* f,int cy,uint64_t utc,uint16_t hz,bool lora,bool mr){constexpr double pi=3.141592653589793;circle(f,32,cy,21);for(unsigned i=0;i<60;i++){const double a=i*pi/30;const int r=i%5==0?17:20;line(f,32+int(std::lround(std::sin(a)*r)),cy-int(std::lround(std::cos(a)*r)),32+int(std::lround(std::sin(a)*20)),cy-int(std::lround(std::cos(a)*20)));}const double sec=double(utc%60000000)/1000000,minute=double(utc/1000000%3600)/60,hour=double(utc/1000000%43200)/3600;for(auto h:{std::pair<double,int>{hour*pi/6,10},{minute*pi/30,15},{sec*pi/30,18}})line(f,32,cy,32+int(std::lround(std::sin(h.first)*h.second)),cy-int(std::lround(std::cos(h.first)*h.second)));fill(f,31,cy-1,3,3);char s[10];if(lora)std::snprintf(s,sizeof s,mr?"15s":"30s");else if(hz)std::snprintf(s,sizeof s,"%uHz",unsigned(hz));else std::snprintf(s,sizeof s,"--Hz");fill(f,18,cy+9,28,9,false);center(f,cy+10,s);}
+void dial(uint8_t* f,int cy,uint64_t utc,uint16_t hz,bool lora,bool mr,bool sr){constexpr double pi=3.141592653589793;circle(f,32,cy,21);for(unsigned i=0;i<60;i++){const double a=i*pi/30;const int r=i%5==0?17:20;line(f,32+int(std::lround(std::sin(a)*r)),cy-int(std::lround(std::cos(a)*r)),32+int(std::lround(std::sin(a)*20)),cy-int(std::lround(std::cos(a)*20)));}const double sec=double(utc%60000000)/1000000,minute=double(utc/1000000%3600)/60,hour=double(utc/1000000%43200)/3600;for(auto h:{std::pair<double,int>{hour*pi/6,10},{minute*pi/30,15},{sec*pi/30,18}})line(f,32,cy,32+int(std::lround(std::sin(h.first)*h.second)),cy-int(std::lround(std::cos(h.first)*h.second)));fill(f,31,cy-1,3,3);char s[10];if(lora)std::snprintf(s,sizeof s,sr?"5s":mr?"15s":"30s");else if(hz)std::snprintf(s,sizeof s,"%uHz",unsigned(hz));else std::snprintf(s,sizeof s,"--Hz");fill(f,18,cy+9,28,9,false);center(f,cy+10,s);}
 void rms(char* out,size_t n,uint32_t v){if(v==UINT32_MAX)std::snprintf(out,n,"-- ns");else if(v<1000)std::snprintf(out,n,"%u ns",unsigned(v));else if(v<1000000)std::snprintf(out,n,"%u.%02u us",unsigned(v/1000),unsigned(v%1000/10));else std::snprintf(out,n,">999 us");}
 void clock_text(uint8_t* f,int y,bool valid,uint64_t utc){char out[12]="--:--:--";if(valid){const unsigned t=unsigned(utc/1000000%86400);std::snprintf(out,sizeof out,"%02u:%02u:%02u",t/3600,t/60%60,t%60);}center(f,y,out);}
 void signed_count(char* out,size_t size,int64_t value){
@@ -152,10 +152,10 @@ void precision_page(uint8_t* f,const Model& m,uint64_t now){
  if(lor&&fresh&&l.requested&&l.active&&!l.fault&&!available&&!watching){
   fill(f,4,46,56,1);center(f,50,"LORA SYNC");
   center(f,64,!l.metadata_known?"WAIT META":!l.time_valid?"WAIT SOURCE":l.state==3?"PAIR GAP":l.trained?"WAIT MAP":l.link_samples?"RECEIVING":"WAIT PAIR");
-  const auto span=std::min<uint32_t>((l.model_kind&&!l.model_valid?l.model_span_ms:l.fit_span_ms),(n30_mr(&l)?90000:180000));
-  box(f,7,78,50,4);if(l.metadata_known&&l.link_samples&&l.state!=3)fill(f,8,79,int(span)*48/(n30_mr(&l)?90000:180000),2);
+  const auto span=std::min<uint32_t>((l.model_kind&&!l.model_valid?l.model_span_ms:l.fit_span_ms),(n30_sr(&l)?30000:n30_mr(&l)?90000:180000));
+  box(f,7,78,50,4);if(l.metadata_known&&l.link_samples&&l.state!=3)fill(f,8,79,int(span)*48/(n30_sr(&l)?30000:n30_mr(&l)?90000:180000),2);
   std::snprintf(out,sizeof out,"PAIRS N%u",unsigned(l.metadata_known?(l.model_kind&&!l.model_valid?std::min<uint32_t>(l.model_samples,999):l.link_samples):0));small_text(f,4,89,out);
-  std::snprintf(out,sizeof out,n30_mr(&l)?"SPAN %us/90s":"SPAN %us/180s",unsigned(l.metadata_known?span/1000:0));small_text(f,4,99,out);
+  std::snprintf(out,sizeof out,n30_sr(&l)?"SPAN %us/30s":n30_mr(&l)?"SPAN %us/90s":"SPAN %us/180s",unsigned(l.metadata_known?span/1000:0));small_text(f,4,99,out);
   if(l.metadata_known&&l.edge_tick&&l.age_ms!=UINT32_MAX)std::snprintf(out,sizeof out,"PAIR %us AGO",unsigned(std::min<uint32_t>(l.age_ms/1000,9999)));
   else std::snprintf(out,sizeof out,"WAIT FIRST PAIR");
   small_text(f,4,109,out);small_text(f,4,119,"UTC/RF UNKNOWN");return;
@@ -193,7 +193,7 @@ void precision_page(uint8_t* f,const Model& m,uint64_t now){
   if(fresh&&l.age_ms!=UINT32_MAX)std::snprintf(out,sizeof out,"PAIR %us N%u",unsigned(std::min<uint32_t>(l.age_ms/1000,9999)),unsigned(l.link_samples));else std::snprintf(out,sizeof out,"PAIR -- N0");
   small_text(f,4,101,out);
   const char* status=!fresh?"STALE":l.fault?"FAULT":!l.requested?"OFF":!l.metadata_known?"META":available?l.hold_active?"TEST":l.age_ms<n30_gap_ms(&l)?"TRACK":"HOLD":l.trained?"NO MAP":l.state==3?"EXPIRED":"TRAIN";
-  if(fresh&&l.metadata_known&&!l.trained&&l.link_samples&&l.state!=3)std::snprintf(out,sizeof out,n30_mr(&l)?"SPAN %us/90s":"SPAN %us/180s",unsigned(std::min<uint32_t>((l.model_kind&&!l.model_valid?l.model_span_ms:l.fit_span_ms)/1000,999)));
+  if(fresh&&l.metadata_known&&!l.trained&&l.link_samples&&l.state!=3)std::snprintf(out,sizeof out,n30_sr(&l)?"SPAN %us/30s":n30_mr(&l)?"SPAN %us/90s":"SPAN %us/180s",unsigned(std::min<uint32_t>((l.model_kind&&!l.model_valid?l.model_span_ms:l.fit_span_ms)/1000,999)));
   else if(fresh&&l.model_valid&&l.reference_age_ms!=UINT32_MAX){if(l.model_kind)std::snprintf(out,sizeof out,"P%u W8 %s",unsigned(std::min<uint32_t>(l.prediction_n,9999)),status);else std::snprintf(out,sizeof out,"REF%us %s",unsigned(std::min<uint32_t>(l.reference_age_ms/1000,999)),status);}
   else std::snprintf(out,sizeof out,"%s",status);
   small_text(f,4,110,out);small_text(f,4,119,"UTC/RF UNKNOWN");return;
@@ -224,7 +224,7 @@ void lora_page(uint8_t* f,const Model& m,uint64_t now){
  uint64_t utc=0,watch_utc=0;const bool delivered=lora_time(l,now,utc),watching=lora_watch_time(l,now,watch_utc),valid=delivered||watching;if(!delivered)utc=watch_utc;clock_text(f,48,valid,utc);
  if(watching){rms(out,sizeof out,l.watch_prediction_n?l.watch_rms_ns:UINT32_MAX);center(f,60,out);center(f,70,l.watch_state==3?"RMS AGED":l.watch_state==4?"META STALE":"PRED RMS");}
  else if(valid&&l.link_samples>=4){rms(out,sizeof out,l.link_rms_ns);center(f,60,out);std::snprintf(out,sizeof out,"LINK FIT%u",unsigned(l.link_samples));center(f,70,out);}
- else if(training){std::snprintf(out,sizeof out,"SPAN %us",unsigned(std::min<uint32_t>((l.model_kind&&!l.model_valid?l.model_span_ms:l.fit_span_ms)/1000,999)));center(f,60,out);center(f,70,n30_mr(&l)?"OF 90s":"OF 180s");}
+ else if(training){std::snprintf(out,sizeof out,"SPAN %us",unsigned(std::min<uint32_t>((l.model_kind&&!l.model_valid?l.model_span_ms:l.fit_span_ms)/1000,999)));center(f,60,out);center(f,70,n30_sr(&l)?"OF 30s":n30_mr(&l)?"OF 90s":"OF 180s");}
  else{center(f,60,valid?"COLLECTING":"NO TIMING");center(f,70,"LINK RMS");}
  if(l.root)std::snprintf(out,sizeof out,"R%04X",unsigned(l.root&65535));else std::snprintf(out,sizeof out,"R----");text(f,2,81,out);
  if(l.parent)std::snprintf(out,sizeof out,"P%04X",unsigned(l.parent&65535));else std::snprintf(out,sizeof out,"P----");text(f,33,81,out);
@@ -259,7 +259,7 @@ void render(uint8_t f[FrameBytes],const Model& m,const View& v,uint64_t now){
   if(pps_on(m,now))fill(f,56,top+3,3,5);
   if(v.minimal)return;
   box(f,1,top+13,62,49);
-  if(saver_time(m,now,utc))dial(f,top+37,local,m.hz,m.source==Source::LoRa,n30_mr(&m.lora));else{center(f,top+28,"SYNCING");center(f,top+42,"SOURCE WAIT");}
+  if(saver_time(m,now,utc))dial(f,top+37,local,m.hz,m.source==Source::LoRa,n30_mr(&m.lora),n30_sr(&m.lora));else{center(f,top+28,"SYNCING");center(f,top+42,"SOURCE WAIT");}
   header(f,m,fresh,top+64);return;
  }
  header(f,m,fresh);
@@ -270,7 +270,7 @@ void render(uint8_t f[FrameBytes],const Model& m,const View& v,uint64_t now){
   // An independent observer cannot replace the selected clock's time or state.
   box(f,1,12,62,28);text(f,5,15,zone);text(f,33,15,clock_strip_source(m,fresh,valid));if(pps_on(m,now))fill(f,56,16,3,5);digital(f,24,valid,local);
   box(f,1,42,62,49);
-  if(locked)dial(f,66,local,m.hz,m.source==Source::LoRa,n30_mr(&m.lora));
+  if(locked)dial(f,66,local,m.hz,m.source==Source::LoRa,n30_mr(&m.lora),n30_sr(&m.lora));
   else if(acquiring){
    if(l.watch_valid){
     center(f,47,l.watch_age_ms>=n30_gap_ms(&l)?"HOLD / EST":!l.metadata_known?"META STALE":"ACQ / EST");
@@ -279,9 +279,9 @@ void render(uint8_t f[FrameBytes],const Model& m,const View& v,uint64_t now){
    const bool training=l.metadata_known&&l.time_valid&&l.link_samples&&!l.trained&&l.state!=3;
    center(f,47,"LORA SYNC");char progress[20];
    center(f,60,!l.metadata_known?"WAIT META":!l.time_valid?"SRC WAIT":l.state==3?"PAIR GAP":l.trained?"WAIT MAP":training?"TRAINING":"WAIT PAIR");
-   if(training){std::snprintf(progress,sizeof progress,n30_mr(&l)?"N%u %us/90s":"N%u %us/180s",unsigned(l.model_kind?std::min<uint32_t>(l.model_samples,999):l.link_samples),unsigned(std::min<uint32_t>((l.model_kind?l.model_span_ms:l.fit_span_ms)/1000,n30_mr(&l)?90:180)));small_text(f,(64-int(std::strlen(progress))*4+1)/2,74,progress);}
+   if(training){std::snprintf(progress,sizeof progress,n30_sr(&l)?"N%u %us/30s":n30_mr(&l)?"N%u %us/90s":"N%u %us/180s",unsigned(l.model_kind?std::min<uint32_t>(l.model_samples,999):l.link_samples),unsigned(std::min<uint32_t>((l.model_kind?l.model_span_ms:l.fit_span_ms)/1000,n30_sr(&l)?30:n30_mr(&l)?90:180)));small_text(f,(64-int(std::strlen(progress))*4+1)/2,74,progress);}
    else{std::snprintf(progress,sizeof progress,"%u PAIRS",unsigned(l.metadata_known?l.link_samples:0));center(f,73,progress);}
-   if(training){box(f,7,84,50,3);fill(f,8,85,int(std::min<uint32_t>((l.model_kind&&!l.model_valid?l.model_span_ms:l.fit_span_ms),(n30_mr(&l)?90000:180000)))*48/(n30_mr(&l)?90000:180000),1);}
+   if(training){box(f,7,84,50,3);fill(f,8,85,int(std::min<uint32_t>((l.model_kind&&!l.model_valid?l.model_span_ms:l.fit_span_ms),(n30_sr(&l)?30000:n30_mr(&l)?90000:180000)))*48/(n30_sr(&l)?30000:n30_mr(&l)?90000:180000),1);}
    }
   }else{center(f,54,state(m,fresh));center(f,70,valid?"REL CLOCK":"SYNCING");}
   box(f,1,93,62,35);center(f,96,m.source==Source::LoRa?m.lora.hold_active?"HOLD TEST":m.lora.watch_valid||m.lora.model_kind?"PRED RMS":"LINK RMS":"SYNC RMS");char s[16];
@@ -298,7 +298,7 @@ void render(uint8_t f[FrameBytes],const Model& m,const View& v,uint64_t now){
   text(f,3,65,"BLE");text(f,30,65,bv?(m.ble.following?"TRACK":"HOLD"):"WAIT");clock_text(f,77,bv,ble);
   text(f,3,89,"LORA");text(f,30,89,lv?"EST":wv?m.lora.watch_state==3?"HOLD":"ACQ":!fresh||m.lora.fault?"FAIL":!m.lora.requested?"OFF":!m.lora.active?"START":!m.lora.metadata_known?"META":m.lora.state==3?"GAP":!m.lora.time_valid?"SRC?":m.lora.link_samples?"TRAIN":"PAIR");
   if(lv||wv)clock_text(f,100,true,lora);
-  else if(fresh&&m.lora.active&&!m.lora.fault&&m.lora.metadata_known&&m.lora.time_valid&&m.lora.state!=3&&m.lora.link_samples){char progress[20];std::snprintf(progress,sizeof progress,n30_mr(&m.lora)?"%us/90s N%u":"%us/180s N%u",unsigned(std::min<uint32_t>(m.lora.fit_span_ms/1000,999)),unsigned(m.lora.link_samples));small_text(f,(64-int(std::strlen(progress))*4)/2,102,progress);}
+  else if(fresh&&m.lora.active&&!m.lora.fault&&m.lora.metadata_known&&m.lora.time_valid&&m.lora.state!=3&&m.lora.link_samples){char progress[20];std::snprintf(progress,sizeof progress,n30_sr(&m.lora)?"%us/30s N%u":n30_mr(&m.lora)?"%us/90s N%u":"%us/180s N%u",unsigned(std::min<uint32_t>(m.lora.fit_span_ms/1000,999)),unsigned(m.lora.link_samples));small_text(f,(64-int(std::strlen(progress))*4)/2,102,progress);}
   else{center(f,100,!fresh?"STALE":m.lora.fault?"RX FAULT":!m.lora.active?"RX OFF":!m.lora.metadata_known?"WAIT META":m.lora.state==3?"PAIR GAP":!m.lora.time_valid?"SRC WAIT":"WAIT PAIR");}
   fill(f,3,110,58,1);
   char value[12],out[16];if(m.delta_valid&&bv&&lv)signed_count(value,sizeof value,m.delta_ns);else std::snprintf(value,sizeof value,"--");std::snprintf(out,sizeof out,"DNS %s",value);center(f,113,out);

@@ -82,7 +82,7 @@
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 #define FIXED_STRING_INNER(v) #v
 #define FIXED_STRING(v) FIXED_STRING_INNER(v)
-#define BW_EXPERIMENT_JSON "\"fixed500_experiment\":true,\"frequency_hz\":922400000,\"coding_rate_denominator\":8,\"ble_return_dwell_us\":30000000,\"deferred_fault_ms\":300000,\"meta_late_us\":3000000,\"operator_rearm\":true,"
+#define BW_EXPERIMENT_JSON "\"fixed500_experiment\":true,\"frequency_hz\":922400000,\"coding_rate_denominator\":8,\"ble_return_dwell_us\":30000000,\"deferred_fault_ms\":300000,\"operator_rearm\":true,"
 #define SOURCE_GRID_PHASE_NS UINT64_C(400000000)
 #elif defined(R2_LORA_BW_EXPERIMENT)
 #ifdef R2_LORA_PASSIVE_SLOW
@@ -105,7 +105,11 @@
 #endif
 #define REBOOT_CONTROL_GUARD_US UINT64_C(4000000)
 #ifdef R2_LORA_FIXED500_EXPERIMENT
+#ifdef R2_LORA_DUAL_PROFILE
+#define PRECHARGE_LEAD_US (LP_SR?UINT64_C(1000000):UINT64_C(4000000))
+#else
 #define PRECHARGE_LEAD_US UINT64_C(4000000)
+#endif
 #elif defined(R2_LORA_PASSIVE_SLOW)
 #define PRECHARGE_LEAD_US UINT64_C(2000000)
 #elif defined(R2_LORA_BW_EXPERIMENT)
@@ -475,9 +479,9 @@ void r2_lora_request(bool on){
  * existing RX/TX role requests. The worker commits a profile only OFF. */
 #define PROFILE_REQUEST_BASE 3
 int r2_lora_profile_request(unsigned schedule,uint32_t delay_ns){
- if((schedule!=8&&schedule!=9)||delay_ns>1000000000||(schedule==8&&delay_ns))return -EINVAL;
+ if((schedule!=8&&schedule!=9&&schedule!=10)||delay_ns>1000000000||(schedule==8&&delay_ns))return -EINVAL;
  if((atomic_get(&flags)&REQUESTED)||atomic_get(&faulted)||r2_lora_close_result()||
-    !atomic_cas(&mode_request,0,PROFILE_REQUEST_BASE+(schedule==9?1+delay_ns:0)))return -EBUSY;
+    !atomic_cas(&mode_request,0,PROFILE_REQUEST_BASE+lp_profile_word(schedule,delay_ns)))return -EBUSY;
  k_wakeup(&worker_thread);
  return 0;
 }
@@ -980,7 +984,7 @@ static void __attribute__((noinline)) report(uint64_t now){
   struct lp_receiver_watch *w=&role.watch;
 #ifdef R2_LORA_DUAL_PROFILE
   /* Raw SF10 captures are diagnostic inputs only until calibrated. */
-  if(lp_setting()==1)display_eligible=false;
+  if((lp_setting()&~LP_SR_BIT)==1)display_eligible=false;
 #endif
   if(backwards)lp_receiver_watch_fence(w,4);
   uint64_t observed_ns=0;
@@ -2259,7 +2263,7 @@ void r2_lora_init(uint64_t f,uint64_t boot,uint64_t tx,const struct r2_group_con
  /* Explicit mesh defaults apply at boot only. The source, role and
   * airtime gates below remain mandatory before any transmission. */
 #ifdef R2_LORA_DUAL_PROFILE
- __atomic_store_n(&lp_radio_setting,r2_runtime.lora_profile==9,__ATOMIC_RELAXED);
+ __atomic_store_n(&lp_radio_setting,lp_profile_word(r2_runtime.lora_profile?r2_runtime.lora_profile:8,0),__ATOMIC_RELAXED);
 #endif
  if(r2_runtime.lora){
    transmitter=tx&&tx==f; /* ps_transmitter already checked role and boot. */
@@ -2341,8 +2345,8 @@ static void __attribute__((noinline)) json_tx_due(struct r2_json *j,uint32_t due
 {r2_json_format(j,",\"tx_due_us\":[[%u,%u,%u,%u],[%u,%u,%u,%u]],",due[0][0],due[0][1],due[0][2],due[0][3],due[1][0],due[1][1],due[1][2],due[1][3]);}
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 static void radio_json(struct r2_json *j){
- r2_json_format(j,"\"schedule\":%u,\"precision_sf\":%u,\"event_delay_ns\":%d,",
-                LP_SCHEDULE,LP_SCHEDULE==9?10u:11u,(int)LP_FIXED_EVENT_DELAY_NS);
+ r2_json_format(j,"\"schedule\":%u,\"precision_sf\":%u,\"event_delay_ns\":%d,\"meta_late_us\":%u,",
+                LP_SCHEDULE,LP_SF,(int)LP_FIXED_EVENT_DELAY_NS,(unsigned)LP_CONTROL_LAUNCH_LATE_US);
 }
 #endif
 int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
@@ -2540,7 +2544,7 @@ until=lab_until;
   * Encode repeated arrays from their frozen values, without a value buffer. */
  uint64_t sampled=mono();int drain_result=r2_lora_close_result();
  struct general_json_timings {uint64_t rf[8],prediction[2],schedule[4];};
- static const struct general_json_timings timing={
+ const struct general_json_timings timing={
   {LP_LAUNCH_LATE_US,LP_LAUNCH_PAD_US,LP_FOLLOW_OFFSET_US,LP_FOLLOW_LATEST_US,LP_HEADER_WINDOW_US,LP_HINT_RETIRE_US,LP_PENDING_US,LP_CONTROL_PROCESS_US},
   {LP_PREDICT_HEADER_WINDOW_US,LP_PREDICT_HINT_RETIRE_US},
   {LP_SYNC_OFFSET_US,LP_FRAME_END_US,LP_RX_TUNE_LEAD_US,LP_CONTROL_RETIRE_US}

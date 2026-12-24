@@ -637,8 +637,8 @@ static bool analog_clock_at(uint8_t *fb, const ui_snapshot_t *s, int cx, int cy)
              i % 5u == 0u ? C_WHITE : C_DIM));
     }
 #ifdef R2_LORA_DUAL_PROFILE
-#define R2_LORA_PERIOD_TEXT (lp_setting()?"15s":"30s")
-#define R2_LORA_PAIR_TEXT (lp_setting()?"15s PAIRS":"30s PAIRS")
+#define R2_LORA_PERIOD_TEXT (LP_SR?"5s":lp_setting()?"15s":"30s")
+#define R2_LORA_PAIR_TEXT (LP_SR?"5s PAIRS":lp_setting()?"15s PAIRS":"30s PAIRS")
 #else
 #define R2_LORA_PERIOD_TEXT "30s"
 #define R2_LORA_PAIR_TEXT "30s PAIRS"

@@ -68,10 +68,10 @@ def enrollment(target, record, *, names=None, lora=0, lora_profile='lr'):
             target not in (Target.T096, Target.HT1, Target.HV4, Target.N30, Target.W12, Target.TWATCH) or record.kind != 1 or
             (lora == 2 and (record.role != 1 or target not in (Target.T096, Target.HT1))))):
         raise ValueError('Unsupported LoRa mode')
-    if lora_profile not in ('lr', 'mr') or (lora_profile == 'mr' and not lora):
+    if lora_profile not in ('lr', 'mr', 'sr') or (lora_profile != 'lr' and not lora):
         raise ValueError('Unsupported LoRa profile')
     if lora:
-        data[101] = 9 if lora_profile == 'mr' else 0
+        data[101] = {'lr': 0, 'mr': 9, 'sr': 10}[lora_profile]
         data[43] = lora
         struct.pack_into('<I', data, 124, zlib.crc32(data[:124]))
     if target != Target.HT1:

@@ -242,7 +242,7 @@ int start(){
  // Same passive schedule8 fixed PHY as T096. RX-only, V3 TCXO1.8V/RF switch.
  const uint8_t standby[]={0},tcxo[]={2,0,1,64},cal[]={0x7f},image[]={0xe1,0xe9},regulator[]={1},type[]={1},switching[]={1},bases[]={0,0},freq[]={0x39,0xa6,0x66,0x66},mod[]={
 #ifdef R2_LORA_DUAL_PROFILE
- uint8_t(lp_setting()?10:11),
+ uint8_t(LP_SF),
 #else
  11,
 #endif
@@ -357,11 +357,11 @@ void finish_worker(uint32_t generation,uint64_t begin){
 }
 bool configured_receiver(){
 #ifdef R2_LORA_DUAL_PROFILE
- bool mr=ptob_node.lora_profile==9;
+ unsigned schedule=ptob_node.lora_profile?ptob_node.lora_profile:8;
 #ifdef PTOB_MR_OBSERVER
- if(!ptob_node.lora)mr=true;
+ if(!ptob_node.lora)schedule=9;
 #endif
- sx1262_profile(mr);
+ sx1262_select(schedule);
  if(ptob_node.lora==3){off_intent=true;policy.set(n30::LoRaMode::KeepOff);}
  else if(ptob_node.lora==1)policy.set(n30::LoRaMode::KeepOn);
 #endif
@@ -410,11 +410,11 @@ bool n30_lora_mode(n30::LoRaMode mode){
  portENTER_CRITICAL(&mux);bool ok=allowed&&!basic.failed&&!emergency;if(ok&&mode==n30::LoRaMode::KeepOff)ok=revoke_locked(now(),false,!off_intent);if(ok){off_intent=mode==n30::LoRaMode::KeepOff;requested_mode=uint8_t(mode);mode_pending=true;cycle_pending=false;request_serial=cancel_serial;}portEXIT_CRITICAL(&mux);if(ok&&task)xTaskNotifyGive(task);return ok;
 }
 #ifdef R2_LORA_DUAL_PROFILE
-bool n30_lora_profile(bool mr){
+bool n30_lora_profile(unsigned schedule){
  portENTER_CRITICAL(&mux);
  const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&owner.drained()&&
    !core_generation&&!emergency&&!basic.failed&&published.off_acknowledged&&!published.active;
- if(ok)sx1262_profile(mr);
+ if(ok)sx1262_select(schedule);
  portEXIT_CRITICAL(&mux);
  return ok;
 }
