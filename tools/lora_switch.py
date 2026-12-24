@@ -48,7 +48,7 @@ class Nordic:
         status = self.query('status')
         self.version = status['version']
         require(status['platform_ready'] and not status['dirty'] and
-                status['version'] in ('0.15.478', '0.15.479', '0.15.480', '0.15.481', '0.15.482', '0.15.483', '0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.494'), 'Expected a clean three-profile common image')
+                status['version'] in ('0.15.478', '0.15.479', '0.15.480', '0.15.481', '0.15.482', '0.15.483', '0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493'), 'Expected a clean three-profile common image')
 
     def query(self, op):
         if op.startswith('lora '):
@@ -67,7 +67,7 @@ class Nordic:
         self.delay = None
         if name != 'lr' and not self.tx:
             self.delay = 0 if raw else self.device.get('delay_ns', {}).get(name)
-            if self.delay is None and self.version in ('0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.494'):
+            if self.delay is None and self.version in ('0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493'):
                 self.delay = RX_DEFAULTS[self.device['target']][name]
             require(type(self.delay) is int and int(not raw) <= self.delay <= 1000000000,
                     'Supply a receiver delay or explicitly select raw calibration')

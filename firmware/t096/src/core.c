@@ -145,7 +145,6 @@ int r2_parse(const char *line, struct r2_request *out)
 #ifdef R2_LORA_DUAL_PROFILE
    if(out->op==R2_LORA_CONTROL){
 #ifdef R2_T096_TIMING_TRIAL
-    if(count==7&&!strcmp(parts[6],"rxprobe")){out->seconds=5;return 0;}
     if(count==7&&!strcmp(parts[6],"rxbypass")){out->seconds=4;return 0;}
     if(count==8&&!strcmp(parts[6],"rxgain")){
      if(!hex(parts[7],2,&out->nonce)||(out->nonce!=0x94&&out->nonce!=0x96))return -EINVAL;

@@ -54,8 +54,6 @@ static void profile_case(unsigned mode){
   assert(!r2_lora_sr_power_save_gain()&&r2_lora_rx_gain_request(0x95)==-EINVAL);
   assert(!r2_lora_rx_gain_request(0x94)&&r2_lora_sr_power_save_gain());
   assert(!r2_lora_rx_gain_request(0x96)&&!r2_lora_sr_power_save_gain());
-  assert(!r2_lora_rx_gain_request(R2_LORA_RX_PROBE)&&r2_lora_sr_rx_probe());
-  assert(!r2_lora_sr_power_save_gain()&&!r2_lora_sr_rx_bypass());
   assert(!r2_lora_rx_gain_request(R2_LORA_RX_BYPASS)&&r2_lora_sr_rx_bypass());
   assert(!r2_lora_sr_power_save_gain());
   assert(!r2_lora_rx_gain_request(0x94)&&!r2_lora_sr_rx_bypass());

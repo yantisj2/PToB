@@ -25,9 +25,6 @@ struct r2_lora_hw_event {
  bool packet_status_valid;
  uint8_t length,frame[R2_LORA_HW_BYTES];
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
-#ifdef R2_T096_TIMING_TRIAL
- uint32_t preamble_to_header_ticks;
-#endif
  uint32_t rx_done_after_header_ticks; /* Optional second DIO1 edge in the PPS time domain. */
 #endif
 #if defined(R2_LORA_PASSIVE_FAST)||defined(R2_LORA_PASSIVE_SLOW)
@@ -98,7 +95,6 @@ _Static_assert(sizeof(struct r2_lora_hw_diag)==52,"LoRa diagnostics reserve");
 int r2_lora_hw_start(uint32_t generation,bool receive);
 #ifdef R2_T096_TIMING_TRIAL
 bool r2_lora_sr_power_save_gain(void);
-bool r2_lora_sr_rx_probe(void);
 bool r2_lora_sr_rx_bypass(void);
 #endif
 int r2_lora_hw_tx(const uint8_t *,size_t,uint32_t tx_generation);

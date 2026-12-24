@@ -51,34 +51,13 @@ def main():
  subprocess.run([str(dual)],check=True)
  for bypass in (False,True):
   gain=a.out.resolve()/'sr-gain.c'
-  functions=('#undef main\nbool r2_lora_sr_rx_probe(void){return false;}\nbool r2_lora_sr_power_save_gain(void){return '+str(not bypass).lower()+';}'
+  functions=('#undef main\nbool r2_lora_sr_power_save_gain(void){return '+str(not bypass).lower()+';}'
              '\nbool r2_lora_sr_rx_bypass(void){return '+str(bypass).lower()+';}')
   gain.write_text(sr.read_text().replace('#undef main',functions)
                   .replace('assert(!r2_lora_hw_start(4,false));','assert(!r2_lora_hw_start(4,false));assert(!r2_lora_hw_rx_rearm());assert(!r2_lora_hw_idle());assert(!pins[12]&&!pins[41]);'))
   trial=a.out.resolve()/'driver-sr-gain'
   subprocess.run([*flags,'-DR2_T096_TIMING_TRIAL=1','-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_OWNER_BODY="'+str(body)+'"',str(gain),'-o',str(trial)],check=True)
   subprocess.run([str(trial)],check=True)
- probe=a.out.resolve()/'preamble.c'
- probe.write_text(sr.read_text().split('int main(int argc')[0]+'''
-bool r2_lora_sr_rx_probe(void){return true;}
-bool r2_lora_sr_power_save_gain(void){return false;}
-bool r2_lora_sr_rx_bypass(void){return false;}
-int main(void){
- assert(!r2_lora_hw_start(4,false));assert(!r2_lora_hw_passive_configure(R2_LORA_FHSS,50));
- assert(!r2_lora_hw_rx_rearm()&&configured_irq==0x276);struct r2_lora_hw_event e;struct r2_lora_hw_edge x;
- physical_tick=mock_us*16;inject(4);assert(!r2_lora_hw_take(&e)&&!r2_lora_hw_rx_edge(&x));
- mock_us+=2000;assert(!r2_lora_hw_take(&e));
- mock_us+=4000;physical_tick=mock_us*16;inject(0x10);assert(!r2_lora_hw_take(&e));
- uint64_t header=physical_tick;mock_us+=28000;physical_tick=mock_us*16;inject(2);irq_flags=2;
- assert(r2_lora_hw_take(&e)==1&&e.tick==header&&e.preamble_to_header_ticks==96000);
- assert(!r2_lora_hw_rx_rearm());inject(0x14);
- assert(!r2_lora_hw_take(&e)&&!atomic_get(&fault)&&!atomic_get(&latched));
- inject(4);assert(!r2_lora_hw_take(&e));irq_flags=0x10;capture_seen=false;
- assert(!r2_lora_hw_take(&e)&&!atomic_get(&latched)&&!atomic_get(&fault));
- return 0;}
-''')
- subprocess.run([*flags,'-DR2_T096_TIMING_TRIAL=1','-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_FIXED500_RX_REFINEMENT=1','-DR2_LORA_OWNER_BODY="'+str(body)+'"',str(probe),'-o',str(trial)],check=True)
- subprocess.run([str(trial)],check=True)
  for mode in range(389,394):subprocess.run([str(dual),str(mode)],check=True)
  for mode in (379,380,381,382,383,384,385,386,387,388):subprocess.run([str(driver),str(mode)],check=True)
  meta_sources=[APP/'tests/lora_meta_processing_test.c',*sources[1:]]

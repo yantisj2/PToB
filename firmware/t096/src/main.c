@@ -1275,7 +1275,6 @@ int main(void)
             if(r.seconds==2)rc=r2_lora_restart();
 #ifdef R2_T096_TIMING_TRIAL
             else if(r.seconds==3)rc=r2_lora_rx_gain_request((unsigned)r.nonce);
-            else if(r.seconds==5)rc=r2_lora_rx_gain_request(R2_LORA_RX_PROBE);
             else if(r.seconds==4)rc=r2_lora_rx_gain_request(R2_LORA_RX_BYPASS);
 #endif
             else if(r.seconds>=8)rc=r2_lora_profile_request(r.seconds,(uint32_t)r.nonce);
