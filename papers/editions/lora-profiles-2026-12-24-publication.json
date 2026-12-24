@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "license": "MIT",
+  "copyright": "2026 Jonathan Yantis",
+  "paper_license": "CC-BY-4.0",
+  "author": "Jonathan Yantis",
+  "title": "Choosing a LoRa Timing Profile for PToB",
+  "edition_date": "2026-12-24",
+  "page_count": 7,
+  "evidence_cutoff": "2026-12-24",
+  "reviewed_version": "Draft 2",
+  "approval_date": "2026-12-24",
+  "status": "APPROVED_FOR_PUBLIC_DRAFT_REVIEW",
+  "publication_scope": "Approved for public review as a research draft in the next GitHub push. The reviewed files retain the original author-review labels. This approval covers the paper only.",
+  "reviewed_commit": "b9e2824ef63478e854db24ee81d2ccc1903d1b97",
+  "edition": "papers/editions/lora-profiles-2026-12-24.json",
+  "edition_sha256": "1d652ce751311af79daaee8fc9a4aa1b64c71d7e46f3b3767e03bcbc3001fcdf",
+  "canonical_source": "papers/ptob-lora-profiles.tex",
+  "reviewed_source_sha256": "f35a67e2497c8e5bc4d55cd16df09c8f7b0fed9c721b9e321653280358332cdd",
+  "canonical_pdf": "papers/ptob-lora-profiles.pdf",
+  "reviewed_pdf_sha256": "33845ac0358af6bf2e76dd25d129f66993ae1e6a1583873bfc783c94482df264",
+  "candidate_references": {
+    "commit": "200560f94b0c0cc4c16fa3fd6ca426be6999c3ba",
+    "scope": "The candidate protocol and Nordic guide describe an implementation under review. The manuscript states the inputs for the profile calculations. The publication package excludes candidate firmware and specifications.",
+    "sha256": {
+      "protocol/standard-lora/contract.md": "94f9c2fa7134260b63cdfe80efebb1faa52f3e3a6b59ae8c6f7a6d184261c95b",
+      "docs/t096/lora-profiles.md": "f964c725367c80cdcb47f1b8af2c1f350c7901d0471caac81f755795a2d8a4eb"
+    }
+  }
+}

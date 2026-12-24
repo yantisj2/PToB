@@ -1,0 +1,329 @@
+% Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: CC-BY-4.0
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=.77in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,booktabs,array,xcolor,tikz,fancyhdr}
+\usetikzlibrary{arrows.meta}
+\definecolor{ink}{HTML}{24465B}\definecolor{pale}{HTML}{EDF2F3}
+\definecolor{amber}{HTML}{A85F2B}\definecolor{green}{HTML}{26705B}
+\usepackage[colorlinks=true,allcolors=ink]{hyperref}
+\hypersetup{pdftitle={Choosing a LoRa Timing Profile for PToB},pdfauthor={Jonathan Yantis},pdfsubject={Author-review draft, 24 December 2026}}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}\setlength{\headheight}{14pt}
+\setlength{\emergencystretch}{2em}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small PToB: LoRa timing profiles}
+\fancyhead[R]{\small AUTHOR REVIEW -- 24 December 2026}\fancyfoot[C]{\thepage}
+\newcommand{\ms}{\,\mathrm{ms}}\newcommand{\ns}{\,\mathrm{ns}}
+\newcommand{\us}{\,\mu\mathrm{s}}
+\newcommand{\capline}[1]{\par{\small\color{ink}#1\par}}
+\begin{document}
+\begin{center}
+{\LARGE\bfseries Choosing a LoRa Timing Profile for PToB}\par
+\vspace{4pt}{\large Correction Age, Oscillator Stability and Long-Range Time Transfer}\par
+\vspace{6pt}Jonathan Yantis\quad\textit{Independent researcher}\par
+24 December 2026\quad Author-review draft 2 (unsubmitted)
+\end{center}
+\vspace{-7pt}
+\begin{abstract}\noindent
+Can a clock at a remote site tolerate thirty seconds between timing pairs?
+We compare three one-way LoRa schedules for Precision Time over BLE (PToB).
+The short-range profile offers six times as many timing pairs per hour as the
+long-range profile for only 4.82 additional seconds of reserved airtime per hour.
+The long-range profile trades those opportunities for greater expected receiver
+sensitivity. A stable local clock can absorb the longer gaps. It cannot remove
+the roughly $3.34\us$ of flight time per kilometre. We derive separate budgets
+for those effects and propose a test for extending time to remote Bluetooth
+Low Energy (BLE) receivers. This analysis adds no hardware measurements.
+
+\end{abstract}
+\vspace{-4pt}
+\section{How often does a remote clock need an update?}
+Consider a sensor that records an event each second inside a building beyond
+the reach of a Bluetooth transmitter. A LoRa receiver can assign times to all
+thirty events between successive long-range updates. The timestamp for the
+last event depends on how well the receiver has predicted its clock rate.
+If the next packet is lost, that prediction must last longer still.
+
+We consider three ways to serve the same sensor. The long-range profile
+(LR) spends more airtime on each packet to improve the chance of decoding
+a weak signal. The short-range profile (SR) creates more opportunities to
+observe the clock. The medium-range profile (MR) falls between them.
+A useful comparison must count complete observations and measure the
+time between them. Even the same number of successful observations can
+leave different stretches of time without service.
+
+\subsection{The observation available to the clock}
+A listener first authenticates a 112-byte META that identifies the source and
+stream. It captures the hardware HeaderValid edge of a 24-byte SYNC and checks
+packet completion and CRC. A matching 32-byte FOLLOW supplies the UTC label
+of the original physical SYNC launch. The receiver uses that event's clock map
+and consumes the capture once. The time printed in META cannot replace this
+pair. A missed FOLLOW costs the entire observation~\cite{wire}.
+
+
+We first derive how much airtime the three profiles require and how old
+the last observation can be. We then separate the oscillator error that
+accumulates during this interval from the propagation delay that affects
+every observation. Finally, we consider which clocks a remote site could
+serve and how to test the resulting time at the point of use.
+\clearpage
+\section{Three ways to spend a radio budget}
+The Standard LoRa v1 candidate~\cite{wire} fixes the carrier at 922.4 MHz, bandwidth at
+500 kHz and coding rate at 4/8. All packets use an explicit header, payload CRC,
+a 12-symbol preamble and no low-data-rate optimization. Changing the spreading
+factor (SF) changes the time to send a symbol, $2^{\rm SF}/500{,}000$ seconds.
+Higher SF generally improves sensitivity at the cost of data rate~\cite{sf}.
+The range names express design intent. Antenna placement, interference, terrain
+and the receiver determine which pairs actually arrive.
+
+\begin{center}\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}\toprule
+Candidate parameter & Long (LR) & Medium (MR) & Short (SR)\\\midrule
+Schedule ID / SF & 8 / 11 & 9 / 10 & 10 / 8\\
+Symbol duration (ms) & 4.096 & 2.048 & 0.512\\
+Pair period $T$ (s) & 30 & 15 & 5\\
+Pairs offered per ideal hour & 120 & 240 & 720\\
+Metadata period (s) & 360 & 360 & 180\\
+SYNC + FOLLOW airtime (ms) & 559.104 & 295.936 & 90.368\\
+META airtime (ms) & 787.456 & 426.496 & 131.200\\
+Nominal reservation (s/hour) & 77.46704 & 80.18960 & 82.28896\\\bottomrule
+\end{tabular*}
+\end{center}\capline{\textbf{Table 1.} The ideal hourly schedule includes ordinary metadata and a 10 ms reservation per packet.}
+
+For $N$ pairs and $M$ metadata packets, sum the two airtime rows weighted by
+$N$ and $M$, then add $10(2N+M)$ ms for Nordic packet reservations.
+SR spends 14.6 seconds on this allowance alone. The rolling 90-second
+per-boot hourly budget prevents catch-up bursts~\cite{wire}. These figures describe
+a regular train. They exclude retries, receive energy and local spectrum rules.
+
+\subsection{Choosing a schedule}
+Start with SR where both packets arrive reliably and the clock changes rate
+quickly. Try MR when SR loses pairs but a 30-second gap costs too much drift.
+Test LR on marginal paths with stable clocks. Choose one schedule across the
+mesh. The Nordic receivers do not search across spreading factors~\cite{nordic}.
+
+\subsection{Pair counts and service gaps}
+Let $p$ be the fraction of scheduled slots yielding a usable pair. Average
+throughput is $3600p/T$ pairs per hour. SR at 20\% delivers 144 pairs,
+more than the 120 available on a perfect LR link. But twelve pairs clustered
+into one minute followed by four silent minutes give the same hourly total
+as one pair every 25 seconds. Only the latter pattern avoids the 120-second
+hold limit throughout steady operation. A pair count alone can mislead.
+\clearpage
+\section{How old is the newest correction?}
+
+Let $L$ measure the time from SYNC launch until FOLLOW finishes on air.
+Add SYNC airtime, the target wait from SYNC completion (2.5 s for LR and MR,
+0.3 s for SR), and FOLLOW airtime. With exact schedules and negligible
+propagation and processing, the age of the most recent usable event cycles
+from $L$ to just under $L+T$. One lost pair raises the next peak to $L+2T$.
+This simple calculation omits acquisition and assumes continuous admission.
+
+\begin{center}\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}\toprule
+Age or fit interval & LR & MR & SR\\\midrule
+First usable age $L$ (s) & 3.059 & 2.796 & 0.390\\
+Nominal peak (s) & 33.059 & 17.796 & 5.390\\
+Peak after one missed pair (s) & 63.059 & 32.796 & 10.390\\
+Nordic short / long fit windows (s)~\cite{nordic} & 180 / 300 & 90 / 150 & 30 / 50\\
+Rate allowance for $1\us$ at nominal peak (ppb) & 30.25 & 56.19 & 185.52\\\bottomrule
+\end{tabular*}
+\end{center}\capline{\textbf{Table 2.} Calculated ages assume on-time launches. The rate allowance assigns the entire error budget to drift.}
+
+
+\subsection{What a better oscillator buys}
+Suppose the magnitude of the residual frequency error after training stays
+below $r$ parts per billion (ppb). The accumulated phase contribution in
+$A$ seconds is at most $rA$ ns. The last row divides 1,000 ns by each
+unrounded nominal peak. A hypothetical 10 ppb residual adds at most
+$0.631\us$ across the LR single-loss case. At 100 ppb that term alone
+can reach $6.31\us$. If other errors consume half the budget, halve the
+permitted rate. These are conditional bounds on drift alone.
+
+For a fixed remote station, evaluate a temperature-compensated or oven-controlled
+oscillator driving the actual timestamp counter. Check the clock tree first.
+A better radio reference may leave the application timer untouched. Measure
+warm-up, supply sensitivity and temperature ramps over real outage lengths.
+Include oven power in the comparison. A longer fit suppresses some timestamp
+noise but can lag a changing frequency.
+
+\subsection{When service stops}
+The 120 s physical hold limit still applies. The observation lease (420 s for
+LR and MR, 240 s for SR) controls a separate validity condition. Neither good
+prediction nor a live lease renews a missing event. A receiver joining just
+after an ordinary META may wait almost six minutes on LR or MR even with
+perfect subsequent reception. Losing another META extends that wait.
+
+\clearpage
+\section{Does higher throughput mean fresher time?}
+In an illustrative model with independent pair successes of probability $p$,
+the expected number of consecutive misses at an arbitrary slot is $(1-p)/p$.
+Adding a uniform within-slot age gives mean event age $L+T(1/p-1/2)$.
+At 20\% success, SR averages 22.89 s versus 18.06 s for lossless LR.
+SR needs about 24.8\% success to match that mean. This model tracks the last
+event even after expiry. Measure actual availability separately, especially
+when fades cluster.
+
+\begin{center}
+\begin{tikzpicture}[x=.125cm,y=.058cm,font=\small]
+\foreach \y in {0,15,30,45,60}{
+\draw[ink!18] (0,\y)--(90,\y);
+\node[left] at (0,\y){\y};}
+\foreach \x in {0,15,30,45,60,75,90}{
+\node[below] at (\x,0){\x};}
+\draw[->] (0,0)--(94,0) node[below left,yshift=-13pt]{Seconds since the first FOLLOW};
+\draw[->] (0,0)--(0,71) node[right]{Age of last usable SYNC (s)};
+\draw[amber,very thick] (0,3.059)--(60,63.059)--(60,3.059)--(90,33.059);
+\draw[ink,dashed,thick] (30,33.059)--(30,3.059)--(60,33.059);
+\node[ink,right] at (37,6){All pairs received};
+\node[amber,left] at (45,54){One missed pair};
+\end{tikzpicture}
+\end{center}
+\capline{\textbf{Figure 1.} Modeled LR age. At 30 seconds a missing pair prevents the usual reset to 3.059 seconds. The next successful FOLLOW restores the same starting age in both cases.}
+\subsection{Separating clock drift from distance}
+Write the receiver's local capture time minus the sender's launch label,
+after nominal event alignment, as
+\[
+ z = \theta + d/c + b_{\rm TX} + b_{\rm RX} + m + \epsilon .
+\]
+Here $\theta$ is the receiver's clock offset from the sender, $d/c$ approximates
+direct flight time, $b$ represents residual device delays, $m$ captures excess
+path delay and $\epsilon$ includes capture noise. One observation cannot
+separate an unknown constant path delay from an unknown clock offset.
+Repeated pairs can reveal clock rate if the path is stable.
+
+At $c=299{,}792{,}458$ m/s, the direct delay is $13.34\us$ at 4 km.
+A correction learned on a bench can absorb the bench geometry. Moving the
+receiver a further kilometre along the path can add $3.34\us$ even with a
+perfect oscillator. For fixed sites, surveyed separation offers a useful
+first correction. Record the calibration distance to avoid counting it twice.
+
+\clearpage
+\section{What LongShoT measured}
+Ramirez and colleagues~\cite{longshot} used LoRaWAN Class A requests and responses,
+hardware timestamps and successive exchanges to estimate drift and propagation
+delay. Their field experiment placed two sensors at 1.1 km and one at 3.96 km
+from the gateway. Figure 10 reports a mean synchronization error of
+$1.49\us$ with standard deviation $2.83\us$ across devices. Table 6 instead
+tracks the clocks against GPS over two hours with five-minute updates.
+Mean absolute offset was $9.8\us$ overall and $16.4\us$ at the far device.
+Across devices, 97.5\% of offsets fell within $\pm50\us$.
+The distinction matters for a sensor that samples between corrections.
+
+PToB's passive schedule has no return packet. A historical Fixed500 T096
+bench validation~\cite{sparse} reported 269.140 ns RMS on 900 of 900 planned future
+pulse observations after a prior fixed correction. That statistic compares a
+delivered clock model with a local GNSS input. Transmission-offer coverage
+was unknown. It supplies no field distance, independent electrical output
+accuracy or MR/SR result. The studies differ in geometry, calibration,
+statistic and observation population.
+
+\subsection{Planned LR2021 two-way time of flight}
+We plan to adopt two-way ranging on LR2021 radios to reduce the unmeasured
+flight-time contribution. Semtech demonstrated round-trip ranging~\cite{ranging}.
+For elapsed round trip $R$, responder turnaround $W$ converted to the same
+rate, and calibrated aggregate hardware delay $H$, estimate
+$\hat{\tau}=(R-W-H)/2$. If forward and reverse delays are $f$ and $b$,
+subtracting this estimate from the forward observation leaves $(f-b)/2$
+under ideal calibration. Turnaround skew, antenna delays and changing
+multipath can add bias. Test against surveyed paths and independent pulses.
+This requires a separate exchange outside one-way v1. No PToB LR2021 result
+is available here.
+
+\subsection{A test for the remaining gap}
+Hold oscillator quality and cadence fixed. Compare uncorrected, surveyed and
+two-way corrected offsets on matched events at several separations. Reverse
+the devices to expose endpoint bias. A residual slope near $3.34\us$/km
+would indicate that direct propagation remains largely uncompensated.
+A flat slope with a large intercept still warrants a hardware-delay audit.
+Record every failed ranging attempt and expire stale corrections.
+\clearpage
+\section{One backbone, many local clocks}
+
+Standard BLE broadcasts at 16 Hz~\cite{ble}. A designated grandmaster-role LoRa
+emitter can draw on qualified satellite time or eligible authenticated BLE
+time~\cite{wire}. Election alone cannot move this designation. A dual receiver prefers
+BLE and can use eligible LoRa locally when BLE disappears. Two radios may
+share a root, so agreement cannot rule out a common error. Track each source's
+age and identity independently. Discover the local mesh separately from trusted
+credentials and require fresh authenticated admission after context changes.
+Never pair across schedules, boots, streams, capture epochs or cursors.
+
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}\toprule
+Path & Service boundary\\\midrule
+Candidate & GNSS or BLE $\to$ designated LoRa emitter $\to$ local receiver\\
+Proposed & LoRa receiver $\to$ authorized BLE boundary clock $\to$ nearby clients\\\bottomrule
+\end{tabular}
+\end{center}\capline{\textbf{Table 3.} Only the first path is available under the one-way candidate.}
+
+
+\subsection{A larger mesh}
+One long link could feed a building whose local sensors use BLE. Multiple
+buildings could listen to the same broadcast without adding one transmission
+per sensor. The one-way contract grants a LoRa listener no authority to
+serve BLE, assume grandmaster status or discipline USB time. An extension
+would need explicit authorization, a signed root and path history that prevents
+loops back through BLE, and an expiry no later than the upstream limit.
+Every local transmission needs its own physical timestamp. Preserve unknown
+uncertainty and withdraw service on upstream expiry. Faster local updates
+cannot erase a shared backbone bias. Per-site ranging would also consume
+airtime as the number of buildings grows.
+
+\subsection{Where to measure the error}
+Suppose that one remote station sends BLE timing to two sensors. At a
+common witness pulse, write the errors of the two clocks as $x_1=u+v_1$
+and $x_2=u+v_2$, where $u$ is the error shared at the station and $v_i$
+includes the local transfer and prediction error for sensor $i$. Then
+\[
+x_1-x_2=v_1-v_2.
+\]
+The sensors can agree even when the entire building has the wrong time.
+For example, adding the same $13\us$ delay to both clocks leaves their
+difference unchanged. A sensor in another building may see a different
+delay. Comparing local sensors alone would miss the disagreement between
+buildings. The test therefore needs a common reference at both stations,
+as well as observations at the leaves.
+
+\clearpage
+\section{What a field comparison should measure}
+Rotate all profiles through the same sites, antennas and time blocks.
+Calibrate each receiver and profile separately, freeze the corrections and
+score fresh 1,800-second windows~\cite{nordic}. Log scheduled slots, actual launches,
+valid pairs and every missing witness. At each independent pulse, score the
+map already active. Report signed bias, RMS, absolute P99, longest outage
+and the fraction of all 1,800 opportunities within a predeclared tolerance.
+Stratify by age, temperature and distance. Repeat with BLE loss and return.
+For the proposed bridge, witness the remote station and a BLE leaf together.
+Check whole-second labels separately because wrapped relative phase hides
+integer-second errors. A calibrated output test requires its own instrument.
+
+\subsection{Interpreting the result}
+An LR path with a stable counter could deliver a larger fraction of
+in-tolerance seconds than SR even while delivering fewer pairs. A test
+should reject that hypothesis at a site where the extra opportunities on
+SR outweigh its losses. MR supplies a third comparison at half the LR
+period. Measure the longest outage separately because a single continuous
+gap and many isolated failures can cost the same number of seconds.
+
+\subsection{Conclusion}
+The useful choice depends on three quantities that a field trial can
+separate. Pair delivery determines how long the receiver must predict.
+Residual frequency error determines how far that prediction can drift.
+Path delay determines how much bias can remain even at a fresh update.
+A stable oscillator addresses the second term. Planned LR2021 ranging
+targets the third. Both require validation before a remote BLE service
+can inherit a defensible timing bound.
+
+\begin{thebibliography}{9}\small
+\bibitem{wire} PToB, Standard LoRa candidate, wire 3. \texttt{protocol/standard-lora/contract.md}, Git 200560f9.
+\bibitem{sf} Semtech, \href{https://www.semtech.com/uploads/technology/LoRa/lora-and-lorawan.pdf}{\emph{LoRa and LoRaWAN}}, spreading factors and sensitivity.
+\bibitem{nordic} PToB, Nordic profiles and calibration. \texttt{docs/t096/lora-profiles.md}, Git 200560f9.
+\bibitem{longshot} C. G. Ramirez, A. Sergeyev, A. Dyussenova and B. Iannucci,
+\href{https://par.nsf.gov/servlets/purl/10107899}{\emph{LongShoT: Long-Range Synchronization of Time}},
+IPSN 2019, Figs. 8--12 and Table 6. \href{https://doi.org/10.1145/3302506.3310408}{doi:10.1145/3302506.3310408}.
+\bibitem{sparse} J. Yantis, \emph{Sparse One-Way LoRa Clock Transfer}, 4 Nov 2026 draft, \texttt{papers/lora-sparse-timing/}.
+\bibitem{ranging} Semtech, \href{https://blog.semtech.com/electronica-india-2025-semtech-advancing-innovation-in-wireless-communication-sensing-and-protection}{\emph{Electronica India 2025}}, LR2021 point-to-point ranging demonstration.
+\bibitem{ble} PToB, Standard BLE v1.0. \texttt{protocol/standard-ble/README.md}, Git 200560f9.
+\end{thebibliography}
+{\footnotesize Copyright \copyright\ 2026 Jonathan Yantis. Manuscript and figure licensed under \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}.}
+\end{document}
