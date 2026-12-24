@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Jonathan Yantis.
 // Passive wire3 receiver. No BLE model, transmitter or clock authority.
 #include "lora_core.h"
-#include "lora_passive_core.h"
+#include "esp_lora/lora_passive_core.h"
 #ifdef R2_LORA_DUAL_PROFILE
-#include "sx1262_profile.h"
-#include "lora_receiver_watch.h"
+#include "lora_discovery.h"
+struct esp_lora_scan esp_scan;
+#include "esp_lora/lora_receiver_watch.h"
 static struct lp_receiver_watch observer;
 #endif
 #include <string.h>
@@ -28,6 +29,9 @@ bool w12_rc8_init(uint64_t factory,uint64_t source,uint64_t id,uint32_t epoch,co
  generation=metadata=rejected=replayed=0;current_tick=current_epoch=current_us=meta_us=0;enabled=time_valid=false;return true;
 }
 uint32_t w12_rc8_switch(bool on){
+#ifdef R2_LORA_DUAL_PROFILE
+ esp_scan=(struct esp_lora_scan){0};
+#endif
  if(generation==UINT32_MAX){enabled=false;return 0;}
 #ifdef R2_LORA_DUAL_PROFILE
  memset(&observer,0,sizeof observer);
@@ -49,6 +53,9 @@ void w12_rc8_clock(uint64_t tick,uint64_t epoch,uint64_t now){
 bool w12_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoch,uint64_t local,uint64_t now,uint32_t gen){
  if(!enabled||gen!=generation||!wire||!epoch||!tick||now<local){inc(&rejected);return false;}
  lp_rx_expire(&receiver,now);struct lp_packet packet;
+#ifdef R2_LORA_DUAL_PROFILE
+ esp_scan_hint(wire,size,epoch,local);
+#endif
  if(lp_decode(&packet,wire,size,receiver.cached?receiver.context:NULL,&group)||packet.kind==LP_DISC){inc(&rejected);return false;}
  if(packet.kind==LP_META){
   if(packet.scope.emitter==factory_id){inc(&rejected);return false;}
@@ -60,6 +67,7 @@ bool w12_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
   // Authenticated observation leases are not calibrated age/accuracy bounds.
   if(!lp_rx_meta(&receiver,&packet,&group,NULL,local,now)){inc(&rejected);return false;}
 #ifdef R2_LORA_DUAL_PROFILE
+  if(!esp_scan.admitted)esp_scan_admit(local);
   if(!lp_receiver_watch_meta(&observer,&packet,&group,epoch,local,now))lp_receiver_watch_fence(&observer,2);
 #endif
   replay[peer].emitter=packet.scope.emitter;lp_replay_commit(&replay[peer].floor,&packet);time_valid=packet.time_valid;meta_us=local;inc(&metadata);return false;
@@ -75,6 +83,7 @@ bool w12_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
  }
  const bool ok=lp_rx_follow(&receiver,&packet,NULL,epoch,now);
 #ifdef R2_LORA_DUAL_PROFILE
+ if(ok)esp_scan_admit(receiver.last_us);
  if(ok&&!lp_receiver_watch_follow(&observer,&packet,epoch,now,false,0))lp_receiver_watch_fence(&observer,4);
 #endif
  if(!ok)inc(&rejected);

@@ -11,7 +11,7 @@ if(PTOB_GM_SUCCESSOR)
 endif()
 set(r2_includes "${r2_directory}" "${CMAKE_CURRENT_BINARY_DIR}" "${g1_crypto}/include" "${w12}/main/r2/rc7/include" "${w12}/main/gm7")
 idf_component_register(SRCS "energy.cpp" "imu.cpp" "../vendor/bhi260/bhy2.c" "../vendor/bhi260/bhy2_hif.c" "native_main.cpp" "board.cpp" "fault_watchdog.cpp" "${w12}/main/native_transport.cpp" "${w12}/main/public_crypto.cpp" "${w12}/main/public_receiver.cpp" "bounded_log.cpp" "native_lora.cpp" "lora_core.c" "${CMAKE_CURRENT_LIST_DIR}/../../n30/main/lora_thermal.c" "${CMAKE_CURRENT_LIST_DIR}/../../n30/main/lora_diagnostics.cpp" "${CMAKE_CURRENT_LIST_DIR}/../../n30/main/lora_counter.c"
-  "${w12}/../t096/protocol/lora_passive.c" "${w12}/../t096/src/lora_passive_core.c"
+  "${w12}/../t096/protocol/lora_passive.c" "${w12}/main/esp_lora/lora_passive_core.c"
   "${w12}/main/native_direct.cpp" "${w12}/main/native_credentials.cpp" "${w12}/main/native_diagnostic_tx.cpp" "${w12}/main/periodic_rx.cpp" "${w12}/main/periodic_tx.cpp" "${w12}/main/s3_clock_reference.c" "${w12}/main/direct_auth.cpp" "${control_source}" ${r2_sources}
   "${w12}/main/shared/public_codec.c" "${w12}/main/shared/p256_canonical.c" "${w12}/main/public_observer.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/../../n30/main/gnss_absent.cpp" "power.cpp" "display.cpp" "watch.cpp" "${CMAKE_CURRENT_LIST_DIR}/../../n30/main/ui_model.cpp" "${CMAKE_CURRENT_LIST_DIR}/../../n30/main/timing_diagnostics.cpp" "${CMAKE_CURRENT_LIST_DIR}/../../n30/main/relative_rate.cpp" "fine_capture.cpp" "window_diagnostics.cpp"

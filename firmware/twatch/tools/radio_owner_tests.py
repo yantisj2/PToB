@@ -36,8 +36,9 @@ def main():
  flags=['-DPTOB_TWATCH_LORA_DYNAMIC_RX=1','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-fsanitize=address,undefined','-fno-sanitize-recover=all','-DN30_LORA_OWNER_SOURCE="'+str(APP/'main/native_lora.cpp')+'"']
  flags+=['-I'+str(x) for x in (out,APP/'main',APP/'tests',N30/'main',N30/'tests/lora_fakes',W12/'main',W12/'legacy')]
  profiles=fake[:fake.rindex('#ifdef PTOB_N30_TEST_REAL_RC8')]
+ profiles=profiles.replace('return ++fake::core_gen;', 'esp_scan={};return ++fake::core_gen;')
  profiles=profiles.replace('tx[1]==11&&tx[2]==6','tx[1]==expected_sf&&tx[2]==6')
- (out/'profiles.cpp').write_text('#define LP_PROFILE_IMPLEMENTATION\n#include "boot.h"\nptob_config ptob_node{}; unsigned expected_sf=10; uint32_t lp_radio_setting;\n'+profiles+'\n#include "lora_profiles_native.inc"\n')
+ (out/'profiles.cpp').write_text('#define LP_PROFILE_IMPLEMENTATION\n#include "lora_discovery.h"\n#include "boot.h"\nptob_config ptob_node{}; unsigned expected_sf=10; uint32_t lp_radio_setting;\n'+profiles+'\n#include "lora_profiles_native.inc"\n')
  for case in ('baseline','recovery','sleep','profiles'):
   if case=='profiles':
    flags+=['-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_PASSIVE_SLOW=1','-DR2_LORA_FIXED500_EXPERIMENT=1','-DR2_LORA_FIXED500_EVENT_DELAY_NS=99328000','-I'+str(APP.parent/'common/provisioning/esp'),'-I'+str(APP.parent/'t096/protocol')]

@@ -8,7 +8,7 @@ p=argparse.ArgumentParser();p.add_argument('--idf',type=Path,required=True);p.ad
 c=a.idf.resolve()/'components/bt/host/nimble/nimble/ext/tinycrypt'
 flags=['-O1','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(APP/'main'),'-I'+str(APP/'main/rc8'),'-I'+str(c/'include'),'-I'+str(APP.parent/'t096/include'),'-I'+str(APP.parent/'t096/protocol'),'-DR2_LORA_PASSIVE_SLOW=1','-DR2_LORA_FIXED500_EXPERIMENT=1','-DR2_LORA_FIXED500_EVENT_DELAY_NS=99328000']
 cc=os.environ.get('CC','/opt/homebrew/opt/llvm/bin/clang' if Path('/opt/homebrew/opt/llvm/bin/clang').is_file() else 'clang');cxx=os.environ.get('CXX',cc+'++');objects=[]
-sources=[APP.parent/'t096/protocol/lora_passive.c',APP.parent/'t096/src/lora_passive_core.c',APP/'tests/lora_packets.c',APP/'main/r2/r2-g1/group_auth.c',APP/'main/g1_hmac.c',c/'src/sha256.c',c/'src/utils.c']
+sources=[APP.parent/'t096/protocol/lora_passive.c',APP.parent/'w12/main/esp_lora/lora_passive_core.c',APP/'tests/lora_packets.c',APP/'main/r2/r2-g1/group_auth.c',APP/'main/g1_hmac.c',c/'src/sha256.c',c/'src/utils.c']
 def compile_source(src,options,obj):
  extra=['-Wno-default-const-init-var-unsafe'] if src.name=='g1_hmac.c' else []
  subprocess.run([cc,'-std=c11',*options,*extra,'-c',src,'-o',obj],check=True)
@@ -26,7 +26,7 @@ subprocess.run([cxx,'-std=c++20',*flags,'-DPTOB_W12_TEST_REAL_PASSIVE=1','-Wno-m
 for case in ('wire8','wire8-revoke'):subprocess.run([out/'owner-real',case],check=True)
 dual=[*flags,'-DR2_LORA_DUAL_PROFILE=1','-I'+str(APP.parent/'common/provisioning/esp')]
 dual_objects=[]
-for i,src in enumerate([*sources,APP/'main/lora_core.c',APP.parent/'t096/src/lora_receiver_watch.c']):
+for i,src in enumerate([*sources,APP/'main/lora_core.c',APP.parent/'w12/main/esp_lora/lora_receiver_watch.c']):
  obj=out/f'dual-{i}.o'
  compile_source(src,dual,obj)
  dual_objects.append(obj)
@@ -36,5 +36,5 @@ for name,extra in [('owner-dual',[]),('owner-observer',['-DPTOB_MR_OBSERVER=1'])
 subprocess.run([cxx,'-std=c++20',*flags,APP/'tests/dual_clock_test.cpp','-o',out/'dual-clock'],check=True);subprocess.run([out/'dual-clock'],check=True)
 native=(APP/'main/native_main.cpp').read_text();ui=native[native.index('[[gnu::noinline]] void ui()'):native.index('void stop_all()')];watch=native[native.index('[[gnu::noinline]] void clock_fault_progress()'):native.index('[[gnu::noinline]] bool r2_authority_update_needed()')]
 assert 'dual_timing_update(' not in ui and 'dual_timing_update(' in watch and 'dual_timing_segment(' in ui
-paths=[*sources,APP.parent/'t096/src/lora_receiver_watch.c',APP.parent/'common/provisioning/esp/sx1262_profile.h',APP/'main/dual_clock.hpp',APP/'main/dual_timing.cpp',APP/'tests/dual_clock_test.cpp',APP/'main/w12_fine_clock.hpp',APP/'main/lora_owner_gate.hpp',APP/'tests/lora_fakes/freertos/FreeRTOS.h',APP/'main/lora_clock_selection.hpp',APP/'tests/lora_clock_selection_test.cpp',APP/'main/w12_lora_radio.cpp',APP/'main/lora_policy.hpp',APP/'main/lora_core.c',APP/'tests/lora_owner_test.cpp',APP/'tests/lora_core_test.c',APP/'tests/lora_dynamic_test.c',APP/'tests/lora_policy_test.cpp',Path(__file__)]
+paths=[*sources,APP.parent/'w12/main/esp_lora/lora_receiver_watch.c',APP.parent/'common/provisioning/esp/sx1262_profile.h',APP/'main/dual_clock.hpp',APP/'main/dual_timing.cpp',APP/'tests/dual_clock_test.cpp',APP/'main/w12_fine_clock.hpp',APP/'main/lora_owner_gate.hpp',APP/'tests/lora_fakes/freertos/FreeRTOS.h',APP/'main/lora_clock_selection.hpp',APP/'tests/lora_clock_selection_test.cpp',APP/'main/w12_lora_radio.cpp',APP/'main/lora_policy.hpp',APP/'main/lora_core.c',APP/'tests/lora_owner_test.cpp',APP/'tests/lora_core_test.c',APP/'tests/lora_dynamic_test.c',APP/'tests/lora_policy_test.cpp',Path(__file__)]
 (out/'receipt.json').write_text(json.dumps({'status':'PASS','hardware_access':False,'scope':'REAL_PASSIVE_SCHEDULE8_9_10_HMAC_HEADER_VALID_CONTINUOUS_RX_ORIGINAL_EXPIRY_OWNER_DMA_CANCEL_TX_BAN_ASAN_UBSAN','sources':{str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}},indent=2)+'\n')

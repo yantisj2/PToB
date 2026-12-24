@@ -241,7 +241,8 @@ def main():
     if profiles:
         sr_fit = {'w12': 12580356, 'twatch': 12810398}.get(board)
         receipt.update(lora_schedules=[8, 9, 10], lora_profiles=dict(
-                           wire=3, default='LR',
+                           wire=3, default='configured' if args.mr_observer else 'AUTO',
+                           scan=[] if args.mr_observer else ['SR', 'MR', 'LR'],
                            LR=dict(schedule=8, sf=11, pair_s=30, meta_s=360),
                            MR=dict(schedule=9, sf=10, pair_s=15, meta_s=360),
                            SR=dict(schedule=10, sf=8, pair_s=5, meta_s=180)),
