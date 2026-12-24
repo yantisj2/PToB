@@ -10,7 +10,7 @@ extern "C" {
 // renew an original event, companion, source envelope or physical120s passive timing lease.
 struct w12_lora_view {
 #ifdef R2_LORA_DUAL_PROFILE
- bool mr;uint32_t gap_ms;
+ bool mr,sr;uint32_t gap_ms;
  uint64_t watch_us,watch_at;
  uint32_t predictions,prediction_rms;
  int32_t prediction_last;

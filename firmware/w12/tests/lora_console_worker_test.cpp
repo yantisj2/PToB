@@ -29,7 +29,11 @@ bool r2_parent_next(uint32_t after,G1ParentEvent& out){
  out.to=out.from;out.to.peer=4;return true;
 }
 }
-void w12_lora_snapshot(w12_lora_view& l){l={};l.link_rms_ns=UINT32_MAX;l.active=true;l.accepted=10;l.meta_seed=7;l.meta_cursor=106;l.meta_utc_ns=1700000000000000000;}
+void w12_lora_snapshot(w12_lora_view& l){l={};l.link_rms_ns=UINT32_MAX;l.active=true;l.accepted=10;l.meta_seed=7;l.meta_cursor=106;l.meta_utc_ns=1700000000000000000;
+#ifdef R2_LORA_DUAL_PROFILE
+ l.sr=true;
+#endif
+}
 static const char factory_text[]="02:00:00:00:00:05";
 constexpr uint64_t session=0x1234;
 #define V12_R2_PROFILE "r2-g1"

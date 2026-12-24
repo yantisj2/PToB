@@ -32,9 +32,9 @@ for i,src in enumerate([*sources,APP/'main/lora_core.c',APP.parent/'t096/src/lor
  dual_objects.append(obj)
 for name,extra in [('owner-dual',[]),('owner-observer',['-DPTOB_MR_OBSERVER=1'])]:
  subprocess.run([cxx,'-std=c++20',*dual,*extra,'-DPTOB_W12_TEST_REAL_PASSIVE=1','-Wno-misleading-indentation','-I'+str(APP/'tests/lora_fakes'),APP/'tests/lora_owner_test.cpp',*dual_objects,'-o',out/name],check=True)
- for case in ('wire8','wire9','off9'):subprocess.run([out/name,case],check=True)
+ for case in ('wire8','wire9','wire10','off9'):subprocess.run([out/name,case],check=True)
 subprocess.run([cxx,'-std=c++20',*flags,APP/'tests/dual_clock_test.cpp','-o',out/'dual-clock'],check=True);subprocess.run([out/'dual-clock'],check=True)
 native=(APP/'main/native_main.cpp').read_text();ui=native[native.index('[[gnu::noinline]] void ui()'):native.index('void stop_all()')];watch=native[native.index('[[gnu::noinline]] void clock_fault_progress()'):native.index('[[gnu::noinline]] bool r2_authority_update_needed()')]
 assert 'dual_timing_update(' not in ui and 'dual_timing_update(' in watch and 'dual_timing_segment(' in ui
 paths=[*sources,APP.parent/'t096/src/lora_receiver_watch.c',APP.parent/'common/provisioning/esp/sx1262_profile.h',APP/'main/dual_clock.hpp',APP/'main/dual_timing.cpp',APP/'tests/dual_clock_test.cpp',APP/'main/w12_fine_clock.hpp',APP/'main/lora_owner_gate.hpp',APP/'tests/lora_fakes/freertos/FreeRTOS.h',APP/'main/lora_clock_selection.hpp',APP/'tests/lora_clock_selection_test.cpp',APP/'main/w12_lora_radio.cpp',APP/'main/lora_policy.hpp',APP/'main/lora_core.c',APP/'tests/lora_owner_test.cpp',APP/'tests/lora_core_test.c',APP/'tests/lora_dynamic_test.c',APP/'tests/lora_policy_test.cpp',Path(__file__)]
-(out/'receipt.json').write_text(json.dumps({'status':'PASS','hardware_access':False,'scope':'REAL_PASSIVE_SCHEDULE8_9_HMAC_HEADER_VALID_CONTINUOUS_RX_ORIGINAL_EXPIRY_OWNER_DMA_CANCEL_TX_BAN_ASAN_UBSAN','sources':{str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}},indent=2)+'\n')
+(out/'receipt.json').write_text(json.dumps({'status':'PASS','hardware_access':False,'scope':'REAL_PASSIVE_SCHEDULE8_9_10_HMAC_HEADER_VALID_CONTINUOUS_RX_ORIGINAL_EXPIRY_OWNER_DMA_CANCEL_TX_BAN_ASAN_UBSAN','sources':{str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}},indent=2)+'\n')

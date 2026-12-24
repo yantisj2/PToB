@@ -909,7 +909,7 @@ python3 firmware/w12/tools/radio_dependencies.py --dest artifacts/radiolib-7.8.1
 ```
 
 For a P1 dual development image, use the shared builder with the pinned SDK
-environment active. The [radio guide](lr2021.md) covers LR and MR,
+environment active. The [radio guide](lr2021.md) covers LR, MR and SR,
 the bench observer option and runtime controls.
 
 ```sh

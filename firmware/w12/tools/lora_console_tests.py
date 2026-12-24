@@ -23,6 +23,19 @@ def re_crc(raw):
  body,end=raw.split(b'W12_V12_END ',1);end=b'W12_V12_END '+end.rstrip(b'\n').rsplit(b' end_crc32=',1)[0]
  end=re.sub(rb' crc32=[0-9a-f]{8}',b' crc32='+f'{zlib.crc32(body):08x}'.encode(),end)
  return body+end+b' end_crc32='+f'{zlib.crc32(end,zlib.crc32(body)):08x}'.encode()+b'\n'
+dual=[*flags,'-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_PASSIVE_SLOW=1','-DR2_LORA_FIXED500_EXPERIMENT=1',
+      '-I'+str(APP.parent/'common/provisioning/esp'),'-I'+str(APP.parent/'t096/protocol')]
+subprocess.run([os.environ.get('CXX','/opt/homebrew/opt/llvm/bin/clang++' if Path('/opt/homebrew/opt/llvm/bin/clang++').is_file() else 'clang++'),*dual,APP/'tests/lora_console_worker_test.cpp','-o',out/'sr-writer'],check=True)
+subprocess.run([out/'sr-writer',out/'sr-wire.txt'],check=True)
+sr=(out/'sr-wire.txt').read_bytes()
+manifest={**m,'lora_schedules':[8,9,10]}
+def read_policy(m,data):
+ return Parser('0000000000000abc',m,'0000000000001234').feed(data)[0]['rows']['W12_LORA_POLICY']
+assert read_policy(manifest,sr)['schedule']=='10'
+for cfg,raw in ((m,sr),(manifest,re_crc(sr.replace(b'SF=8 ',b'SF=10 ')))):
+ try:read_policy(cfg,raw)
+ except RuntimeError:pass
+ else:raise AssertionError('SR radio profile mismatch accepted')
 deep_manifest={**m,'relay_path_diagnostic':'RC7_ADMITTED_PATH_SNAPSHOT_V2'}
 parent=mesh['parent0'].split('/')
 parent[8],parent[14]='3','4'

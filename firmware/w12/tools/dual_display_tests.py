@@ -40,6 +40,7 @@ subprocess.run([flags[0],'-std=c++17','-O2','-DR2_LORA_DUAL_PROFILE=1','-I'+str(
                 '-I'+str(A/'legacy'),A/'tools/portrait_preview.cpp','-o',out/'portrait'],check=True)
 subprocess.run([out/'portrait',out],check=True)
 assert (out/'lr.bin').read_bytes()!=(out/'mr.bin').read_bytes()
+assert (out/'sr-acquiring.bin').read_bytes()!=(out/'mr-acquiring.bin').read_bytes()
 paths=[A/'tools/portrait_preview.cpp',A/'legacy/portrait.inc',A/'main/portrait_hold.hpp',A/'main/portrait_saver.hpp',A/'main/portrait_menu.hpp',A/'main/lora_ui.hpp',A/'main/lora_view.h',A/'main/lora_core.c',A/'tests/lora_ui_test.cpp',A/'main/native_main.cpp',A/'main/sync_watchdog.hpp',A/'main/rc9_source_policy.hpp',A/'main/dual_clock.hpp',A/'main/dual_timing.cpp',A/'main/lora_projection.c',A/'legacy/display.hpp',A/'legacy/display.cpp',A/'tests/dual_display_test.cpp',Path(__file__)]
 (out/'receipt.json').write_text(json.dumps(dict(status='PASS',scope='ACTUAL_LORA_RMS_ALL_PAGES_WARMUP_STALE_EXPIRY_FAULT_BLE_PRIORITY_ASAN_UBSAN',hardware_access=False,sources={str(x):hashlib.sha256(x.read_bytes()).hexdigest() for x in paths}),indent=2)+'\n')
 print('PASS actual dual-source RMS selection, expiry and BLE priority')

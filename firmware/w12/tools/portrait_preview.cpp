@@ -334,6 +334,10 @@ int main(int argc, char** argv) {
     s.lora_early = true;
     s.rms_ns = 9999;
     save(out, "mr-acquiring", s);
+    s.lora_mr = false;
+    s.lora_sr = true;
+    save(out, "sr-acquiring", s);
+    assert(!std::strcmp(portrait::cadence(s),"5s"));
     assert(!std::strcmp(portrait::source(s),"ACQ"));
 #endif
 

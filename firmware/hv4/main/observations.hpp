@@ -8,6 +8,15 @@
 #include <cstring>
 
 namespace hv4 {
+template<class State> const char *radio_profile(const State &s) {
+#ifdef R2_LORA_DUAL_PROFILE
+    if (s.lora_sr)return "SR";
+    if (s.lora_mr)return "MR";
+#else
+    (void)s;
+#endif
+    return "LR";
+}
 // Keep the selected clock's quality separate from the background receiver.
 template<class State> uint32_t face_rms(const State &s) {
     if (!s.valid || s.r2_mode_pending || !std::strcmp(s.role, "HOLD"))

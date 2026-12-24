@@ -4,7 +4,7 @@
 #include <cstdint>
 namespace w12 {
 enum class LoRaMode:uint8_t {Auto,KeepOn,KeepOff};
-// Passive reception needs the 360 s META context and a warm sparse timing fit.
+// Passive reception needs periodic authenticated META and a warm sparse timing fit.
 // This is radio policy only; BLE selection, source expiry and RC9 leases remain separate.
 class LoRaPolicy {
  LoRaMode mode_=LoRaMode::Auto;

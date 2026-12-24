@@ -89,7 +89,8 @@ void w12_rc8_snapshot(struct w12_lora_view* out,uint64_t now){
  if(!out)return;
  lp_rx_expire(&receiver,now);memset(out,0,sizeof *out);const struct lp_rx* r=&receiver;
 #ifdef R2_LORA_DUAL_PROFILE
- out->mr=lp_setting()!=0;out->gap_ms=SX1262_GAP_MS;
+ const unsigned schedule=LP_SCHEDULE;
+ out->mr=schedule==9;out->sr=schedule==10;out->gap_ms=SX1262_GAP_MS;
 #endif
  out->sampled_us=now;out->generation=generation;out->state=enabled?1:0;
  out->emitter=r->scope.emitter;out->emitter_boot=r->scope.boot;out->root=r->scope.root;out->root_boot=r->scope.root_boot;out->parent=r->scope.parent;out->parent_boot=r->scope.parent_boot;out->stream=r->scope.stream;out->source_epoch=r->scope.epoch;out->kind=r->scope.kind;out->scale=1;

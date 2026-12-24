@@ -69,7 +69,11 @@ int main([[maybe_unused]] int argc,[[maybe_unused]] char** argv){
  assert(early.valid&&early.lora_early&&!early.precision_live&&early.lora_mr&&early.rms_ns==9999);
  assert(!early.lora_time_valid&&early.timing_source==DisplayState::Lora&&!std::strcmp(early.role,"ACQ"));
  radio.age_ms=radio.gap_ms;DisplayState expired;apply(expired,mesh);assert(!expired.lora_early);
- radio.age_ms=0;radio.state=2;radio.model_valid=true;
+ radio.age_ms=0;radio.mr=false;radio.sr=true;radio.fit_span_ms=29999;
+ DisplayState sr;apply(sr,mesh);assert(sr.lora_sr&&!sr.lora_mr&&sr.lora_early&&sr.lora_ui_phase==w12::LoRaUiPhase::Training);
+ radio.fit_span_ms=30000;
+ DisplayState ready;apply(ready,mesh);assert(ready.lora_ui_phase==w12::LoRaUiPhase::FitWait);
+ radio.state=2;radio.model_valid=true;
 #endif
  observe(mesh);
 #ifdef PTOB_RC9

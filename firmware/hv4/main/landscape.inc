@@ -251,7 +251,7 @@ void shadow(const DisplayState &s) {
     std::snprintf(buf, sizeof buf, "N %lu/%lu", (unsigned long)p.accepted, (unsigned long)p.seen);
     if (s.lora_supported) {
         label(1, 56, buf, 10);
-        text(64, 56, "LR");
+        text(64, 56, hv4::radio_profile(s));
         metric(81, 56, p.lora_phase, p.lora_phase != INT32_MIN, true);
     } else
         label(1, 56, buf, 21);

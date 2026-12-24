@@ -182,7 +182,7 @@ W12_STACK_FRAME int start(){
  module.spiConfig.timeout=30;radio.irqDioNum=w12::lora_board::IrqDio;
  // Freeze the same setting used by the codec before opening RX.
 #ifdef R2_LORA_DUAL_PROFILE
- const uint8_t sf=lp_setting()?10:11;
+ const uint8_t sf=LP_SF;
 #else
  constexpr uint8_t sf=11;
 #endif
@@ -273,11 +273,12 @@ void finish_worker(uint32_t generation,uint64_t begin){
 }
 bool configured_receiver(){
 #ifdef R2_LORA_DUAL_PROFILE
- bool mr=ptob_node.lora_profile==9;
+ unsigned schedule=ptob_node.lora_profile?ptob_node.lora_profile:8;
 #ifdef PTOB_MR_OBSERVER
- if(!ptob_node.lora)mr=true;
+ if(!ptob_node.lora)schedule=9;
 #endif
- sx1262_profile(mr);
+ if(schedule<8||schedule>10)return false;
+ sx1262_select(schedule);
  if(ptob_node.lora==3){off_intent=true;policy.set(w12::LoRaMode::KeepOff);}
  else if(ptob_node.lora==1)policy.set(w12::LoRaMode::KeepOn);
 #endif
@@ -351,11 +352,12 @@ W12_STACK_FRAME bool queue_mode(w12::LoRaMode mode,bool cycle){
 }
 bool w12_lora_mode(w12::LoRaMode mode){return queue_mode(mode,false);}
 #ifdef R2_LORA_DUAL_PROFILE
-bool w12_lora_profile(bool mr){
+bool w12_lora_profile(unsigned schedule){
+ if(schedule<8||schedule>10)return false;
  portENTER_CRITICAL(&mux);
  const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&owner.drained()&&
    !core_generation&&!emergency&&!basic.failed&&published.off_acknowledged&&!published.active;
- if(ok)sx1262_profile(mr);
+ if(ok)sx1262_select(schedule);
  portEXIT_CRITICAL(&mux);
  return ok;
 }

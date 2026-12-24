@@ -1,6 +1,10 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 void lora(const DisplayState& s){
+#ifdef R2_LORA_DUAL_PROFILE
+    heading(s.lora_sr?"SR / 5s":s.lora_mr?"MR / 15s":"LR / 30s",s);
+#else
     heading("LORA / RX",s);
+#endif
     char buf[32];
     label(1,13,w12::lora_ui_label(s.lora_ui_phase),21);
     line(0,22,127,22);

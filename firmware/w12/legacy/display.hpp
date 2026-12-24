@@ -28,7 +28,7 @@ struct DisplayState {
     int8_t clients=-1,temperature_c=INT8_MIN,saver_position=-1;
     bool portrait_hold=false,portrait_show_hold=false;
 #ifdef R2_LORA_DUAL_PROFILE
-    bool lora_mr=false,lora_early=false;
+    bool lora_mr=false,lora_sr=false,lora_early=false;
 #endif
     bool lora_supported=false,lora_requested=false,ble_model_live=false;
     uint32_t ble_model_utc=0,ble_model_rms=UINT32_MAX,portrait_hold_s=UINT32_MAX;

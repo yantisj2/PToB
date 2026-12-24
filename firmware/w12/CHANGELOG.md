@@ -1,5 +1,10 @@
 # W12 changelog
 
+## 0.2.75 — Standard LoRa SR candidate
+
+- Add passive SF8 reception, a five-second cadence and the ticketed USB
+  `lora sr` action. Switching profiles requires an acknowledged receiver stop.
+
 ## 0.2.74 — P1 dual receiver candidate
 
 - Add [passive MR and LR selection](../../docs/w12/lr2021.md), cadence on the portrait dial and a display-only acquisition estimate. Keep Standard BLE and legacy device builds separate.

@@ -701,7 +701,7 @@ void pps(const gnss_pps::Observation& edge){
   w12_lora_view lv;w12_lora_snapshot(lv);uint64_t lora_utc=0;
   state.lora_mode=lv.mode;
 #ifdef R2_LORA_DUAL_PROFILE
-  state.lora_mr=lv.mr;
+  state.lora_mr=lv.mr;state.lora_sr=lv.sr;
 #endif
 #ifdef PTOB_W12_PORTRAIT
   shown_lora=state.lora_requested=lv.mode!=uint8_t(w12::LoRaMode::KeepOff);
@@ -974,8 +974,9 @@ void stop_all(){
 #endif
 #ifdef PTOB_W12_LORA_RX
 #ifdef R2_LORA_DUAL_PROFILE
-  else if(!std::strcmp(action,"lora lr")||!std::strcmp(action,"lora mr")){
-    const bool ok=w12_lora_profile(!std::strcmp(action,"lora mr"));
+  else if(!std::strcmp(action,"lora lr")||!std::strcmp(action,"lora mr")||!std::strcmp(action,"lora sr")){
+    const unsigned schedule=!std::strcmp(action,"lora sr")?10:!std::strcmp(action,"lora mr")?9:8;
+    const bool ok=w12_lora_profile(schedule);
     last_command={nonce,admitted,ok,"LORA_PROFILE",ok?"VOLATILE_RX_ONLY":"DRAIN_RX_OFF_FIRST"};
   }
 #endif
