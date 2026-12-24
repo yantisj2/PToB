@@ -384,7 +384,11 @@ static void stop_request(bool local_miss){
   * the radio, preserve the paid reservation and retire both hops only on
   * quiescence. A racing source stop must still arm the full return hold. */
  if(transmitter&&owner.active&&(f&(ALLOWED|REQUESTED|PROFILE_RC))==(ALLOWED|REQUESTED)&&
-    (!local_miss||!(f&SOURCE_PRESENT)||owner.revision!=(uint32_t)atomic_get(&source_revision)))
+    (!local_miss||
+#ifdef R2_LORA_DUAL_PROFILE
+     !LP_SR||role.tx.core.manual||
+#endif
+     !(f&SOURCE_PRESENT)||owner.revision!=(uint32_t)atomic_get(&source_revision)))
   atomic_or(&flags,RESTART_PENDING);
 #endif
  if(!stop_deadline){stop_deadline=mono()+PASSIVE_DRAIN_US;
@@ -1530,7 +1534,7 @@ static int __attribute__((noinline)) transmit(uint64_t now){
   due_lateness(LP_FOLLOW,at,now);
   if(now>owner.last_sync_us+LP_FOLLOW_LATEST_US-5000){inc(&owner.late);utc_finish(UTC_EXPIRED,UTC_FAILED);
 #ifdef R2_LORA_DUAL_PROFILE
-   drain_owner(0,LP_SR&&!owner.tx_kind&&!t->manual&&t->durable.pending==2);
+   drain_owner(0,!owner.tx_kind&&t->durable.pending==2);
 #else
    begin_stop(0);
 #endif
@@ -2226,8 +2230,7 @@ static void __attribute__((noinline)) service_step(void){
 #ifdef R2_LORA_DUAL_PROFILE
   /* The driver already inhibited RF. Retain the ambiguous launch and
    * charge through the ordinary stop ACK, including both cursor hops. */
-  else if(rc==-EINTR&&transmitter&&LP_SR&&!role.tx.core.manual&&
-          (owner.tx_kind==LP_SYNC||owner.tx_kind==LP_FOLLOW))drain_owner(0,true);
+  else if(rc==-EINTR)drain_owner(0,owner.tx_kind==LP_SYNC||owner.tx_kind==LP_FOLLOW);
 #endif
   else if(rc)begin_stop(rc==-EINTR||(rc==-ECANCELED&&fenced())?0:rc);
  }

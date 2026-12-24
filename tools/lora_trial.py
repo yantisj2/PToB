@@ -48,11 +48,19 @@ def restart(query, *, clock=time.monotonic, sleep=time.sleep):
     raise TimeoutError('No confirmed new train in 75 s. Inspect the recorded gates and counters.')
 
 
-def capture(query, seconds, *, clock=time.monotonic, sleep=time.sleep):
+def capture(query, seconds, *, fail_fast_sr=False, clock=time.monotonic, sleep=time.sleep):
     end = clock() + seconds
     cursor = 0
+    watch = None
+    if fail_fast_sr:
+        from lora_gap import TransmitterWatch
+        watch = TransmitterWatch()
     while clock() < end:
         p = query('lora-diag')
+        if watch and not p['result']:
+            incident = watch.observe(query, p)
+            if incident:
+                raise RuntimeError(json.dumps(incident))
         if p['result'] or p['fault'] or p['error'] or p.get('schedule') not in (8, 9, 10):
             raise ValueError('Invalid LR/MR/SR diagnostic state')
         if not p['transmitter']:
@@ -77,7 +85,11 @@ def main():
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--restart', action='store_true')
     action.add_argument('--capture', type=int, metavar='SECONDS')
+    parser.add_argument('--fail-fast-sr', action='store_true',
+                        help='Stop SR TX capture at first gap and record hardware counters')
     args = parser.parse_args()
+    if args.fail_fast_sr and args.capture is None:
+        parser.error('--fail-fast-sr requires --capture')
     if args.restart and not args.expected_boot:
         parser.error('--restart requires --expected-boot')
     if args.expected_boot and (not re.fullmatch('[0-9a-f]{16}', args.expected_boot)
@@ -119,7 +131,7 @@ def main():
             if args.restart:
                 print(json.dumps(restart(query)))
             else:
-                capture(query, args.capture)
+                capture(query, args.capture, fail_fast_sr=args.fail_fast_sr)
 
 
 if __name__ == '__main__':
