@@ -882,7 +882,7 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
  if(!native_precision&&r2_ui_lora_primary(m,now)){
   s->native_pll_locked=s->native_rms_valid=s->native_ble_time=false;
   s->native_rms_valid=lora_rms_current(m,now);
-  if(!critical)R2_UI_OPTIONAL_CALL(r2_precision_format(s->native_rms,sizeof s->native_rms,m->lora.link_rms_ns,s->native_rms_valid));
+  if(!critical)R2_UI_OPTIONAL_CALL(r2_precision_format(s->native_rms,sizeof s->native_rms,lora_metric_ns(&m->lora),s->native_rms_valid));
   s->native_served_time=face_locked;
  }
 #endif
@@ -1301,7 +1301,7 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
    bool syncing=!fit&&!m->lora.display_held;unsigned phase=lora_sync_phase(m,now);
    R2_UI_BOOL_CALL(row_label4(fb,20,m->lora.fault?"RADIO FAULT":syncing?"LORA SYNC":live?(m->lora.display_held?"DISPLAY HOLD":"RECEIVING"):"WAIT PACKETS",m->lora.fault?C_RED:fit?C_GREEN:C_AMBER));
    R2_UI_BOOL_CALL(row_label4(fb,33,syncing?lora_sync_text(phase):"FIT RMS",C_DIM));
-   if(syncing)R2_UI_OPTIONAL_CALL(lora_sync_progress(value,&m->lora));else R2_UI_OPTIONAL_CALL(shadow_value(value,m->lora.link_rms_ns,fit));
+   if(syncing)R2_UI_OPTIONAL_CALL(lora_sync_progress(value,&m->lora));else R2_UI_OPTIONAL_CALL(shadow_value(value,lora_metric_ns(&m->lora),fit));
    R2_UI_BOOL_CALL(row_label4(fb,47,value,fit?C_CYAN:C_AMBER));
    R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%u PAIRS",m->lora.context_known?m->lora.link_samples:0));R2_UI_BOOL_CALL(row_label4(fb,61,value,C_DIM));
    R2_UI_BOOL_CALL(lora_signal_row(fb,&m->lora,s.native_rx_known));

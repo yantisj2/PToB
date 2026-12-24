@@ -14,8 +14,8 @@ def main():
  hw=(APP/'src/lora_hw.c').read_text();start=hw.index('static struct r2_lora_hw_rejection rejected;');admission=a.out.resolve()/'admission.c';admission.write_text(hw[start:hw.index('\n#endif\nstatic int ',start)])
  tiny=a.deps.resolve()/'modules/crypto/tinycrypt/lib';cc=os.environ.get('CC','/opt/homebrew/opt/llvm/bin/clang')
  flags=[cc,'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-unused-function','-Wno-unused-parameter','-Wno-default-const-init-var-unsafe','-fsanitize=address,undefined','-fno-sanitize-recover=all','-DR2_LORA_PASSIVE_SLOW=1','-DR2_LORA_FIXED500_EXPERIMENT=1','-I'+str(APP/'include'),'-I'+str(APP/'protocol'),'-I'+str(APP/'tests'),'-I'+str(tiny/'include')]
- shadow=a.out.resolve()/'ht1-sr-shadow'
- subprocess.run([*flags,'-DCONFIG_BOARD_HT1=1',str(APP/'tests/lora_ht1_shadow_test.c'),'-o',str(shadow)],check=True)
+ shadow=a.out.resolve()/'ht1-filter'
+ subprocess.run([*flags,'-DCONFIG_BOARD_HT1=1',str(APP/'tests/lora_ht1_filter_test.c'),'-o',str(shadow)],check=True)
  subprocess.run([str(shadow)],check=True)
  sources=[APP/'tests/lora_fixed500_test.c',APP/'src/lora_passive_core.c',APP/'src/lora_receiver_watch.c',APP/'protocol/lora_passive.c',APP/'src/lora_rc8_policy.c',APP/'protocol/lora_rc8.c',APP/'protocol/group_auth.c',*[tiny/'source'/(n+'.c')for n in('hmac','sha256','utils')]]
  binary=a.out.resolve()/'owner';subprocess.run([*flags,'-DR2_PASSIVE_SERVICE_BODY="'+str(owner)+'"','-DR2_HW_ADMISSION_BODY="'+str(admission)+'"',*map(str,sources),'-o',str(binary)],check=True)

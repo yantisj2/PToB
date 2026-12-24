@@ -41,7 +41,7 @@ static void profile_case(unsigned mode){
    assert(role.rx.accepted==i+1&&role.rx.fit_count==i+1);
    assert(role.rx.trained==(i>=6)&&role.rx.last_tx_ns==p.utc_ns+50000000);
   }
-  assert(role.rx.fit_count==11&&role.rx.hold_long_guard!=UINT32_MAX);
+  assert(role.rx.fit_count==11&&role.rx.filter.bank.history==11&&!role.rx.follow_used);
   change_profile(8,0);
   assert(lp_decode(&decoded,mr,sizeof mr,NULL,&test_group));
   assert(!role.rx.have_pair&&!role.watch.admitted&&replay[0].serial==2);
@@ -68,34 +68,34 @@ static void profile_case(unsigned mode){
    uint64_t t=185000000+5000000*i;
    struct lp_packet p={.kind=LP_SYNC,.schedule=10,.cursor=22+2*i};
    rx(&p,t,t+41088);
-   struct sr_observer alternate=sr_shadow;
+   struct sr_observer alternate=role.rx.filter;
    p.kind=LP_FOLLOW;p.utc_ns=m.utc_ns+t*1000;
    rx(&p,t+350000,t+399280);
-   assert(role.rx.accepted==i+1&&sr_shadow.bank.count==i+1);
-   assert(diagnostics.shadow.valid==(i>=16));
+   assert(role.rx.accepted==i+1&&role.rx.filter.bank.count==i+1);
+   assert(diagnostics.forecast.valid==(i>=16));
    assert(diagnostics.follow_used==(i>0));
-   assert(sr_shadow.bank.history==(i>=16?16:i+1));
-   assert(sr_shadow.bank.ns==role.rx.last_tx_ns+(i?350000000ULL:0));
-   struct sr_observer invalid=sr_shadow;
+   assert(role.rx.filter.bank.history==(i>=16?16:i+1));
+   assert(role.rx.filter.bank.ns==role.rx.last_tx_ns+(i?350000000ULL:0));
+   struct sr_observer invalid=role.rx.filter;
    assert(!sr_follow(&invalid,invalid.bank.tick+5600064));
    assert(!sr_follow(&invalid,invalid.bank.tick));
    assert(!sr_follow(&invalid,invalid.bank.tick+80000000));
-   assert(invalid.bank.tick==sr_shadow.bank.tick);
+   assert(invalid.bank.tick==role.rx.filter.bank.tick);
    if(i>=16){
     const struct lp_rx *r=&role.rx;
     sr_observe(&alternate,r->context,r->last_epoch,r->last_tick,r->last_tx_ns+900,r->highest,r->accepted);
-    assert(alternate.result.valid&&alternate.result.error_ns==diagnostics.shadow.error_ns+900);
-    assert(alternate.result.packet_error_ns==diagnostics.shadow.packet_error_ns+900);
-    int offset=diagnostics.shadow.packet_error_ns-diagnostics.shadow.error_ns;
+    assert(alternate.result.valid&&alternate.result.error_ns==diagnostics.forecast.error_ns+900);
+    assert(alternate.result.packet_error_ns==diagnostics.forecast.packet_error_ns+900);
+    int offset=diagnostics.forecast.packet_error_ns-diagnostics.forecast.error_ns;
     assert(offset==105||offset==106); /* separately rounded in ns */
    }else{
-    assert(!diagnostics.shadow.packet_error_ns);
+    assert(!diagnostics.forecast.packet_error_ns);
    }
-   step();assert(sr_shadow.bank.count==i+1);
+   step();assert(role.rx.filter.bank.count==i+1);
   }
   const struct lp_rx *r=&role.rx;
   for(unsigned fault=0;fault<5;fault++){
-   struct sr_observer trial=sr_shadow;
+   struct sr_observer trial=role.rx.filter;
    if(!fault)trial.context[0]^=1;
    sr_observe(&trial,r->context,r->last_epoch+(fault==1),r->last_tick+(fault==2?160000000:80000000),
               r->last_tx_ns+5000000000ULL,r->highest+(fault==3?4:2),r->accepted+(fault==4?2:1));
@@ -110,7 +110,7 @@ static void profile_case(unsigned mode){
   assert(!r2_lora_sr_power_save_gain());
   assert(!r2_lora_rx_gain_request(0x94)&&!r2_lora_sr_rx_bypass());
   change_profile(8,0);
-  assert(!atomic_get(&sr_gain_selection)&&!sr_shadow.bank.used&&!diagnostics.shadow.valid);
+  assert(!atomic_get(&sr_gain_selection)&&!role.rx.filter.bank.used&&!diagnostics.forecast.valid);
 #endif
   puts("PASS MR 11/11 fit, 90s training, 150s history, independent correction, LR rollback");
   return;
@@ -215,8 +215,8 @@ static void profile_case(unsigned mode){
    assert(lp_rx_watch_sync(&probe,sample.cursor,t*16,epoch,t,t));
    assert(lp_rx_watch_follow(&probe,&sample,epoch,t+1000000));
    if(i<16)assert(probe.trained==(i>=6));
-   if(i==15)assert(probe.fit_count==16&&probe.phase_offset_ns==282&&!probe.hold_selected);
-   if(i==16)assert(probe.fit_count==10&&probe.trained);
+   if(i==15)assert(probe.fit_count==16&&abs(probe.phase_offset_ns)<1000&&probe.filter.bank.used);
+   if(i==16)assert(probe.fit_count==16&&probe.trained);
    if(i==17)assert(probe.fit_count==1&&!probe.trained);
   }
 #else

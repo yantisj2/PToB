@@ -70,19 +70,7 @@ bool lp_receiver_watch_follow(struct lp_receiver_watch *w,const struct lp_packet
  * pre-update errors, not a two-point fit's zero residual, supply the UI metric. */
 static bool __attribute__((noinline)) early_commit(struct lp_rx *r,uint64_t tick,uint64_t epoch,uint64_t now){
  if(!r->fit_count||epoch!=r->last_epoch||tick<r->last_tick||now<r->last_us||now>=r->physical_deadline_us)return false;
- double rate=r->display_valid?r->display_rate_ppb:0,offset=0;
- double sx=0,sy=0,sxx=0,sxy=0;const unsigned n=r->fit_count;
- if(n>1){for(unsigned i=0;i<n;i++){
-  const double x=(double)(r->fit[i].tick-r->fit[0].tick)/16.0;
-  const double y=(double)(r->fit[i].tx_ns-r->fit[0].tx_ns)-x*1000.0;
-  sx+=x;sy+=y;sxx+=x*x;sxy+=x*y;
- }
- const double denominator=n*sxx-sx*sx;if(!(denominator>0))return false;
- const double slope=(n*sxy-sx*sy)/denominator;rate=slope*1000000.0;
- const double last_x=(double)(r->last_tick-r->fit[0].tick)/16.0;
- offset=(sy-slope*sx)/n+slope*last_x-((double)(r->last_tx_ns-r->fit[0].tx_ns)-last_x*1000.0);}
- if(!isfinite(rate)||!isfinite(offset)||fabs(rate)>100000||fabs(offset)>1000000)return false;
- const int32_t ppb=(int32_t)llround(rate),correction=(int32_t)llround(offset);
+ const int32_t ppb=r->rate_ppb,correction=r->phase_offset_ns;
  uint64_t phase=r->last_tx_ns,target,previous;
  if(correction<0){if(phase<(uint64_t)-(int64_t)correction)return false;phase-=(uint64_t)-(int64_t)correction;}
  else{if(phase>UINT64_MAX-(uint32_t)correction)return false;phase+=(uint32_t)correction;}

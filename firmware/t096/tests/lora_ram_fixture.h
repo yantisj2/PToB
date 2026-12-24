@@ -7,7 +7,7 @@
 #include "lora_passive_core.h"
 #include "lora_receiver_watch.h"
 #ifdef R2_T096_TIMING_TRIAL
-#include "lora_sr_shadow.h"
+#include "lora_clock_filter.h"
 #endif
 #include "lora_fallback.h"
 #include "lora_progress.h"

@@ -32,6 +32,13 @@ static void fixed500_holdover_case(unsigned mode){
   uint64_t event=seconds*1000000,tick=event*16;
   struct lp_packet follow={.kind=LP_FOLLOW,.schedule=LP_SCHEDULE,.cursor=2*i,
                           .utc_ns=simulated_clock(seconds,rate,warming)+(i==10&&mode==53?30000:0)};
+  if(mode==54&&i==10){
+   struct lp_rx mismatch=r;
+   assert(lp_rx_sync(&mismatch,follow.cursor,tick,7,event,event));
+   assert(lp_rx_follow(&mismatch,&follow,NULL,7,event+3000000));
+   assert(!mismatch.trained&&mismatch.fit_count==1);
+   follow.cursor+=2; /* A real lost beat advances the counter too. */
+  }
   assert(lp_rx_sync(&r,follow.cursor,tick,7,event,event));
   uint64_t previous=0;
   bool continuous=r.display_valid&&!r.display_acquiring&&lp_rx_display_estimate(&r,tick,7,event,&previous);
@@ -42,8 +49,8 @@ static void fixed500_holdover_case(unsigned mode){
   }
  }
  assert(r.trained);
- assert(r.adaptive_hold_selected==(mode==51||mode==55));
- if(r.adaptive_hold_selected){
+ assert(r.filter.bank.history==11);
+ if(mode==51||mode==55){
   uint64_t future=seconds+30,prediction;
   assert(lp_rx_estimate(&r,future*R2_CAPTURE_HZ,7,future*1000000,&prediction));
   assert(r2_hold_abs((int64_t)prediction-(int64_t)simulated_clock(future,rate,warming))<3000);
@@ -570,8 +577,8 @@ int main(int argc,char **argv){
   char expected[80];snprintf(expected,sizeof expected,"\"pair_prediction\":[true,%d,%s]",diagnostics.pair_prediction_error_ns,mode==26?"false":"true");assert(strstr(json,expected));
   n=r2_lora_json(json,sizeof json,0);assert(n>0&&n<(int)sizeof json&&strstr(json,expected)&&strstr(json,"\"tx_source_max_us\":[0,0]"));
   if(mode==26){
-   assert(error==20000); /* A post-assimilation residual would be smaller. */
-   rx(&follow,event+6000000,event+6200000);report(now_us);assert(diagnostics.pair_prediction_error_ns==20000&&(diagnostics.pair_prediction_flags&1));
+   assert(error>19500&&error<20500); /* A post-assimilation residual would be smaller. */
+   rx(&follow,event+6000000,event+6200000);report(now_us);assert(diagnostics.pair_prediction_error_ns==error&&(diagnostics.pair_prediction_flags&1));
    m.scope.stream++;m.serial++;m.cursor=22;m.utc_ns+=UINT64_C(400000000000);rx(&m,event+10000000,event+10700000);report(now_us);
    assert(!role.rx.have_pair&&!(diagnostics.pair_prediction_flags&1));
   }

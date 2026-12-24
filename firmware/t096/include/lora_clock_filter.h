@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
- * T096 and HT1 SR diagnostic. No clock, admission or radio authority. */
+ * Adaptive LoRa clock. Only admitted radio observations enter the model.
+ * Admission, expiry and delivered-clock continuity remain with the receiver. */
 #pragma once
 #include <string.h>
 #include <math.h>
@@ -59,9 +60,16 @@ static inline void sr_bank_clear(sr_bank *s){*s=(sr_bank){0};}
 
 /* Return correction to last label plus nominal elapsed time. The next radio
  * label isn't an input. Use exact integer half-ns for the nominal interval. */
+static inline uint64_t filter_cadence_us(void){
+#ifdef LP_CADENCE_BOUND_US
+    return LP_CADENCE_BOUND_US;
+#else
+    return 6510000; /* standalone SR test */
+#endif
+}
 static inline bool sr_bank_predict(const sr_bank *s,uint32_t context,uint64_t tick,float *phase,float *rate,float *slope){
     *phase=*rate=*slope=0;
-    if(!context||context!=s->context||s->history<16||tick<=s->tick||tick-s->tick>104160000)return false;
+    if(!context||context!=s->context||s->history<16||tick<=s->tick||tick-s->tick>filter_cadence_us()*32)return false;
     float t=(float)(tick-s->tick)/16000000.0f;
     for(unsigned i=0;i<s->used;i++){
         const sr_branch *a=s->a+i;
@@ -82,8 +90,11 @@ static bool sr_update(sr_bank *,uint64_t,uint64_t,uint32_t,uint32_t,bool);
  * reset. Tick and ns discontinuities restart acquisition with this event. */
 static bool __attribute__((noinline)) sr_bank_ingest(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32_t cursor,uint32_t count){
     if(!context||!tick||!ns||!count){sr_bank_clear(s);return false;}
-    if(!s->used||context!=s->context||s->cursor>UINT32_MAX-2||cursor!=s->cursor+2||
-       count!=s->count+1||tick<=s->tick||tick-s->tick>104160000||ns<=s->ns||ns-s->ns>6510000000ULL){
+    if(!s->used||context!=s->context||cursor<=s->cursor||
+       (cursor-s->cursor!=2&&cursor-s->cursor!=4)||
+       count!=s->count+1||tick<=s->tick||tick-s->tick>filter_cadence_us()*32||ns<=s->ns||ns-s->ns>filter_cadence_us()*2000||
+       (cursor-s->cursor==2&&tick-s->tick>filter_cadence_us()*16)||
+       (cursor-s->cursor==4&&tick-s->tick<=filter_cadence_us()*16)){
         sr_seed(s,context,tick,ns,cursor,count);return false;
     }
     return sr_update(s,tick,ns,cursor,count,true);
@@ -107,6 +118,15 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
         for(unsigned j=0;j<2;j++){
             float mean=sr_means[j]+(sync?0.f:sr_follow_shift);
             float R=sr_sd[j]*sr_sd[j]+(sync?0.f:sr_extra_variance[j]),S=p+R,v=-z-mean;
+            /* An isolated late capture on a slow link must not steer a
+             * full beat of holdover. Bound the extra variance so sustained
+             * changes can still reacquire. Leave acquisition and SR alone. */
+            if(sync&&filter_cadence_us()>10000000&&s->history>=4&&fabsf(v)>2000.f){
+                float excess=fabsf(v)-2000.f;
+                if(excess>4000.f)excess=4000.f;
+                R+=excess*excess;
+                S=p+R;
+            }
             float logw=a.logw+logf(sr_weights[j])-0.5f*(logf(S)+v*v/S);
             if(n==4&&logw<=best[3].logw)continue;
             /* Joseph form for rate variance avoids cancellation during acquisition. */
@@ -153,9 +173,9 @@ struct sr_observer {
     struct sr_forecast result;
 };
 
-/* Caller owns one instance in the LoRa worker. This code runs only once per
+/* Each independent admission owns a filter. This code runs only once per
  * accepted FOLLOW, after rearm. No witness values enter the state. */
-static void __attribute__((noinline)) sr_observe(struct sr_observer *o,
+static void __attribute__((noinline,unused)) sr_observe(struct sr_observer *o,
         const uint8_t context[16], uint64_t epoch, uint64_t tick, uint64_t ns,
         uint32_t cursor, uint32_t count) {
     sr_bank *b=&o->bank;
@@ -191,7 +211,7 @@ static void __attribute__((noinline)) sr_observe(struct sr_observer *o,
 /* Infer an integer number of TX slots, never treating RX arrival as a
  * source timestamp. Retain the SYNC cursor/count and 16-pair warmup.
  * A missing or ambiguous second edge leaves the SYNC posterior intact. */
-static bool __attribute__((noinline)) sr_follow(struct sr_observer *o,uint64_t tick){
+static bool __attribute__((noinline,unused)) sr_follow(struct sr_observer *o,uint64_t tick){
     sr_bank *s=&o->bank;
     if(!s->used||tick<=s->tick)return false;
     uint64_t dt=tick-s->tick;

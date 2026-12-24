@@ -50,7 +50,7 @@ static void receiver(void){
  assert(!lp_encode(wire,sizeof wire,&m,context,&group));wire[3]=2;
  assert(lp_decode(&decoded,wire,sizeof wire,context,&group));
  assert(lp_rx_meta(&r,&m,&group,NULL,1000000,1000000));
- unsigned selected=0,scored=0;uint64_t squares=0,maximum=0;
+ unsigned scored=0;uint64_t squares=0,maximum=0;
  for(unsigned i=0;i<100;i++){
   uint64_t event=UINT64_C(8000000)+(uint64_t)i*LP_BEAT_US;
   if(i&&i%10==0){m.serial++;m.cursor=2*i;m.utc_ns+=UINT64_C(300000000000);assert(lp_rx_meta(&r,&m,&group,NULL,event-7000000,event-7000000));}
@@ -77,11 +77,10 @@ static void receiver(void){
   assert(r.fit_count<=16&&r.hint_us==event+LP_BEAT_US&&r.hint_cursor==2*i+2);
   if(i<6)assert(!r.trained);
   else assert(r.trained);
-  if(r.hold_selected)++selected;
-  printf("PAIR %u %llu %llu %d %d %d %u %d %u %u %u\n",i,(unsigned long long)(event*16),(unsigned long long)ns,
-   r.baseline_rate_ppb,r.rate_ppb,r.hold_short_ppb,r.hold_short_guard,r.hold_long_ppb,r.hold_long_guard,r.hold_selected,r.rms_ns);
+  printf("PAIR %u %llu %llu %d %u\n",i,(unsigned long long)(event*16),(unsigned long long)ns,
+   r.rate_ppb,r.filter.bank.history);
  }
- assert(selected>0);
+ assert(r.filter.result.valid);
  assert(scored==2700&&squares/(uint64_t)scored<1000000);
  printf("HELD_GRID %u %llu %llu\n",scored,(unsigned long long)squares,(unsigned long long)maximum);
  uint64_t physical=r.physical_deadline_us,reference=r.display_tick;int32_t rate=r.display_rate_ppb;
@@ -89,9 +88,9 @@ static void receiver(void){
  m.serial++;m.scope.stream++;m.utc_ns+=UINT64_C(300000000000);m.cursor=200;
  assert(lp_rx_meta(&r,&m,&group,NULL,physical+1,physical+1));
  assert(!r.trained&&!r.fit_count&&r.display_tick==reference);
- puts("PASS sparse HOLD causal sample span, rate convention, loss, context and schedule rejection");
+ puts("PASS adaptive clock causal sample span, rate convention, loss, context and schedule rejection");
 }
-static void thinned_phase(void){
+static void capture_noise(void){
  struct lp_rx r={0};
  for(unsigned i=0;i<7;i++){
   uint64_t us=UINT64_C(1000000)+(uint64_t)i*30000000;
@@ -101,10 +100,10 @@ static void thinned_phase(void){
    .utc_ns=UINT64_C(1000000000000)+us*1000};
   assert(lp_rx_follow(&r,&f,NULL,1,us+3000000));
  }
- assert(r.trained&&r.fit_count==7&&!r.phase_offset_ns&&!r.rate_ppb);
+ assert(r.trained&&r.fit_count==7&&abs(r.phase_offset_ns)<500&&abs(r.rate_ppb)<10);
  assert(lp_rx_discipline(&r,UINT64_C(184000000)*16,1,184000000));
  for(unsigned i=0;i<2;i++){
-  /* A close accepted sample cannot move the unchanged historical phase fit.
+  /* Close accepted samples must not pull the clock onto a noisy label.
    * Exercise both raw-noise signs and the actual FOLLOW/commit/slew path. */
   uint64_t us=UINT64_C(191000000)+i*1000000;
   r.pending=true;r.pending_cursor=14+2*i;r.pending_tick=us*16;r.pending_epoch=1;
@@ -113,11 +112,11 @@ static void thinned_phase(void){
   struct lp_packet f={.kind=LP_FOLLOW,.schedule=LP_SCHEDULE,.cursor=14+2*i,
    .utc_ns=UINT64_C(1000000000000)+us*1000+noise};
   assert(lp_rx_follow(&r,&f,NULL,1,us+3000000));
-  assert(r.fit_count==7&&r.trained&&r.phase_offset_ns==-noise);
+  assert(r.fit_count==8+i&&r.trained&&abs(r.phase_offset_ns+noise)<1000);
   assert(lp_rx_discipline(&r,(us+3000000)*16,1,us+3000000));
   uint64_t value;assert(lp_rx_display_estimate(&r,(us+4000000)*16,1,us+4000000,&value));
-  assert(value==UINT64_C(1000000000000)+(us+4000000)*1000);
+  assert(llabs((int64_t)value-INT64_C(1000000000000)-(int64_t)(us+4000000)*1000)<1000);
  }
- puts("PASS thinned accepted recovery pairs preserve retained historical phase for both noise signs");
+ puts("PASS adaptive clock rejects large capture excursions for both noise signs");
 }
-int main(int argc,char **argv){assert(argc==2);if(atoi(argv[1])==1)budget();else{receiver();thinned_phase();}}
+int main(int argc,char **argv){assert(argc==2);if(atoi(argv[1])==1)budget();else{receiver();capture_noise();}}

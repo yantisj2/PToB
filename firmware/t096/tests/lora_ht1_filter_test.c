@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
-#include "lora_sr_shadow.h"
+#include "lora_clock_filter.h"
 #include <assert.h>
 #include <stdlib.h>
 

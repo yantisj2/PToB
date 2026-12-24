@@ -343,7 +343,7 @@ bool lp_age_admit(const struct lp_age *a,uint64_t event,uint64_t now,uint64_t *a
 static void pending_clear(struct lp_rx *r){r->pending=r->hint=r->prediction=false;}
 static void withdraw(struct lp_rx *r,bool keep_display){
  if(!keep_display)r->display_valid=r->display_acquiring=false;
- pending_clear(r);r->have_pair=r->trained=r->bounded=r->hold_selected=false;r->physical_deadline_us=0;r->model_accepted=0;
+ pending_clear(r);r->have_pair=r->trained=r->bounded=false;r->physical_deadline_us=0;r->model_accepted=0;
  r->fit_count=0;r->meta_deadline_us=r->tz_deadline_us=0;
 }
 bool lp_rx_meta(struct lp_rx *r,const struct lp_packet *p,const struct r2_group_config *g,const struct lp_age *a,uint64_t event,uint64_t now){
@@ -428,179 +428,65 @@ bool lp_rx_sync(struct lp_rx *r,uint32_t cursor,uint64_t tick,uint64_t epoch,uin
  return true;
 }
 #ifdef R2_LORA_PASSIVE_SLOW
-/* Sparse LoRa adaptation of the shared HOLD selector. Pair slopes use real
- * physical observations and at least60s separation. Select medians by bounded
- * repeated scans rather than allocating a120-slope array on the2KiB worker.
- * Frequency is local-minus-remote ppb, opposite the LoRa correction multiplier.
- * These internal agreement guards are not independently measured uncertainty. */
-static bool hold_slope(const struct lp_rx *r,unsigned i,unsigned j,int32_t *rate){
- uint64_t dt=r->fit[j].tick-r->fit[i].tick;
- if(dt<LP_ESTIMATE_INTERVAL(60000000)*16)return false;
- uint64_t nominal=dt*125/2,remote=r->fit[j].tx_ns-r->fit[i].tx_ns;
- if(!remote||remote>INT64_MAX)return false;
- int64_t error=(int64_t)nominal-(int64_t)remote;
- if(r2_hold_abs(error)>nominal/10000)return false;
- int64_t ppb=error*INT64_C(1000000000)/(int64_t)remote;
- if(ppb< -100000||ppb>100000)return false;
- *rate=(int32_t)ppb;return true;
-}
-static int32_t hold_order(const struct lp_rx *r,unsigned first,unsigned rank,int32_t center,bool deviation){
- int32_t lo=deviation?0:-100000,hi=deviation?200000:100000;
- while(lo<hi){
-  int32_t middle=lo+(hi-lo)/2;unsigned count=0;
-  for(unsigned i=first;i<r->fit_count;i++)for(unsigned j=i+1;j<r->fit_count;j++){
-   int32_t rate;if(!hold_slope(r,i,j,&rate))continue;
-   int32_t value=deviation?(int32_t)r2_hold_abs((int64_t)rate-center):rate;
-   if(value<=middle)++count;
-  }
-  if(count>rank)hi=middle;else lo=middle+1;
- }
- return lo;
-}
-static struct r2_hold_fit hold_sparse_fit(const struct lp_rx *r,unsigned seconds){
- struct r2_hold_fit f={.guard=UINT32_MAX};unsigned first=0,n=r->fit_count;
- while(first<n&&r->fit[n-1].tick-r->fit[first].tick>(uint64_t)seconds*R2_CAPTURE_HZ)++first;
- if(first==n)return f;
- f.points=(uint16_t)(n-first);f.span_ms=(uint32_t)((r->fit[n-1].tick-r->fit[first].tick)/16000);
- if(f.points<4||f.span_ms<seconds*850)return f;
- for(unsigned i=first;i<n;i++)for(unsigned j=i+1;j<n;j++){
-  int32_t rate;if(hold_slope(r,i,j,&rate))++f.pairs;
- }
- if(f.pairs<8)return f;
- f.rate=hold_order(r,first,(f.pairs-1)/2,0,false);
- uint32_t spread=(uint32_t)hold_order(r,first,(f.pairs-1)/2,f.rate,true);
- f.guard=3*spread+1;return f;
-}
-static void hold_sparse_select(struct lp_rx *r){
- struct r2_hold_fit short_fit=hold_sparse_fit(r,LP_TRAIN_US/1000000),long_fit=hold_sparse_fit(r,LP_WINDOW_US/1000000);
- r->hold_short_ppb=short_fit.rate;r->hold_long_ppb=long_fit.rate;
- r->hold_short_guard=short_fit.guard;r->hold_long_guard=long_fit.guard;
- struct rc5_map baseline;
- if(!r2_hold_from_lora(r->last_tick,r->last_tx_ns,r->baseline_rate_ppb,&baseline))return;
- uint64_t span=(r->fit[r->fit_count-1].tick-r->fit[0].tick)/16;
- uint64_t guard=((uint64_t)r->rms_ns*3000000+span-1)/span;
- int32_t selected=r2_hold_consensus(baseline.ppb,guard<UINT32_MAX?(uint32_t)guard:UINT32_MAX,
-  &short_fit,&long_fit,&r->hold_selected);
- if(r->hold_selected){
-  int64_t correction=-(int64_t)selected*INT64_C(1000000000)/(INT64_C(1000000000)+selected);
-  if(correction< -100000||correction>100000)r->hold_selected=false;
-  else r->rate_ppb=(int32_t)correction;
- }
-}
-static int64_t hold_phase_residual(const struct lp_rx *r,unsigned i){
- uint64_t predicted;
- if(!r2_hold_lora_project(r->last_tick,r->fit[i].tick,r->fit[i].tx_ns,r->rate_ppb,0,&predicted))return INT64_MAX;
- return predicted>=r->last_tx_ns?(int64_t)(predicted-r->last_tx_ns):-(int64_t)(r->last_tx_ns-predicted);
-}
-static void hold_phase_fit(struct lp_rx *r){
- int32_t lo=INT32_MIN,hi=INT32_MAX;
- while(lo<hi){
-  int32_t middle=(int32_t)((int64_t)lo+((int64_t)hi-lo)/2);unsigned count=0;
-  for(unsigned i=0;i<r->fit_count;i++)if(hold_phase_residual(r,i)<=middle)++count;
-  if(count>(r->fit_count-1u)/2)hi=middle;else lo=middle+1;
- }
- r->phase_offset_ns=lo;
-}
-#ifdef R2_LORA_FIXED500_RX_REFINEMENT
-/* Four contiguous Fixed500 samples cover 90 s on LR or 45 s on MR. Long secants
- * limit timestamp noise, and the two prior one-step predictions test the
- * short fit before it can replace the ordinary phase and rate. */
-struct lp_recent_fit {uint64_t tick,ns;int32_t rate;};
-static int32_t recent_slope(const struct lp_pair *a,const struct lp_pair *b){
- int64_t ticks=(int64_t)(b->tick-a->tick);
- uint64_t elapsed=b->tx_ns-a->tx_ns;
- if(elapsed>INT64_MAX)return INT32_MAX;
- int64_t error=(int64_t)elapsed-ticks*125/2;
- if(r2_hold_abs(error)>(uint64_t)ticks/160)return INT32_MAX;
- int64_t scaled=error*(int64_t)R2_CAPTURE_HZ;
- return (int32_t)((scaled+(scaled<0?-ticks/2:ticks/2))/ticks);
-}
-static bool recent_fit(const struct lp_pair *p,struct lp_recent_fit *fit){
- for(unsigned i=1;i<4;i++){
-  uint64_t gap=p[i].tick-p[i-1].tick;
-  if(gap<LP_ESTIMATE_INTERVAL(25000000)*16||gap>LP_ESTIMATE_INTERVAL(35000000)*16)return false;
- }
- int32_t a=recent_slope(p,p+2),b=recent_slope(p,p+3),c=recent_slope(p+1,p+3);
- int32_t minimum=a<b?a:b,maximum=a>b?a:b;
- if(c<minimum)minimum=c;
- if(c>maximum)maximum=c;
- if(maximum>100000||minimum< -100000||maximum-minimum>90)return false;
- int32_t rate=a+b+c-minimum-maximum;
- uint64_t projection[4];
- for(unsigned i=0;i<4;i++){
-  uint64_t value;
-  if(!r2_hold_lora_project(p[3].tick,p[i].tick,p[i].tx_ns,rate,0,&value))return false;
-  unsigned j=i;
-  while(j&&projection[j-1]>value){projection[j]=projection[j-1];--j;}
-  projection[j]=value;
- }
- *fit=(struct lp_recent_fit){p[3].tick,projection[1]+(projection[2]-projection[1])/2,rate};
- return true;
-}
-static uint64_t recent_distance(uint64_t a,uint64_t b){return a>=b?a-b:b-a;}
-static void hold_recent_select(struct lp_rx *r){
- if(r->fit_count<6)return;
- const struct lp_pair *p=r->fit+r->fit_count-6;
- struct lp_recent_fit current,prior;
- if(!recent_fit(p+2,&current)||r2_hold_abs(current.rate-r->rate_ppb)>150)return;
- uint64_t past_error=0;
- for(unsigned i=0;i<2;i++){
-  uint64_t prediction;
-  if(!recent_fit(p+i,&prior)||
-     !r2_hold_lora_project(p[4+i].tick,prior.tick,prior.ns,prior.rate,0,&prediction))return;
-  uint64_t error=recent_distance(prediction,p[4+i].tx_ns);
-  if(error>2500)return;
-  if(error>past_error)past_error=error;
- }
- uint64_t phase=recent_distance(current.ns,r->last_tx_ns);
- if(phase>10000)return;
- uint64_t horizon=current.tick+LP_BEAT_US*16,standard,short_term;
- if(horizon<current.tick||
-    !r2_hold_lora_project(horizon,r->last_tick,r->last_tx_ns,r->rate_ppb,0,&standard)||
-    !r2_hold_lora_project(horizon,current.tick,current.ns,current.rate,0,&short_term))return;
- int64_t difference=short_term>=standard?(int64_t)(short_term-standard):-(int64_t)(standard-short_term);
- uint64_t separation=r2_hold_abs(difference-r->phase_offset_ns);
- if(separation<1200||separation<2*past_error)return;
- r->rate_ppb=current.rate;
- r->phase_offset_ns=current.ns>=r->last_tx_ns?(int32_t)phase:-(int32_t)phase;
- r->adaptive_hold_selected=true;
-}
+/* Process a pair after rearming the receiver. Keep last_tx_ns as the
+ * authenticated, delay-corrected label for replay and prediction accounting. */
+void __attribute__((noinline)) lp_rx_update(struct lp_rx *r){
+ if(!r->update_due)return;
+ r->update_due=false;
+ struct sr_observer *o=&r->filter;
+ if(!r->fit_count)sr_bank_clear(&o->bank);
+ sr_observe(o,r->context,r->last_epoch,r->last_tick,r->last_tx_ns,r->highest,r->accepted);
+ sr_bank *b=&o->bank;
+ r->follow_used=false;
+#ifdef R2_LORA_DUAL_PROFILE
+ /* Only SR schedules FOLLOW on a predictable source-time grid. */
+ if(LP_SR&&r->follow_tick)r->follow_used=sr_follow(o,r->follow_tick);
 #endif
-#endif
+ r->follow_tick=0;
+ r->trained=false;
+ r->fit_count=b->history;
+ if(r->fit_count<=1){r->first_tick=r->last_tick;r->rms_ns=UINT32_MAX;}
+ if(!b->used)return;
+ /* Translate the posterior from its most recent edge to the SYNC anchor.
+  * A linear delivered map uses the mean rate over the next beat. */
+ float t=(float)(b->tick-r->last_tick)/16000000.f;
+ float phase=.5f*(float)(2*(int64_t)(b->ns-r->last_tx_ns)-125*(int64_t)(b->tick-r->last_tick));
+ float rate=0,span=(float)LP_BEAT_US/2000000.f;
+ for(unsigned i=0;i<b->used;i++){
+  const sr_branch *a=&b->a[i];float w=expf(a->logw);
+  phase+=w*(a->phase-t*a->rate+.5f*t*t*a->slope);
+  rate+=w*(a->rate+(span-t)*a->slope);
+ }
+ if(!(fabsf(rate)<=100000.f&&fabsf(phase)<=1000000.f)){
+  sr_bank_clear(b);r->fit_count=0;r->rms_ns=UINT32_MAX;return;
+ }
+ r->phase_offset_ns=(int32_t)(phase+(phase<0?-.5f:.5f));
+ r->rate_ppb=(int32_t)(rate+(rate<0?-.5f:.5f));
+ r->trained=r->fit_count>=4&&lp_fit_span(r)>=LP_TRAIN_US;
+}
+static void finish_pair(struct lp_rx *r){
+ r->update_due=true;
+ if(!r->deferred)lp_rx_update(r);
+ if(!r->display_valid){
+  r->display_tick=r->last_tick;r->display_ns=r->last_tx_ns;r->display_us=r->last_us;
+  r->display_epoch=r->last_epoch;r->display_rate_ppb=r->display_phase_ns=0;
+  r->display_valid=r->display_acquiring=true;
+ }
+}
+#else
 static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
  /* Spacing of 20 s (LR) or 10 s (MR) bounds the fit to 16 points. Every
   * physical pair is still counted; discarding a fit candidate never renews it. */
  unsigned n=r->fit_count;
  if(n&&(tick<=r->fit[n-1].tick||ns<=r->fit[n-1].tx_ns)){r->fit_count=0;n=0;}
  uint64_t window=LP_WINDOW_US;
-#ifdef R2_T096_TIMING_TRIAL
- /* A gap cannot extend a history that the ordinary fit would retire. */
- if(LP_SR)for(unsigned i=0;i<n;i++){
-  uint64_t next=i+1<n?r->fit[i+1].tick:tick;
-  if(next-r->fit[i].tick>LP_CADENCE_BOUND_US*16){window=10*LP_BEAT_US;break;}
- }
-#endif
  while(n&&tick-r->fit[0].tick>window*16){memmove(r->fit,r->fit+1,(n-1)*sizeof r->fit[0]);--n;}
  if(n&&tick-r->fit[n-1].tick<LP_ESTIMATE_INTERVAL(20000000)*16){
   r->fit_count=(uint8_t)n;
-#ifdef R2_LORA_PASSIVE_SLOW
-  /* FOLLOW has advanced the raw anchor even when this physical pair is too
-   * close to enter history. Express the retained fit at that new anchor. */
-#ifdef R2_LORA_FIXED500_RX_REFINEMENT
-  if(r->trained&&r->adaptive_hold_selected){
-   r->adaptive_hold_selected=false;r->rate_ppb=r->baseline_rate_ppb;r->hold_selected=false;
-   hold_sparse_select(r);
-  }
-#endif
-  if(r->trained)hold_phase_fit(r);
-#endif
   return;
  }
  if(n==LP_FIT_CAPACITY){memmove(r->fit,r->fit+1,(--n)*sizeof r->fit[0]);}
- r->fit[n++]=(struct lp_pair){tick,ns};r->fit_count=(uint8_t)n;r->trained=r->hold_selected=false;
-#ifdef R2_LORA_FIXED500_RX_REFINEMENT
- r->adaptive_hold_selected=false;
-#endif
+ r->fit[n++]=(struct lp_pair){tick,ns};r->fit_count=(uint8_t)n;r->trained=false;
  if(n<4||tick-r->fit[0].tick<LP_TRAIN_US*16)return;
  double sx=0,sy=0,sxx=0,sxy=0;
  for(unsigned i=0;i<n;i++){
@@ -623,24 +509,9 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
  uint32_t lo=0,hi=UINT32_MAX;
  while(lo<hi){uint32_t mid=lo+(uint32_t)(((uint64_t)hi-lo+1)/2);
   if((double)mid*mid<=variance)lo=mid;else hi=mid-1;}
- r->rms_ns=lo==UINT32_MAX?lo:lo+1;r->rate_ppb=r->baseline_rate_ppb=(int32_t)rate;r->trained=true;
-#ifdef R2_LORA_PASSIVE_SLOW
- hold_sparse_select(r);
-#ifdef R2_T096_TIMING_TRIAL
- /* Use the fitted endpoint only for a full contiguous SR history. Retain
-  * the robust phase on noisy fits, sparse rates and after missed pairs. */
- if(LP_SR&&window==LP_WINDOW_US&&n==LP_FIT_CAPACITY&&!r->hold_selected&&r->rms_ns<=1000){
-  double x=(double)(tick-r->fit[0].tick)/16.0;
-  double phase=intercept+slope*x-((double)(ns-r->fit[0].tx_ns)-x*1000.0);
-  r->phase_offset_ns=(int32_t)phase;
- }else
-#endif
- hold_phase_fit(r);
-#ifdef R2_LORA_FIXED500_RX_REFINEMENT
- hold_recent_select(r);
-#endif
-#endif
+ r->rms_ns=lo==UINT32_MAX?lo:lo+1;r->rate_ppb=(int32_t)rate;r->trained=true;
 }
+#endif
 bool lp_rx_follow(struct lp_rx *r,const struct lp_packet *p,const struct lp_age *a,uint64_t epoch,uint64_t now){
  if(!r||!p||p->kind!=LP_FOLLOW||p->schedule!=LP_SCHEDULE||!r->pending||p->cursor!=r->pending_cursor||epoch!=r->pending_epoch||
  now<r->pending_us||now>=r->pending_deadline_us||now>=r->observed_deadline_us){if(r){++r->rejected;pending_clear(r);}return false;}
@@ -665,23 +536,17 @@ bool lp_rx_follow(struct lp_rx *r,const struct lp_packet *p,const struct lp_age 
  if(epoch!=r->last_epoch){r->fit_count=0;if(epoch!=r->display_epoch)r->display_valid=r->display_acquiring=false;}
  r->last_tick=r->pending_tick;r->last_tx_ns=model_ns;r->last_us=r->pending_us;
  r->highest=p->cursor;r->have_pair=true;r->bounded=r->bounded&&bounded;r->last_epoch=epoch;
+ ++r->accepted;
+#ifdef R2_LORA_PASSIVE_SLOW
+ finish_pair(r);
+#else
  fit(r,r->last_tick,r->last_tx_ns);
  if(r->trained){
-#ifndef R2_LORA_PASSIVE_SLOW
-  r->display_tick=r->last_tick;r->display_ns=r->last_tx_ns;
-  r->display_us=r->last_us;r->display_epoch=r->last_epoch;r->display_rate_ppb=r->rate_ppb;r->display_valid=true;r->display_acquiring=false;}
-#else
-  /* The native owner commits this causal fit at an actual current capture.
-   * Do not step the delivered phase to the newest noisy raw observation. */
- }
-#endif
-#ifdef R2_LORA_PASSIVE_SLOW
- else if(!r->display_valid){
   r->display_tick=r->last_tick;r->display_ns=r->last_tx_ns;r->display_us=r->last_us;
-  r->display_epoch=r->last_epoch;r->display_rate_ppb=0;r->display_valid=r->display_acquiring=true;
+  r->display_epoch=r->last_epoch;r->display_rate_ppb=r->rate_ppb;
+  r->display_valid=true;r->display_acquiring=false;
  }
 #endif
- ++r->accepted;
  r->pending=false;r->prediction=true;r->hint=true;r->hint_cursor=p->cursor+2;r->hint_us=r->pending_us+LP_BEAT_US;
  return true;
 }
@@ -721,23 +586,17 @@ bool lp_rx_watch_follow(struct lp_rx *r,const struct lp_packet *p,uint64_t epoch
  if(epoch!=r->last_epoch){r->fit_count=0;if(epoch!=r->display_epoch)r->display_valid=r->display_acquiring=false;}
  r->last_tick=r->pending_tick;r->last_tx_ns=model_ns;r->last_us=r->pending_us;
  r->highest=p->cursor;r->have_pair=true;r->bounded=r->bounded&&bounded;r->last_epoch=epoch;
+ ++r->accepted;
+#ifdef R2_LORA_PASSIVE_SLOW
+ finish_pair(r);
+#else
  fit(r,r->last_tick,r->last_tx_ns);
  if(r->trained){
-#ifndef R2_LORA_PASSIVE_SLOW
-  r->display_tick=r->last_tick;r->display_ns=r->last_tx_ns;
-  r->display_us=r->last_us;r->display_epoch=r->last_epoch;r->display_rate_ppb=r->rate_ppb;r->display_valid=true;r->display_acquiring=false;}
-#else
-  /* The native owner commits this causal fit at an actual current capture.
-   * Do not step the delivered phase to the newest noisy raw observation. */
- }
-#endif
-#ifdef R2_LORA_PASSIVE_SLOW
- else if(!r->display_valid){
   r->display_tick=r->last_tick;r->display_ns=r->last_tx_ns;r->display_us=r->last_us;
-  r->display_epoch=r->last_epoch;r->display_rate_ppb=0;r->display_valid=r->display_acquiring=true;
+  r->display_epoch=r->last_epoch;r->display_rate_ppb=r->rate_ppb;
+  r->display_valid=true;r->display_acquiring=false;
  }
 #endif
- ++r->accepted;
  r->pending=false;r->prediction=true;r->hint=true;r->hint_cursor=p->cursor+2;r->hint_us=r->pending_us+LP_BEAT_US;
  return true;
 }

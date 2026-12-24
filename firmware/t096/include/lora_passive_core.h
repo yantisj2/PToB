@@ -4,6 +4,9 @@
 #if defined(R2_COMMON_IMAGE) && defined(R2_LORA_DUAL_PROFILE)
 uint32_t lp_boot_word(unsigned schedule);
 #endif
+#ifdef R2_LORA_PASSIVE_SLOW
+#include "lora_clock_filter.h"
+#endif
 #define LP_FIT_CAPACITY 16u
 /* Rolling accounting conservatively retains complete minute buckets through
  * minute end + one hour. Extra refusals are permitted, undercharging is not. */
@@ -91,7 +94,13 @@ struct lp_age {
 struct lp_pair {uint64_t tick,tx_ns;};
 struct lp_rx {
  struct lp_scope scope;
+#ifdef R2_LORA_PASSIVE_SLOW
+ struct sr_observer filter;
+ uint64_t first_tick,follow_tick;
+ bool deferred,update_due,follow_used;
+#else
  struct lp_pair fit[LP_FIT_CAPACITY];
+#endif
  uint8_t context[16],order[LP_ORDER_BYTES];
  uint64_t meta_deadline_us,observed_deadline_us,tz_deadline_us,physical_deadline_us;
  uint64_t pending_tick,pending_epoch,pending_us,pending_deadline_us,last_us,last_tx_ns,last_tick;
@@ -101,23 +110,27 @@ struct lp_rx {
  uint32_t meta_cursor; /* Fresh authenticated META floor; not a physical pair. */
 #endif
  uint32_t rms_ns;int32_t rate_ppb;
- /* Existing16 physical pairs fund sparse180/300s HOLD fits. No BLE samples,
-  * GNSS witness, additional history or timing authority enters these fits. */
- int32_t baseline_rate_ppb,hold_short_ppb,hold_long_ppb;
- uint32_t hold_short_guard,hold_long_guard;
  struct r2_tz tz;
  uint8_t fit_count;
- bool cached,bounded,pending,have_pair,hint,prediction,trained,hold_selected;
+ bool cached,bounded,pending,have_pair,hint,prediction,trained;
  /* Frozen last-trained UI map. New source fits cannot mutate this anchor.
   * Same emitter physical boot only; no source/RF/freshness/precision authority. */
  uint64_t display_tick,display_ns,display_us,display_epoch;
  int32_t display_rate_ppb,display_phase_ns,phase_offset_ns;
  uint32_t model_accepted;
  bool display_valid,display_acquiring;
-#ifdef R2_LORA_FIXED500_RX_REFINEMENT
- bool adaptive_hold_selected;
-#endif
 };
+#ifdef R2_LORA_PASSIVE_SLOW
+void lp_rx_update(struct lp_rx *);
+#endif
+static inline uint64_t lp_fit_span(const struct lp_rx *r){
+ if(r->fit_count<2)return 0;
+#ifdef R2_LORA_PASSIVE_SLOW
+ return (r->last_tick-r->first_tick)/16;
+#else
+ return (r->fit[r->fit_count-1].tick-r->fit[0].tick)/16;
+#endif
+}
 void lp_rx_clear(struct lp_rx *);
 bool lp_age_admit(const struct lp_age *,uint64_t event_ns,uint64_t now_us,uint64_t *maximum_age_us);
 /* Packet arguments must have passed lp_decode with their current context.
