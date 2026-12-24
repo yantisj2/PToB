@@ -374,19 +374,26 @@ static struct k_thread worker_thread;
 static uint64_t mono(void){return k_ticks_to_us_floor64(k_uptime_ticks());}
 static bool fenced(void);
 static void inc(uint32_t *v){if(*v<UINT32_MAX)++*v;}
-static void stop_now(void){
+static void stop_request(bool missed_follow){
+ (void)missed_follow;
  k_thread_priority_set(&worker_thread,DRAIN_PRIORITY);
  k_spinlock_key_t key=k_spin_lock(&lock);
- if(!stop_deadline){stop_deadline=mono()+PASSIVE_DRAIN_US;
 #ifdef R2_LORA_FIXED500_EXPERIMENT
-  atomic_val_t f=atomic_get(&flags);
-  if(transmitter&&owner.active&&(f&(ALLOWED|REQUESTED|PROFILE_RC))==(ALLOWED|REQUESTED))atomic_or(&flags,RESTART_PENDING);
+ atomic_val_t f=atomic_get(&flags);
+ /* A late, unlaunched SR FOLLOW is not a source transition. Always drain
+  * the radio, preserve the paid reservation and retire both hops only on
+  * quiescence. A racing source stop must still arm the full return hold. */
+ if(transmitter&&owner.active&&(f&(ALLOWED|REQUESTED|PROFILE_RC))==(ALLOWED|REQUESTED)&&
+    (!missed_follow||!(f&SOURCE_PRESENT)||owner.revision!=(uint32_t)atomic_get(&source_revision)))
+  atomic_or(&flags,RESTART_PENDING);
 #endif
+ if(!stop_deadline){stop_deadline=mono()+PASSIVE_DRAIN_US;
   r2_diag_scratch.lora.drain_deadline_us=stop_deadline;r2_diag_scratch.lora.drain_promoted_us=mono();
   r2_diag_scratch.lora.drain_poll_us=r2_diag_scratch.lora.drain_ack_us=0;}
  uint64_t deadline=stop_deadline;k_spin_unlock(&lock,key);
  r2_lora_hw_stop_begin(deadline);k_wakeup(&worker_thread);
 }
+static void stop_now(void){stop_request(false);}
 void r2_lora_name_publish(const char *name){(void)name;}
 void r2_lora_tz_publish(struct r2_tz tz,uint64_t until,uint64_t root,uint64_t boot,uint32_t epoch){
  if(!transmitter)return;
@@ -862,9 +869,9 @@ int r2_lora_utc_json(char *out,size_t capacity,int result){
  result,(unsigned long long)physical_boot,(unsigned long long)j.token,(unsigned long long)j.floor,j.state,j.reason,j.wait_reason,j.admitted,j.completed,j.refused,j.expired,j.deferrals,(unsigned long long)j.due_us,(unsigned long long)j.deadline_us, r2_json_bool(j.override),j.reserved_us,j.token?j.scope.kind:v.kind,(unsigned long long)j.scope.root_boot,j.scope.source_epoch,(unsigned long long)j.capture_epoch,clock_reason, r2_json_bool(v.time_valid), r2_json_bool(v.quality_known),v.link_samples,span,remain);
 }
 
-static void begin_stop(int error){
+static void drain_owner(int error,bool missed_follow){
  if(error){owner.error=error;r2_lora_hw_watchdog_trip(error);atomic_or(&faulted,1);}
- stop_now();owner.stopping=true;
+ stop_request(missed_follow);owner.stopping=true;
  if(!transmitter){
  role.rx.display_valid=role.rx.display_acquiring=false;
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
@@ -876,6 +883,7 @@ static void begin_stop(int error){
  r2_shadow_lora_withdraw();}
  k_spinlock_key_t key=k_spin_lock(&lock);published.active=false;published.utc_us=published.until_us=published.display_until_us=0;k_spin_unlock(&lock,key);
 }
+static void begin_stop(int error){drain_owner(error,false);}
 static bool physical(const struct r2_lora_hw_event *h,uint64_t *event){
  struct r2_capture at;uint64_t us;if(!h->capture_epoch||!r2_capture_now_at(&at,&us)||at.epoch!=h->capture_epoch||at.tick<h->tick)return false;
  uint32_t limit=2000000;
@@ -1520,7 +1528,12 @@ static int __attribute__((noinline)) transmit(uint64_t now){
 #endif
   if(now<at)return 0;
   due_lateness(LP_FOLLOW,at,now);
-  if(now>owner.last_sync_us+LP_FOLLOW_LATEST_US-5000){inc(&owner.late);utc_finish(UTC_EXPIRED,UTC_FAILED);begin_stop(0);
+  if(now>owner.last_sync_us+LP_FOLLOW_LATEST_US-5000){inc(&owner.late);utc_finish(UTC_EXPIRED,UTC_FAILED);
+#ifdef R2_LORA_DUAL_PROFILE
+   drain_owner(0,LP_SR&&!owner.tx_kind&&!t->manual&&t->durable.pending==2);
+#else
+   begin_stop(0);
+#endif
 #ifdef R2_LORA_TX_DIAGNOSTIC
  r2_lora_request(false);
 #endif
@@ -1559,6 +1572,9 @@ static int __attribute__((noinline)) transmit(uint64_t now){
  if(!role.tx.context_ready&&index%meta_beats)skipped+=meta_beats-index%meta_beats;
 #endif
  target+=skipped*beat;
+#ifdef R2_LORA_DUAL_PROFILE
+ if(LP_SR&&!owner.stage&&t->durable.owed&&now<retry_at_us)return 0;
+#endif
 #if defined(R2_LORA_PASSIVE_SLOW) && !defined(R2_LORA_FIXED500_EXPERIMENT)
  target=t->durable.next_slot_us;
  if(owner.stage!=3&&(retry_at_us||lp_tx_has_deferred(t)||now>target+LP_LAUNCH_LATE_US)){
@@ -2126,6 +2142,9 @@ static void __attribute__((noinline)) service_step(void){
    /* The live owner can prove that no FHSS SetTx was submitted before SYNC.
     * A DTS control may have completed or been cut off; its full reservation
     * stays charged. Possible RF retires both hops only after proven closure. */
+#ifdef R2_LORA_DUAL_PROFILE
+   bool sr_follow=transmitter&&LP_SR&&owner.stage==2&&!owner.tx_kind&&role.tx.core.durable.pending==2;
+#endif
    bool no_fh=role.tx.core.durable.pending==1&&(owner.stage==3||owner.stage==1)&&owner.tx_kind!=LP_SYNC&&owner.tx_kind!=LP_FOLLOW;
    owner.active=owner.stopping=owner.listening=false;owner.tx_kind=owner.stage=owner.prepared_kind=0;atomic_set(&closed,1);
 #ifdef R2_LORA_FIXED500_EXPERIMENT
@@ -2159,6 +2178,14 @@ static void __attribute__((noinline)) service_step(void){
      uint64_t rendezvous=observed+LP_PENDING_US+LP_RX_TUNE_LEAD_US;
      uint64_t hint=role.tx.reservation.slot_us+LP_SYNC_OFFSET_US+LP_LAUNCH_PAD_US+LP_HINT_RETIRE_US+LP_RX_TUNE_LEAD_US+10000;
      if(rendezvous<hint)rendezvous=hint;
+#ifdef R2_LORA_DUAL_PROFILE
+     /* Fixed-channel SR has already emitted SYNC. Its original pending
+      * window ends before the next grid slot. No hopping hint is owed. */
+     if(sr_follow){
+      rendezvous=owner.last_sync_us+LP_PENDING_US;
+      if(rendezvous<observed)rendezvous=observed;
+     }
+#endif
      if(retry_at_us<rendezvous)retry_at_us=rendezvous;
      if(owner.revision!=(uint32_t)atomic_get(&source_revision)){
 #ifndef R2_LORA_FIXED500_EXPERIMENT

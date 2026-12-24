@@ -29,6 +29,12 @@ authority to publish time and does not count as trained delivery.
 
 Each profile trains after at least the required elapsed time, nominally seven pairs. All retain 16 history entries. The clock still uses a one-second slew, a 120 s physical hold and a META observation lease of 420 s for LR and MR or 240 s for SR. Source authority and BLE expiry are unchanged. Relative performance on drifting clocks remains to be measured.
 
+On Nordic 0.15.481, an SR transmitter that misses the FOLLOW launch
+deadline keeps the airtime charge. It waits for physical radio closure
+and the original pending window before resuming on the grid. A missed
+pair remains a loss. Source withdrawal and changes still require the
+normal return hold and fresh admission.
+
 ## Restart timing over USB
 
 Use the exact-device R2 console on the authorized, already enabled LoRa transmitter. These are the operation fields inside a framed request. Check the command result, boot and source identity. Do not send unframed text.
@@ -62,7 +68,7 @@ Poll `lora-diag` for the applied schedule, SF and event delay before enabling re
 
 For persistent startup configuration, use the local plan editor with `mesh timing FILE --dual on --lora-profile mr` and the intended `--tx NODE` when applicable. Inspect the existing TX field first. Omission can preserve an existing selection. Review each `mesh plan FILE --node NODE` and apply full enrollment only through the authorized setup workflow. Unsupported receivers must have LoRa disabled. Plan edits alone do not control hardware.
 
-The common Nordic enrollment uses byte 101 for the schedule extension (0 for legacy LR, 9 for MR, 10 for SR). The radio mode remains in byte 43. The CLI requires compatible 0.15.475 through 0.15.480 firmware for MR and 0.15.478 through 0.15.480 for SR. A names-only update does not change the radio. Restore LR enrollment before downgrading to older software. The experimental MR or SR correction is volatile. Reapply it after a restart or profile switch. The mesh file contains no calibration or runtime mesh binding.
+The common Nordic enrollment uses byte 101 for the schedule extension (0 for legacy LR, 9 for MR, 10 for SR). The radio mode remains in byte 43. The CLI requires compatible 0.15.475 through 0.15.481 firmware for MR and 0.15.478 through 0.15.481 for SR. A names-only update does not change the radio. Restore LR enrollment before downgrading to older software. The experimental MR or SR correction is volatile. Reapply it after a restart or profile switch. The mesh file contains no calibration or runtime mesh binding.
 
 ## Switch a USB bench without rebooting
 

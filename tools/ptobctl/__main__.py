@@ -172,12 +172,12 @@ def execute(args, client):
         if not args.enrollment:
             raise Refused('Provide --enrollment')
         trusted = credentials(args.enrollment)
-    if prefs.lora_profile == 'sr' and status.get('version') not in ('0.15.478', '0.15.479', '0.15.480'):
-        raise Refused('LoRa SR requires 0.15.478 through 0.15.480 firmware')
-    if prefs.lora_profile == 'mr' and status.get('version') not in ('0.15.475','0.15.476', '0.15.477', '0.15.478', '0.15.479', '0.15.480'):
-        raise Refused('LoRa MR requires 0.15.475 through 0.15.480 firmware')
-    if prefs.lora != 'default' and status.get('version') not in ('0.15.471', '0.15.472', '0.15.473', '0.15.474', '0.15.475', '0.15.476', '0.15.477', '0.15.478', '0.15.479', '0.15.480'):
-        raise Refused('Persistent LoRa preferences require reviewed 0.15.471 through 0.15.480 firmware')
+    if prefs.lora_profile == 'sr' and status.get('version') not in ('0.15.478', '0.15.479', '0.15.480', '0.15.481'):
+        raise Refused('LoRa SR requires 0.15.478 through 0.15.481 firmware')
+    if prefs.lora_profile == 'mr' and status.get('version') not in ('0.15.475','0.15.476', '0.15.477', '0.15.478', '0.15.479', '0.15.480', '0.15.481'):
+        raise Refused('LoRa MR requires 0.15.475 through 0.15.481 firmware')
+    if prefs.lora != 'default' and status.get('version') not in ('0.15.471', '0.15.472', '0.15.473', '0.15.474', '0.15.475', '0.15.476', '0.15.477', '0.15.478', '0.15.479', '0.15.480', '0.15.481'):
+        raise Refused('Persistent LoRa preferences require reviewed 0.15.471 through 0.15.481 firmware')
     pages=stage(text,target,device=device,generation=generation+1,names=names,
                 map_generation=mg+1 if target==Target.T096 else None,**trusted)
     saved=save('E',generation,pages[Kind.ENROLL])
