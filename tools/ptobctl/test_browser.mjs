@@ -1,7 +1,22 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 import {records, identify, provisionBlank, replaceT096, replaceESP} from './browser.mjs'
+import {createPlan, setupOptions} from './mesh.mjs'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
+// Exercise the mesh-to-enrollment path, including a return to legacy LR.
+for (const target of ['ht1', 't096']) {
+  const silicon = '0000000000000001'
+  const mesh = createPlan('Bench', [{id:'gm', target, name:'Roof', role:'GM', silicon}])
+  mesh.dual = true
+  mesh.tx = 'gm'
+  for (const [profile, code] of [[undefined, 0], ['lr', 0], ['mr', 9], ['sr', 10], ['lr', 0]]) {
+    if (profile) mesh.loraProfile = profile
+    const {E} = records({...setupOptions(mesh, 'gm'), target, silicon,
+      generation:1n, mapGeneration:1n, prefsGeneration:1n})
+    assert.equal(E[43], 2)
+    assert.equal(E[101], code)
+  }
+}
 const v = JSON.parse(await readFile(new URL('../../firmware/common/provisioning/web_p4.json',import.meta.url)))
 const binding = {target:v.target, silicon:v.silicon, source:'test-source'}
 const options = {...binding, generation:1n, mapGeneration:1n, group:v.group, epoch:v.epoch,
