@@ -12,7 +12,7 @@
 #include "lora_passive_core.h"
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
 #include "lora_receiver_watch.h"
-#ifdef R2_T096_TIMING_TRIAL
+#if defined(R2_T096_TIMING_TRIAL) || defined(R2_HT1_SR_SHADOW)
 #include "lora_sr_shadow.h"
 #endif
 #endif
@@ -309,7 +309,7 @@ struct lp_sync_witness {
 #endif
 };
 static struct lp_sync_witness pending_sync_witness,last_sync_witness;
-#ifdef R2_T096_TIMING_TRIAL
+#if defined(R2_T096_TIMING_TRIAL) || defined(R2_HT1_SR_SHADOW)
 static struct sr_observer sr_shadow;
 static uint32_t sr_follow_delta;
 static bool sr_follow_used;
@@ -347,7 +347,7 @@ struct lp_diagnostics {
  uint32_t raw_rms;uint8_t raw_samples;
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  struct lp_sync_witness sync_witness;
-#ifdef R2_T096_TIMING_TRIAL
+#if defined(R2_T096_TIMING_TRIAL) || defined(R2_HT1_SR_SHADOW)
  struct sr_forecast shadow;
  bool follow_used;
 #endif
@@ -1153,7 +1153,7 @@ static void __attribute__((noinline)) report(uint64_t now){
  d->raw_rms=role.rx.rms_ns;d->raw_samples=role.rx.fit_count;
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  d->sync_witness=role.rx.have_pair?last_sync_witness:(struct lp_sync_witness){0};
-#ifdef R2_T096_TIMING_TRIAL
+#if defined(R2_T096_TIMING_TRIAL) || defined(R2_HT1_SR_SHADOW)
  d->shadow=sr_shadow.result;d->follow_used=sr_follow_used;
 #endif
  d->adaptive_hold_selected=role.rx.trained&&role.rx.adaptive_hold_selected;
@@ -1950,7 +1950,7 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
 #endif
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
   bool observed=lp_receiver_watch_follow(&role.watch,&p,h->capture_epoch,now,prediction,predicted);
-#ifdef R2_T096_TIMING_TRIAL
+#if defined(R2_T096_TIMING_TRIAL) || defined(R2_HT1_SR_SHADOW)
   sr_follow_delta=0;
   if(LP_SR&&accepted&&observed){
    /* Zero means idle. An invalid interval still dispatches SYNC alone. */
@@ -2377,7 +2377,7 @@ static void __attribute__((noinline)) service_step(void){
 #ifdef R2_LORA_PASSIVE_SLOW
  if(!desired&&!owner.active&&!transmitter)lp_rx_clear(&role.rx);
 #endif
-#ifdef R2_T096_TIMING_TRIAL
+#if defined(R2_T096_TIMING_TRIAL) || defined(R2_HT1_SR_SHADOW)
  /* Never run estimator math inside the capture, IRQ or radio rearm path. */
  if(transmitter||!LP_SR||!desired||!owner.active||owner.stopping||!role.watch.admitted||
     !role.rx.have_pair||role.rx.last_epoch!=role.watch.admission_epoch||
@@ -2712,18 +2712,22 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
  r2_json_format(&j,",\"sync_rx_done_ticks\":%u,\"sync_signal\":[%s,%d,%d],\"adaptive_hold_selected\":%s",
   d.sync_witness.done_ticks,r2_json_bool(d.sync_witness.signal_valid),d.sync_witness.rssi_half_dbm,
   d.sync_witness.snr_quarter_db,r2_json_bool(d.adaptive_hold_selected));
-#ifdef R2_T096_TIMING_TRIAL
+#if defined(R2_T096_TIMING_TRIAL) || defined(R2_HT1_SR_SHADOW)
  if(!tx&&LP_SR){
+#ifdef R2_T096_TIMING_TRIAL
   r2_json_format(&j,",\"rx_gain_reg\":%u,\"rx_bypass\":%s",r2_lora_sr_power_save_gain()?0x94u:0x96u,r2_json_bool(r2_lora_sr_rx_bypass()));
+#endif
   r2_json_format(&j,",\"sr_dual\":[%u,%s,%d,%d,%u,%s]",d.shadow.history,
    r2_json_bool(d.shadow.valid),d.shadow.error_ns,d.shadow.rate_ppb,d.shadow.cost_us,r2_json_bool(d.follow_used));
   /* sr_dual validity applies to both prior forecasts. USB only. */
   r2_json_format(&j,",\"sr_packet_error_ns\":%d",d.shadow.packet_error_ns);
   r2_json_format(&j,",\"sr_slope_milli_ppb_s\":%d",(int)d.shadow.slope_milli_ppb_s);
+#ifdef R2_T096_TIMING_TRIAL
   const struct rc_ble_observation *b=&d.sync_witness.ble;
   r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
    (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,
    (unsigned long long)b->root,(unsigned long long)b->boot,b->epoch,b->train,b->age_us,b->kind,b->reason);
+#endif
  }
 #endif
 #endif

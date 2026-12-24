@@ -52,6 +52,10 @@ static void profile_case(unsigned mode){
   m.schedule=10;m.cursor=22;m.delay_10ms=500;m.serial++;m.scope.stream++;m.utc_ns+=UINT64_C(180000000000);
   step();rx(&m,180000000,180140000);
   assert(role.rx.cached&&role.watch.admitted);
+  assert(sr_diffusion(0)<sr_diffusion(100)&&sr_diffusion(200)==sr_diffusion(-500));
+  struct sr_observer slow={.bank={.tick=1,.ns=100,.used=1,.history=2,
+      .a={{.rate=5300,.p=100,.d=1,.e=.01f}}}};
+  assert(sr_follow(&slow,1+5600000-40)&&slow.bank.ns==350000100);
   sr_bank drift={.used=1,.history=16,.tick=1,.context=1,
                  .a={{.phase=2,.rate=7,.slope=.5f}}};
   float prior_ns,prior_rate,prior_slope;
@@ -69,9 +73,9 @@ static void profile_case(unsigned mode){
    rx(&p,t+350000,t+399280);
    assert(role.rx.accepted==i+1&&sr_shadow.bank.count==i+1);
    assert(diagnostics.shadow.valid==(i>=16));
-   assert(diagnostics.follow_used);
+   assert(diagnostics.follow_used==(i>0));
    assert(sr_shadow.bank.history==(i>=16?16:i+1));
-   assert(sr_shadow.bank.ns==role.rx.last_tx_ns+350000000ULL);
+   assert(sr_shadow.bank.ns==role.rx.last_tx_ns+(i?350000000ULL:0));
    struct sr_observer invalid=sr_shadow;
    assert(!sr_follow(&invalid,invalid.bank.tick+5600064));
    assert(!sr_follow(&invalid,invalid.bank.tick));
@@ -83,7 +87,7 @@ static void profile_case(unsigned mode){
     assert(alternate.result.valid&&alternate.result.error_ns==diagnostics.shadow.error_ns+900);
     assert(alternate.result.packet_error_ns==diagnostics.shadow.packet_error_ns+900);
     int offset=diagnostics.shadow.packet_error_ns-diagnostics.shadow.error_ns;
-    assert(offset==141||offset==142); /* separately rounded in ns */
+    assert(offset==105||offset==106); /* separately rounded in ns */
    }else{
     assert(!diagnostics.shadow.packet_error_ns);
    }

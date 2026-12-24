@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
- * TC-02 SR diagnostic. No clock, admission or radio authority. */
+ * T096 and HT1 SR diagnostic. No clock, admission or radio authority. */
 #pragma once
 #include <string.h>
 #include <math.h>
@@ -22,17 +22,30 @@ static inline uint32_t sr_grid_trim(int32_t ppb,uint64_t q16,bool source){
 }
 
 /* State in ns, ppb and ppb/s. Symmetric covariance rows (p,c,l),
- * (c,d,m), (l,m,e). Slope is constant within each acquisition. */
+ * (c,d,m), (l,m,e). Slope decays between observations. */
 typedef struct { float logw,phase,rate,p,c,d,slope,l,m,e; } sr_branch;
 typedef struct {
     sr_branch a[4];
     uint64_t tick,ns;
     uint32_t cursor,count,context;
     uint8_t used,history;
+    int16_t trend_ns;
 } sr_bank;
-static const float sr_weights[]={.6f,.4f};
+static const float sr_weights[]={.35f,.65f};
 static const float sr_means[]={-450.f,80.f};
+/* Board-specific acquisition and capture noise, shared radio format. */
+#ifdef CONFIG_BOARD_HT1
+static const float sr_sd[]={333.5f,145.f};
+static const float sr_initial_slope_variance=.25f;
+#else
 static const float sr_sd[]={230.f,100.f};
+static const float sr_initial_slope_variance=.0625f;
+#endif
+
+static inline float sr_diffusion(int16_t trend_ns){
+    float z=trend_ns*.01f;
+    return .1225f*(1.f+(z*z>4.f?4.f:z*z));
+}
 
 static inline void sr_bank_clear(sr_bank *s){*s=(sr_bank){0};}
 
@@ -54,7 +67,7 @@ static inline bool sr_bank_predict(const sr_bank *s,uint32_t context,uint64_t ti
 static void sr_seed(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32_t cursor,uint32_t count){
     *s=(sr_bank){.tick=tick,.ns=ns,.cursor=cursor,.count=count,.context=context,.used=2,.history=1};
     for(unsigned j=0;j<2;j++)
-        s->a[j]=(sr_branch){logf(sr_weights[j]),-sr_means[j],0,sr_sd[j]*sr_sd[j],0,25000000,0,0,0,.0625f};
+        s->a[j]=(sr_branch){logf(sr_weights[j]),-sr_means[j],0,sr_sd[j]*sr_sd[j],0,25000000,0,0,0,sr_initial_slope_variance};
 }
 static bool sr_update(sr_bank *,uint64_t,uint64_t,uint32_t,uint32_t,bool);
 /* Process each distinct accepted event once. false sr_means initialization or
@@ -71,14 +84,17 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
     uint64_t delta=tick-s->tick;
     float t=(float)delta/16000000.0f;
     float y=0.5f*(float)(2*(int64_t)(ns-s->ns)-125*(int64_t)delta);
+    /* Persistent innovations raise the next interval's process noise.
+     * Limit the contribution of one capture and cap the variance at 5x. */
+    float q=sr_diffusion(s->trend_ns),decay=expf(-t/180.f),innovation=105.5f;
     sr_branch best[4];unsigned n=0;
     for(unsigned i=0;i<s->used;i++){
         sr_branch a=s->a[i];
-        /* Integrated rate diffusion with variance .25 ppb² per second. */
         float u=.5f*t*t;
         float z=a.phase+t*a.rate+u*a.slope-y;
-        float p=a.p+2*t*a.c+2*u*(a.d+a.l+t*a.m)+u*u*a.e+t*u/6;
-        float c=a.c+t*(a.d+a.l)+3*u*a.m+u*t*a.e+.25f*u;
+        innovation-=expf(a.logw)*z;
+        float p=a.p+2*t*a.c+2*u*(a.d+a.l+t*a.m)+u*u*a.e+2*q*t*u/3;
+        float c=a.c+t*(a.d+a.l)+3*u*a.m+u*t*a.e+q*u;
         float l=a.l+t*a.m+u*a.e,m=a.m+t*a.e;
         for(unsigned j=0;j<2;j++){
             float R=sr_sd[j]*sr_sd[j]+(sync?0.f:3600.f),S=p+R,v=-z-sr_means[j];
@@ -87,9 +103,9 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
             /* Joseph form for rate variance avoids cancellation during acquisition. */
             float g=c/S,w=1-g*t,f=t-g*u;
             float dpost=g*g*(a.p+R)+w*w*a.d+f*f*a.e-2*g*w*a.c-2*g*f*a.l+
-                        2*w*f*a.m+.25f*t*(w+g*g*t*t/3);
+                        2*w*f*a.m+q*t*(w+g*g*t*t/3);
             sr_branch b={logw,-sr_means[j]-R*v/S,a.rate+t*a.slope+g*v,p*R/S,c*R/S,dpost,
-                         a.slope+l*v/S,l*R/S,m-c*l/S,a.e-l*l/S};
+                         decay*(a.slope+l*v/S),decay*l*R/S,decay*(m-c*l/S),decay*decay*(a.e-l*l/S)};
             if(!isfinite(b.slope)||!isfinite(b.m)||!isfinite(b.l)||!(b.e>=0)||
                !isfinite(logw)||!isfinite(b.phase)||!isfinite(b.rate)||!(dpost>0)||!isfinite(dpost)){
                 sr_bank_clear(s);return false;
@@ -98,6 +114,10 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
             while(k&&b.logw>best[k-1].logw){best[k]=best[k-1];k--;}
             best[k]=b;
         }
+    }
+    if(s->history>1){
+        float clipped=innovation>500.f?500.f:innovation< -500.f?-500.f:innovation;
+        s->trend_ns=(int16_t)((7*s->trend_ns+clipped)/8);
     }
     float sum=0,highest=best[0].logw;
     for(unsigned i=0;i<n;i++){best[i].logw-=highest;sum+=expf(best[i].logw);}
@@ -140,9 +160,9 @@ static void __attribute__((noinline)) sr_observe(struct sr_observer *o,
     /* Full context equality above. Generation 1 denotes this admitted run. */
     bool ready=sr_bank_predict(b,1,tick,&phase,&rate,&slope);
     /* A packet arrives with a nonzero mean capture residual. Forecast it
-     * with the original frozen packet offset before ingesting either edge.
+     * with the receiver likelihood mean before ingesting either edge.
      * Keep the clock prior and both updates independent of this offset. */
-    const float packet_phase=phase-141.27099223f;
+    const float packet_phase=phase-105.5f;
     uint64_t dt=tick-b->tick, elapsed=ns-b->ns;
     if(sr_bank_ingest(b,1,tick,ns,cursor,count) && ready){
         float observed=0.5f*(float)(2*(int64_t)elapsed-125*(int64_t)dt);
@@ -167,8 +187,16 @@ static bool __attribute__((noinline)) sr_follow(struct sr_observer *o,uint64_t t
     if(!s->used||tick<=s->tick)return false;
     uint64_t dt=tick-s->tick;
     if(dt<1600000||dt>16000000)return false;
-    uint64_t slots=(dt+64)/128;
-    int32_t residual=(int32_t)dt-(int32_t)(slots*128);
+    /* Wait for two SYNCs to learn local rate. Convert to source slots
+     * before gating the residual, especially for uncompensated crystals. */
+    if(s->history<2)return false;
+    float rate=0;
+    for(unsigned i=0;i<s->used;i++)rate+=expf(s->a[i].logw)*s->a[i].rate;
+    if(!(fabsf(rate)<100000.f))return false;
+    float correction=(float)dt*rate*1e-9f;
+    int32_t coarse=(int32_t)dt+(int32_t)(correction+(correction<0?-.5f:.5f));
+    uint64_t slots=(uint32_t)(coarse+64)/128;
+    float residual=(int32_t)dt-(int32_t)(slots*128)+correction;
     if(residual < -32||residual > 32||s->ns>UINT64_MAX-slots*8000)return false;
     return sr_update(s,tick,s->ns+slots*8000,s->cursor,s->count,false);
 }
