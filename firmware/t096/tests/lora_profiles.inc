@@ -133,7 +133,25 @@ static void profile_case(unsigned mode){
   uint64_t end=lp_duration(LP_SYNC)+LP_FOLLOW_LATEST_US+lp_duration(LP_FOLLOW);
   assert(end<LP_PENDING_US&&LP_SYNC_OFFSET_US+LP_LAUNCH_PAD_US+end<LP_FRAME_END_US);
   assert(LP_META_PROCESS_US==1131200&&LP_META_BEATS==36&&LP_SF==8);
-  assert(LP_BEAT_US==5000000&&LP_TRAIN_US==30000000&&LP_WINDOW_US==50000000);
+  assert(LP_BEAT_US==5000000&&LP_TRAIN_US==30000000);
+#ifdef R2_T096_TIMING_TRIAL
+  assert(LP_WINDOW_US==80000000);
+  struct lp_rx probe={.cached=true};
+  for(unsigned i=0;i<18;i++){
+   uint64_t t=(i+1u+(i>=16))*LP_BEAT_US;
+   struct lp_packet sample={.kind=LP_FOLLOW,.schedule=10,.cursor=2*(i+1+(i>=16)),
+    .utc_ns=UINT64_C(1000000000000)+t*1000+((i*i*397u)%1301u)};
+   uint64_t epoch=i==17?2:1;
+   assert(lp_rx_watch_sync(&probe,sample.cursor,t*16,epoch,t,t));
+   assert(lp_rx_watch_follow(&probe,&sample,epoch,t+1000000));
+   if(i<16)assert(probe.trained==(i>=6));
+   if(i==15)assert(probe.fit_count==16&&probe.phase_offset_ns==282&&!probe.hold_selected);
+   if(i==16)assert(probe.fit_count==10&&probe.trained);
+   if(i==17)assert(probe.fit_count==1&&!probe.trained);
+  }
+#else
+  assert(LP_WINDOW_US==50000000);
+#endif
   while(!role.tx.reservation.slot_us&&now_us<20000000)drive_to(now_us+2000);
   uint64_t first=role.tx.reservation.slot_us;
   assert(first);
@@ -141,6 +159,17 @@ static void profile_case(unsigned mode){
   fprintf(stderr,"SR META=%u SYNC=%u FOLLOW=%u charge=%llu late=%u\n",owner.sent[1],owner.sent[2],owner.sent[3],(unsigned long long)lp_charged(&role.tx.core.durable,now_us),owner.late);
   assert(owner.sent[1]==20&&owner.sent[2]==720&&owner.sent[3]==720);
   assert(lp_charged(&role.tx.core.durable,now_us)==82288960);
+#ifdef R2_T096_TIMING_TRIAL
+  struct sync_projection trace=diagnostics.projection;
+  assert(trace.tick&&trace.ns==role.tx.sync_ns&&trace.map_generation==m.map_generation);
+  struct rc8_correction expected;
+  assert(rc8_export_event(&expected,&m,1,(struct rc8_event){.tick=trace.tick,
+   .capture_epoch=trace.epoch,.kind=RC8_EVENT_TX_START}));
+  assert(trace.ns==expected.event_ns&&trace.age_us==expected.map_age_us);
+  assert(trace.cursor==1438&&trace.stream==role.tx.stream&&trace.epoch==m.capture_epoch);
+  char json[3072];int length=r2_lora_diagnostics_json(json,sizeof json,0);
+  assert(length>0&&length<(int)sizeof json&&strstr(json,"\"tx_projection\":["));
+#endif
   change_profile(8,0);
   assert(lp_charged(&role.tx.core.durable,now_us)==82288960);
   return;

@@ -294,7 +294,13 @@ static inline uint32_t lp_radio_budget(unsigned bytes){
 #undef LP_TRAIN_US
 #undef LP_WINDOW_US
 #define LP_TRAIN_US (6*LP_BEAT_US)
+#ifdef R2_T096_TIMING_TRIAL
+/* Keep 16 SR observations with one beat of spacing tolerance. The physical
+ * lease, six-beat training requirement and on-air schedule stay unchanged. */
+#define LP_WINDOW_US ((LP_SR?16u:10u)*LP_BEAT_US)
+#else
 #define LP_WINDOW_US (10*LP_BEAT_US)
+#endif
 #else
 #define LP_SF 11u
 #define LP_ESTIMATE_INTERVAL(us) UINT64_C(us)

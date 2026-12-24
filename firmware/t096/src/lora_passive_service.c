@@ -303,7 +303,21 @@ struct lp_sync_witness {
 };
 static struct lp_sync_witness pending_sync_witness,last_sync_witness;
 #endif
+#ifdef R2_T096_TIMING_TRIAL
+/* Last committed SYNC projection, independent of current live source.
+ * No scope secrets or credentials. Read with the normal diagnostics lock. */
+struct sync_projection {
+ uint64_t tick,epoch,ns,anchor_tick,anchor_ns,rate_q16;
+ int64_t phase;
+ uint32_t generation,stream,cursor,map_generation,age_us;
+ int32_t rate;
+ uint8_t kind,mode;
+};
+#endif
 struct lp_diagnostics {
+#ifdef R2_T096_TIMING_TRIAL
+ struct sync_projection projection;
+#endif
  uint64_t emitter,boot;uint32_t stream,source_epoch,seed;
  uint64_t last_tick,last_ns,epoch,last_us,physical_until,meta_until,root_boot;
  uint64_t next_slot,charged,tx_root_boot;
@@ -1911,7 +1925,20 @@ static int __attribute__((noinline)) tx_complete(const struct r2_lora_hw_event *
 #ifndef R2_LORA_TX_DIAGNOSTIC
   if(mapped_version!=map_version||owner.tx_kind!=LP_SYNC||generation!=h->generation||
      stop_deadline||!(atomic_get(&flags)&SOURCE_PRESENT)){mapped=false;raced=true;}
-  else role.tx.sync_ns=sync_ns;
+  else {
+   role.tx.sync_ns=sync_ns;
+#ifdef R2_T096_TIMING_TRIAL
+   const struct rc8_export *m=&role.tx.maps[1];
+   diagnostics.projection=(struct sync_projection){0};
+   if(role.tx.pinned)diagnostics.projection=(struct sync_projection){
+    .tick=h->tick,.epoch=h->capture_epoch,.ns=sync_ns,.generation=h->generation,
+    .stream=role.tx.stream,.cursor=role.tx.reservation.cursor,
+    .map_generation=m->map_generation,.kind=m->scope.kind,.mode=m->mode,
+    .age_us=m->map_age_us+(uint32_t)((h->tick-m->from_tick)/16),
+    .anchor_tick=m->anchor_tick,.anchor_ns=m->anchor_ns,
+    .rate_q16=m->rate_q16,.phase=m->phase_ns,.rate=m->rate_ppb};
+#endif
+  }
 #else
   (void)sync_ns;(void)mapped_version;
 #endif
@@ -2077,6 +2104,9 @@ static void __attribute__((noinline)) apply_mode_request(void){
   lp_rx_clear(&role.rx);
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
   lp_receiver_watch_fence(&role.watch,5);memset(&ble_return,0,sizeof ble_return);
+#endif
+#ifdef R2_T096_TIMING_TRIAL
+ diagnostics.projection=(struct sync_projection){0};
 #endif
   memset(&source_observation,0,sizeof source_observation);
   rf_observer.valid=false;published=(struct r2_lora_view){0};
@@ -2298,6 +2328,9 @@ void r2_lora_init(uint64_t f,uint64_t boot,uint64_t tx,const struct r2_group_con
  memset(&ble_return,0,sizeof ble_return);memset(source_events,0,sizeof source_events);
  source_withdraw_pc=0;atomic_set(&ble_holdovers,0);
  memset(&progress_watch,0,sizeof progress_watch);source_ready_at_us=0;
+#endif
+#ifdef R2_T096_TIMING_TRIAL
+ diagnostics.projection=(struct sync_projection){0};
 #endif
  atomic_set(&observer_ready,0);rf_observer=(struct rf_observer_map){0};map_version=0;memset(&source_observation,0,sizeof source_observation);memset(sync_map,0,sizeof sync_map);
 #ifdef R2_LORA_PASSIVE_SLOW
@@ -2570,6 +2603,14 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
  json_tx_due(&j,due);
 #ifdef SR_TX_TIMING
  if(tx){
+#ifdef R2_T096_TIMING_TRIAL
+  const struct sync_projection *p=&d.projection;
+  if(p->tick)r2_json_format(&j,"\"tx_projection\":[%u,%u,%u,%llu,%llu,%llu,%u,%u,%u,%u,%llu,%llu,%llu,%lld,%d],",
+   p->stream,p->cursor,p->generation,(unsigned long long)p->epoch,(unsigned long long)p->tick,
+   (unsigned long long)p->ns,p->kind,p->mode,p->map_generation,p->age_us,
+   (unsigned long long)p->anchor_tick,(unsigned long long)p->anchor_ns,
+   (unsigned long long)p->rate_q16,(long long)p->phase,p->rate);
+#endif
   uint32_t busy=r2_lora_hw_sr_busy();
   r2_json_format(&j,"\"sr_stage_us\":[%u,%u],\"sr_busy\":[%u,%u],",(unsigned)atomic_get(&sync_project_us),(unsigned)atomic_get(&follow_ready_us),busy&65535u,busy>>16);
  }

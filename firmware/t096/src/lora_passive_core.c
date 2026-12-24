@@ -572,7 +572,15 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
   * physical pair is still counted; discarding a fit candidate never renews it. */
  unsigned n=r->fit_count;
  if(n&&(tick<=r->fit[n-1].tick||ns<=r->fit[n-1].tx_ns)){r->fit_count=0;n=0;}
- while(n&&tick-r->fit[0].tick>LP_WINDOW_US*16){memmove(r->fit,r->fit+1,(n-1)*sizeof r->fit[0]);--n;}
+ uint64_t window=LP_WINDOW_US;
+#ifdef R2_T096_TIMING_TRIAL
+ /* A gap cannot extend a history that the ordinary fit would retire. */
+ if(LP_SR)for(unsigned i=0;i<n;i++){
+  uint64_t next=i+1<n?r->fit[i+1].tick:tick;
+  if(next-r->fit[i].tick>LP_CADENCE_BOUND_US*16){window=10*LP_BEAT_US;break;}
+ }
+#endif
+ while(n&&tick-r->fit[0].tick>window*16){memmove(r->fit,r->fit+1,(n-1)*sizeof r->fit[0]);--n;}
  if(n&&tick-r->fit[n-1].tick<LP_ESTIMATE_INTERVAL(20000000)*16){
   r->fit_count=(uint8_t)n;
 #ifdef R2_LORA_PASSIVE_SLOW
@@ -618,6 +626,15 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
  r->rms_ns=lo==UINT32_MAX?lo:lo+1;r->rate_ppb=r->baseline_rate_ppb=(int32_t)rate;r->trained=true;
 #ifdef R2_LORA_PASSIVE_SLOW
  hold_sparse_select(r);
+#ifdef R2_T096_TIMING_TRIAL
+ /* Use the fitted endpoint only for a full contiguous SR history. Retain
+  * the robust phase on noisy fits, sparse rates and after missed pairs. */
+ if(LP_SR&&window==LP_WINDOW_US&&n==LP_FIT_CAPACITY&&!r->hold_selected&&r->rms_ns<=1000){
+  double x=(double)(tick-r->fit[0].tick)/16.0;
+  double phase=intercept+slope*x-((double)(ns-r->fit[0].tx_ns)-x*1000.0);
+  r->phase_offset_ns=(int32_t)phase;
+ }else
+#endif
  hold_phase_fit(r);
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  hold_recent_select(r);

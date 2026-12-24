@@ -57,7 +57,7 @@ _Static_assert(sizeof(struct r2_lora_view)<=104,"LoRa view with retained observe
 #ifdef R2_LORA_DUAL_PROFILE
 #define R2_LORA_GAP_MS ((uint32_t)((LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US)/1000))
 #define R2_LORA_TRAIN_S ((unsigned)LP_ESTIMATE_INTERVAL(180))
-#define R2_LORA_HISTORY_S ((unsigned)LP_ESTIMATE_INTERVAL(300))
+#define R2_LORA_HISTORY_S ((unsigned)(LP_WINDOW_US/1000000))
 #else
 #define R2_LORA_GAP_MS 35000u
 #define R2_LORA_TRAIN_S 180u
