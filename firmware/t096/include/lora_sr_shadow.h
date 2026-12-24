@@ -31,13 +31,21 @@ typedef struct {
     uint8_t used,history;
     int16_t trend_ns;
 } sr_bank;
-static const float sr_weights[]={.35f,.65f};
-static const float sr_means[]={-450.f,80.f};
 /* Board-specific acquisition and capture noise, shared radio format. */
 #ifdef CONFIG_BOARD_HT1
-static const float sr_sd[]={333.5f,145.f};
-static const float sr_initial_slope_variance=.25f;
+/* HT1 FOLLOW is inferred from the source slot. Shift both modes by
+ * 40 ns and widen the narrow mode from 85 to 100 ns on FOLLOW only. */
+static const float sr_weights[]={.5f,.5f};
+static const float sr_means[]={-470.f,140.f};
+static const float sr_sd[]={275.f,85.f};
+static const float sr_initial_slope_variance=.1225f;
+static const float sr_sync_offset=165.f, sr_follow_shift=40.f;
+static const float sr_extra_variance[]={0.f,2775.f};
 #else
+static const float sr_weights[]={.35f,.65f};
+static const float sr_means[]={-450.f,80.f};
+static const float sr_sync_offset=105.5f, sr_follow_shift=0.f;
+static const float sr_extra_variance[]={3600.f,3600.f};
 static const float sr_sd[]={230.f,100.f};
 static const float sr_initial_slope_variance=.0625f;
 #endif
@@ -70,7 +78,7 @@ static void sr_seed(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32
         s->a[j]=(sr_branch){logf(sr_weights[j]),-sr_means[j],0,sr_sd[j]*sr_sd[j],0,25000000,0,0,0,sr_initial_slope_variance};
 }
 static bool sr_update(sr_bank *,uint64_t,uint64_t,uint32_t,uint32_t,bool);
-/* Process each distinct accepted event once. false sr_means initialization or
+/* Process each distinct accepted event once. false means initialization or
  * reset. Tick and ns discontinuities restart acquisition with this event. */
 static bool __attribute__((noinline)) sr_bank_ingest(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32_t cursor,uint32_t count){
     if(!context||!tick||!ns||!count){sr_bank_clear(s);return false;}
@@ -86,7 +94,7 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
     float y=0.5f*(float)(2*(int64_t)(ns-s->ns)-125*(int64_t)delta);
     /* Persistent innovations raise the next interval's process noise.
      * Limit the contribution of one capture and cap the variance at 5x. */
-    float q=sr_diffusion(s->trend_ns),decay=expf(-t/180.f),innovation=105.5f;
+    float q=sr_diffusion(s->trend_ns),decay=expf(-t/180.f),innovation=sr_sync_offset-(sync?0.f:sr_follow_shift);
     sr_branch best[4];unsigned n=0;
     for(unsigned i=0;i<s->used;i++){
         sr_branch a=s->a[i];
@@ -97,14 +105,15 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
         float c=a.c+t*(a.d+a.l)+3*u*a.m+u*t*a.e+q*u;
         float l=a.l+t*a.m+u*a.e,m=a.m+t*a.e;
         for(unsigned j=0;j<2;j++){
-            float R=sr_sd[j]*sr_sd[j]+(sync?0.f:3600.f),S=p+R,v=-z-sr_means[j];
+            float mean=sr_means[j]+(sync?0.f:sr_follow_shift);
+            float R=sr_sd[j]*sr_sd[j]+(sync?0.f:sr_extra_variance[j]),S=p+R,v=-z-mean;
             float logw=a.logw+logf(sr_weights[j])-0.5f*(logf(S)+v*v/S);
             if(n==4&&logw<=best[3].logw)continue;
             /* Joseph form for rate variance avoids cancellation during acquisition. */
             float g=c/S,w=1-g*t,f=t-g*u;
             float dpost=g*g*(a.p+R)+w*w*a.d+f*f*a.e-2*g*w*a.c-2*g*f*a.l+
                         2*w*f*a.m+q*t*(w+g*g*t*t/3);
-            sr_branch b={logw,-sr_means[j]-R*v/S,a.rate+t*a.slope+g*v,p*R/S,c*R/S,dpost,
+            sr_branch b={logw,-mean-R*v/S,a.rate+t*a.slope+g*v,p*R/S,c*R/S,dpost,
                          decay*(a.slope+l*v/S),decay*l*R/S,decay*(m-c*l/S),decay*decay*(a.e-l*l/S)};
             if(!isfinite(b.slope)||!isfinite(b.m)||!isfinite(b.l)||!(b.e>=0)||
                !isfinite(logw)||!isfinite(b.phase)||!isfinite(b.rate)||!(dpost>0)||!isfinite(dpost)){
@@ -160,7 +169,7 @@ static void __attribute__((noinline)) sr_observe(struct sr_observer *o,
     /* Full context equality above. Generation 1 denotes this admitted run. */
     bool ready=sr_bank_predict(b,1,tick,&phase,&rate,&slope);
     /* A packet arrives with a nonzero mean capture residual. Forecast it
-     * with the receiver likelihood mean before ingesting either edge.
+     * with the independent frozen packet offset before ingesting either edge.
      * Keep the clock prior and both updates independent of this offset. */
     const float packet_phase=phase-105.5f;
     uint64_t dt=tick-b->tick, elapsed=ns-b->ns;
