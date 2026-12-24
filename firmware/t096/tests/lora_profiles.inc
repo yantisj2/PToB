@@ -53,6 +53,12 @@ static void profile_case(unsigned mode){
  struct rc8_export m=source();r2_lora_source_publish(&m);
  if(mode>=63&&mode<=66){
   bool follow=mode==64||mode==66,withdraw=mode>=65;
+#ifdef SR_TX_TIMING
+  while(!owner.active&&now_us<20000000)drive_to(now_us+2000);
+  assert(owner.active&&worker_priority()==9);
+  while(owner.prepared_kind!=LP_META&&now_us<20000000)drive_to(now_us+2000);
+  assert(owner.prepared_kind==LP_META&&worker_priority()==9);
+#endif
   while(owner.prepared_kind!=(follow?LP_FOLLOW:LP_SYNC)&&now_us<20000000)drive_to(now_us+2000);
   assert(owner.prepared_kind==(follow?LP_FOLLOW:LP_SYNC));
   uint64_t slot=role.tx.core.durable.next_slot_us;
@@ -79,8 +85,12 @@ static void profile_case(unsigned mode){
    assert(!owner.active&&!owner.sent[3]);
   }else{
    assert(!(atomic_get(&flags)&(RESTART_PENDING|RESTART_HELD))&&retry_at_us<=slot);
-   while(!owner.sent[3]&&now_us<slot+LP_FRAME_END_US)drive_to(now_us+2000);
+   drive_to(slot+LP_FRAME_END_US);
+#ifdef SR_TX_TIMING
+   assert(owner.active&&worker_priority()==9);
+#else
    assert(worker_priority()==11);
+#endif
    assert(owner.sent[2]==(follow?2:1)&&owner.sent[3]==1&&role.tx.stream==1);
    assert(!atomic_get(&faulted)&&!owner.error);
   }

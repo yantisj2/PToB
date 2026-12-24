@@ -218,7 +218,7 @@ faults inhibit hopping for that boot.
 
 LoRa work runs at priority 11 and drain 10, below GNSS main 7, BLE precision 8
 and GM owner 9. The [T096 SR transmitter](lora-profiles.md) uses priority 9
-during reserved pair processing from 0.15.486. Slow drain has one immutable 2 s
+while active from 0.15.487. Slow drain has one immutable 2 s
 deadline; fast/classic drains retain 200 ms. Source projection runs outside
 interrupt masks with immutable snapshots and checked commit versions.
 Capture/control fences must remain brief; priorities and tests do not establish

@@ -56,10 +56,10 @@ BUSY falling edge from the current launch within the 30 ms budget. Both
 counters saturate at 65535. A resolved read still requires independent TX
 completion. Use the full `lora` hardware counters to include earlier aborts.
 
-On T096 0.15.486, the SR transmitter uses priority 9 from SYNC staging
-through FOLLOW completion, alongside normal UI and GM work. Precision and GNSS
-remain higher priority. Drain uses 10 and ordinary work uses 11. The
-1.8 s FOLLOW deadline and the 2 s receiver window remain unchanged.
+On T096 0.15.487, an active SR transmitter uses priority 9 for reservations,
+META, SYNC and FOLLOW, alongside ordinary UI and GM work. Precision and GNSS
+remain higher priority. Drain uses 10 and idle work uses 11. The 750 ms
+META limit, 1.8 s FOLLOW deadline and 2 s receiver window remain unchanged.
 
 ## Restart timing over USB
 
