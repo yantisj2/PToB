@@ -218,17 +218,20 @@ const struct lp_profile *lp_current(void);
  * schedule arrays follow the USB diagnostic order for all three profiles. */
 const struct lp_profile *lp_current(void){
 #define LP_ROW(label,id,sf,beat,n,lead,pad,late,lease,sync,end,launch,pair_pad,follow,latest,pending) \
- {label,id,sf,beat,n,lead,pad,late,lease,(beat)*(n),LP_HOLD_US,(beat)+2*(pair_pad)+10000, \
+ {label,id,sf,beat,n,lead,pad,late,lease,(beat)*(n),LP_HOLD_US,(beat)+((id)==10?1500000:2*(pair_pad))+10000, \
   {launch,pair_pad,follow,latest,LP_HEADER_WINDOW_US,LP_HINT_RETIRE_US,pending,LP_CONTROL_PROCESS_US}, \
   {LP_PREDICT_HEADER_WINDOW_US,LP_PREDICT_HINT_RETIRE_US}, \
   {sync,end,LP_RX_TUNE_LEAD_US,LP_CONTROL_RETIRE_US}}
+ /* SR launches SYNC only at or after its target. Its 1.4 s late pad
+  * plus 50 ms early completion tolerance fits the original 1.51 s
+  * cadence allowance. Keep all existing listeners on the same bound. */
  static const struct lp_profile profiles[]={
   LP_ROW("RAM_FIXED500_30_360",8,11,30000000,12,4000000,3250000,3000000,420000000,
          7000000,15000000,1000000,2700000,2500000,4500000,7000000),
   LP_ROW("RAM_FIXED500_15_360",9,10,15000000,24,4000000,3250000,3000000,420000000,
          7000000,15000000,1000000,2700000,2500000,4500000,7000000),
   LP_ROW("RAM_FIXED500_5_180",10,8,5000000,36,1000000,900000,750000,240000000,
-         1500000,4000000,500000,750000,300000,1600000,2000000)
+         1500000,4900000,500000,1400000,300000,1800000,2000000)
  };
 #undef LP_ROW
  uint32_t setting=lp_setting();
@@ -247,6 +250,8 @@ const struct lp_profile *lp_current(void){
 #define LP_SF (lp_current()->sf)
 #undef LP_BEAT_US
 #define LP_BEAT_US ((uint64_t)lp_current()->beat)
+#undef LP_CADENCE_BOUND_US
+#define LP_CADENCE_BOUND_US ((uint64_t)lp_current()->cadence)
 #undef LP_META_BEATS
 #define LP_META_BEATS (lp_current()->meta_beats)
 #undef LP_PRECHARGE_US

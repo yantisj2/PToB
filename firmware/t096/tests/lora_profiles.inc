@@ -52,9 +52,11 @@ static void profile_case(unsigned mode){
  if(mode!=59)change_profile(mode==60?10:9,0);
  struct rc8_export m=source();r2_lora_source_publish(&m);
  if(mode==60){
-  /* Keep enough launch room for a 1.1 s scheduling delay. Even a late
+  /* Keep enough launch room for a 1.35 s scheduling delay. Even a late
    * FOLLOW must finish inside both the slot and the original RX window. */
-  assert(LP_FOLLOW_OFFSET_US+1100000<LP_FOLLOW_LATEST_US);
+  assert(LP_FOLLOW_OFFSET_US+1350000<LP_FOLLOW_LATEST_US);
+  assert(LP_LAUNCH_PAD_US>1350000&&LP_BEAT_US+LP_LAUNCH_PAD_US+50000<LP_CADENCE_BOUND_US);
+  assert(LP_FRAME_END_US<LP_BEAT_US);
   uint64_t end=lp_duration(LP_SYNC)+LP_FOLLOW_LATEST_US+lp_duration(LP_FOLLOW);
   assert(end<LP_PENDING_US&&LP_SYNC_OFFSET_US+LP_LAUNCH_PAD_US+end<LP_FRAME_END_US);
   assert(LP_META_PROCESS_US==1131200&&LP_META_BEATS==36&&LP_SF==8);
