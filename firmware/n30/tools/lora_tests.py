@@ -16,14 +16,14 @@ def main():
  subprocess.run([cc+'++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(APP/'main'),APP/'tests/lora_native_clock_test.cpp','-o',native_clock],check=True,timeout=30)
  subprocess.run([native_clock],check=True,timeout=10)
  flags=[cc,'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-sanitize-recover=all','-DR2_LORA_PASSIVE_SLOW=1','-DR2_LORA_FIXED500_EXPERIMENT=1','-DR2_LORA_FIXED500_EVENT_DELAY_NS=99328000','-I'+str(APP/'main'),'-I'+str(T096/'include'),'-I'+str(T096/'protocol'),'-I'+str(crypto/'include')]
- sources=[T096/'src/lora_passive_core.c',T096/'protocol/lora_passive.c',REPO/'firmware/w12/main/r2/r2-g1/group_auth.c',REPO/'firmware/w12/main/g1_hmac.c',crypto/'src/sha256.c',crypto/'src/utils.c',APP/'main/lora_core.c',APP/'main/lora_thermal.c',APP/'tests/lora_packets.c'];objects=[]
+ sources=[REPO/'firmware/w12/main/esp_lora/lora_passive_core.c',T096/'protocol/lora_passive.c',REPO/'firmware/w12/main/r2/r2-g1/group_auth.c',REPO/'firmware/w12/main/g1_hmac.c',crypto/'src/sha256.c',crypto/'src/utils.c',APP/'main/lora_core.c',APP/'main/lora_thermal.c',APP/'tests/lora_packets.c'];objects=[]
  for i,src in enumerate(sources):
   obj=out/f'{i}.o';subprocess.run([*flags,*(['-Wno-default-const-init-var-unsafe'] if src.name=='g1_hmac.c' else []),'-c',src,'-o',obj],check=True,timeout=30);objects.append(obj)
  # Same synthetic schedule transitions on both production receiver cores.
  for board in ('n30','hv4','hv4-fit'):
   target=APP if board=='n30' else APP.parent/'w12'
   tests=[*sources[:6],target/'main/lora_core.c',
-         APP/'main/lora_thermal.c' if board=='n30' else T096/'src/lora_receiver_watch.c']
+         APP/'main/lora_thermal.c' if board=='n30' else REPO/'firmware/w12/main/esp_lora/lora_receiver_watch.c']
   extra=['-I'+str(target/'main'),'-I'+str(APP.parent/'common/provisioning/esp'),'-DR2_LORA_DUAL_PROFILE=1']
   if board.startswith('hv4'):extra.append('-DPTOB_HV4=1')
   if board=='hv4-fit':extra.extend(['-DPTOB_MR_OBSERVER=1','-DPTOB_HV4_MR_DELAY_NS=51234567','-DPTOB_HV4_SR_DELAY_NS=12800123'])

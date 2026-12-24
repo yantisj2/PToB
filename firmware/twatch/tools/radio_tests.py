@@ -9,7 +9,7 @@ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--idf',type=Path,
 crypto=a.idf.resolve()/'components/bt/host/nimble/nimble/ext/tinycrypt'
 cc=os.environ.get('CC','/opt/homebrew/opt/llvm/bin/clang')
 flags=[cc,'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-sanitize-recover=all','-DR2_LORA_PASSIVE_SLOW=1','-DR2_LORA_FIXED500_EXPERIMENT=1','-DR2_LORA_FIXED500_EVENT_DELAY_NS=99328000',*['-I'+str(REPO/q) for q in ['firmware/twatch/main','firmware/n30/main','firmware/t096/include','firmware/t096/protocol']],'-I'+str(crypto/'include')]
-sources=[REPO/q for q in ['firmware/t096/src/lora_passive_core.c','firmware/t096/protocol/lora_passive.c','firmware/w12/main/r2/r2-g1/group_auth.c','firmware/w12/main/g1_hmac.c','firmware/twatch/main/lora_core.c','firmware/n30/main/lora_thermal.c','firmware/n30/tests/lora_packets.c']]+[crypto/'src/sha256.c',crypto/'src/utils.c'];objects=[]
+sources=[REPO/q for q in ['firmware/w12/main/esp_lora/lora_passive_core.c','firmware/t096/protocol/lora_passive.c','firmware/w12/main/r2/r2-g1/group_auth.c','firmware/w12/main/g1_hmac.c','firmware/twatch/main/lora_core.c','firmware/n30/main/lora_thermal.c','firmware/n30/tests/lora_packets.c']]+[crypto/'src/sha256.c',crypto/'src/utils.c'];objects=[]
 for i,src in enumerate(sources):
  obj=out/f'{i}.o';subprocess.run([*flags,*(['-Wno-default-const-init-var-unsafe'] if src.name=='g1_hmac.c' else []),'-c',src,'-o',obj],check=True,timeout=30);objects.append(obj)
 cases=['firmware/twatch/tests/lora_mobile_test.c','firmware/twatch/tests/lora_dynamic_test.c','firmware/n30/tests/lora_watch_test.c','firmware/n30/tests/lora_core_test.c','firmware/n30/tests/lora_hold_test.c']

@@ -6,7 +6,9 @@
 #include "n30_lora.hpp"
 #include "lora_core.h"
 #ifdef R2_LORA_DUAL_PROFILE
-#include "sx1262_profile.h"
+#include "lora_discovery.h"
+static bool profile_pinned;
+static unsigned next_profile;
 #endif
 #include "lora_owner_gate.hpp"
 #include "ptob_gnss_reference.hpp"
@@ -360,8 +362,12 @@ bool configured_receiver(){
  unsigned schedule=ptob_node.lora_profile?ptob_node.lora_profile:8;
 #ifdef PTOB_MR_OBSERVER
  if(!ptob_node.lora)schedule=9;
+ profile_pinned=true;
+#else
+ profile_pinned=false;
 #endif
- sx1262_select(schedule);
+ next_profile=0;
+ sx1262_select(profile_pinned||ptob_node.lora==3?schedule:10);
  if(ptob_node.lora==3){off_intent=true;policy.set(n30::LoRaMode::KeepOff);}
  else if(ptob_node.lora==1)policy.set(n30::LoRaMode::KeepOn);
 #endif
@@ -376,14 +382,34 @@ void worker_step(bool configured){
   portENTER_CRITICAL(&mux);want=want&&allowed&&serial==cancel_serial&&!owner.stuck&&!inflight;
   if(want!=owner.requested&&!owner.request(want)){failed=true;hardware.error=-EOVERFLOW;want=false;}
   generation=(want||owned.enabled||capture_active||inflight)?owner.begin():owner.generation;active_serial=serial;portEXIT_CRITICAL(&mux);
+#ifdef R2_LORA_DUAL_PROFILE
+  if(!want)next_profile=0;
+  // Close before processing another frame at the deadline. The normal
+  // retirement path fences capture, clock, pending pair and publication.
+  // Recheck OFF and ownership on the next pass before opening the new PHY.
+  if(want&&owned.enabled&&!profile_pinned){
+   next_profile=esp_scan_next(begin);
+   if(next_profile)want=false;
+  }
+#endif
   if(want&&!owned.enabled){
+#ifdef R2_LORA_DUAL_PROFILE
+   if(!profile_pinned)sx1262_select(next_profile?next_profile:10);
+   next_profile=0;
+#endif
    const auto next=n30_rc8_switch(true);portENTER_CRITICAL(&mux);core_generation=next;portEXIT_CRITICAL(&mux);const int rc=next?start():-EOVERFLOW;
    if(rc&&rc!=-ECANCELED)fault(rc);
    owned.enabled=rc==0;
+#ifdef R2_LORA_DUAL_PROFILE
+   if(owned.enabled&&!profile_pinned)(void)esp_scan_next(now());
+#endif
   }
   if(owned.enabled&&!want){reset_radio();owned.enabled=false;}
   if(owned.enabled){map_step();const int rc=receive();if(rc){if(rc!=-ECANCELED)fault(rc);reset_radio();owned.enabled=false;}}
   if(!owned.enabled)retire_capture();
+#ifdef R2_LORA_DUAL_PROFILE
+  if(next_profile&&(inflight||gpio_get_level(Reset)!=0))fault(-EIO);
+#endif
   finish_worker(generation,begin);
   if(hold_id){const uint64_t at=now();hold_last_id=hold_id;hold_result=at>=hold_at&&at-hold_at<250000&&owned.enabled&&!failed&&!cancelled()&&n30_rc8_hold60(hold_id,at)?1:2;}
   hardware.work_max_us=std::max(hardware.work_max_us,uint32_t(now()-begin));publish();
@@ -411,10 +437,11 @@ bool n30_lora_mode(n30::LoRaMode mode){
 }
 #ifdef R2_LORA_DUAL_PROFILE
 bool n30_lora_profile(unsigned schedule){
+ if(schedule<8||schedule>10)return false;
  portENTER_CRITICAL(&mux);
  const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&owner.drained()&&
    !core_generation&&!emergency&&!basic.failed&&published.off_acknowledged&&!published.active;
- if(ok)sx1262_select(schedule);
+ if(ok){profile_pinned=true;sx1262_select(schedule);}
  portEXIT_CRITICAL(&mux);
  return ok;
 }

@@ -7,7 +7,9 @@
 #include "w12_lora.hpp"
 #include "lora_core.h"
 #ifdef R2_LORA_DUAL_PROFILE
-#include "sx1262_profile.h"
+#include "lora_discovery.h"
+static bool profile_pinned;
+static unsigned next_profile;
 #endif
 #include "lora_owner_gate.hpp"
 #include "w12_fine_clock.hpp"
@@ -278,7 +280,13 @@ bool configured_receiver(){
  if(!ptob_node.lora)schedule=9;
 #endif
  if(schedule<8||schedule>10)return false;
- sx1262_select(schedule);
+#ifdef PTOB_MR_OBSERVER
+ profile_pinned=true;
+#else
+ profile_pinned=false;
+#endif
+ next_profile=0;
+ sx1262_select(profile_pinned||ptob_node.lora==3?schedule:10);
  if(ptob_node.lora==3){off_intent=true;policy.set(w12::LoRaMode::KeepOff);}
  else if(ptob_node.lora==1)policy.set(w12::LoRaMode::KeepOn);
 #endif
@@ -300,16 +308,36 @@ W12_STACK_FRAME void worker_step(bool configured){
   portENTER_CRITICAL(&mux);want=want&&allowed&&serial==cancel_serial&&!owner.stuck&&!inflight;
   if(want!=owner.requested&&!owner.request(want)){failed=true;hardware.error=-EOVERFLOW;want=false;}
   generation=(want||owned.enabled||capture_active||inflight)?owner.begin():owner.generation;active_serial=serial;portEXIT_CRITICAL(&mux);
+#ifdef R2_LORA_DUAL_PROFILE
+  if(!want)next_profile=0;
+  // Close before processing another frame at the deadline. The normal
+  // retirement path fences capture, clock, pending pair and publication.
+  // Recheck OFF and ownership on the next pass before opening the new PHY.
+  if(want&&owned.enabled&&!profile_pinned){
+   next_profile=esp_scan_next(begin);
+   if(next_profile)want=false;
+  }
+#endif
   if(want&&!owned.enabled){
+#ifdef R2_LORA_DUAL_PROFILE
+   if(!profile_pinned)sx1262_select(next_profile?next_profile:10);
+   next_profile=0;
+#endif
    const auto next=w12_rc8_switch(true);portENTER_CRITICAL(&mux);core_generation=next;portEXIT_CRITICAL(&mux);const int rc=next?start():-EOVERFLOW;
    if(rc&&rc!=-ECANCELED)fault(rc);
    owned.enabled=rc==0;
+#ifdef R2_LORA_DUAL_PROFILE
+   if(owned.enabled&&!profile_pinned)(void)esp_scan_next(now());
+#endif
   }
   if(owned.enabled&&!want){reset_radio();owned.enabled=false;}
   // Extend CH1's independent counter even during packet silence/wraps. A lost
   // counter cannot fall back to BLE coordinates or invent a capture timestamp.
   if(owned.enabled){uint64_t tick=0;const bool readable=local(tick)&&tick<=UINT64_MAX/4;if(readable)w12_rc8_clock(tick*4/5,capture_epoch,now());const int rc=readable?receive():-EIO;if(rc){if(rc!=-ECANCELED)fault(rc);reset_radio();owned.enabled=false;}}
   if(!owned.enabled)retire_capture();
+#ifdef R2_LORA_DUAL_PROFILE
+  if(next_profile&&(inflight||gpio_get_level(Reset)!=0))fault(-EIO);
+#endif
   finish_worker(generation,begin);
   hardware.work_max_us=std::max(hardware.work_max_us,uint32_t(now()-begin));publish();
  }
@@ -357,7 +385,7 @@ bool w12_lora_profile(unsigned schedule){
  portENTER_CRITICAL(&mux);
  const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&owner.drained()&&
    !core_generation&&!emergency&&!basic.failed&&published.off_acknowledged&&!published.active;
- if(ok)sx1262_select(schedule);
+ if(ok){profile_pinned=true;sx1262_select(schedule);}
  portEXIT_CRITICAL(&mux);
  return ok;
 }

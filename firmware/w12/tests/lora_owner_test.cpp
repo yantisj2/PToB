@@ -71,6 +71,18 @@ int main(int argc,char** argv){
   assert(w12_lora_mode(w12::LoRaMode::KeepOn)&&!w12_lora_profile(10));step(false);
   assert(owned.enabled&&test_sf==11);return 0;
  }
+#ifndef PTOB_MR_OBSERVER
+ assert(owned.enabled&&LP_SCHEDULE==10&&test_sf==8);
+ if(!sr){
+  for(unsigned next:{9u,8u}){
+   const auto old_epoch=capture_epoch;
+   for(unsigned i=0;i<500&&owned.enabled;++i)step(false,100000);
+   assert(!failed&&next_profile==next&&!capture_active&&!core_generation);
+   step(false);assert(owned.enabled&&LP_SCHEDULE==next&&capture_epoch>old_epoch);
+   if(mr)break;
+  }
+ }
+#endif
  const unsigned next=sr?8:mr?10:9;
  assert(!w12_lora_profile(next));
  assert(LP_BEAT_US*LP_META_BEATS==(sr?180000000:360000000));
@@ -100,13 +112,14 @@ int main(int argc,char** argv){
    w12_lora_view check;w12_lora_snapshot(check);
    assert(check.sr==sr&&check.mr==mr&&check.trained==(i>=6)&&check.event_ns==base+at*1000);
    assert(check.gap_ms==(sr?13510:mr?42410:72410));
+   if(i==1)assert(check.predictions==1&&check.prediction_rms==UINT32_MAX);
    if(i>=2)assert(check.predictions&&check.prediction_rms<=1&&check.watch_us);
 #endif
    if(i<8)fake::us=at+(sr?5000000:mr?15000000:30000000);
   }
   w12_lora_view view;w12_lora_snapshot(view);
   assert(view.state==2&&view.trained&&view.model_valid&&view.accepted==9&&view.link_samples==9&&view.link_rms_ns<=1);
-  assert(view.root==1&&view.emitter==1&&view.root_boot==22&&view.capture_epoch==1&&view.utc_us>0);
+  assert(view.root==1&&view.emitter==1&&view.root_boot==22&&view.capture_epoch==capture_epoch&&view.utc_us>0);
   assert(view.authority==0&&view.assurance==0&&view.created_ns==0&&view.expires_ns==0);
   assert(wired_edges==19&&!hardware.invalid_capture&&!hardware.crc_bad&&!hardware.spi_error&&!capture_drops);
 #ifdef R2_LORA_DUAL_PROFILE

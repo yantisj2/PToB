@@ -33,7 +33,7 @@ if(PTOB_N30_STANDARD_BLE)
   set(radio_sources "inactive_radio.cpp")
 else()
   set(radio_sources "${w12}/main/rc9/rc9.cpp" "native_lora.cpp" "lora_core.c" "lora_thermal.c" "lora_diagnostics.cpp" "lora_counter.c"
-  "${w12}/../t096/protocol/lora_passive.c" "${w12}/../t096/src/lora_passive_core.c")
+  "${w12}/../t096/protocol/lora_passive.c" "${w12}/main/esp_lora/lora_passive_core.c")
 endif()
 idf_component_register(SRCS "native_main.cpp" "${w12}/main/fault_watchdog.cpp" "${w12}/main/native_transport.cpp" "inactive_direct.cpp" "bounded_log.cpp" ${radio_sources}
   "${w12}/main/native_diagnostic_tx.cpp" "${w12}/main/periodic_rx.cpp" "${w12}/main/periodic_tx.cpp" "${w12}/main/s3_clock_reference.c" "${control_source}" ${r2_sources}
@@ -144,7 +144,7 @@ endif()
 # No wire, acceptance, buffer, owner-drain or error checks are removed.
 set_source_files_properties("native_lora.cpp" PROPERTIES COMPILE_OPTIONS "-Oz")
 set_source_files_properties("lora_core.c" "lora_thermal.c"
-  "${w12}/../t096/protocol/lora_passive.c" "${w12}/../t096/src/lora_passive_core.c" PROPERTIES COMPILE_OPTIONS "-Oz")
+  "${w12}/../t096/protocol/lora_passive.c" "${w12}/main/esp_lora/lora_passive_core.c" PROPERTIES COMPILE_OPTIONS "-Oz")
 set_source_files_properties("${w12}/main/g1_hmac.c" "${g1_crypto}/src/sha256.c"
   "${w12}/main/r2/rc7/protocol/rc_dynamic.c" "${w12}/main/r2/rc7/src/rc_boundary.c"
   "${w12}/main/r2/rc7/src/rc_slots.c" "lora_counter.c"
