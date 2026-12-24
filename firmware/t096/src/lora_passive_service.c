@@ -311,9 +311,8 @@ struct lp_sync_witness {
 static struct lp_sync_witness pending_sync_witness,last_sync_witness;
 #ifdef R2_T096_TIMING_TRIAL
 static struct sr_observer sr_shadow;
-static uint64_t sr_follow_tick;
+static uint32_t sr_follow_delta;
 static bool sr_follow_used;
-static bool sr_new_pair;
 #endif
 #endif
 #ifdef R2_T096_TIMING_TRIAL
@@ -1952,8 +1951,12 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
   bool observed=lp_receiver_watch_follow(&role.watch,&p,h->capture_epoch,now,prediction,predicted);
 #ifdef R2_T096_TIMING_TRIAL
-  sr_new_pair=LP_SR&&accepted&&observed;
-  if(sr_new_pair)sr_follow_tick=h->tick;
+  sr_follow_delta=0;
+  if(LP_SR&&accepted&&observed){
+   /* Zero means idle. An invalid interval still dispatches SYNC alone. */
+   uint64_t dt=h->tick-role.rx.last_tick;
+   sr_follow_delta=dt>=1600000&&dt<=16000000?(uint32_t)dt:UINT32_MAX;
+  }
   else{sr_shadow=(struct sr_observer){0};sr_follow_used=false;}
 #endif
   if(observed){
@@ -2382,14 +2385,14 @@ static void __attribute__((noinline)) service_step(void){
   if(sr_shadow.bank.used||sr_shadow.result.history)
    sr_shadow=(struct sr_observer){0};
   sr_follow_used=false;
- }else if(sr_new_pair){
+ }else if(sr_follow_delta){
   const struct lp_rx *r=&role.rx;
   uint64_t start=mono();
   sr_observe(&sr_shadow,r->context,r->last_epoch,r->last_tick,r->last_tx_ns,r->highest,r->accepted);
-  sr_follow_used=sr_follow(&sr_shadow,sr_follow_tick);
+  sr_follow_used=sr_follow_delta!=UINT32_MAX&&sr_follow(&sr_shadow,r->last_tick+sr_follow_delta);
   sr_shadow.result.cost_us=(uint32_t)(mono()-start);
  }
- sr_new_pair=false;
+ sr_follow_delta=0;
 #endif
  now=mono();if(!transmitter||!owner.active||owner.stopping||now-published.sampled_us>=20000)report(now);
 #ifdef R2_LORA_FIXED500_EXPERIMENT
@@ -2716,6 +2719,7 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
    r2_json_bool(d.shadow.valid),d.shadow.error_ns,d.shadow.rate_ppb,d.shadow.cost_us,r2_json_bool(d.follow_used));
   /* sr_dual validity applies to both prior forecasts. USB only. */
   r2_json_format(&j,",\"sr_packet_error_ns\":%d",d.shadow.packet_error_ns);
+  r2_json_format(&j,",\"sr_slope_milli_ppb_s\":%d",(int)d.shadow.slope_milli_ppb_s);
   const struct rc_ble_observation *b=&d.sync_witness.ble;
   r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
    (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,

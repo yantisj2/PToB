@@ -21,36 +21,40 @@ static inline uint32_t sr_grid_trim(int32_t ppb,uint64_t q16,bool source){
     return ticks>=-32&&ticks<=32?((uint32_t)ticks&127u):0;
 }
 
-typedef struct { float logw,phase,rate,p,c,d; } sr_branch;
+/* State in ns, ppb and ppb/s. Symmetric covariance rows (p,c,l),
+ * (c,d,m), (l,m,e). Slope is constant within each acquisition. */
+typedef struct { float logw,phase,rate,p,c,d,slope,l,m,e; } sr_branch;
 typedef struct {
     sr_branch a[4];
     uint64_t tick,ns;
     uint32_t cursor,count,context;
     uint8_t used,history;
 } sr_bank;
-static const float sr_weights[]={0.47255156f,0.52744844f};
-static const float sr_means[]={-447.90722f,133.45051f};
-static const float sr_sd[]={272.24881f,98.61398f};
+static const float sr_weights[]={.6f,.4f};
+static const float sr_means[]={-450.f,80.f};
+static const float sr_sd[]={230.f,100.f};
 
 static inline void sr_bank_clear(sr_bank *s){*s=(sr_bank){0};}
 
 /* Return correction to last label plus nominal elapsed time. The next radio
  * label isn't an input. Use exact integer half-ns for the nominal interval. */
-static inline bool sr_bank_predict(const sr_bank *s,uint32_t context,uint64_t tick,float *phase,float *rate){
-    *phase=*rate=0;
+static inline bool sr_bank_predict(const sr_bank *s,uint32_t context,uint64_t tick,float *phase,float *rate,float *slope){
+    *phase=*rate=*slope=0;
     if(!context||context!=s->context||s->history<16||tick<=s->tick||tick-s->tick>104160000)return false;
     float t=(float)(tick-s->tick)/16000000.0f;
     for(unsigned i=0;i<s->used;i++){
         const sr_branch *a=s->a+i;
         float w=expf(a->logw);
-        *phase+=w*(a->phase+t*a->rate);*rate+=w*a->rate;
+        *phase+=w*(a->phase+t*a->rate+.5f*t*t*a->slope);
+        *rate+=w*(a->rate+t*a->slope);
+        *slope+=w*a->slope;
     }
-    return isfinite(*phase)&&isfinite(*rate);
+    return isfinite(*phase)&&isfinite(*rate)&&isfinite(*slope);
 }
 static void sr_seed(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32_t cursor,uint32_t count){
     *s=(sr_bank){.tick=tick,.ns=ns,.cursor=cursor,.count=count,.context=context,.used=2,.history=1};
     for(unsigned j=0;j<2;j++)
-        s->a[j]=(sr_branch){logf(sr_weights[j]),-sr_means[j],0,sr_sd[j]*sr_sd[j],0,25000000};
+        s->a[j]=(sr_branch){logf(sr_weights[j]),-sr_means[j],0,sr_sd[j]*sr_sd[j],0,25000000,0,0,0,.0625f};
 }
 static bool sr_update(sr_bank *,uint64_t,uint64_t,uint32_t,uint32_t,bool);
 /* Process each distinct accepted event once. false sr_means initialization or
@@ -70,19 +74,24 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
     sr_branch best[4];unsigned n=0;
     for(unsigned i=0;i<s->used;i++){
         sr_branch a=s->a[i];
-        float z=a.phase+t*a.rate-y;
-        float p=a.p+t*(2*a.c+t*(a.d+t*(4.0f/3.0f)));
-        float c=a.c+t*(a.d+2*t),d=a.d+4*t;
+        /* Integrated rate diffusion with variance .25 ppb² per second. */
+        float u=.5f*t*t;
+        float z=a.phase+t*a.rate+u*a.slope-y;
+        float p=a.p+2*t*a.c+2*u*(a.d+a.l+t*a.m)+u*u*a.e+t*u/6;
+        float c=a.c+t*(a.d+a.l)+3*u*a.m+u*t*a.e+.25f*u;
+        float l=a.l+t*a.m+u*a.e,m=a.m+t*a.e;
         for(unsigned j=0;j<2;j++){
-            float R=sr_sd[j]*sr_sd[j],S=p+R,v=-z-sr_means[j];
+            float R=sr_sd[j]*sr_sd[j]+(sync?0.f:3600.f),S=p+R,v=-z-sr_means[j];
             float logw=a.logw+logf(sr_weights[j])-0.5f*(logf(S)+v*v/S);
             if(n==4&&logw<=best[3].logw)continue;
-            /* Avoid cancellation at first startup, when the initial rate
-             * variance dominates P and the measurement variance. */
-            float dpost=((a.p+R)*d-a.c*a.c+
-                         t*t*t*(a.d*(4.0f/3.0f)+t*(4.0f/3.0f))+4*a.c*t*t)/S;
-            sr_branch b={logw,-sr_means[j]-R*v/S,a.rate+c*v/S,p*R/S,c*R/S,dpost};
-            if(!isfinite(logw)||!isfinite(b.phase)||!isfinite(b.rate)||!(dpost>0)||!isfinite(dpost)){
+            /* Joseph form for rate variance avoids cancellation during acquisition. */
+            float g=c/S,w=1-g*t,f=t-g*u;
+            float dpost=g*g*(a.p+R)+w*w*a.d+f*f*a.e-2*g*w*a.c-2*g*f*a.l+
+                        2*w*f*a.m+.25f*t*(w+g*g*t*t/3);
+            sr_branch b={logw,-sr_means[j]-R*v/S,a.rate+t*a.slope+g*v,p*R/S,c*R/S,dpost,
+                         a.slope+l*v/S,l*R/S,m-c*l/S,a.e-l*l/S};
+            if(!isfinite(b.slope)||!isfinite(b.m)||!isfinite(b.l)||!(b.e>=0)||
+               !isfinite(logw)||!isfinite(b.phase)||!isfinite(b.rate)||!(dpost>0)||!isfinite(dpost)){
                 sr_bank_clear(s);return false;
             }
             unsigned k=n<4?n++:3;
@@ -105,6 +114,7 @@ struct sr_forecast {
     uint32_t cost_us;
     uint8_t history;
     bool valid;
+    int16_t slope_milli_ppb_s;
 };
 
 struct sr_observer {
@@ -126,21 +136,22 @@ static void __attribute__((noinline)) sr_observe(struct sr_observer *o,
         o->epoch=epoch;
     }
     struct sr_forecast result={0};
-    float phase,rate;
+    float phase,rate,slope;
     /* Full context equality above. Generation 1 denotes this admitted run. */
-    bool ready=sr_bank_predict(b,1,tick,&phase,&rate);
+    bool ready=sr_bank_predict(b,1,tick,&phase,&rate,&slope);
     /* A packet arrives with a nonzero mean capture residual. Forecast it
-     * from the frozen timing likelihood before ingesting either edge.
+     * with the original frozen packet offset before ingesting either edge.
      * Keep the clock prior and both updates independent of this offset. */
-    const float packet_phase=phase+sr_weights[0]*sr_means[0]+sr_weights[1]*sr_means[1];
+    const float packet_phase=phase-141.27099223f;
     uint64_t dt=tick-b->tick, elapsed=ns-b->ns;
     if(sr_bank_ingest(b,1,tick,ns,cursor,count) && ready){
         float observed=0.5f*(float)(2*(int64_t)elapsed-125*(int64_t)dt);
         float error=observed-phase, packet=observed-packet_phase;
-        if(fabsf(error)<2147483000.f && fabsf(packet)<2147483000.f && fabsf(rate)<2147483000.f){
+        if(fabsf(slope)<32.f && fabsf(error)<2147483000.f && fabsf(packet)<2147483000.f && fabsf(rate)<2147483000.f){
             result.packet_error_ns=(int32_t)(packet+(packet<0?-.5f:.5f));
             result.error_ns=(int32_t)(error+(error<0?-.5f:.5f));
             result.rate_ppb=(int32_t)(rate+(rate<0?-.5f:.5f));
+            result.slope_milli_ppb_s=(int16_t)(1000*slope+(slope<0?-.5f:.5f));
             result.valid=true;
         }
     }

@@ -52,6 +52,11 @@ static void profile_case(unsigned mode){
   m.schedule=10;m.cursor=22;m.delay_10ms=500;m.serial++;m.scope.stream++;m.utc_ns+=UINT64_C(180000000000);
   step();rx(&m,180000000,180140000);
   assert(role.rx.cached&&role.watch.admitted);
+  sr_bank drift={.used=1,.history=16,.tick=1,.context=1,
+                 .a={{.phase=2,.rate=7,.slope=.5f}}};
+  float prior_ns,prior_rate,prior_slope;
+  assert(sr_bank_predict(&drift,1,64000001,&prior_ns,&prior_rate,&prior_slope));
+  assert(prior_ns==34&&prior_rate==9&&prior_slope==.5f);
   assert(sr_grid_trim(0,0,false)==0&&sr_grid_trim(360,0,false)==126);
   assert(sr_grid_trim(-360,0,false)==2&&sr_grid_trim(360,16000000ULL*65536,true)==2);
   assert(sr_grid_trim(0,0,true)==0&&sr_grid_trim(INT32_MIN,0,false)==0);
