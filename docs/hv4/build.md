@@ -318,19 +318,21 @@ The display reports relative phase and the current offsets remain provisional.
 
 ### Passive LoRa reception
 
-The [dual-role P1 image](#dual-role-p1-image) supports two wire 3
+The [dual-role P1 image](#dual-role-p1-image) supports three wire 3
 profiles on the V4.3 SX1262. Each uses one spreading factor for all
-packets and sends authenticated metadata every 360 seconds.
+packets. Authenticated metadata repeats every 360 seconds on LR and MR
+and every 180 seconds on SR.
 
 | Profile | Schedule | Spreading factor | Pair interval | Beats per META |
 | --- | --- | --- | --- | --- |
 | LR (default) | 8 | SF11 | 30 s | 12 |
 | MR | 9 | SF10 | 15 s | 24 |
+| SR | 10 | SF8 | 5 s | 36 |
 
 Select the receive profile in enrollment for a persistent change. For a
 temporary switch, use a fresh ticket and nonce with each framed console
 action. Request `lora off`, then poll `lora diag` until `active=0` and
-`off_ack=1`. Request `lora mr` or `lora lr`, followed by `lora on`
+`off_ack=1`. Request `lora sr`, `lora mr` or `lora lr`, followed by `lora on`
 or `lora auto`. Check the action acknowledgements and confirm `schedule`,
 `SF` and `RX_ONLY=1` in the diagnostics. A reboot restores the boot policy.
 

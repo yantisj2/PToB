@@ -91,7 +91,7 @@ ordinary observer-line slots (overflow/expiry counted), with the original
 priority CRC frame buffers and response deadlines.
 
 A screensaver wake click consumes the complete gesture and keeps its page.
-LoRa dials show `30s` for LR or `15s` for MR. BLE dials retain their received
+LoRa dials show `30s` for LR, `15s` for MR or `5s` for SR. BLE dials retain their received
 correction rate. Learned authenticated BLE/LoRa timezone offsets remain in display-only RAM for the boot
 session, including across source expiry. New metadata updates the preference;
 reboot starts at UTC until metadata is learned. Timing permissions still expire.
@@ -421,15 +421,16 @@ python -B firmware/common/provisioning/esp/build.py n30 \
 
 The separate `--standard-ble` image omits LoRa. The dual image defaults
 to LR (wire 3 schedule 8, SF11, 30-second pairs). MR uses wire 3
-schedule 9, SF10 for all packets and 15-second pairs. Both require
-fresh authenticated metadata, sent every 360 seconds. An acquiring
+schedule 9, SF10 for all packets and 15-second pairs. SR uses wire 3
+schedule 10, SF8 for all packets and 5-second pairs. All require fresh
+authenticated metadata every 360 seconds on LR and MR or 180 seconds on SR. An acquiring
 watch may show provisional time below 10 µs prediction RMS. The receiver allows
 two missed pairs before indicating HOLD. Neither prediction RMS nor a live dial measures UTC
 accuracy.
 
 Use enrollment for a persistent receive profile. For a temporary change,
 send `lora off` and wait for `active=0` and `off_ack=1` in `lora diag`.
-Send `lora mr` or `lora lr` before `lora on` or `lora auto`. Use a fresh
+Send `lora sr`, `lora mr` or `lora lr` before `lora on` or `lora auto`. Use a fresh
 ticket and nonce for each framed action. Check the acknowledgements and
 verify the new `schedule`, `SF` and `RX_ONLY=1`. Reboot restores the
 boot policy.
@@ -477,7 +478,7 @@ receive authenticated META before timing pairs can be admitted. Missing the
 first META can add another 360 seconds of waiting. The unqualified local observer shows
 estimated digital UTC from its first accepted pair and actual prior-prediction
 error from pair two. The estimator requires at least 180 seconds of fresh
-physical training for LR, or 90 seconds for MR on the P1 dual image. Retained same-context META descriptions can support
+physical training for LR, 90 seconds for MR or 30 seconds for SR on the P1 dual image. Retained same-context META descriptions can support
 an explicitly unqualified observer after a missed refresh; they never renew
 live grants. Time availability alone therefore does not measure RF coverage. The current
 500kHz bandwidth trades sensitivity for airtime; a narrower PHY requires matched

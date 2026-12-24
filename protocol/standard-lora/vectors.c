@@ -6,11 +6,11 @@
 
 int main(int argc,char **argv){
  const struct r2_group_config group={.id=11,.epoch=1,.psk={1,2,3}};
- uint8_t wire[112],encoded[112],contexts[2][16]={{0}};
+ uint8_t wire[112],encoded[112],contexts[3][16]={{0}};
  struct lp_packet p;
- assert(argc==11);
- for(unsigned profile=0;profile<2;profile++){
-  lp_radio_setting=profile;
+ assert(argc==16);
+ for(unsigned profile=0;profile<3;profile++){
+  lp_radio_setting=lp_profile_word(8+profile,0);
   for(unsigned i=0;i<5;i++){
    const char *hex=argv[1+5*profile+i];
    size_t n=strlen(hex)/2;
@@ -26,9 +26,11 @@ int main(int argc,char **argv){
     assert(lp_decode(&p,wire,n,contexts[profile],&group));
     wire[j]^=1;
    }
-   lp_radio_setting=1-profile;
-   assert(lp_decode(&p,wire,n,contexts[profile],&group));
-   lp_radio_setting=profile;
+   for(unsigned other=0;other<3;other++)if(other!=profile){
+    lp_radio_setting=lp_profile_word(8+other,0);
+    assert(lp_decode(&p,wire,n,contexts[profile],&group));
+   }
+   lp_radio_setting=lp_profile_word(8+profile,0);
   }
  }
  return 0;

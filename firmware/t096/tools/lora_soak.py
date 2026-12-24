@@ -43,9 +43,9 @@ def atomic_json(path, value):
 
 
 class Gate:
-    """One continuous source/capture context, two real 300s META intervals.
+    """One continuous source/capture context, two complete profile-specific META intervals.
 
-    Startup acquisition is retained; qualification needs native >=180s training.
+    Startup acquisition is retained; qualification requires native profile training.
     Host time measures observation continuity only, never UTC accuracy.
     """
     def __init__(self, max_rms_ns, gap_s=10):
@@ -74,7 +74,9 @@ class Gate:
         self.reason=reason
 
     def observe(self, p, host_ns, transmitter=None):
-        fixed={'RAM_FIXED500_30_360':(8,11,30000000),'RAM_FIXED500_15_360':(9,10,15000000)}.get(p.get('profile'))
+        fixed={'RAM_FIXED500_30_360':(8,11,30000000),'RAM_FIXED500_15_360':(9,10,15000000),
+               'RAM_FIXED500_5_180':(10,8,5000000)}.get(p.get('profile'))
+        sr=bool(fixed and fixed[0]==10)
         if p.get('diag')!=1 or (not fixed and p.get('profile') not in ('PROD_60_300','RAM_60_300','RAM_30_120_300')):
             raise ValueError('slow diagnostic profile required')
         # Current firmware supplies its original observation lease and normal
@@ -85,13 +87,14 @@ class Gate:
         lease=p.get('lease_us',362000000)
         cadence=p.get('cadence_bound_us',62000000)
         if (any(type(x) is not int for x in (beat,hold,lease,cadence)) or
-            beat!=(fixed[2] if fixed else 30000000 if enhanced else 60000000) or not beat<=cadence<=hold or lease<300000000 or
+            beat!=(fixed[2] if fixed else 30000000 if enhanced else 60000000) or not beat<=cadence<=hold or lease<(240000000 if sr else 300000000) or
             (enhanced and (p.get('meta_us')!=300000000 or p.get('discovery_us')!=120000000))):
             raise ValueError('incoherent slow diagnostic timing bounds')
         if fixed:
+            timing=(180000000,0,120000000,240000000,beat+1510000) if sr else (360000000,0,120000000,420000000,beat+5410000)
             if ((p.get('schedule'),p.get('precision_sf'),p.get('beat_us'))!=fixed or
-                (p.get('meta_us'),p.get('discovery_us'),hold,lease,cadence)!=(360000000,0,120000000,420000000,beat+5410000) or
-                (fixed[0]==9 and not p.get('event_delay_ns')) or
+                (p.get('meta_us'),p.get('discovery_us'),hold,lease,cadence)!=timing or
+                (fixed[0] in (9,10) and not p.get('event_delay_ns')) or
                 (transmitter and transmitter.get('profile')!=p['profile'])):
                 raise ValueError('incoherent or uncalibrated Fixed500 timing')
         self.samples+=1
@@ -157,7 +160,7 @@ class Gate:
             self.rms_count+=1
             self.rms_sum2+=rms*rms
             self.rms_max=max(self.rms_max,rms)
-        cycles=720 if fixed else 600
+        cycles=360 if sr else 720 if fixed else 600
         if (self.started is not None and stamp-self.started>=cycles and self.metas>=3 and p['trained'] and
             p['meta_until_us']-lease-self.meta_origin>=cycles*1000000 and
             p['event_ns']-self.event_origin>=cycles*1000000000 and p['event_tick']-self.tick_origin>=cycles*16000000):
@@ -413,7 +416,7 @@ def main():
     atomic_json(a.out/'run.json',dict(pid=os.getpid(),started_utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),duration_s=a.duration,
                 poll_s=2,snapshot_s=30,total_capture_duration_s=a.duration,stabilize_timeout_s=a.stabilize_timeout,max_rms_ns=a.max_rms_ns,max_bytes=a.max_bytes,free_reserve_bytes=a.free_reserve_bytes,
                 qualify_after_seconds=a.qualify_after_seconds,qualification_scope='All pre-SOAK acquisition/migration samples and failures retained; host hold does not change firmware debt or timers.',
-                devices={u:devices[u] for u in a.unit},receivers=a.receiver,read_only=True,gate='>=600s continuous, >=3 META boundaries, trained, advancing UTC',
+                devices={u:devices[u] for u in a.unit},receivers=a.receiver,read_only=True,gate='>=2 continuous META intervals, >=3 META boundaries, trained, advancing UTC',
                 tool_sha256=__import__('hashlib').sha256(Path(__file__).read_bytes()).hexdigest()))
     results={}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(a.unit)) as pool:

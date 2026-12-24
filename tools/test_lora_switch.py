@@ -1,0 +1,67 @@
+"""Offline switching tests. Copyright (c) 2026 Jonathan Yantis. MIT."""
+import unittest
+from unittest.mock import Mock
+
+from lora_switch import Nordic, PROFILES, switch
+
+
+class Switching(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.radios = []
+        for role in ('tx', 'rx1', 'rx2'):
+            radio = Mock(tx=role == 'tx')
+            for op in ('prepare', 'stop', 'select', 'start', 'read'):
+                getattr(radio, op).side_effect = lambda *args, item=(role, op): self.calls.append(item)
+            self.radios.append(radio)
+
+    def test_order(self):
+        for profile in PROFILES:
+            self.calls.clear()
+            switch(self.radios, profile)
+            self.assertEqual(self.calls, [(r, op) for op, order in (
+                ('prepare', ('tx', 'rx1', 'rx2')), ('stop', ('tx', 'rx1', 'rx2')),
+                ('select', ('rx1', 'rx2', 'tx')), ('start', ('rx1', 'rx2', 'tx')),
+                ('read', ('rx1', 'rx2'))) for r in order])
+
+    def test_preflight(self):
+        self.radios[2].prepare.side_effect = ValueError
+        with self.assertRaises(ValueError):
+            switch(self.radios, 'sr')
+        self.radios[0].stop.assert_not_called()
+
+    def test_receiver_failure(self):
+        self.radios[2].start.side_effect = TimeoutError
+        with self.assertRaises(TimeoutError):
+            switch(self.radios, 'sr')
+        self.radios[0].start.assert_not_called()
+
+    def test_multiple_transmitters(self):
+        self.radios[1].tx = True
+        with self.assertRaises(ValueError):
+            switch(self.radios, 'mr')
+        self.assertFalse(self.calls)
+
+    def test_profile_specific_receiver_delay(self):
+        c = Mock()
+        p = dict(boot='a', result=0, version='0.15.478', platform_ready=True, dirty=False,
+                 transmitter=False, fault=False, error=0, active=False, requested=False)
+        c.query.return_value = p
+        rx = Nordic(dict(boot='a', role='rx', delay_ns={'mr': 50000000}), c)
+        with self.assertRaises(ValueError):
+            rx.prepare('sr', False)
+        for name, raw, expected in [('mr', False, 'lora mr 02faf080'),
+                                    ('lr', False, 'lora lr'), ('sr', True, 'lora sr')]:
+            schedule, sf, beat, meta = PROFILES[name]
+            rx.prepare(name, raw)
+            p.update(schedule=schedule, precision_sf=sf, beat_us=beat*1000000,
+                     meta_us=meta*1000000, event_delay_ns=rx.delay)
+            rx.select(name)
+            self.assertEqual(c.query.call_args_list[-2].args, (expected,))
+        p.update(boot='b')
+        with self.assertRaises(ValueError):
+            rx.read()
+
+
+if __name__ == '__main__':
+    unittest.main()

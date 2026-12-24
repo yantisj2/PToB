@@ -1,19 +1,19 @@
 # PToB 1.0 · Standard LoRa candidate
 
-Use Standard LoRa alongside [Standard BLE](../standard-ble/README.md) for one-way dual timing. The candidate preserves the existing Fixed500 LR encoding. MR changes the radio and cadence using the same packet layouts. Wire freeze review and hardware qualification are open. Firmware versions advance separately.
+Use Standard LoRa alongside [Standard BLE](../standard-ble/README.md) for one-way dual timing. The candidate preserves the existing Fixed500 LR encoding. MR and SR change the radio and cadence using the same packet layouts. Wire freeze review and hardware qualification are open. Firmware versions advance separately.
 
 ## Profiles
 
-| Parameter | LoRa LR | LoRa MR |
-| --- | ---: | ---: |
-| Schedule ID, decimal | 8 | 9 |
-| Spreading factor for every packet | 11 | 10 |
-| Pair period | 30 s | 15 s |
-| Slots between ordinary META | 12 | 24 |
-| Paired META delay field, 10 ms units | 622 | 658 |
-| META / SYNC / FOLLOW airtime, µs | 787456 / 263168 / 295936 | 426496 / 131584 / 164352 |
+| Parameter | LoRa LR | LoRa MR | LoRa SR |
+| --- | ---: | ---: | ---: |
+| Schedule ID, decimal | 8 | 9 | 10 |
+| Spreading factor for every packet | 11 | 10 | 8 |
+| Pair period | 30 s | 15 s | 5 s |
+| Slots between ordinary META | 12 | 24 | 36 |
+| Paired META delay field, 10 ms units | 622 | 658 | 137 |
+| META / SYNC / FOLLOW airtime, µs | 787456 / 263168 / 295936 | 426496 / 131584 / 164352 | 131200 / 41088 / 49280 |
 
-Both profiles use 922.4 MHz, 500 kHz bandwidth, CR 4/8, LDRO off, 12 preamble symbols, explicit header, payload CRC, normal IQ and SX1262 sync word 0x1424. Match the selected schedule and radio before admission. Reject unknown IDs. Reserve new IDs for future profiles retaining this contract. Version incompatible encodings independently.
+All profiles use 922.4 MHz, 500 kHz bandwidth, CR 4/8, LDRO off, 12 preamble symbols, explicit header, payload CRC, normal IQ and SX1262 sync word 0x1424. Match the selected schedule and radio before admission. Reject unknown IDs. Reserve new IDs for future profiles retaining this contract. Version incompatible encodings independently.
 
 Use one designated GM-role emitter. Election does not transfer the radio designation. It may send qualified GNSS time or eligible authenticated BLE time. Listeners select a local context independently of credentials. Require fresh authenticated META on a change. BLE stays preferred. LoRa alone grants no authority to serve BLE, become GM or discipline USB time. Independent UTC error remains unknown.
 
@@ -39,9 +39,20 @@ Require exact length, canonical encoding, valid authentication and advancing rep
 
 ## Timing
 
-META is due at train start and every 360 s from its last confirmed slot. Retry a missed META on the next eligible slot. SYNC targets slot +7 s. FOLLOW targets 2.5 s after physical SYNC completion and must launch within 4.5 s. Apply the original event map. Use the receiver's hardware HeaderValid edge after CRC and RxDone confirmation. Consume a pending SYNC once, within 7 s. The strict physical hold expires at 120 s. Backdate the 420 s observation lease by META airtime from HeaderValid. These bounds remain independent of estimation and display.
+Send META at train start and again after the profile interval measured from its last confirmed slot. Retry a missed META on the next eligible slot. Time SYNC from the slot start and FOLLOW from physical SYNC completion.
 
-The Nordic implementation charges airtime plus 10 ms per packet against a per-boot rolling 90 s/hour budget. Nominal reservations are 77.46704 s/hour for LR and 80.18960 for MR. No catch-up bursts. See [Nordic controls and calibration](../../docs/t096/lora-profiles.md).
+| Timing | LR and MR | SR |
+| --- | ---: | ---: |
+| META interval | 360 s | 180 s |
+| SYNC target | +7 s | +1.5 s |
+| FOLLOW target | +2.5 s | +0.6 s |
+| Latest FOLLOW launch | +4.5 s | +1.4 s |
+| Pending SYNC lifetime | 7 s | 2 s |
+| Observation lease | 420 s | 240 s |
+
+Apply the original event map. Use the receiver's hardware HeaderValid edge after CRC and RxDone confirmation. Consume a pending SYNC once. The strict physical hold expires at 120 s. Backdate the observation lease by META airtime from HeaderValid. These bounds remain independent of estimation and display.
+
+The Nordic implementation charges airtime plus 10 ms per packet against a per-boot rolling 90 s/hour budget. Nominal reservations are 77.46704 s/hour for LR, 80.18960 for MR and 82.28896 for SR. No catch-up bursts. See [Nordic controls and calibration](../../docs/t096/lora-profiles.md).
 
 ## Conformance
 

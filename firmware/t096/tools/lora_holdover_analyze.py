@@ -27,7 +27,7 @@ def analyze(rows):
  groups=defaultdict(list);seen={};missing=defaultdict(int);invalid_snapshots=0
  for row in rows:
   p=row.get('payload',row)
-  if p.get('profile') not in ('RAM_30_120_300','RAM_FIXED500_30_360','RAM_FIXED500_15_360') or p.get('transmitter') or 'hold_rates'not in p:continue
+  if p.get('profile') not in ('RAM_30_120_300','RAM_FIXED500_30_360','RAM_FIXED500_15_360','RAM_FIXED500_5_180') or p.get('transmitter') or 'hold_rates'not in p:continue
   if not p.get('accepted'):continue
   # Fresh META can retain old event counters while clearing their capture
   # scope and permission. Such a snapshot is not a new physical event in the
@@ -51,7 +51,9 @@ def analyze(rows):
  result=[]
  for scope,points in groups.items():
   mr=scope[-2]=='RAM_FIXED500_15_360'
-  ages=(15,30,45,60,90,120) if mr else AGES
+  sr=scope[-2]=='RAM_FIXED500_5_180'
+  tolerance=1.51 if sr else 2.51
+  ages=(5,10,15,30,45,60,90,120) if sr else (15,30,45,60,90,120) if mr else AGES
   windows={age:dict(baseline=[],hold=[],unknown=0,censored=0,actual=[])for age in ages}
   for i,anchor in enumerate(points):
    if not anchor['trained']:continue
@@ -59,22 +61,22 @@ def analyze(rows):
     witness=None
     for future in points[i+1:]:
      seconds=(future['tick']-anchor['tick'])/16000000
-     if seconds>age+2.51:break
-     if seconds>=age-2.51:witness=future;break
+     if seconds>age+tolerance:break
+     if seconds>=age-tolerance:witness=future;break
     if witness is None:
-     field='unknown'if points[-1]['tick']-anchor['tick']>=(age+2.51)*16000000 else'censored'
+     field='unknown'if points[-1]['tick']-anchor['tick']>=(age+tolerance)*16000000 else'censored'
      w[field]+=1;continue
     w['baseline'].append(project(anchor,witness['tick'],anchor['fast'])-witness['ns'])
     w['hold'].append(disciplined(anchor,witness['tick'])-witness['ns'])
     w['actual'].append((witness['tick']-anchor['tick'])/16000000)
-  result.append(dict(scope=list(scope[:-2]),profile=scope[-2],event_delay_ns=scope[-1],fit_s=[90,150] if mr else [180,300],accepted_events_observed=len(points),unobserved_accepted_events=missing[scope],
+  result.append(dict(scope=list(scope[:-2]),profile=scope[-2],event_delay_ns=scope[-1],fit_s=[30,50] if sr else [90,150] if mr else [180,300],accepted_events_observed=len(points),unobserved_accepted_events=missing[scope],
                      trained_anchors=sum(p['trained']for p in points),selected_anchors=sum(p['trained']and p['selected']for p in points),
                      overlapping_fit=statistics([p['rms']for p in points if p['trained']]),
                      frozen_comparisons=[dict(age_s=age,baseline=statistics(w['baseline']),hold=statistics(w['hold']),
                        unknown=w['unknown'],censored=w['censored'],actual_age_range_s=[min(w['actual']),max(w['actual'])]if w['actual']else None)
                        for age,w in windows.items()]))
  return dict(metric='CAUSAL_FROZEN_LORA_PAIR_ERROR',rate_policy='LORA_PROFILE_SPECIFIC',
-             witness_rule='first future pair within target age +/-2.51s; all errors retained',
+             witness_rule='first future pair within target age +/-1.51s for SR or +/-2.51s otherwise, all errors retained',
              independent_utc_accuracy=False,continuous_output_bound=False,overlapping_correlated_anchors=True,
              invalid_event_snapshots=invalid_snapshots,groups=result)
 def main():

@@ -54,7 +54,7 @@ def capture(query, seconds, *, clock=time.monotonic, sleep=time.sleep):
     while clock() < end:
         p = query('lora-diag')
         if p['result'] or p['fault'] or p['error'] or p.get('schedule') not in (8, 9, 10):
-            raise ValueError('Invalid LR/MR diagnostic state')
+            raise ValueError('Invalid LR/MR/SR diagnostic state')
         if not p['transmitter']:
             while clock() < end:
                 edge = query(f'shadow {cursor:08x}')

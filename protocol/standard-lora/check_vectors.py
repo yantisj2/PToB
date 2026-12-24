@@ -26,13 +26,13 @@ def vectors(schedule):
     identity = struct.pack('<6Q3I', 3, 2, 3, 2, 0, 0, 1, 1, 17)
     context = tag(b'PTL3CTX1', header(2) + identity + bytes([1, 0, 0, 0]))
     rows = []
-    for flags, delay in [(0xc2, 622 if schedule == 8 else 658), (0x42, 0), (2, 0)]:
+    for flags, delay in [(0xc2, {8: 622, 9: 658, 10: 137}[schedule]), (0x42, 0), (2, 0)]:
         meta = header(flags) + identity + struct.pack('<IIQHhHB9x', 0, 1, 10**12, 0, -32768, delay, 1)
         rows.append(meta + tag(b'PTL3MET1', meta))
     for kind, domain in [(3, b'PTL3SYN1'), (4, b'PTL3FOL1')]:
         body = header(kind) + bytes(4)
         if kind == 4:
-            body += struct.pack('<Q', 10**12 + 7*10**9)
+            body += struct.pack('<Q', 10**12 + (1500000000 if schedule == 10 else 7*10**9))
         rows.append(body + tag(domain, context + body))
     return [row.hex() for row in rows]
 
@@ -42,7 +42,7 @@ def main():
     parser.add_argument('--deps', required=True, type=Path)
     args = parser.parse_args()
     expected = json.loads((HERE / 'vectors.json').read_text())
-    assert expected == {'LR': vectors(8), 'MR': vectors(9)}
+    assert expected == {'LR': vectors(8), 'MR': vectors(9), 'SR': vectors(10)}
     tiny = args.deps / 'modules/crypto/tinycrypt/lib'
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / 'vectors'
@@ -52,8 +52,8 @@ def main():
                         APP / 'protocol/lora_passive.c', APP / 'protocol/group_auth.c',
                         *(tiny / 'source' / (name + '.c') for name in ('hmac','sha256','utils')),
                         '-o', exe], check=True)
-        subprocess.run([exe, *expected['LR'], *expected['MR']], check=True)
-    print('PASS LR and MR reference tags, packet bytes, profile isolation and mutations')
+        subprocess.run([exe, *expected['LR'], *expected['MR'], *expected['SR']], check=True)
+    print('PASS LR, MR and SR reference tags, packet bytes, profile isolation and mutations')
 
 
 if __name__ == '__main__':

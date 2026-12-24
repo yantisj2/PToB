@@ -20,6 +20,13 @@ paired=m.analyze(rows+mr)['groups']
 assert len(paired)==2 and paired[1]['fit_s']==[90,150]
 assert paired[1]['frozen_comparisons'][0]['age_s']==15
 assert paired[1]['frozen_comparisons'][0]['hold']['rms_ns']==0
+sr=[dict(row(n),profile='RAM_FIXED500_5_180',event_tick=(1+5*n)*16000000,
+         event_ns=10**12+(1+5*n)*10**9+n*500) for n in range(26)]
+short=m.analyze(rows+mr+sr)['groups'][2]
+assert short['fit_s']==[30,50]
+assert short['frozen_comparisons'][0]['age_s']==5
+assert short['frozen_comparisons'][0]['hold']['rms_ns']==0
+assert short['frozen_comparisons'][-1]['age_s']==120
 missing=m.analyze(rows[:4]+rows[5:])['groups'][0]
 assert missing['unobserved_accepted_events']==1 and missing['frozen_comparisons'][0]['unknown']==1
 bad=copy.deepcopy(rows);bad[4]['event_ns']+=10000
