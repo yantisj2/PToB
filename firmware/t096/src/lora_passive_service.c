@@ -300,6 +300,10 @@ struct lp_sync_witness {
  int16_t rssi_half_dbm;
  int8_t snr_quarter_db;
  bool signal_valid;
+#ifdef R2_T096_TIMING_TRIAL
+ struct rc_ble_observation ble;
+ uint64_t follow_utc_ns;
+#endif
 };
 static struct lp_sync_witness pending_sync_witness,last_sync_witness;
 #endif
@@ -1851,8 +1855,11 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
 #endif
   if(lp_rx_sync(r,p.cursor,h->tick,h->capture_epoch,event,now)){
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
-   pending_sync_witness=(struct lp_sync_witness){h->rx_done_after_header_ticks,h->rssi_half_dbm,
-     h->snr_quarter_db,h->packet_status_valid};
+   pending_sync_witness=(struct lp_sync_witness){.done_ticks=h->rx_done_after_header_ticks,.rssi_half_dbm=h->rssi_half_dbm,
+     .snr_quarter_db=h->snr_quarter_db,.signal_valid=h->packet_status_valid};
+#ifdef R2_T096_TIMING_TRIAL
+   if(LP_SR)r2_shadow_ble_at_header((struct r2_capture){h->tick,h->capture_epoch,R2_CAPTURE_LORA},&pending_sync_witness.ble);
+#endif
 #endif
    owner.listening=false;return tune(precision_phy(p.cursor),lp_channel(r->order,p.cursor+1),true);
   }
@@ -1868,7 +1875,18 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
   bool prediction=r->pending&&lp_rx_estimate(r,r->pending_tick,h->capture_epoch,r->pending_us,&predicted);
   bool accepted=lp_rx_follow(r,&p,NULL,h->capture_epoch,now);
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
-  if(accepted)last_sync_witness=pending_sync_witness;
+  if(accepted){
+   last_sync_witness=pending_sync_witness;
+#ifdef R2_T096_TIMING_TRIAL
+   const struct rc_ble_observation *a=&last_sync_witness.ble;
+   if(a->utc_ns){
+    struct rc_ble_observation b;
+    r2_shadow_ble_at_header((struct r2_capture){h->tick,h->capture_epoch,R2_CAPTURE_LORA},&b);
+    if(b.root==a->root&&b.boot==a->boot&&b.epoch==a->epoch&&b.train==a->train&&b.utc_ns>a->utc_ns)
+     last_sync_witness.follow_utc_ns=b.utc_ns;
+   }
+#endif
+  }
 #endif
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
   bool observed=lp_receiver_watch_follow(&role.watch,&p,h->capture_epoch,now,prediction,predicted);
@@ -2605,6 +2623,14 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
  r2_json_format(&j,",\"sync_rx_done_ticks\":%u,\"sync_signal\":[%s,%d,%d],\"adaptive_hold_selected\":%s",
   d.sync_witness.done_ticks,r2_json_bool(d.sync_witness.signal_valid),d.sync_witness.rssi_half_dbm,
   d.sync_witness.snr_quarter_db,r2_json_bool(d.adaptive_hold_selected));
+#ifdef R2_T096_TIMING_TRIAL
+ if(!tx&&LP_SR&&d.sync_witness.ble.utc_ns){
+  const struct rc_ble_observation *b=&d.sync_witness.ble;
+  r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u]",
+   (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,
+   (unsigned long long)b->root,(unsigned long long)b->boot,b->epoch,b->train,b->age_us);
+ }
+#endif
 #endif
  r2_json_format(&j,
   ",\"hold_selected\":%s,\"hold_rates\":[%d,%d,%d,%u,%d,%u],\"hold_model\":[%llu,%llu,%d,%d],\"pair_prediction\":[%s,%d,%s],\"discovery_us\":%llu,"

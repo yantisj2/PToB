@@ -20,8 +20,8 @@ struct rc_shadow_map {
  int32_t lora_delay_ns; /* Uses prior trailing padding; observation only. */
 };
 struct rc_shadow_history {struct rc_shadow_map map[RC_SHADOW_HISTORY];unsigned head,count;};
-static inline enum rc_shadow_reason rc_shadow_select(const struct rc_shadow_history *h,struct r2_capture edge,struct rc_shadow_map *out){
- if(!edge.epoch||edge.kind!=R2_CAPTURE_PPS)return RC_SHADOW_BAD_CAPTURE;
+static inline enum rc_shadow_reason rc_shadow_lookup(const struct rc_shadow_history *h,struct r2_capture edge,struct rc_shadow_map *out){
+ if(!edge.epoch)return RC_SHADOW_BAD_CAPTURE;
  for(unsigned i=0;i<h->count;i++){
   const struct rc_shadow_map *m=&h->map[(h->head+RC_SHADOW_HISTORY-1-i)%RC_SHADOW_HISTORY];
   if(m->retired||m->epoch!=edge.epoch)continue;
@@ -32,6 +32,18 @@ static inline enum rc_shadow_reason rc_shadow_select(const struct rc_shadow_hist
  }
  return h->count==RC_SHADOW_HISTORY?RC_SHADOW_HISTORY_MISSING:RC_SHADOW_NO_MAP;
 }
+static inline enum rc_shadow_reason rc_shadow_select(const struct rc_shadow_history *h,struct r2_capture edge,struct rc_shadow_map *out){
+ if(edge.kind!=R2_CAPTURE_PPS)return RC_SHADOW_BAD_CAPTURE;
+ return rc_shadow_lookup(h,edge,out);
+}
+#ifdef R2_T096_TIMING_TRIAL
+/* Read-only local comparison. Zero UTC denotes an unavailable observation. */
+struct rc_ble_observation {
+ uint64_t utc_ns,root,boot;
+ uint32_t epoch,train,age_us;
+};
+void r2_shadow_ble_at_header(struct r2_capture,struct rc_ble_observation *);
+#endif
 struct rc_shadow_record {
  struct r2_capture edge;struct rc_shadow_map map;uint64_t relay_ns;int64_t utc_ns,phase_ns,rmc_utc_us,rmc_at_us,arrival_us;
  uint32_t sequence,reason,association,reference_reason;bool valid,pll,reference_fix,reference_pps,reference_seen;

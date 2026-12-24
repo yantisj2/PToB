@@ -75,6 +75,11 @@ static int r2_console_note(const char *bytes,size_t size,uint64_t expiry){
 }
 static void r2_watchdog_lora(int e,uint32_t s,uint32_t g,uint32_t c,int j){(void)e;(void)s;(void)g;(void)c;(void)j;}
 static bool witness_enabled;static unsigned witness_published,witness_withdrawn;static struct rc_shadow_map witness;
+#ifdef R2_T096_TIMING_TRIAL
+void r2_shadow_ble_at_header(struct r2_capture e,struct rc_ble_observation *out){
+ assert(e.kind==R2_CAPTURE_LORA);*out=(struct rc_ble_observation){0};
+}
+#endif
 bool r2_shadow_enabled(void){return witness_enabled;}
 void r2_shadow_normal_map(const struct rc_shadow_map *m){witness=*m;++witness_published;}
 void r2_shadow_lora_withdraw(void){++witness_withdrawn;}

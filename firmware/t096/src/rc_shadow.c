@@ -61,6 +61,28 @@ void r2_shadow_normal_map(const struct rc_shadow_map *map){
  }
  k_spin_unlock(&lock,key);
 }
+#ifdef R2_T096_TIMING_TRIAL
+/* The LoRa worker calls this only after the hardware has latched HeaderValid.
+ * Use the map already active then, never the one acquired after the packet.
+ * Release the shadow lock before doing any clock projection arithmetic. */
+void r2_shadow_ble_at_header(struct r2_capture edge,struct rc_ble_observation *out){
+ *out=(struct rc_ble_observation){0};
+ if(edge.kind!=R2_CAPTURE_LORA||!edge.tick)return;
+ struct rc_shadow_map m;
+ k_spinlock_key_t key=k_spin_lock(&lock);
+ bool found=stats.enabled&&rc_shadow_lookup(&history,edge,&m)==RC_SHADOW_OK;
+ k_spin_unlock(&lock,key);
+ if(!found||!m.normal||m.lora||m.local_hold||!m.root||!m.root_boot)return;
+ int64_t ns;
+ if(!r2_servo_mapped(&m.normal_map,edge.tick,&ns)||ns<0||
+    (m.utc_offset>0&&ns>INT64_MAX-m.utc_offset)||
+    (m.utc_offset<0&&ns<INT64_MIN-m.utc_offset))return;
+ ns+=m.utc_offset;
+ uint64_t age=(edge.tick-m.normal_map.delivery)/16;
+ if(ns<=0||age>UINT32_MAX)return;
+ *out=(struct rc_ble_observation){(uint64_t)ns,m.root,m.root_boot,m.root_epoch,m.train,(uint32_t)age};
+}
+#endif
 static void withdraw_input(bool lora){
  /* At most16 flag stores; do not copy/compact200B maps with IRQs masked. */
  k_spinlock_key_t key=k_spin_lock(&lock);unsigned live=0;

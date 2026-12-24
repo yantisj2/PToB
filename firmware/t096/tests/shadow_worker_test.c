@@ -29,6 +29,19 @@ int main(void){
  struct rc_shadow_map m={.normal=true,.normal_map=delivered,.normal_until=40000000,
   .map={.effective=16000000,.generation=1},.lo=16001000,.epoch=1,.root=1,.root_boot=9,.parent=1,.parent_boot=9,.root_epoch=3,.utc_offset=1000000000000LL};
  now_tick=16002000;now_us=1000;r2_shadow_normal_map(&m);
+#ifdef R2_T096_TIMING_TRIAL
+ struct rc_ble_observation obs;
+ struct r2_capture hdr={32000000,1,R2_CAPTURE_LORA};
+ r2_shadow_ble_at_header(hdr,&obs);
+ assert(obs.utc_ns==UINT64_C(1002000000100)&&obs.root==1&&obs.boot==9&&obs.epoch==3&&obs.age_us==1000000);
+ hdr.tick=m.normal_until;r2_shadow_ble_at_header(hdr,&obs);assert(!obs.utc_ns);
+ hdr.tick=now_tick;r2_shadow_ble_at_header(hdr,&obs);assert(!obs.utc_ns);
+ hdr.tick=32000000;hdr.epoch=2;r2_shadow_ble_at_header(hdr,&obs);assert(!obs.utc_ns);
+ hdr.epoch=1;hdr.kind=R2_CAPTURE_PPS;r2_shadow_ble_at_header(hdr,&obs);assert(!obs.utc_ns);
+ hdr.kind=R2_CAPTURE_LORA;
+ history.map[0].lora=true;r2_shadow_ble_at_header(hdr,&obs);assert(!obs.utc_ns);history.map[0].lora=false;
+ history.map[0].local_hold=true;r2_shadow_ble_at_header(hdr,&obs);assert(!obs.utc_ns);history.map[0].local_hold=false;
+#endif
  struct r2_capture e={32000000,1,R2_CAPTURE_PPS};r2_shadow_edge(e,1000);r2_shadow_poll();
  struct r2_clock c={.view={.fix_active=true,.pps_present=true,.association=R2_ASSOC_UNKNOWN}};r2_shadow_reference(e,&c);
  struct rc_shadow_record r;struct rc_shadow_status st;now_us=800999;assert(!r2_shadow_read(0,&r,&st));
