@@ -56,6 +56,11 @@ BUSY falling edge from the current launch within the 30 ms budget. Both
 counters saturate at 65535. A resolved read still requires independent TX
 completion. Use the full `lora` hardware counters to include earlier aborts.
 
+On T096 0.15.486, the SR transmitter uses priority 9 from SYNC staging
+through FOLLOW completion, alongside normal UI and GM work. Precision and GNSS
+remain higher priority. Drain uses 10 and ordinary work uses 11. The
+1.8 s FOLLOW deadline and the 2 s receiver window remain unchanged.
+
 ## Restart timing over USB
 
 Use the exact-device R2 console on the authorized, already enabled LoRa transmitter. These are the operation fields inside a framed request. Check the command result, boot and source identity. Do not send unframed text.

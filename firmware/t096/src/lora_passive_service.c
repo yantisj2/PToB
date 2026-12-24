@@ -1669,7 +1669,7 @@ static int __attribute__((noinline)) transmit(uint64_t now){
    (role.tx.reservation.has_pair?lp_duration(LP_SYNC)+lp_duration(LP_FOLLOW):0);
 #endif
   owner.stage=3;
-  /* Reservation and all later RF transitions remain at priority11.
+  /* Reservation runs at normal priority before pair staging.
    * Contention uses the original late/deferred obligation path. */
  }
  struct lp_reservation *r=&role.tx.reservation;
@@ -2274,9 +2274,11 @@ static void __attribute__((noinline)) service_step(void){
 }
 static int worker_priority(void){
 #ifdef SR_TX_TIMING
- /* Keep urgent packet work level with the console and below all clock
-  * producers. Restore normal priority when the transaction ends. */
- if(transmitter&&(owner.tx_kind==LP_SYNC||owner.stage==2)&&LP_SR)return DRAIN_PRIORITY;
+ /* Bound priority 9 to the reserved SR pair, including FOLLOW staging and
+  * completion. Share the normal UI/GM priority below precision (8)
+  * and GNSS (7). A drain always uses its original priority. */
+ if(transmitter&&LP_SR&&(owner.prepared_kind==LP_SYNC||owner.stage==2||owner.tx_kind==LP_SYNC)&&
+    !owner.stopping&&!fenced())return 9;
 #endif
  return owner.stopping||fenced()?DRAIN_PRIORITY:WORKER_PRIORITY;
 }
