@@ -611,7 +611,7 @@ static int enable_fem(bool transmit, uint32_t budget, uint64_t latest_finish,
        * inside the existing 1 ms margin, after source and cutoff checks.
        * Worker lateness changes the slot index, not the intended phase. */
       bool align=!rc&&r2_lora_sr_grid_tx();
-      uint32_t phase_tick=align?r2_capture_sr_align_locked():0;
+      uint32_t phase_tick=align?r2_capture_sr_align_locked(r2_lora_sr_slot_phase()):0;
 #endif
       if(!rc)rc=atomic_get(&running) ? gpio_pin_set_dt(&chip_select, 0) : -ECANCELED;
       if (!rc) {

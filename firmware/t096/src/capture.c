@@ -458,11 +458,18 @@ static inline uint32_t sr_sample(void){
   nrf_timer_task_trigger(NRF_TIMER3,NRF_TIMER_TASK_CAPTURE2);
   return nrf_timer_cc_get(NRF_TIMER3,NRF_TIMER_CC_CHANNEL2);
 }
-uint32_t r2_capture_sr_align_locked(void){
+uint32_t r2_capture_sr_align_locked(uint32_t phase){
   uint32_t first=sr_sample(),now=first;
-  uint32_t delta=(-first)&127u;
+  uint32_t delta=(phase-first-12u)&127u;
   for(unsigned i=0;i<64&&now-first<delta;i++)now=sr_sample();
-  return now; /* last timer sample before GPIO write, not the BUSY edge */
+  /* The coarse poll crosses its target by up to one loop iteration.
+   * On the 64 MHz M4, trim the residual with a bounded decrement loop.
+   * Observe the resulting phase with CC2. Never spin on a missed slot. */
+  uint32_t left=delta+12u-(now-first);
+  if(left&&left<=12u){
+    __asm__ volatile("1: nop\n subs %0, %0, #1\n bne 1b" : "+l"(left) :: "cc","memory");
+  }
+  return sr_sample(); /* last timer sample before GPIO write, not BUSY */
 }
 #endif
 bool r2_capture_now_at(struct r2_capture *current,uint64_t *sampled_us) {

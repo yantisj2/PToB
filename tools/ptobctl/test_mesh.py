@@ -170,7 +170,7 @@ class Mesh(unittest.TestCase):
         client.fields['version'] = '0.15.496'
         with self.assertRaises(Refused):
             cli['execute'](args, client)
-        for version in ('0.15.479', '0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.495', '0.15.498', '0.15.499'):
+        for version in ('0.15.479', '0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.495', '0.15.498', '0.15.499', '0.15.500'):
             client.fields['version'] = version
             cli['execute'](args, client)
             self.assertEqual(len(writes), 1)

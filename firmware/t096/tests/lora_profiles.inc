@@ -52,6 +52,9 @@ static void profile_case(unsigned mode){
   m.schedule=10;m.cursor=22;m.delay_10ms=500;m.serial++;m.scope.stream++;m.utc_ns+=UINT64_C(180000000000);
   step();rx(&m,180000000,180140000);
   assert(role.rx.cached&&role.watch.admitted);
+  assert(sr_grid_trim(0,0,false)==0&&sr_grid_trim(360,0,false)==126);
+  assert(sr_grid_trim(-360,0,false)==2&&sr_grid_trim(360,16000000ULL*65536,true)==2);
+  assert(sr_grid_trim(0,0,true)==0&&sr_grid_trim(INT32_MIN,0,false)==0);
   for(unsigned i=0;i<20;i++){
    uint64_t t=185000000+5000000*i;
    struct lp_packet p={.kind=LP_SYNC,.schedule=10,.cursor=22+2*i};

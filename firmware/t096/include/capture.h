@@ -15,7 +15,7 @@ bool r2_capture_radio(uint32_t raw,uint32_t epoch,struct r2_capture *event);
 /* DIO1 must already have an allocated public GPIO-driver IN event. The
  * capture owner allocates a controller-excluding PPI route to CC4. */
 #ifdef R2_T096_TIMING_TRIAL
-uint32_t r2_capture_sr_align_locked(void);
+uint32_t r2_capture_sr_align_locked(uint32_t phase);
 #endif
 int r2_capture_lora_attach(const struct gpio_dt_spec *dio);
 /* Hardware one-shot: BUSY falling TX_START or DIO1 rising RX_HEADER. */

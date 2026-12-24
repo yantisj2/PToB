@@ -537,6 +537,8 @@ void r2_lora_request(bool on){
  * The radio consumes this selection during reset with the RF path disabled. */
 static atomic_t sr_gain_selection;
 static bool sr_preparing;
+static uint32_t sr_slot_phase;
+uint32_t r2_lora_sr_slot_phase(void){return sr_slot_phase;}
 static atomic_t sr_command_phase[2];
 bool r2_lora_sr_prepare_pair(void){return sr_preparing;}
 void r2_lora_sr_commit_phase(uint32_t raw){
@@ -1378,6 +1380,15 @@ static int send_packet(struct lp_packet *p,uint64_t finish,struct r2_capture lim
  (void)finish;(void)limit;
 #ifdef R2_T096_TIMING_TRIAL
  sr_preparing=LP_SR&&(p->kind==LP_SYNC||p->kind==LP_FOLLOW);
+ sr_slot_phase=0;
+ if(sr_preparing&&p->kind==LP_FOLLOW){
+  /* Approximate nominal 350 ms pair spacing. Rate trim only changes
+   * sub-slot placement. No extension of the pinned map or source grant. */
+  const struct sync_projection *m=&diagnostics.projection;
+  if(m->tick&&m->stream==role.tx.stream&&m->generation==generation)
+   sr_slot_phase=sr_grid_trim(m->rate,m->rate_q16,
+      m->mode==RC8_MAP_SOURCE_Q16||m->mode==RC8_MAP_PASSIVE_Q16);
+ }
 #endif
  rc=r2_lora_hw_prepare(wire,lp_size(p->kind),generation);
 #ifdef R2_T096_TIMING_TRIAL

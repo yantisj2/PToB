@@ -96,6 +96,7 @@ int r2_lora_hw_start(uint32_t generation,bool receive);
 #ifdef R2_T096_TIMING_TRIAL
 bool r2_lora_sr_power_save_gain(void);
 bool r2_lora_sr_grid_tx(void);
+uint32_t r2_lora_sr_slot_phase(void);
 bool r2_lora_sr_prepare_pair(void);
 void r2_lora_sr_commit_phase(uint32_t raw);
 bool r2_lora_sr_rx_bypass(void);
