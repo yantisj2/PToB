@@ -12,6 +12,9 @@
 #include "lora_passive_core.h"
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
 #include "lora_receiver_watch.h"
+#ifdef R2_T096_TIMING_TRIAL
+#include "lora_sr_shadow.h"
+#endif
 #endif
 #include "lora_fallback.h"
 #include "lora_progress.h"
@@ -306,6 +309,10 @@ struct lp_sync_witness {
 #endif
 };
 static struct lp_sync_witness pending_sync_witness,last_sync_witness;
+#ifdef R2_T096_TIMING_TRIAL
+static struct sr_observer sr_shadow;
+static bool sr_new_pair;
+#endif
 #endif
 #ifdef R2_T096_TIMING_TRIAL
 /* Last committed SYNC projection, independent of current live source.
@@ -339,6 +346,9 @@ struct lp_diagnostics {
  uint32_t raw_rms;uint8_t raw_samples;
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  struct lp_sync_witness sync_witness;
+#ifdef R2_T096_TIMING_TRIAL
+ struct sr_forecast shadow;
+#endif
  bool adaptive_hold_selected;
 #endif
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
@@ -1130,6 +1140,9 @@ static void __attribute__((noinline)) report(uint64_t now){
  d->raw_rms=role.rx.rms_ns;d->raw_samples=role.rx.fit_count;
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  d->sync_witness=role.rx.have_pair?last_sync_witness:(struct lp_sync_witness){0};
+#ifdef R2_T096_TIMING_TRIAL
+ d->shadow=sr_shadow.result;
+#endif
  d->adaptive_hold_selected=role.rx.trained&&role.rx.adaptive_hold_selected;
 #endif
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
@@ -1909,6 +1922,10 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
 #endif
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
   bool observed=lp_receiver_watch_follow(&role.watch,&p,h->capture_epoch,now,prediction,predicted);
+#ifdef R2_T096_TIMING_TRIAL
+  sr_new_pair=LP_SR&&accepted&&observed;
+  if(!sr_new_pair)sr_shadow=(struct sr_observer){0};
+#endif
   if(observed){
    source_observation.rx_packet.prediction_known=role.watch.predictions&&role.watch.error_us==role.watch.rx.last_us;
    source_observation.rx_packet.prediction_clipped=role.watch.last_clipped;
@@ -2327,6 +2344,20 @@ static void __attribute__((noinline)) service_step(void){
 #ifdef R2_LORA_PASSIVE_SLOW
  if(!desired&&!owner.active&&!transmitter)lp_rx_clear(&role.rx);
 #endif
+#ifdef R2_T096_TIMING_TRIAL
+ /* Never run estimator math inside the capture, IRQ or radio rearm path. */
+ if(transmitter||!LP_SR||!desired||!owner.active||owner.stopping||!role.watch.admitted||
+    !role.rx.have_pair||role.rx.last_epoch!=role.watch.admission_epoch||
+    !role.rx.physical_deadline_us||mono()>=role.rx.physical_deadline_us){
+  if(sr_shadow.bank.used||sr_shadow.result.history)sr_shadow=(struct sr_observer){0};
+ }else if(sr_new_pair){
+  const struct lp_rx *r=&role.rx;
+  uint64_t start=mono();
+  sr_observe(&sr_shadow,r->context,r->last_epoch,r->last_tick,r->last_tx_ns,r->highest,r->accepted);
+  sr_shadow.result.cost_us=(uint32_t)(mono()-start);
+ }
+ sr_new_pair=false;
+#endif
  now=mono();if(!transmitter||!owner.active||owner.stopping||now-published.sampled_us>=20000)report(now);
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  /* Deferred recovery covers declared software inhibitions and genuinely
@@ -2648,6 +2679,8 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #ifdef R2_T096_TIMING_TRIAL
  if(!tx&&LP_SR){
   r2_json_format(&j,",\"rx_gain_reg\":%u,\"rx_bypass\":%s",r2_lora_sr_power_save_gain()?0x94u:0x96u,r2_json_bool(r2_lora_sr_rx_bypass()));
+  r2_json_format(&j,",\"sr_shadow\":[%u,%s,%d,%d,%u]",d.shadow.history,
+   r2_json_bool(d.shadow.valid),d.shadow.error_ns,d.shadow.rate_ppb,d.shadow.cost_us);
   const struct rc_ble_observation *b=&d.sync_witness.ble;
   r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
    (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,

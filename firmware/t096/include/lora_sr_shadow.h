@@ -1,0 +1,124 @@
+/* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
+ * TC-02 SR diagnostic. No clock, admission or radio authority. */
+#pragma once
+#include <string.h>
+#include <math.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+
+typedef struct { float logw,phase,rate,p,c,d; } sr_branch;
+typedef struct {
+    sr_branch a[4];
+    uint64_t tick,ns;
+    uint32_t cursor,count,context;
+    uint8_t used,history;
+} sr_bank;
+static const float sr_weights[]={0.47255156f,0.52744844f};
+static const float sr_means[]={-447.90722f,133.45051f};
+static const float sr_sd[]={272.24881f,98.61398f};
+
+static inline void sr_bank_clear(sr_bank *s){*s=(sr_bank){0};}
+
+/* Return correction to last label plus nominal elapsed time. The next radio
+ * label isn't an input. Use exact integer half-ns for the nominal interval. */
+static inline bool sr_bank_predict(const sr_bank *s,uint32_t context,uint64_t tick,float *phase,float *rate){
+    *phase=*rate=0;
+    if(!context||context!=s->context||s->history<16||tick<=s->tick||tick-s->tick>104160000)return false;
+    float t=(float)(tick-s->tick)/16000000.0f;
+    for(unsigned i=0;i<s->used;i++){
+        const sr_branch *a=s->a+i;
+        float w=expf(a->logw);
+        *phase+=w*(a->phase+t*a->rate);*rate+=w*a->rate;
+    }
+    return isfinite(*phase)&&isfinite(*rate);
+}
+static void sr_seed(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32_t cursor,uint32_t count){
+    *s=(sr_bank){.tick=tick,.ns=ns,.cursor=cursor,.count=count,.context=context,.used=2,.history=1};
+    for(unsigned j=0;j<2;j++)
+        s->a[j]=(sr_branch){logf(sr_weights[j]),-sr_means[j],0,sr_sd[j]*sr_sd[j],0,25000000};
+}
+/* Process each distinct accepted event once. false sr_means initialization or
+ * reset. Tick and ns discontinuities restart acquisition with this event. */
+static bool __attribute__((noinline)) sr_bank_ingest(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32_t cursor,uint32_t count){
+    if(!context||!tick||!ns||!count){sr_bank_clear(s);return false;}
+    if(!s->used||context!=s->context||s->cursor>UINT32_MAX-2||cursor!=s->cursor+2||
+       count!=s->count+1||tick<=s->tick||tick-s->tick>104160000||ns<=s->ns||ns-s->ns>6510000000ULL){
+        sr_seed(s,context,tick,ns,cursor,count);return false;
+    }
+    uint64_t delta=tick-s->tick;
+    float t=(float)delta/16000000.0f;
+    float y=0.5f*(float)(2*(int64_t)(ns-s->ns)-125*(int64_t)delta);
+    sr_branch best[4];unsigned n=0;
+    for(unsigned i=0;i<s->used;i++){
+        sr_branch a=s->a[i];
+        float z=a.phase+t*a.rate-y;
+        float p=a.p+t*(2*a.c+t*(a.d+t*(4.0f/3.0f)));
+        float c=a.c+t*(a.d+2*t),d=a.d+4*t;
+        for(unsigned j=0;j<2;j++){
+            float R=sr_sd[j]*sr_sd[j],S=p+R,v=-z-sr_means[j];
+            float logw=a.logw+logf(sr_weights[j])-0.5f*(logf(S)+v*v/S);
+            if(n==4&&logw<=best[3].logw)continue;
+            /* Avoid cancellation at first startup, when the initial rate
+             * variance dominates P and the measurement variance. */
+            float dpost=((a.p+R)*d-a.c*a.c+
+                         t*t*t*(a.d*(4.0f/3.0f)+t*(4.0f/3.0f))+4*a.c*t*t)/S;
+            sr_branch b={logw,-sr_means[j]-R*v/S,a.rate+c*v/S,p*R/S,c*R/S,dpost};
+            if(!isfinite(logw)||!isfinite(b.phase)||!isfinite(b.rate)||!(dpost>0)||!isfinite(dpost)){
+                sr_bank_clear(s);return false;
+            }
+            unsigned k=n<4?n++:3;
+            while(k&&b.logw>best[k-1].logw){best[k]=best[k-1];k--;}
+            best[k]=b;
+        }
+    }
+    float sum=0,highest=best[0].logw;
+    for(unsigned i=0;i<n;i++){best[i].logw-=highest;sum+=expf(best[i].logw);}
+    float norm=logf(sum);
+    for(unsigned i=0;i<n;i++){best[i].logw-=norm;s->a[i]=best[i];}
+    s->tick=tick;s->ns=ns;s->cursor=cursor;s->count=count;s->used=n;
+    if(s->history<16)s->history++;
+    return true;
+}
+
+struct sr_forecast {
+    int32_t error_ns, rate_ppb;
+    uint32_t cost_us;
+    uint8_t history;
+    bool valid;
+};
+
+struct sr_observer {
+    sr_bank bank;
+    uint8_t context[16];
+    uint64_t epoch;
+    struct sr_forecast result;
+};
+
+/* Caller owns one instance in the LoRa worker. This code runs only once per
+ * accepted FOLLOW, after rearm. No witness values enter the state. */
+static void __attribute__((noinline)) sr_observe(struct sr_observer *o,
+        const uint8_t context[16], uint64_t epoch, uint64_t tick, uint64_t ns,
+        uint32_t cursor, uint32_t count) {
+    sr_bank *b=&o->bank;
+    if(epoch!=o->epoch || memcmp(context,o->context,16)){
+        sr_bank_clear(b);
+        memcpy(o->context,context,16);
+        o->epoch=epoch;
+    }
+    struct sr_forecast result={0};
+    float phase,rate;
+    /* Full context equality above. Generation 1 denotes this admitted run. */
+    bool ready=sr_bank_predict(b,1,tick,&phase,&rate);
+    uint64_t dt=tick-b->tick, elapsed=ns-b->ns;
+    if(sr_bank_ingest(b,1,tick,ns,cursor,count) && ready){
+        float error=0.5f*(float)(2*(int64_t)elapsed-125*(int64_t)dt)-phase;
+        if(fabsf(error)<2147483000.f && fabsf(rate)<2147483000.f){
+            result.error_ns=(int32_t)(error+(error<0?-.5f:.5f));
+            result.rate_ppb=(int32_t)(rate+(rate<0?-.5f:.5f));
+            result.valid=true;
+        }
+    }
+    result.history=b->history;
+    o->result=result;
+}

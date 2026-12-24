@@ -49,6 +49,33 @@ static void profile_case(unsigned mode){
   assert(r2_lora_rx_gain_request(0x94)==-EACCES);
   change_profile(10,12815634);
   assert(r2_lora_rx_gain_request(0x94)==-EBUSY);
+  m.schedule=10;m.cursor=22;m.delay_10ms=500;m.serial++;m.scope.stream++;m.utc_ns+=UINT64_C(180000000000);
+  step();rx(&m,180000000,180140000);
+  assert(role.rx.cached&&role.watch.admitted);
+  for(unsigned i=0;i<20;i++){
+   uint64_t t=185000000+5000000*i;
+   struct lp_packet p={.kind=LP_SYNC,.schedule=10,.cursor=22+2*i};
+   rx(&p,t,t+41088);
+   struct sr_observer alternate=sr_shadow;
+   p.kind=LP_FOLLOW;p.utc_ns=m.utc_ns+t*1000;
+   rx(&p,t+350000,t+399280);
+   assert(role.rx.accepted==i+1&&sr_shadow.bank.count==i+1);
+   assert(diagnostics.shadow.valid==(i>=16));
+   if(i>=16){
+    const struct lp_rx *r=&role.rx;
+    sr_observe(&alternate,r->context,r->last_epoch,r->last_tick,r->last_tx_ns+900,r->highest,r->accepted);
+    assert(alternate.result.valid&&alternate.result.error_ns==diagnostics.shadow.error_ns+900);
+   }
+   step();assert(sr_shadow.bank.count==i+1);
+  }
+  const struct lp_rx *r=&role.rx;
+  for(unsigned fault=0;fault<5;fault++){
+   struct sr_observer trial=sr_shadow;
+   if(!fault)trial.context[0]^=1;
+   sr_observe(&trial,r->context,r->last_epoch+(fault==1),r->last_tick+(fault==2?160000000:80000000),
+              r->last_tx_ns+5000000000ULL,r->highest+(fault==3?4:2),r->accepted+(fault==4?2:1));
+   assert(!trial.result.valid&&trial.result.history==1);
+  }
   r2_lora_request(false);
   for(unsigned i=0;i<100&&!atomic_get(&closed);i++)step();
   assert(!r2_lora_sr_power_save_gain()&&r2_lora_rx_gain_request(0x95)==-EINVAL);
@@ -58,7 +85,7 @@ static void profile_case(unsigned mode){
   assert(!r2_lora_sr_power_save_gain());
   assert(!r2_lora_rx_gain_request(0x94)&&!r2_lora_sr_rx_bypass());
   change_profile(8,0);
-  assert(!atomic_get(&sr_gain_selection));
+  assert(!atomic_get(&sr_gain_selection)&&!sr_shadow.bank.used&&!diagnostics.shadow.valid);
 #endif
   puts("PASS MR 11/11 fit, 90s training, 150s history, independent correction, LR rollback");
   return;
