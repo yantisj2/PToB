@@ -200,6 +200,10 @@ static inline uint32_t lp_setting(void){
 #define LP_HF_WORD(w) ((uint32_t)((w)-LP_HF_BASE)<LP_SR_BIT-LP_HF_BASE)
 #define LP_HF LP_HF_WORD(lp_setting())
 #define LP_CR (LP_HF?3u:4u)
+/* HF trial only. 61 charged minute buckets each reserve 60 pairs and
+ * one META (128459168 us total). Retain the full per-packet margin. */
+#undef LP_CAP_US
+#define LP_CAP_US (LP_HF?UINT64_C(130000000):UINT64_C(90000000))
 #define LP_HF_DELAY_NS 1680000u /* 26.25 symbols, uncalibrated */
 static inline uint32_t lp_profile_word(unsigned schedule,uint32_t delay){
  return schedule==11?LP_HF_BASE+delay:schedule==8?0u:(schedule==10?LP_SR_BIT:0u)|(delay+1u);
