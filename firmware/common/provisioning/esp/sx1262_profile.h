@@ -13,7 +13,14 @@
 #else
 #define SX1262_MR_DELAY_NS 49664000u
 #endif
+#ifdef PTOB_HV4_SR_DELAY_NS
+#if !defined(PTOB_HV4) || !defined(PTOB_MR_OBSERVER) || PTOB_HV4_SR_DELAY_NS < 1 || PTOB_HV4_SR_DELAY_NS > 1000000000
+#error "Only the isolated HV4 observer can replace its SR prior"
+#endif
+#define SX1262_SR_DELAY_NS ((unsigned)PTOB_HV4_SR_DELAY_NS)
+#else
 #define SX1262_SR_DELAY_NS 12416000u
+#endif
 #define SX1262_LR_DELAY_NS 99328000u
 #define SX1262_GAP_MS ((uint32_t)((LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US)/1000))
 

@@ -348,7 +348,9 @@ For a private receiver test, replace `--public-review` in the dual-role
 build with `--mr-observer` and choose a fresh output directory. This parks
 BLE at boot and selects MR when enrollment leaves LoRa unspecified. The
 MR delay starts at an unverified 49,664,000 ns. Only this isolated build
-accepts `--hv4-mr-delay-ns N` to fix a measured delay for a specific test.
+accepts `--hv4-mr-delay-ns N` and `--hv4-sr-delay-ns N` for independent
+receiver measurements. SR starts at an unverified 12,416,000 ns. Switching
+profiles selects the corresponding delay. Verify `model_delay_ns` in diagnostics.
 Keep the calibration data separate from subsequent validation. A delay
 fit against a local GNSS witness does not qualify UTC accuracy.
 

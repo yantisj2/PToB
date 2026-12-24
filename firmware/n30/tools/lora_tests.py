@@ -26,7 +26,7 @@ def main():
          APP/'main/lora_thermal.c' if board=='n30' else T096/'src/lora_receiver_watch.c']
   extra=['-I'+str(target/'main'),'-I'+str(APP.parent/'common/provisioning/esp'),'-DR2_LORA_DUAL_PROFILE=1']
   if board.startswith('hv4'):extra.append('-DPTOB_HV4=1')
-  if board=='hv4-fit':extra.extend(['-DPTOB_MR_OBSERVER=1','-DPTOB_HV4_MR_DELAY_NS=51234567'])
+  if board=='hv4-fit':extra.extend(['-DPTOB_MR_OBSERVER=1','-DPTOB_HV4_MR_DELAY_NS=51234567','-DPTOB_HV4_SR_DELAY_NS=12800123'])
   binary=out/(board+'-profiles')
   subprocess.run([cc,*extra,*flags[1:],'-Wno-default-const-init-var-unsafe',APP/'tests/sx1262_profiles.c',*tests,'-o',binary],check=True,timeout=40)
   subprocess.run([binary],check=True,timeout=15)

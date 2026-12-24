@@ -125,7 +125,12 @@ def main():
                         help='Bench only. Park BLE at boot and default an unspecified receiver to MR')
     parser.add_argument('--hv4-mr-delay-ns', type=int,
                         help='Frozen HTV4 TX-to-HeaderValid delay for an isolated MR observer')
+    parser.add_argument('--hv4-sr-delay-ns', type=int,
+                        help='Measured SR delay for the isolated HTV4 observer')
     args = parser.parse_args()
+    sr_delay = args.hv4_sr_delay_ns
+    if sr_delay is not None and (not args.hv4_gm_v43 or not args.mr_observer or not 1 <= sr_delay <= 1000000000):
+        parser.error('--hv4-sr-delay-ns requires --hv4-gm-v43 --mr-observer and 1..1000000000 ns')
     delay = args.hv4_mr_delay_ns
     if delay is not None and (not args.hv4_gm_v43 or not args.mr_observer or not 1 <= delay <= 1000000000):
         parser.error('--hv4-mr-delay-ns requires --hv4-gm-v43 --mr-observer and 1..1000000000 ns')
@@ -187,6 +192,8 @@ def main():
         options.update(PTOB_MR_OBSERVER='ON')
         if delay is not None:
             options.update(PTOB_HV4_MR_DELAY_NS=delay)
+        if sr_delay is not None:
+            options.update(PTOB_HV4_SR_DELAY_NS=sr_delay)
     if board == 'hv4':
         options.update(HV4_RX=39, HV4_GM='OFF', HV4_PRIMARY='OFF', HV4_FEM=0,
                        PTOB_W12_GNSS_INDICATORS='OFF')
@@ -228,7 +235,9 @@ def main():
                    fine_clock=True, rc9=not standard, lora_rx=not standard, standard_ble=standard,
                    listening_percent=100, status='FAILED')
     if profiles:
-        receipt.update(lora_schedules=[8, 9, 10], sr_delay_ns=12416000, sr_calibration='ENGINEERING_UNVERIFIED', lora_tx=False, mr_observer=args.mr_observer,
+        receipt.update(lora_schedules=[8, 9, 10], sr_delay_ns=sr_delay or 12416000,
+                       sr_calibration='PPS_FIT_UNQUALIFIED' if sr_delay else 'ENGINEERING_UNVERIFIED',
+                       lora_tx=False, mr_observer=args.mr_observer,
                        ble_parked_at_boot=args.mr_observer, mr_delay_ns=delay or 49664000,
                        mr_calibration='PPS_FIT_UNQUALIFIED' if delay else 'ENGINEERING_UNVERIFIED')
     if dual:

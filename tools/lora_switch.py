@@ -203,8 +203,12 @@ def esp_port(device):
         fcntl.ioctl(port.fileno(), termios.TIOCEXCL)
         owners = subprocess.run(['lsof', '-nPlX', '-Fp', path, path.replace('/cu.', '/tty.')],
                                 capture_output=True, timeout=5, text=True)
-        require(owners.returncode == 0 and not owners.stderr and
-                set(owners.stdout.splitlines()) == {f'p{os.getpid()}'}, 'USB ownership changed')
+        # macOS emits descriptor lines and may return 1 for the unused tty alias.
+        lines = owners.stdout.splitlines()
+        require(owners.returncode in (0, 1) and not owners.stderr and
+                all(re.fullmatch(r'[pf][0-9]+', line) for line in lines) and
+                {line for line in lines if line.startswith('p')} == {f'p{os.getpid()}'},
+                'USB ownership changed')
         yield port
     finally:
         port.close()
