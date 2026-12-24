@@ -610,12 +610,16 @@ static int enable_fem(bool transmit, uint32_t budget, uint64_t latest_finish,
       /* SR trial only. Quantize both NSS releases to the next 8 us grid
        * inside the existing 1 ms margin, after source and cutoff checks.
        * Worker lateness changes the slot index, not the intended phase. */
-      if(!rc&&r2_lora_sr_grid_tx())r2_capture_sr_align_locked();
+      bool align=!rc&&r2_lora_sr_grid_tx();
+      uint32_t phase_tick=align?r2_capture_sr_align_locked():0;
 #endif
       if(!rc)rc=atomic_get(&running) ? gpio_pin_set_dt(&chip_select, 0) : -ECANCELED;
       if (!rc) {
         wd.command_commit_us = (uint32_t)now_us();
         wd.command_committed = 1;
+#if defined(R2_T096_TIMING_TRIAL) && defined(__ZEPHYR__)
+        if(align)r2_lora_sr_commit_phase(phase_tick);
+#endif
       }
     }
   }
@@ -1044,7 +1048,13 @@ static int prepare_tx(const uint8_t *bytes,size_t n,uint32_t gen) {
   if (atomic_get(&phase) != 1 || atomic_get(&dma_inflight))
     return tx_state_result(-EBUSY,serial);
   if (!capture_live())return tx_capture_failure(serial);
+  /* SX1262 SetStandby XOSC starts DIO3 TCXO settling during preparation,
+   * outside the command grid. Keep RC fallback and RF cutoff unchanged. */
+#if defined(R2_T096_TIMING_TRIAL) && defined(__ZEPHYR__)
+  const uint8_t standby[] = {r2_lora_sr_prepare_pair()?1:0};
+#else
   const uint8_t standby[] = {0};
+#endif
   int rc = command(0x80, standby, sizeof(standby));
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
   /* Semtech TxModulation workaround: BW500 clears bit2; every other LoRa

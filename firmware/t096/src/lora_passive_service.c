@@ -536,6 +536,12 @@ void r2_lora_request(bool on){
 /* Bench comparison only. Reset on any role/profile change and on reboot.
  * The radio consumes this selection during reset with the RF path disabled. */
 static atomic_t sr_gain_selection;
+static bool sr_preparing;
+static atomic_t sr_command_phase[2];
+bool r2_lora_sr_prepare_pair(void){return sr_preparing;}
+void r2_lora_sr_commit_phase(uint32_t raw){
+ atomic_set(&sr_command_phase[owner.tx_kind==LP_FOLLOW],raw&127u);
+}
 bool r2_lora_sr_grid_tx(void){
  return transmitter&&LP_SR&&(owner.tx_kind==LP_SYNC||owner.tx_kind==LP_FOLLOW);
 }
@@ -1370,7 +1376,13 @@ static int send_packet(struct lp_packet *p,uint64_t finish,struct r2_capture lim
 #endif
 #ifdef STAGED_PACKETS
  (void)finish;(void)limit;
+#ifdef R2_T096_TIMING_TRIAL
+ sr_preparing=LP_SR&&(p->kind==LP_SYNC||p->kind==LP_FOLLOW);
+#endif
  rc=r2_lora_hw_prepare(wire,lp_size(p->kind),generation);
+#ifdef R2_T096_TIMING_TRIAL
+ sr_preparing=false;
+#endif
  if(!rc)owner.prepared_kind=p->kind;
  return rc;
 #else
@@ -2712,6 +2724,7 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
  if(tx){
 #ifdef R2_T096_TIMING_TRIAL
   if(d.projection.tick)projection_json(&j,"tx_projection",&d.projection);
+  r2_json_format(&j,"\"sr_command_phase\":[%u,%u],",(unsigned)atomic_get(&sr_command_phase[0]),(unsigned)atomic_get(&sr_command_phase[1]));
 #endif
   uint32_t busy=r2_lora_hw_sr_busy();
   r2_json_format(&j,"\"sr_stage_us\":[%u,%u],\"sr_busy\":[%u,%u],",(unsigned)atomic_get(&sync_project_us),(unsigned)atomic_get(&follow_ready_us),busy&65535u,busy>>16);
