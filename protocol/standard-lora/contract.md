@@ -45,8 +45,8 @@ Send META at train start and again after the profile interval measured from its 
 | --- | ---: | ---: |
 | META interval | 360 s | 180 s |
 | SYNC target | +7 s | +1.5 s |
-| FOLLOW target | +2.5 s | +0.6 s |
-| Latest FOLLOW launch | +4.5 s | +1.4 s |
+| FOLLOW target | +2.5 s | +0.3 s |
+| Latest FOLLOW launch | +4.5 s | +1.6 s |
 | Pending SYNC lifetime | 7 s | 2 s |
 | Observation lease | 420 s | 240 s |
 

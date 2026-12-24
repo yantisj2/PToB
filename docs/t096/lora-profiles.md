@@ -62,7 +62,7 @@ Poll `lora-diag` for the applied schedule, SF and event delay before enabling re
 
 For persistent startup configuration, use the local plan editor with `mesh timing FILE --dual on --lora-profile mr` and the intended `--tx NODE` when applicable. Inspect the existing TX field first. Omission can preserve an existing selection. Review each `mesh plan FILE --node NODE` and apply full enrollment only through the authorized setup workflow. Unsupported receivers must have LoRa disabled. Plan edits alone do not control hardware.
 
-The common Nordic enrollment uses byte 101 for the schedule extension (0 for legacy LR, 9 for MR, 10 for SR). The radio mode remains in byte 43. The CLI requires compatible 0.15.475 through 0.15.478 firmware for MR and 0.15.478 for SR. A names-only update does not change the radio. Restore LR enrollment before downgrading to older software. The experimental MR or SR correction is volatile. Reapply it after a restart or profile switch. The mesh file contains no calibration or runtime mesh binding.
+The common Nordic enrollment uses byte 101 for the schedule extension (0 for legacy LR, 9 for MR, 10 for SR). The radio mode remains in byte 43. The CLI requires compatible 0.15.475 through 0.15.479 firmware for MR and 0.15.478 or 0.15.479 for SR. A names-only update does not change the radio. Restore LR enrollment before downgrading to older software. The experimental MR or SR correction is volatile. Reapply it after a restart or profile switch. The mesh file contains no calibration or runtime mesh binding.
 
 ## Switch a USB bench without rebooting
 

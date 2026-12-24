@@ -45,7 +45,7 @@ class Nordic:
         self.delay = None
         status = self.query('status')
         require(status['platform_ready'] and not status['dirty'] and
-                status['version'] == '0.15.478', 'Expected a clean three-profile common image')
+                status['version'] in ('0.15.478', '0.15.479'), 'Expected a clean three-profile common image')
 
     def query(self, op):
         if op.startswith('lora '):
