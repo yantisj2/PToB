@@ -38,7 +38,7 @@ def main():
  # Compile the same fake peripheral boundary with the production profile selector.
  dual=a.out.resolve()/'driver-dual'
  mr=a.out.resolve()/'mr.c'
- mr.write_text('#include <stdint.h>\nuint32_t lp_radio_setting=1;\n'+fixture.read_text()
+ mr.write_text('#define LP_PROFILE_IMPLEMENTATION\n#include <stdint.h>\nuint32_t lp_radio_setting=1;\n'+fixture.read_text()
                .replace('configured_modulation[0]==11','configured_modulation[0]==10')
                .replace('273168','141584').replace('305936','174352').replace('797456','436496'))
  subprocess.run([*flags,'-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_OWNER_BODY="'+str(body)+'"',str(mr),'-o',str(dual)],check=True)

@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT.
  * Production-rendered sync states and independent input diagnostics only. */
+#define LP_PROFILE_IMPLEMENTATION
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

@@ -1,4 +1,5 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
+#define LP_PROFILE_IMPLEMENTATION
 #include "lora_passive.h"
 #include <errno.h>
 #ifdef R2_LORA_DUAL_PROFILE

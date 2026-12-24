@@ -197,46 +197,84 @@ static inline uint32_t lp_setting(void){
 static inline uint32_t lp_profile_word(unsigned schedule,uint32_t delay){
  return schedule==8?0u:(schedule==10?LP_SR_BIT:0u)|(delay+1u);
 }
-static inline int32_t lp_delay_ns(void){
+static __attribute__((noinline,unused)) int32_t lp_delay_ns(void){
  uint32_t setting=lp_setting();
  return setting?(int32_t)((setting&~LP_SR_BIT)-1):R2_LORA_FIXED500_EVENT_DELAY_NS;
 }
-#undef LP_SCHEDULE
-#undef LP_FIXED_EVENT_DELAY_NS
+/* Fixed offsets also feed the diagnostic arrays. The radio owner changes
+ * the profile only after physical closure, with no packet pending. */
+struct lp_profile {
+ const char *name;
+ uint32_t schedule,sf,beat,meta_beats,precharge_us;
+ uint32_t control_pad_us,control_late_us,lease,meta,hold,cadence;
+ uint32_t rf[8],prediction_window[2],schedule_window[4];
+};
+#ifdef __cplusplus
+extern "C" {
+#endif
+const struct lp_profile *lp_current(void);
+#ifdef LP_PROFILE_IMPLEMENTATION
+/* One copy per image. Durations in microseconds. The rf, prediction and
+ * schedule arrays follow the USB diagnostic order for all three profiles. */
+const struct lp_profile *lp_current(void){
+#define LP_ROW(label,id,sf,beat,n,lead,pad,late,lease,sync,end,launch,pair_pad,follow,latest,pending) \
+ {label,id,sf,beat,n,lead,pad,late,lease,(beat)*(n),LP_HOLD_US,(beat)+2*(pair_pad)+10000, \
+  {launch,pair_pad,follow,latest,LP_HEADER_WINDOW_US,LP_HINT_RETIRE_US,pending,LP_CONTROL_PROCESS_US}, \
+  {LP_PREDICT_HEADER_WINDOW_US,LP_PREDICT_HINT_RETIRE_US}, \
+  {sync,end,LP_RX_TUNE_LEAD_US,LP_CONTROL_RETIRE_US}}
+ static const struct lp_profile profiles[]={
+  LP_ROW("RAM_FIXED500_30_360",8,11,30000000,12,4000000,3250000,3000000,420000000,
+         7000000,15000000,1000000,2700000,2500000,4500000,7000000),
+  LP_ROW("RAM_FIXED500_15_360",9,10,15000000,24,4000000,3250000,3000000,420000000,
+         7000000,15000000,1000000,2700000,2500000,4500000,7000000),
+  LP_ROW("RAM_FIXED500_5_180",10,8,5000000,36,1000000,900000,750000,240000000,
+         1500000,4000000,500000,750000,600000,1400000,2000000)
+ };
+#undef LP_ROW
+ uint32_t setting=lp_setting();
+ return &profiles[(setting&LP_SR_BIT)?2:setting!=0];
+}
+#endif
+#ifdef __cplusplus
+}
+#endif
 #undef LP_PROFILE_NAME
-#undef LP_BEAT_US
-#undef LP_META_BEATS
+#undef LP_FIXED_EVENT_DELAY_NS
 #undef LP_META_PROCESS_US
-#define LP_SCHEDULE (LP_SR?10u:lp_setting()?9u:8u)
-#define LP_SF (LP_SR?8u:lp_setting()?10u:11u)
-/* The SR frame must complete before the next 5 s slot. All times
- * reference the original slot or captured edge, never a retry. */
-#undef LP_SYNC_OFFSET_US
-#undef LP_FRAME_END_US
-#undef LP_FOLLOW_OFFSET_US
-#undef LP_FOLLOW_LATEST_US
-#undef LP_LAUNCH_PAD_US
-#undef LP_LAUNCH_LATE_US
+#undef LP_SCHEDULE
+#define LP_SCHEDULE (lp_current()->schedule)
+#undef LP_SF
+#define LP_SF (lp_current()->sf)
+#undef LP_BEAT_US
+#define LP_BEAT_US ((uint64_t)lp_current()->beat)
+#undef LP_META_BEATS
+#define LP_META_BEATS (lp_current()->meta_beats)
+#undef LP_PRECHARGE_US
+#define LP_PRECHARGE_US ((uint64_t)lp_current()->precharge_us)
 #undef LP_CONTROL_LAUNCH_PAD_US
+#define LP_CONTROL_LAUNCH_PAD_US ((uint64_t)lp_current()->control_pad_us)
 #undef LP_CONTROL_LAUNCH_LATE_US
-#undef LP_PENDING_US
+#define LP_CONTROL_LAUNCH_LATE_US ((uint64_t)lp_current()->control_late_us)
 #undef LP_LEASE_US
-#define LP_SYNC_OFFSET_US (LP_SR?UINT64_C(1500000):UINT64_C(7000000))
-#define LP_FRAME_END_US (LP_SR?UINT64_C(4000000):UINT64_C(15000000))
-#define LP_FOLLOW_OFFSET_US (LP_SR?UINT64_C(600000):UINT64_C(2500000))
-#define LP_FOLLOW_LATEST_US (LP_SR?UINT64_C(1400000):UINT64_C(4500000))
-#define LP_LAUNCH_PAD_US (LP_SR?UINT64_C(750000):UINT64_C(2700000))
-#define LP_LAUNCH_LATE_US (LP_SR?UINT64_C(500000):UINT64_C(1000000))
-#define LP_CONTROL_LAUNCH_PAD_US (LP_SR?UINT64_C(900000):UINT64_C(3250000))
-#define LP_CONTROL_LAUNCH_LATE_US (LP_SR?UINT64_C(750000):UINT64_C(3000000))
-#define LP_PENDING_US (LP_SR?UINT64_C(2000000):UINT64_C(7000000))
-#define LP_LEASE_US (LP_SR?UINT64_C(240000000):UINT64_C(420000000))
+#define LP_LEASE_US ((uint64_t)lp_current()->lease)
+#undef LP_LAUNCH_LATE_US
+#define LP_LAUNCH_LATE_US ((uint64_t)lp_current()->rf[0])
+#undef LP_LAUNCH_PAD_US
+#define LP_LAUNCH_PAD_US ((uint64_t)lp_current()->rf[1])
+#undef LP_FOLLOW_OFFSET_US
+#define LP_FOLLOW_OFFSET_US ((uint64_t)lp_current()->rf[2])
+#undef LP_FOLLOW_LATEST_US
+#define LP_FOLLOW_LATEST_US ((uint64_t)lp_current()->rf[3])
+#undef LP_PENDING_US
+#define LP_PENDING_US ((uint64_t)lp_current()->rf[6])
+#undef LP_SYNC_OFFSET_US
+#define LP_SYNC_OFFSET_US ((uint64_t)lp_current()->schedule_window[0])
+#undef LP_FRAME_END_US
+#define LP_FRAME_END_US ((uint64_t)lp_current()->schedule_window[1])
 #define LP_FIXED_EVENT_DELAY_NS ((int64_t)lp_delay_ns())
-#define LP_PROFILE_NAME (LP_SR?"RAM_FIXED500_5_180":lp_setting()?"RAM_FIXED500_15_360":"RAM_FIXED500_30_360")
-#define LP_BEAT_US (LP_SR?UINT64_C(5000000):lp_setting()?UINT64_C(15000000):UINT64_C(30000000))
-#define LP_META_BEATS (LP_SR?36u:lp_setting()?24u:12u)
+#define LP_PROFILE_NAME (lp_current()->name)
 #define LP_META_PROCESS_US (LP_CONTROL_PROCESS_US+lp_radio_budget(112)-10000u)
-#define LP_ESTIMATE_INTERVAL(us) (LP_SR?UINT64_C(us)/6:(UINT64_C(us) >> (lp_setting()!=0)))
+#define LP_ESTIMATE_INTERVAL(us) (UINT64_C(us)*LP_BEAT_US/UINT64_C(30000000))
 static inline uint32_t lp_radio_budget(unsigned bytes){
  /* Explicit header, CRC, CR4/8, preamble 12, BW500, no LDRO. Each
   * reservation includes the existing 10 ms engineering margin. */
@@ -250,8 +288,8 @@ static inline uint32_t lp_radio_budget(unsigned bytes){
 }
 #undef LP_TRAIN_US
 #undef LP_WINDOW_US
-#define LP_TRAIN_US LP_ESTIMATE_INTERVAL(180000000)
-#define LP_WINDOW_US LP_ESTIMATE_INTERVAL(300000000)
+#define LP_TRAIN_US (6*LP_BEAT_US)
+#define LP_WINDOW_US (10*LP_BEAT_US)
 #else
 #define LP_SF 11u
 #define LP_ESTIMATE_INTERVAL(us) UINT64_C(us)

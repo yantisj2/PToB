@@ -8,14 +8,15 @@ from elftools.elf.elffile import ELFFile
 # Leave at least 8 KiB (HT1) and 13 KiB (T096) within the current partitions.
 # Each grouped text budget includes only separate, non-LTO application units.
 # Read-only data, initialized data and linker padding count towards the total.
-# Allocate part of the read-only allowance to the two-profile radio and
+# Allocate part of the read-only allowance to the three-profile radio and
 # profile-aware UI. Per-board aggregate, image and RAM limits are unchanged.
 MESH_TEXT_BYTES = 117736
+# T096 shares 128 bytes of its LoRa code allowance with the timing table.
 LIMITS = {
     'ht1': dict(image_bytes=700*1024, static_ram=252428, ui=61440,
                 mesh=MESH_TEXT_BYTES, lora=27904, rodata=30464),
     't096': dict(image_bytes=687*1024, static_ram=252012, ui=52992,
-                 mesh=MESH_TEXT_BYTES, lora=29440, rodata=28160),
+                 mesh=MESH_TEXT_BYTES, lora=29312, rodata=28288),
 }
 UNITS = {'ui': ('ui_render', 'ui_service'),
          'mesh': ('rc_dynamic_service', 'gm7_service', 'radio_service'),

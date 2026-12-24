@@ -106,7 +106,7 @@
 #define REBOOT_CONTROL_GUARD_US UINT64_C(4000000)
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 #ifdef R2_LORA_DUAL_PROFILE
-#define PRECHARGE_LEAD_US (LP_SR?UINT64_C(1000000):UINT64_C(4000000))
+#define PRECHARGE_LEAD_US LP_PRECHARGE_US
 #else
 #define PRECHARGE_LEAD_US UINT64_C(4000000)
 #endif
@@ -851,7 +851,7 @@ int r2_lora_utc_json(char *out,size_t capacity,int result){
 #endif
  struct utc_request j;struct r2_lora_view v;struct lp_diagnostics d;
  k_spinlock_key_t key=k_spin_lock(&lock);j=utc_job;v=published;d=diagnostics;k_spin_unlock(&lock,key);
- uint32_t span=d.fit_span_us,remain=span>=LP_TRAIN_US?0:(uint32_t)LP_TRAIN_US-span;
+ uint32_t span=d.fit_span_us,train=LP_TRAIN_US,remain=span>=train?0:train-span;
  unsigned clock_reason=v.choice==RC8_SELECT_LORA?0:v.display_acquiring?5:v.display_held?4:!v.time_valid?1:!v.quality_known?2:3;
  return r2_console_snprintf(out,capacity,lora_reply_1,"{\"utc_job\":1,\"supported\":%s,\"result\":%d,\"boot\":\"%016llx\",\"token\":\"%016llx\",\"floor\":\"%016llx\",\"state\":%u,\"reason\":%u,\"wait_reason\":%u,\"admitted\":%u,\"completed\":%u,\"refused\":%u,\"expired\":%u,\"deferrals\":%u,\"due_us\":%llu,\"deadline_us\":%llu,\"over_cap\":%s,\"reserved_us\":%u,\"source_kind\":%u,\"source_root_boot\":\"%016llx\",\"source_epoch\":%u,\"capture_epoch\":%llu,\"clock_reason\":%u,\"time_valid\":%s,\"trained\":%s,\"fit_n\":%u,\"fit_span_us\":%u,\"train_remaining_us\":%u}",
 #if defined(R2_LORA_PASSIVE_SLOW) && !defined(R2_LORA_BW_EXPERIMENT)
@@ -1006,7 +1006,8 @@ static void __attribute__((noinline)) report(uint64_t now){
   v.time_valid=live;v.quality_known=live&&r->trained;
   if(observed&&w->admitted&&w->rx.cached&&w->rx.display_valid&&w->rx.display_epoch==at.epoch){
    const struct lp_rx *o=&w->rx;
-   uint64_t until=o->display_us<=UINT64_MAX-LP_ESTIMATE_INTERVAL(35000000)?o->display_us+LP_ESTIMATE_INTERVAL(35000000):UINT64_MAX;
+   uint64_t window=LP_ESTIMATE_INTERVAL(35000000);
+   uint64_t until=o->display_us<=UINT64_MAX-window?o->display_us+window:UINT64_MAX;
    if(o->physical_deadline_us<until)until=o->physical_deadline_us;
    if(o->observed_deadline_us<until)until=o->observed_deadline_us;
    bool same_delivered=rf_observer.valid&&rf_observer.tick==o->display_tick&&rf_observer.ns==o->display_ns&&
@@ -1550,12 +1551,14 @@ static int __attribute__((noinline)) transmit(uint64_t now){
  /* Select the next on-grid slot before applying the precharge lead. Fixed500
   * can announce on any ordinary slot when its last META is overdue. */
  uint64_t target=t->durable.next_slot_us,skipped=0;
- if(now>target&&now-target>LP_LAUNCH_LATE_US)skipped=(now-target+LP_BEAT_US-1)/LP_BEAT_US;
+ const uint64_t beat=LP_BEAT_US;
+ if(now>target&&now-target>LP_LAUNCH_LATE_US)skipped=(now-target+beat-1)/beat;
 #ifndef R2_LORA_FIXED500_EXPERIMENT
  uint64_t index=(uint64_t)t->durable.slot+skipped;
- if(!role.tx.context_ready&&index%LP_META_BEATS)skipped+=LP_META_BEATS-index%LP_META_BEATS;
+ const unsigned meta_beats=LP_META_BEATS;
+ if(!role.tx.context_ready&&index%meta_beats)skipped+=meta_beats-index%meta_beats;
 #endif
- target+=skipped*LP_BEAT_US;
+ target+=skipped*beat;
 #if defined(R2_LORA_PASSIVE_SLOW) && !defined(R2_LORA_FIXED500_EXPERIMENT)
  target=t->durable.next_slot_us;
  if(owner.stage!=3&&(retry_at_us||lp_tx_has_deferred(t)||now>target+LP_LAUNCH_LATE_US)){
@@ -2344,9 +2347,16 @@ static uint32_t stack_unused(void){
 static void __attribute__((noinline)) json_tx_due(struct r2_json *j,uint32_t due[2][4])
 {r2_json_format(j,",\"tx_due_us\":[[%u,%u,%u,%u],[%u,%u,%u,%u]],",due[0][0],due[0][1],due[0][2],due[0][3],due[1][0],due[1][1],due[1][2],due[1][3]);}
 #ifdef R2_LORA_FIXED500_EXPERIMENT
-static void radio_json(struct r2_json *j){
+static void __attribute__((noinline)) radio_json(struct r2_json *j){
+#ifdef R2_LORA_DUAL_PROFILE
+ const struct lp_profile *profile=lp_current();
+#endif
  r2_json_format(j,"\"schedule\":%u,\"precision_sf\":%u,\"event_delay_ns\":%d,\"meta_late_us\":%u,",
+#ifdef R2_LORA_DUAL_PROFILE
+                profile->schedule,profile->sf,(int)LP_FIXED_EVENT_DELAY_NS,profile->control_late_us);
+#else
                 LP_SCHEDULE,LP_SF,(int)LP_FIXED_EVENT_DELAY_NS,(unsigned)LP_CONTROL_LAUNCH_LATE_US);
+#endif
 }
 #endif
 int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
@@ -2391,12 +2401,18 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  source_gate=source_gate_name(f);
 #endif
+#ifdef R2_LORA_DUAL_PROFILE
+ const struct lp_profile *timing=lp_current();
+#else
  struct diagnostic_json_timings {uint64_t prediction_window[2],schedule_window[4],beat,meta,hold,lease,cadence;};
- const struct diagnostic_json_timings timing={
+ const uint64_t beat=LP_BEAT_US;
+ const struct diagnostic_json_timings legacy_timing={
   {LP_PREDICT_HEADER_WINDOW_US,LP_PREDICT_HINT_RETIRE_US},
   {LP_SYNC_OFFSET_US,LP_FRAME_END_US,LP_RX_TUNE_LEAD_US,LP_CONTROL_RETIRE_US},
-  LP_BEAT_US,LP_BEAT_US*LP_META_BEATS,LP_HOLD_US,LP_LEASE_US,LP_CADENCE_BOUND_US
+  beat,beat*LP_META_BEATS,LP_HOLD_US,LP_LEASE_US,LP_CADENCE_BOUND_US
  };
+ const struct diagnostic_json_timings *timing=&legacy_timing;
+#endif
  struct diagnostic_json_values {
   uint64_t boot,sampled,pair_age,capture_epoch,event_us,event_tick,event_ns,physical_until,meta_until,charged;
   uint32_t tx_gate,hold_ms,source_pc,retries,owed,pending,fh_disabled,reference_age;
@@ -2429,8 +2445,13 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #define VJ(kind,key,member) R2_JSON_FIELD(kind,key,1,struct r2_lora_view,member)
 #define XJ(kind,key,member) R2_JSON_FIELD(kind,key,2,struct diagnostic_json_values,member)
 #define XA(kind,n,key,member) R2_JSON_ARRAY(kind,n,key,2,struct diagnostic_json_values,member)
+#ifdef R2_LORA_DUAL_PROFILE
+#define TJ(kind,key,member) R2_JSON_FIELD(R2_J_U32,key,6,struct lp_profile,member)
+#define TA(n,key,member) R2_JSON_ARRAY(R2_J_U32_ARRAY,n,key,6,struct lp_profile,member)
+#else
 #define TJ(kind,key,member) R2_JSON_FIELD(kind,key,6,struct diagnostic_json_timings,member)
 #define TA(n,key,member) R2_JSON_ARRAY(R2_J_U64_ARRAY,n,key,6,struct diagnostic_json_timings,member)
+#endif
  static const struct r2_json_field first[]={
   XJ(R2_J_I32,R2_KEY(result),result),XJ(R2_J_HEX64,R2_KEY(boot),boot),XJ(R2_J_U64,R2_KEY(at_us),sampled),
   XJ(R2_J_BOOL,R2_KEY(transmitter),tx),XJ(R2_J_BOOL,R2_KEY(requested),requested),XJ(R2_J_BOOL,R2_KEY(active),active),
@@ -2470,7 +2491,7 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #undef XA
 #undef TJ
 #undef TA
- const void *bases[]={&d,&v,&x,events,sync_stats,reads,&timing};struct r2_json j;r2_json_init(&j,out,capacity);
+ const void *bases[]={&d,&v,&x,events,sync_stats,reads,timing};struct r2_json j;r2_json_init(&j,out,capacity);
  r2_json_format(&j,"{" BW_EXPERIMENT_JSON "\"diag\":1,\"tx_diagnostic\":" DIAGNOSTIC_JSON ",\"profile\":\"%s\",",LP_PROFILE_NAME);
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  radio_json(&j);
@@ -2543,8 +2564,16 @@ until=lab_until;
  /* All query-time samples precede encoding, as with the old single call.
   * Encode repeated arrays from their frozen values, without a value buffer. */
  uint64_t sampled=mono();int drain_result=r2_lora_close_result();
+#ifdef R2_LORA_DUAL_PROFILE
+ const struct lp_profile *timing=lp_current();
+ static const struct r2_json_field timing_fields[]={
+  R2_JSON_ARRAY(R2_J_U32_ARRAY,8,R2_KEY(rf_window_us),0,struct lp_profile,rf),
+  R2_JSON_ARRAY(R2_J_U32_ARRAY,2,R2_KEY(prediction_window_us),0,struct lp_profile,prediction_window),
+  R2_JSON_ARRAY(R2_J_U32_ARRAY,4,R2_KEY(schedule_window_us),0,struct lp_profile,schedule_window)
+ };
+#else
  struct general_json_timings {uint64_t rf[8],prediction[2],schedule[4];};
- const struct general_json_timings timing={
+ static const struct general_json_timings fixed={
   {LP_LAUNCH_LATE_US,LP_LAUNCH_PAD_US,LP_FOLLOW_OFFSET_US,LP_FOLLOW_LATEST_US,LP_HEADER_WINDOW_US,LP_HINT_RETIRE_US,LP_PENDING_US,LP_CONTROL_PROCESS_US},
   {LP_PREDICT_HEADER_WINDOW_US,LP_PREDICT_HINT_RETIRE_US},
   {LP_SYNC_OFFSET_US,LP_FRAME_END_US,LP_RX_TUNE_LEAD_US,LP_CONTROL_RETIRE_US}
@@ -2554,11 +2583,13 @@ until=lab_until;
   R2_JSON_ARRAY(R2_J_U64_ARRAY,2,R2_KEY(prediction_window_us),0,struct general_json_timings,prediction),
   R2_JSON_ARRAY(R2_J_U64_ARRAY,4,R2_KEY(schedule_window_us),0,struct general_json_timings,schedule)
  };
+ const struct general_json_timings *timing=&fixed;
+#endif
  static const struct r2_json_field counts[]={
   {R2_KEY(sync_map),0,1,R2_J_U32_ARRAY|(4<<4)},{R2_KEY(source_read),0,2,R2_J_U32_ARRAY|(4<<4)}
  };
  static const struct r2_json_field fault[]={ {R2_KEY(fault_words),0,3,R2_J_U32_ARRAY} };
- const void *bases[]={&timing,sync_stats,reads,fault_words};
+ const void *bases[]={timing,sync_stats,reads,fault_words};
  struct r2_json j;r2_json_init(&j,out,capacity);
  int prefix=r2_console_snprintf(out,capacity,lora_status,
  "{%s\"passive\":3,\"runtime_state\":\"RAM_ONLY\",\"tx_diagnostic\":%s,\"diagnostic_arm_us\":%llu,\"diagnostic_charge_us\":%u,\"profile\":\"%s\",\"cap_us\":%llu,\"result\":%d,"
