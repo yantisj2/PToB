@@ -66,9 +66,11 @@ enum r2_ui_menu_item {R2_MENU_MODE,R2_MENU_POWER,R2_MENU_BLE,R2_MENU_LORA,
  R2_MENU_SETTINGS,
 #endif
  R2_MENU_EXIT,R2_MENU_ITEMS};
+/* LoRa submenu reuses the third row of the root menu. */
+enum {R2_LORA_RANGE=R2_MENU_BLE};
 enum r2_ui_ble_item {R2_BLE_RX,R2_BLE_AUTO,R2_BLE_HOP1,R2_BLE_HOP2,R2_BLE_HOP3,R2_BLE_BACK,R2_BLE_ITEMS};
 enum {R2_MENU_HOP_RESULT=R2_MENU_ITEMS};
-enum r2_ui_menu_action {R2_MENU_NONE,R2_MENU_OPEN,R2_MENU_NEXT,R2_MENU_CLOSE,R2_MENU_PROFILE,R2_MENU_OFF,R2_MENU_BLE_TOGGLE,R2_MENU_LORA_TOGGLE,R2_MENU_PAGE,R2_MENU_WAKE,R2_MENU_HELP,R2_MENU_LORA_OPEN,R2_MENU_RX_TOGGLE,R2_MENU_TX_TOGGLE,R2_MENU_BACK,R2_MENU_BLE_OPEN,R2_MENU_BLE_HOP};
+enum r2_ui_menu_action {R2_MENU_NONE,R2_MENU_OPEN,R2_MENU_NEXT,R2_MENU_CLOSE,R2_MENU_PROFILE,R2_MENU_OFF,R2_MENU_BLE_TOGGLE,R2_MENU_LORA_TOGGLE,R2_MENU_PAGE,R2_MENU_WAKE,R2_MENU_HELP,R2_MENU_LORA_OPEN,R2_MENU_RX_TOGGLE,R2_MENU_TX_TOGGLE,R2_MENU_BACK,R2_MENU_BLE_OPEN,R2_MENU_BLE_HOP,R2_MENU_CYCLE_RANGE};
 struct r2_ui_menu {
  uint64_t activity_ms;
  uint8_t item,hold_percent,seconds;
@@ -189,6 +191,9 @@ static inline enum r2_ui_menu_action r2_ui_menu_step(struct r2_ui_menu *m,
     }else if(m->lora){
      if(m->item==R2_MENU_MODE)action=R2_MENU_RX_TOGGLE;
      else if(m->item==R2_MENU_POWER)action=R2_MENU_TX_TOGGLE;
+#ifdef R2_LORA_DUAL_PROFILE
+     else if(m->item==R2_LORA_RANGE)action=R2_MENU_CYCLE_RANGE;
+#endif
      else {m->lora=false;m->item=R2_MENU_LORA;action=R2_MENU_BACK;}
     }else switch(m->item){
      case R2_MENU_MODE:action=R2_MENU_PROFILE;break;

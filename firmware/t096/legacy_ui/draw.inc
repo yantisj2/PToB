@@ -739,10 +739,13 @@ static bool lora_sync_panel(uint8_t *fb,const ui_snapshot_t *s,int top){
     const char *first="LORA SYNC",*second="LISTENING",*third="LORA RX";
     uint16_t color=C_AMBER;char samples[16];
     switch(s->native_lora_phase){
+#ifdef R2_LORA_DUAL_PROFILE
+    case UI_LORA_SYNC_SCAN:second="SCANNING";third="LR MR SR";break;
+#endif
     case UI_LORA_SYNC_META:second="WAIT META";third="LISTENING";break;
     case UI_LORA_SYNC_PAIR:second="WAIT PAIR";third=R2_LORA_PAIR_TEXT;break;
-    case UI_LORA_SYNC_TRAIN:first="LORA RX";second="TRAINING";R2_UI_BOOL_CALL(snprintf(samples,sizeof samples,"%u PAIRS",s->native_lora_samples));third=samples;break;
-    case UI_LORA_SYNC_GAP:second="PAIR GAP";R2_UI_BOOL_CALL(snprintf(samples,sizeof samples,"%u PAIRS",s->native_lora_samples));third=samples;break;
+    case UI_LORA_SYNC_TRAIN:first="LORA RX";second="TRAINING";R2_UI_BOOL_CALL(snprintf(samples,sizeof samples,"%u PAIR%s",s->native_lora_samples,s->native_lora_samples==1?"":"S"));third=samples;break;
+    case UI_LORA_SYNC_GAP:second="PAIR GAP";R2_UI_BOOL_CALL(snprintf(samples,sizeof samples,"%u PAIR%s",s->native_lora_samples,s->native_lora_samples==1?"":"S"));third=samples;break;
     case UI_LORA_SYNC_OFF:first="LORA OFF";second="RX DISABLED";break;
     case UI_LORA_SYNC_FAULT:first="RADIO FAULT";second="CHECK RADIO";color=C_RED;break;
     default:break;
@@ -1049,7 +1052,11 @@ static bool __attribute__((noinline)) front_clock(uint8_t *fb, const ui_snapshot
 #ifdef R2_DC_PROFILE
     R2_UI_BOOL_CALL(label(fb,10,147,"DC",1,C_GREEN));
 #else
-    if(s->native_profile_supported)R2_UI_BOOL_CALL(label(fb,10,147,s->native_profile_rc?"RC":s->native_hot_standby?"HOT":"GM",1,(s->native_profile_rc?s->native_rc_serving_clients:s->native_hot_standby)?C_GREEN:C_DIM));
+    if(s->native_profile_supported)R2_UI_BOOL_CALL(label(fb,10,147,
+#ifdef R2_LORA_DUAL_PROFILE
+      s->native_lora_role?s->native_lora_role:
+#endif
+      s->native_profile_rc?"RC":s->native_hot_standby?"HOT":"GM",1,(s->native_profile_rc?s->native_rc_serving_clients:s->native_hot_standby)?C_GREEN:C_DIM));
     else if(s->unit_name && s->battery_present) {
       char bat[8]; unsigned n=0;
       if(s->battery_valid) {unsigned pct=s->battery_percent;

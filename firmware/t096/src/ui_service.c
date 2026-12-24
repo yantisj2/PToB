@@ -834,7 +834,7 @@ void __attribute__((noinline)) r2_ui_input_tick(uint64_t now){
    else if(action==R2_MENU_PAGE){if(status.help)status.help=false;else status.page=r2_ui_next_page(status.page);}
    else {status.help=false;}
    if(action==R2_MENU_OFF){status.poweroff=true;atomic_set(&poweroff_request,1);}
-   else if(action==R2_MENU_PROFILE||action==R2_MENU_BLE_TOGGLE||action==R2_MENU_BLE_HOP||action==R2_MENU_RX_TOGGLE||action==R2_MENU_TX_TOGGLE){
+   else if(action==R2_MENU_PROFILE||action==R2_MENU_BLE_TOGGLE||action==R2_MENU_BLE_HOP||action==R2_MENU_RX_TOGGLE||action==R2_MENU_TX_TOGGLE||action==R2_MENU_CYCLE_RANGE){
     status.menu_result_item=status.menu.ble?(action==R2_MENU_BLE_HOP?R2_MENU_HOP_RESULT:R2_MENU_BLE):status.menu.lora?R2_MENU_LORA:status.menu.item;status.menu_result_until=now+1500;
     status.menu_result=(!model.platform_ready||model.profile_switching||((unsigned)atomic_get(&context_flags)&(R2_UI_CONTEXT_SWITCH|R2_UI_CONTEXT_STOP)))?-EBUSY:0;
     if(!status.menu_result){
@@ -842,7 +842,7 @@ void __attribute__((noinline)) r2_ui_input_tick(uint64_t now){
      else if(action==R2_MENU_BLE_TOGGLE)atomic_set(&ble_toggle,1);
      else if(action==R2_MENU_BLE_HOP)atomic_set(&ble_hop,status.menu.item-R2_BLE_AUTO+1);
 #ifdef R2_LORA
-     else atomic_set(&lora_toggle,action==R2_MENU_RX_TOGGLE?2:3);
+     else atomic_set(&lora_toggle,action==R2_MENU_CYCLE_RANGE?4:action==R2_MENU_RX_TOGGLE?2:3);
 #endif
     }
    }

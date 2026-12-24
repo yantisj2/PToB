@@ -53,7 +53,7 @@ def main():
              '-Wno-unused-function', '-Wno-unused-parameter',
              '-Wno-default-const-init-var-unsafe', '-fsanitize=address,undefined',
              '-fno-sanitize-recover=all', '-DR2_LORA_PASSIVE_SLOW=1',
-             '-DR2_LORA_FIXED500_EXPERIMENT=1', '-DR2_LORA=1', '-DR2_LORA_DUAL_PROFILE=1',
+             '-DR2_LORA_FIXED500_EXPERIMENT=1', '-DR2_LORA=1', '-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_MR_DELAY_NS=51363754','-DR2_LORA_SR_DELAY_NS=12815634',
              '-DR2_PASSIVE_SERVICE_BODY="' + str(owner) + '"',
              '-DR2_HW_ADMISSION_BODY="' + str(admission) + '"',
              '-DR2_LORA_REPLY_BODY="' + str(reply) + '"',

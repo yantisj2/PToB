@@ -9,8 +9,59 @@ static void change_profile(unsigned schedule,uint32_t delay){
  r2_lora_request(true);
 }
 static void profile_case(unsigned mode){
+ if(mode==67){
+  init(false);step();step();
+  assert(LP_SCHEDULE==10&&published.scanning&&published.radio_schedule==10);
+  assert(r2_lora_cycle_profile()==-EACCES);
+  for(unsigned pass=0;pass<3;pass++){
+   now_us=scan.until;for(unsigned j=0;j<10;j++)step();
+   assert(LP_SCHEDULE==(pass==0?9:pass==1?8:10)&&published.scanning&&owner.active);
+  }
+  uint8_t ctx[16]={1};
+  struct lp_packet p={.schedule=10,.kind=LP_SYNC,.cursor=4};
+  uint64_t t=now_us+1000000;
+  struct r2_lora_hw_event h={.capture_epoch=7,.length=LP_SYNC_BYTES};
+  assert(!lp_encode(h.frame,sizeof h.frame,&p,ctx,&test_group));
+  scan_hint(&h,t);
+  p.kind=LP_FOLLOW;p.utc_ns=1000000000000ULL;p.cursor=6;h.length=LP_FOLLOW_BYTES;
+  assert(!lp_encode(h.frame,sizeof h.frame,&p,ctx,&test_group));
+  scan_hint(&h,t+350000);assert(!scan.candidate);
+  p.cursor=4;assert(!lp_encode(h.frame,sizeof h.frame,&p,ctx,&test_group));
+  h.capture_epoch=8;scan_hint(&h,t+350000);assert(!scan.candidate);
+  h.capture_epoch=7;scan_hint(&h,t+350000);report(t+400000);
+  assert(scan.candidate&&!published.scanning&&!published.context_known&&!role.rx.have_pair&&!role.watch.admitted);
+  uint64_t limit=scan.meta_limit;
+  scan.until=limit+1000;now_us=limit;for(unsigned j=0;j<10;j++)step();
+  assert(LP_SCHEDULE==9&&published.scanning&&!role.rx.cached);
+  struct lp_packet m={.kind=LP_META,.schedule=9,.serial=1,.time_valid=true,.has_pair=true,
+   .delay_10ms=658,.utc_ns=UINT64_C(1000000000000),.tz={0,INT16_MIN},
+   .scope={.emitter=3,.boot=2,.root=3,.root_boot=2,.epoch=1,.stream=1,.seed=17,.kind=1}};
+  t=now_us+1000000;rx(&m,t,t+450000);assert(scan.admitted&&role.rx.cached&&!published.scanning);
+  now_us=scan.until-5000;step();assert(LP_SCHEDULE==9&&owner.active);
+  now_us=scan.until;for(unsigned j=0;j<10;j++)step();
+  assert(LP_SCHEDULE==10&&published.scanning&&!role.rx.cached&&!role.watch.admitted&&replay[0].serial==1);
+  puts("PASS ordered profile scan, bounded hint, META admission, two-pair loss and replay floor");return;
+ }
+ if(mode==68){
+  init(true);struct rc8_export map=source();r2_lora_source_publish(&map);
+  for(unsigned i=0;i<3;i++){
+   uint64_t end=now_us+120000000;
+   while(!role.tx.core.durable.pending&&now_us<end)drive_to(now_us+2000);
+   assert(role.tx.core.durable.pending);
+   unsigned next=LP_SCHEDULE==10?8:LP_SCHEDULE+1;
+   uint32_t prior=owner.sent[3],serial=role.tx.core.durable.serial;
+   uint64_t charge=lp_charged(&role.tx.core.durable,now_us);
+   assert(!r2_lora_cycle_profile()&&r2_lora_cycle_profile()==-EBUSY);
+   while(LP_SCHEDULE!=next&&now_us<end)drive_to(now_us+2000);
+   assert(LP_SCHEDULE==next&&owner.sent[3]==prior+1&&!role.tx.core.durable.pending);
+   assert(role.tx.core.durable.serial>=serial&&lp_charged(&role.tx.core.durable,now_us)>=charge);
+   assert(!role.tx.context_ready&&transmitter&&(atomic_get(&flags)&REQUESTED));
+   map=source();r2_lora_source_publish(&map);
+  }
+  puts("PASS TX cycle completes every pending pair and preserves budget and role");return;
+ }
  if(mode==56){
-  init(false);
+  init(false);change_profile(8,0);
   assert(r2_lora_restart()==-EACCES);
   assert(r2_lora_profile_request(9,0)==-EBUSY);
   struct lp_packet m={.kind=LP_META,.schedule=8,.serial=1,.time_valid=true,.has_pair=true,

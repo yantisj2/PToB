@@ -4,7 +4,7 @@
 #include <limits.h>
 #include <string.h>
 
-#if defined(R2_COMMON_IMAGE) && defined(R2_LORA_DUAL_PROFILE)
+#ifdef R2_LORA_DUAL_PROFILE
 /* An enrolled receiver needs a display estimate immediately after reboot.
  * Explicit zero-delay USB calibration still uses lp_profile_word directly. */
 uint32_t lp_boot_word(unsigned schedule){

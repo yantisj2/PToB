@@ -210,6 +210,19 @@ static bool ble_menu_rows(uint8_t *fb,const struct r2_ui_model *m,const struct r
  }
  return true;
 }
+#ifdef R2_LORA_DUAL_PROFILE
+static const char *lora_range_action(const struct r2_lora_view *v){
+ return v->radio_schedule==8?"TX LR > MR":v->radio_schedule==9?"TX MR > SR":"TX SR > LR";
+}
+static const char *lora_role(const struct r2_ui_model *m,bool fresh){
+ const struct r2_lora_view *v=&m->lora;
+ if(!fresh||!v->requested||v->fault||(!v->transmitter&&(!v->active||v->scanning)))
+  return m->profile_rc?"RC":"GM";
+ return m->profile_rc?
+  (v->radio_schedule==8?"RC LR":v->radio_schedule==9?"RC MR":v->radio_schedule==10?"RC SR":"RC"):
+  (v->radio_schedule==8?"GM LR":v->radio_schedule==9?"GM MR":v->radio_schedule==10?"GM SR":"GM");
+}
+#endif
 static const char *menu_hold_hint(const struct r2_ui_status *s){
  return s->button_down&&!s->menu.hold_percent?"RELEASE":R2_UI_MENU_HOLD_LABEL;
 }
@@ -221,8 +234,8 @@ static bool menu_render(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
  unsigned row=0;uint8_t enabled=r2_ui_menu_controls(m,&s->menu);
  if(s->menu.ble)R2_UI_BOOL_CALL(ble_menu_rows(fb,m,&s->menu));
  else for(unsigned i=0;i<R2_MENU_ITEMS;i++){
-  if(s->menu.lora&&i!=R2_MENU_MODE&&i!=R2_MENU_POWER&&i!=R2_MENU_EXIT)continue;
-  if((i==R2_MENU_MODE&&!m->profile_supported)||(i==R2_MENU_BLE&&!m->ble_rx_supported))continue;
+  if(s->menu.lora&&i!=R2_MENU_POWER&&!(enabled&(1u<<i)))continue;
+  if((i==R2_MENU_MODE&&!m->profile_supported)||(!s->menu.lora&&i==R2_MENU_BLE&&!m->ble_rx_supported))continue;
 #ifndef R2_LORA
   if(i==R2_MENU_LORA)continue;
 #endif
@@ -231,6 +244,9 @@ static bool menu_render(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
   if(s->menu.lora){
    if(i==R2_MENU_MODE)name=!m->lora.transmitter&&m->lora.requested?"RX OFF":"RX ON";
    else if(i==R2_MENU_POWER)name=m->profile_rc?"TX --":m->lora.transmitter&&m->lora.requested?"TX OFF":"TX ON";
+#ifdef R2_LORA_DUAL_PROFILE
+   else if(i==R2_LORA_RANGE)name=lora_range_action(&m->lora);
+#endif
    else name="BACK";
   }else
 #endif
@@ -444,6 +460,9 @@ static unsigned lora_sync_phase(const struct r2_ui_model *m,uint64_t now){
  if(v->fault)return UI_LORA_SYNC_FAULT;
  if(!v->requested)return UI_LORA_SYNC_OFF;
  if(now<m->sampled_ms||now-m->sampled_ms>2500||!v->active)return UI_LORA_SYNC_WAIT;
+#ifdef R2_LORA_DUAL_PROFILE
+ if(v->scanning)return UI_LORA_SYNC_SCAN;
+#endif
  if(v->metadata_cached&&v->observer_available){
   if((uint64_t)v->rx_age_ms+now-m->sampled_ms>=lora_gap_ms())return UI_LORA_SYNC_GAP;
   if(!v->context_known)return UI_LORA_SYNC_STALE;
@@ -457,6 +476,9 @@ static unsigned lora_sync_phase(const struct r2_ui_model *m,uint64_t now){
 }
 static const char *lora_sync_text(unsigned phase){
  switch(phase){
+#ifdef R2_LORA_DUAL_PROFILE
+ case UI_LORA_SYNC_SCAN:return "SCANNING";
+#endif
  case UI_LORA_SYNC_META:return "WAIT META";case UI_LORA_SYNC_PAIR:return "WAIT PAIR";
  case UI_LORA_SYNC_TRAIN:return "BUILDING FIT";case UI_LORA_SYNC_GAP:return "PAIR GAP";
  case UI_LORA_SYNC_OFF:return "LORA OFF";case UI_LORA_SYNC_FAULT:return "RADIO FAULT";
@@ -970,6 +992,9 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
   }
   s->ui_role.grandmaster=false;
   s->native_lora_source=true;
+#ifdef R2_LORA_DUAL_PROFILE
+  s->native_lora_role=lora_role(m,model_fresh);
+#endif
   s->native_lora_acquiring=!(s->native_analog_eligible&&lora_early_face(&m->lora))&&(m->lora.display_acquiring||
    (!m->lora.display_held&&!lora_input_current(m,now))||!lora_face_current(m,now));
   s->native_lora_phase=(uint8_t)lora_sync_phase(m,now);s->native_lora_samples=m->lora.context_known||m->lora.metadata_cached?m->lora.link_samples:0;
@@ -1064,6 +1089,17 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
 }
 
 #ifdef R2_LORA
+#ifdef R2_LORA_DUAL_PROFILE
+static const char *lora_rx_status(const struct r2_ui_model *m,uint64_t now,bool fresh){
+ const struct r2_lora_view *v=&m->lora;
+ if(!fresh)return "STATUS STALE";
+ if(!v->active&&!v->fault&&v->requested)return "INHIBITED";
+ unsigned phase=lora_sync_phase(m,now);
+ if(phase==UI_LORA_SYNC_GAP&&v->observer_available)return "HOLD / EST";
+ if(phase!=UI_LORA_SYNC_TRAIN)return lora_sync_text(phase);
+ return v->quality_known&&v->time_valid?"MATCHED TIME":v->observer_available?"ACQ / EST":"TRAINING";
+}
+#endif
 static bool lora_tx_page(uint8_t *fb,const struct r2_lora_view *v,bool fresh,bool locked){
  char text[24];const char *value;
    bool current=fresh;
@@ -1190,14 +1226,23 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
   const struct r2_lora_view *v=&m->lora;char text[24];
   R2_UI_BOOL_CALL(watch_panel(fb,1,13));
 #if defined(R2_LORA_PASSIVE_FAST)||defined(R2_LORA_PASSIVE_SLOW)
+#ifdef R2_LORA_DUAL_PROFILE
+  R2_UI_BOOL_CALL(snprintf(text,sizeof text,"LoRa %s",lora_role(m,fresh)));
+  R2_UI_BOOL_CALL(row_label8(fb,4,text,C_WHITE));
+#else
   R2_UI_BOOL_CALL(row_label4(fb,4,"LoRa TIMING",C_WHITE));
+#endif
 #else
   R2_UI_BOOL_CALL(label(fb,v->transmitter?13:4,4,v->transmitter?"LoRa RC8":"LoRa RTT EST",1,C_WHITE));
 #endif
   R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%s %s",v->transmitter?"TX":"RX",v->requested?"ON":"OFF"));
   R2_UI_BOOL_CALL(label(fb,5,22,text,2,v->requested?C_CYAN:C_DIM));
   if(v->transmitter)return lora_tx_page(fb,v,fresh,s.lora_locked);
+#ifdef R2_LORA_DUAL_PROFILE
+  const char *state=lora_rx_status(m,now,fresh);
+#else
   const char *state=v->fault?"RADIO FAULT":!v->requested?"DISABLED":!v->active?"INHIBITED":v->metadata_cached&&v->observer_available?(v->rx_age_ms>=lora_gap_ms()?"HOLD / EST":!v->context_known?"META STALE":!v->quality_known?"ACQ / EST":"MATCHED TIME"):v->coord_follow?"COORD FOLLOW":v->state==RC8_AVAILABLE?"MATCHED TIME":v->state==RC8_EXPIRED?(v->display_acquiring?"UTC ESTIMATE":v->display_held?"DISPLAY HOLD":"HOLD EXPIRED"):"WAIT PACKETS";
+#endif
   R2_UI_BOOL_CALL(row_label4(fb,44,state,C_WHITE));
   int64_t observed_utc=0;bool observer_clock=lora_observer_current(m,now)&&lora_at(m,now,v->display_until_us,&observed_utc);
   if(observer_clock||(v->requested&&v->active&&v->utc_us&&v->until_us>now*1000)){
@@ -1208,6 +1253,13 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
   const char *source=v->kind==RC8_SELECTED_BLE?"BLE":v->kind==RC8_OWN_GM?"GM":"NONE";
   {
    bool measured=lora_rms_current(m,now);
+#ifdef R2_LORA_DUAL_PROFILE
+   measured=measured&&v->metadata_cached;
+   R2_UI_BOOL_CALL(snprintf(text,sizeof text,"PRED RMS %u/8",v->prediction_n>8?8:v->prediction_n));
+   R2_UI_BOOL_CALL(row_label4(fb,74,text,C_DIM));
+   R2_UI_OPTIONAL_CALL(shadow_value(text,v->prediction_rms_ns,measured));
+   R2_UI_BOOL_CALL(row_label4(fb,86,text,measured?C_CYAN:C_DIM));
+#else
    uint32_t metric=lora_metric_ns(v);
    if(measured){
     if(metric<1000)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"RMS %uns",metric));
@@ -1219,6 +1271,7 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
    else if(measured)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"N%u A%u.%us",v->link_samples,v->age_ms/1000,v->age_ms%1000/100));
    else R2_UI_BOOL_CALL(snprintf(text,sizeof text,"LINK RMS"));
    R2_UI_BOOL_CALL(row_label4(fb,86,text,C_DIM));
+#endif
   }
   if(v->parent_tag)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"R%04X P%04X",v->root_tag,v->parent_tag));else R2_UI_BOOL_CALL(snprintf(text,sizeof text,"R%04X P----",v->root_tag));R2_UI_BOOL_CALL(row_label4(fb,100,text,C_DIM));
   if(v->parent_quality)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%s C%uA%u",source,v->parent_class,v->parent_accuracy));
@@ -1226,6 +1279,12 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
   R2_UI_BOOL_CALL(row_label4(fb,112,text,C_WHITE));
   {
 #if defined(R2_LORA_PASSIVE_FAST)||defined(R2_LORA_PASSIVE_SLOW)
+#ifdef R2_LORA_DUAL_PROFILE
+   if(fresh&&v->rx_age_ms!=UINT32_MAX){
+    R2_UI_BOOL_CALL(snprintf(text,sizeof text,"PAIR %us",v->rx_age_ms/1000));
+    R2_UI_BOOL_CALL(row_label4(fb,124,text,C_DIM));
+   }else
+#endif
    R2_UI_BOOL_CALL(row_label4(fb,124,"PASSIVE RX",C_DIM));
    R2_UI_BOOL_CALL(row_label4(fb,136,"UTC UNQUAL",C_DIM));
 #else

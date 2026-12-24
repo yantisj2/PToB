@@ -524,6 +524,57 @@ void r2_lora_request(bool on){
 /* USB control never grants a role or enables RF. Values 1 and 2 are the
  * existing RX/TX role requests. The worker commits a profile only OFF. */
 #define PROFILE_REQUEST_BASE 3
+/* Negative requests are worker-drained retunes. Unlike a role change they
+ * never set REQUESTED. A concurrent OFF therefore wins, even during drain. */
+/* Receiver scanning must never silently select the next TX profile. */
+static uint32_t tx_word;
+static struct {
+ uint64_t until,sync_us,epoch,meta_limit;
+ uint32_t cursor;
+ bool automatic,candidate,admitted,restart;
+} scan;
+int r2_lora_cycle_profile(void){
+ atomic_val_t f=atomic_get(&flags);
+ if(!transmitter||(f&(PROFILE_RC|REQUESTED|ALLOWED))!=(REQUESTED|ALLOWED))return -EACCES;
+ unsigned current=LP_SCHEDULE;
+ if(atomic_get(&faulted)||atomic_get(&closed)||
+    !atomic_cas(&mode_request,0,-(int)(current==10?8:current+1)))return -EBUSY;
+ k_wakeup(&worker_thread);
+ return 0;
+}
+/* CRC-valid headers are tuning hints only. A small packet cannot be
+ * authenticated until we have the emitter context from authenticated META.
+ * Never copy an unauthenticated timestamp, identity or cursor into lp_rx. */
+static void scan_hint(const struct r2_lora_hw_event *h,uint64_t event){
+ if(!scan.automatic||scan.admitted||!event||!h->capture_epoch)return;
+ const uint8_t *w=h->frame;
+ if(h->length<8||w[0]!='L'||w[1]!=LP_VERSION||w[3]!=LP_SCHEDULE)return;
+ uint32_t cursor=(uint32_t)r2_group_get(w+4,4);
+ if(cursor>UINT32_MAX-2)return;
+ if(w[2]==LP_SYNC&&h->length==LP_SYNC_BYTES){
+  scan.sync_us=event;scan.cursor=cursor;scan.epoch=h->capture_epoch;
+ }else if(w[2]==LP_FOLLOW&&h->length==LP_FOLLOW_BYTES&&scan.sync_us&&
+          scan.cursor==cursor&&scan.epoch==h->capture_epoch&&event>scan.sync_us&&
+          event-scan.sync_us<LP_PENDING_US&&r2_group_get(w+8,8)){
+  if(!scan.candidate)scan.meta_limit=event+LP_BEAT_US*LP_META_BEATS+LP_CADENCE_BOUND_US;
+  scan.candidate=true;
+  scan.until=scan.sync_us+LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US;
+  scan.sync_us=0;
+ }
+}
+static void scan_step(uint64_t now){
+ if(!scan.automatic||!owner.active||owner.stopping||atomic_get(&mode_request))return;
+ if(scan.restart){
+  scan.restart=false;
+  if(LP_SCHEDULE!=10){atomic_cas(&mode_request,0,-10);return;}
+ }
+ if(!scan.until)scan.until=now+LP_CADENCE_BOUND_US+LP_PENDING_US;
+ if(now<scan.until&&(!scan.candidate||now<scan.meta_limit))return;
+ /* Once admitted, two missed pairs start a fresh SR-first search. A
+  * candidate without META can hold a channel for at most one META cycle. */
+ int next=scan.admitted||LP_SCHEDULE==8?10:LP_SCHEDULE-1;
+ atomic_cas(&mode_request,0,-next);
+}
 #ifdef R2_T096_TIMING_TRIAL
 /* Bench comparison only. Reset on any role/profile change and on reboot.
  * The radio consumes this selection during reset with the RF path disabled. */
@@ -579,8 +630,17 @@ int r2_lora_mode_request(bool tx){
  bool off=tx==transmitter&&(atomic_get(&flags)&REQUESTED);
  ht1_save_setting(HT1_RADIO,off?HT1_RADIO_OFF:tx?HT1_TX:HT1_RX);
 #endif
+#ifdef R2_LORA_DUAL_PROFILE
+ /* The menu's RX ON starts a fresh automatic search. USB lora 01 keeps
+  * the explicitly selected calibration profile. */
+ if(!tx&&!transmitter&&!(atomic_get(&flags)&REQUESTED)){
+  if(!atomic_cas(&mode_request,0,1))return -EBUSY;
+  k_wakeup(&worker_thread);
+  return 0;
+ }
+#endif
  if(tx==transmitter){r2_lora_toggle();return 0;}
- atomic_set(&mode_request,tx?2:1);
+ if(!atomic_cas(&mode_request,0,tx?2:1))return -EBUSY;
  r2_lora_request(false);
  return 0;
 #else
@@ -993,6 +1053,10 @@ static void __attribute__((noinline)) report(uint64_t now){
  struct r2_lora_view v={.requested=(atomic_get(&flags)&REQUESTED)!=0,.active=owner.active&&!owner.stopping,
  .transmitter=transmitter,.fault=atomic_get(&faulted)!=0,.sampled_us=now,.state=RC8_ACQUIRING,.activity_age_ms=UINT32_MAX,
  .prediction_rms_ns=UINT32_MAX,.prediction_age_ms=UINT32_MAX};
+#ifdef R2_LORA_DUAL_PROFILE
+ v.radio_schedule=LP_SCHEDULE;
+ v.scanning=!transmitter&&scan.automatic&&!scan.candidate&&!scan.admitted;
+#endif
  if(!v.requested||!v.active)v.state=RC8_OFF;
  /* Worker-owned policy is computed with interrupts enabled. Publication
   * only copies bounded scalars;61 bucket divisions must never mask BLE. */
@@ -1839,6 +1903,9 @@ static int __attribute__((noinline)) transmit(uint64_t now){
 }
 static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event *h,uint64_t event,uint64_t now){
  struct lp_rx *r=&role.rx;struct lp_packet p;
+#ifdef R2_LORA_DUAL_PROFILE
+ scan_hint(h,event);
+#endif
  int decoded=lp_decode(&p,h->frame,h->length,r->context,group);
  /* Called only for a physically validated CRC/RxDone payload. Carrier/header
   * IRQs and CRC failures never manufacture receive-lamp activity. */
@@ -1879,6 +1946,12 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
    if(!lp_replay_admit(floor,&p)){inc(&owner.bad);return 0;}
    if(!lp_rx_meta(r,&p,group,NULL,event,now)){inc(&owner.bad);return 0;}
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
+#ifdef R2_LORA_DUAL_PROFILE
+   if(scan.automatic){
+    scan.admitted=true;scan.candidate=false;scan.sync_us=0;
+    scan.until=event+LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US;
+   }
+#endif
    if(lp_receiver_watch_meta(&role.watch,&p,group,h->capture_epoch,event,now))role.watch.rx.observed_deadline_us=start+LP_LEASE_US;
    else lp_receiver_watch_fence(&role.watch,2);
 #endif
@@ -1946,6 +2019,9 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
   bool observed=lp_receiver_watch_follow(&role.watch,&p,h->capture_epoch,now,prediction,predicted);
   r->deferred=role.watch.rx.deferred=false;
+#ifdef R2_LORA_DUAL_PROFILE
+  if(accepted&&scan.automatic)scan.until=r->last_us+LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US;
+#endif
   if(accepted)r->follow_tick=h->tick;
   if(observed)role.watch.rx.follow_tick=h->tick;
   if(observed){
@@ -2168,17 +2244,31 @@ static void __attribute__((noinline)) apply_mode_request(void){
 #ifdef R2_T096_TIMING_TRIAL
   atomic_set(&sr_gain_selection,0);
 #endif
-  bool profile=atomic_get(&mode_request)>=PROFILE_REQUEST_BASE;
+  atomic_val_t request=atomic_get(&mode_request);
+  bool retune=request<0;
+  bool profile=retune||request>=PROFILE_REQUEST_BASE;
   if(profile){
-   if(owner.active||owner.stopping||role.tx.core.durable.pending||(atomic_get(&flags)&REQUESTED)){
+   if(owner.active||owner.stopping||role.tx.core.durable.pending||(!retune&&(atomic_get(&flags)&REQUESTED))){
     atomic_set(&mode_request,0);
     k_spin_unlock(&lock,change_key);
     return;
    }
    tx=transmitter;
-   __atomic_store_n(&lp_radio_setting,atomic_get(&mode_request)-PROFILE_REQUEST_BASE,__ATOMIC_RELAXED);
+   uint32_t word=retune?(tx?lp_profile_word((unsigned)-request,0):lp_boot_word((unsigned)-request)):
+                         (uint32_t)(request-PROFILE_REQUEST_BASE);
+   if(tx||!retune)tx_word=word;
+   __atomic_store_n(&lp_radio_setting,word,__ATOMIC_RELAXED);
    role.tx.core.durable.schedule=LP_SCHEDULE;
    owner.last_pair_us=0;
+   memset(&role.watch,0,sizeof role.watch);
+  }
+  /* An explicit USB profile pins this receiver for calibration. Re-enter
+   * automatic selection on the next RX role change or cold start. */
+  memset(&scan,0,sizeof scan);
+  scan.automatic=!tx&&(!profile||retune);
+  if(!profile){
+   __atomic_store_n(&lp_radio_setting,tx?tx_word:lp_boot_word(10),__ATOMIC_RELAXED);
+   role.tx.core.durable.schedule=LP_SCHEDULE;
    memset(&role.watch,0,sizeof role.watch);
   }
 #endif
@@ -2239,6 +2329,12 @@ static void __attribute__((noinline)) service_step(void){
   atomic_and(&flags,~GM_TIME_CLEAR);f=atomic_get(&flags);
  }
  if(f&DISPLAY_CLEAR){if(!transmitter){role.rx.display_valid=role.rx.display_acquiring=false;
+#ifdef R2_LORA_DUAL_PROFILE
+ if(scan.automatic){
+  memset(&scan,0,sizeof scan);
+  scan.automatic=scan.restart=true;
+ }
+#endif
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  lp_receiver_watch_fence(&role.watch,5);
 #endif
@@ -2260,6 +2356,12 @@ static void __attribute__((noinline)) service_step(void){
  );
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  if(transmitter&&(f&RESTART_HELD))desired=false;
+#endif
+#ifdef R2_LORA_DUAL_PROFILE
+ if(!transmitter&&desired)scan_step(now);
+ /* Complete the reserved SYNC/FOLLOW before any requested TX change.
+  * Physical shutdown and the normal close acknowledgement fence retuning. */
+ if(atomic_get(&mode_request)<0&&(!transmitter||(!owner.stage&&!role.tx.core.durable.pending&&!owner.tx_kind)))desired=false;
 #endif
  r2_diag_scratch.lora.beat=k_uptime_get_32();r2_diag_scratch.lora.monitor=desired||owner.active||owner.stopping;
  if(((!desired&&owner.active)||fenced())&&!owner.stopping)begin_stop(0);
@@ -2479,6 +2581,12 @@ void r2_lora_init(uint64_t f,uint64_t boot,uint64_t tx,const struct r2_group_con
  lab_until=UINT64_MAX;
 #else
  atomic_set(&flags,0);
+#endif
+#ifdef R2_LORA_DUAL_PROFILE
+ memset(&scan,0,sizeof scan);
+ tx_word=lp_setting();
+ scan.automatic=!transmitter;
+ if(scan.automatic)__atomic_store_n(&lp_radio_setting,lp_boot_word(10),__ATOMIC_RELAXED);
 #endif
  atomic_set(&observer_ready,1);
  k_thread_create(&worker_thread,worker_stack,K_THREAD_STACK_SIZEOF(worker_stack),worker,NULL,NULL,NULL,WORKER_PRIORITY,0,K_NO_WAIT);
@@ -2708,6 +2816,9 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
  if(!tx){
 #ifdef R2_T096_TIMING_TRIAL
   r2_json_format(&j,",\"rx_gain_reg\":%u,\"rx_bypass\":%s",r2_lora_sr_power_save_gain()?0x94u:0x96u,r2_json_bool(r2_lora_sr_rx_bypass()));
+#endif
+#ifdef R2_LORA_DUAL_PROFILE
+  r2_json_format(&j,",\"scanning\":%s",r2_json_bool(v.scanning));
 #endif
   r2_json_format(&j,",\"sr_dual\":[%u,%s,%d,%d,%u,%s]",d.forecast.history,
    r2_json_bool(d.forecast.valid),d.forecast.error_ns,d.forecast.rate_ppb,d.forecast.cost_us,r2_json_bool(d.follow_used));

@@ -1,0 +1,87 @@
+/* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
+#define LP_PROFILE_IMPLEMENTATION
+#include <assert.h>
+#include "../src/ui_render.c"
+uint32_t lp_radio_setting;
+#ifdef R2_HT1
+#include "ht1_timing_diag.h"
+unsigned ht1_runtime(void){return 0;}
+void ht1_timing_diag_snapshot(struct ht1_timing_diag *out){*out=(struct ht1_timing_diag){0};}
+#endif
+static uint8_t fb[R2_UI_FRAME_BYTES];
+static void expect_label(int x,int y,const char *word,uint8_t color){
+ uint8_t expected[R2_UI_FRAME_BYTES]={0};
+ assert(label(expected,x,y,word,1,C_WHITE));
+ unsigned n=0;
+ for(unsigned i=0;i<sizeof expected;i++)if(expected[i]==C_WHITE){assert(fb[i]==color);++n;}
+ assert(n);
+}
+static void capture(const char *dir,const char *state,const struct r2_ui_model *m,const struct r2_ui_status *s){
+ r2_ui_render(fb,m,s,1000);
+ char path[1024];
+ snprintf(path,sizeof path,"%s/%u-%s.ppm",dir,m->lora.radio_schedule,state);
+ FILE *f=fopen(path,"wb");assert(f);
+ fprintf(f,"P6\n%u %u\n255\n",CANVAS_W,CANVAS_H);
+ uint8_t rgb[R2_UI_BYTES];assert(r2_ui_expand_rgb565(rgb,sizeof rgb,fb,sizeof fb));
+ for(unsigned i=0;i<sizeof rgb;i+=2){
+  unsigned p=rgb[i]*256+rgb[i+1];
+  fputc((p>>11)*255/31,f);fputc(((p>>5)&63)*255/63,f);fputc((p&31)*255/31,f);
+ }
+ assert(!fclose(f));
+}
+int main(int argc,char **argv){
+ assert(argc==3);
+ for(unsigned profile=8;profile<=10;profile++){
+  lp_radio_setting=lp_profile_word(profile,12000000);
+  struct r2_ui_model m={.sampled_ms=1000,.platform_ready=true,.unit="TC-02",.upstream_name="TC-03",
+   .profile_supported=true,.profile_rc=true,.ble_rx_supported=true,
+   .lora={.requested=true,.active=true,.state=RC8_ACQUIRING,.sampled_us=1000000,.radio_schedule=profile,
+    .age_ms=UINT32_MAX,.rx_age_ms=UINT32_MAX,.scanning=true}};
+  struct r2_ui_status s={0};
+#ifdef R2_HT1
+  ht1_portrait=!strcmp(argv[2],"portrait");
+#endif
+  assert(lora_sync_phase(&m,1000)==UI_LORA_SYNC_SCAN);
+  capture(argv[1],"scan",&m,&s);
+  assert(!strcmp(lora_role(&m,true),"RC"));
+  m.lora.scanning=false;
+  const char *role=profile==8?"RC LR":profile==9?"RC MR":"RC SR";
+  assert(!strcmp(lora_role(&m,true),role));
+  assert(lora_sync_phase(&m,1000)==UI_LORA_SYNC_META);
+  capture(argv[1],"meta",&m,&s);
+  m.lora.kind=RC8_OWN_GM;m.lora.context_known=true;m.lora.link_samples=1;m.lora.rx_age_ms=500;
+  capture(argv[1],"sync",&m,&s);
+  m.lora.metadata_cached=m.lora.observer_available=m.lora.display_acquiring=true;
+  m.lora.display_until_us=UINT64_MAX;m.lora.state=RC8_EXPIRED;m.lora.utc_us=43200000000ULL;
+  m.lora.prediction_n=8;m.lora.prediction_rms_ns=1284;m.lora.link_samples=9;
+  assert(r2_ui_analog(&m,1000));
+  capture(argv[1],"clock",&m,&s);
+  if(CANVAS_W==80)expect_label(10,147,role,C_DIM);
+  s.page=R2_UI_LORA_PAGE;capture(argv[1],"rx",&m,&s);
+#ifdef R2_HT1
+  expect_label(8,ht1_portrait?77:40,"PRED RMS",C_DIM);
+#else
+  expect_label(4,74,"PRED RMS 8/8",C_DIM);
+#endif
+  m.profile_rc=false;m.lora.transmitter=true;m.lora.tx_pairs=12;m.lora.tx_restart_ms=0;
+  m.lora.tx_airtime_ms=7300;m.lora.state=RC8_AVAILABLE;m.lora.time_valid=true;m.lora.age_ms=1000;
+  capture(argv[1],"tx",&m,&s);
+  s.menu=(struct r2_ui_menu){.open=true,.lora=true,.item=R2_MENU_POWER};
+  uint8_t enabled=r2_ui_menu_controls(&m,&s.menu);
+  s.menu.item=r2_ui_menu_next(s.menu.item,enabled,R2_MENU_ITEMS);
+  assert(s.menu.item==R2_LORA_RANGE);
+  struct r2_ui_button_state b={0};
+  assert(r2_ui_menu_step(&s.menu,&b,true,false,enabled,0)==R2_MENU_NONE);
+  assert(r2_ui_menu_step(&s.menu,&b,true,false,enabled,R2_UI_MENU_HOLD_MS)==R2_MENU_CYCLE_RANGE);
+  assert(r2_ui_menu_step(&s.menu,&b,false,false,enabled,R2_UI_MENU_HOLD_MS+1)==R2_MENU_NONE);
+  capture(argv[1],"menu",&m,&s);
+  const char *action=profile==8?"TX LR > MR":profile==9?"TX MR > SR":"TX SR > LR";
+#ifdef R2_HT1
+  expect_label(5,ht1_portrait?60:42,action,C_BG);
+#else
+  expect_label(8,73,action,C_BG);
+#endif
+  m.lora.active=false;assert(!(r2_ui_menu_controls(&m,&s.menu)&(1u<<R2_LORA_RANGE)));
+  m.lora.active=true;m.profile_rc=true;assert(!(r2_ui_menu_controls(&m,&s.menu)&(1u<<R2_LORA_RANGE)));
+ }
+}

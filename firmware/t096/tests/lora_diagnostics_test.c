@@ -52,7 +52,9 @@ int main(void){
  assert(!r2_parse(HEADER "mr",&r)&&r.seconds==9&&!r.nonce);
  assert(!r2_parse(HEADER "mr 03000000",&r)&&r.seconds==9&&r.nonce==0x03000000);
  assert(r2_parse(HEADER "mr ffffffff",&r)&&r2_parse(HEADER "lr 01",&r));
- assert(r2_parse(HEADER "restart 01",&r)&&r2_parse(HEADER "sr",&r));
+ assert(r2_parse(HEADER "restart 01",&r));
+ assert(!r2_parse(HEADER "sr",&r)&&r.seconds==10&&!r.nonce);
+ assert(r2_parse(HEADER "sr ffffffff",&r));
  #undef HEADER
 #endif
  guard.a=UINT64_C(0x1234567890abcdef);guard.b=UINT64_C(0xfedcba0987654321);

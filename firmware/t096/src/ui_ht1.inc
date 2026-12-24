@@ -117,7 +117,7 @@ static bool ht1_watch_dial(uint8_t *fb,const ui_snapshot_t *s,int x,bool saver,b
  if(urgent)return true;
  if(s->native_lora_source){
   char progress[24];
-  R2_UI_BOOL_CALL(snprintf(progress,sizeof progress,"%u PAIRS",s->native_lora_samples));
+  R2_UI_BOOL_CALL(snprintf(progress,sizeof progress,"%u PAIR%s",s->native_lora_samples,s->native_lora_samples==1?"":"S"));
   R2_UI_BOOL_CALL(ht1_center(fb,x,74,dy+42,lora_sync_text(s->native_lora_phase),C_WHITE));
   return ht1_center(fb,x,74,dy+57,progress,C_DIM);
  }
@@ -146,6 +146,9 @@ static bool ht1_watch(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
  }
  const char *role=s->ui_role.grandmaster?"Grandmaster":s->ui_role.header;
  const char *mode=m->profile_rc?"RC":s->native_hot_standby?"HOT":s->ui_role.grandmaster?s->unit_name:"GM";
+#ifdef R2_LORA_DUAL_PROFILE
+ if(s->native_lora_role)mode=s->native_lora_role;
+#endif
  unsigned mode_ink=s->native_hot_standby||s->native_rc_serving_clients?C_GREEN:C_DIM;
  if(now<st->profile_flash_until&&(now/400)%2==0){
   mode=st->profile_target_rc?"TO RC":"TO GM";
@@ -417,7 +420,7 @@ static bool ht1_precision(uint8_t *fb,const struct r2_ui_model *m,const struct r
   bool measured=lora_rms_current(m,now);
   R2_UI_BOOL_CALL(label(fb,8,21+lift,s->native_lora_acquiring?"LORA ACQ":s->state==CLOCK_HOLDOVER?"LORA HOLD":"LORA RX",1,C_AMBER));
   R2_UI_OPTIONAL_CALL(shadow_value(value,lora_metric_ns(&m->lora),measured));
-  R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"%u PAIRS",s->native_lora_samples));
+  R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"%u PAIR%s",s->native_lora_samples,s->native_lora_samples==1?"":"S"));
   R2_UI_BOOL_CALL(ht1_value(fb,88-left,40+lower,"LORA",tmp,C_DIM));
   R2_UI_BOOL_CALL(ht1_value(fb,8,35+lift,m->lora.metadata_cached?"PRED RMS":"FIT RMS",value,measured?C_CYAN:C_DIM));
   return label(fb,88-left,66+lower,"UTC ACC --",1,C_DIM);
@@ -490,7 +493,13 @@ static bool ht1_lora(uint8_t *fb,const struct r2_ui_model *m,const ui_snapshot_t
   v->transmitter?(v->tx_restart_ms?"RESTART HOLD":v->tx_wait_reason==R2_LORA_TX_CAP?"AIRTIME CAP":
                   s->lora_locked&&v->active?"TRANSMITTING":"SOURCE WAIT"):!v->active?"INHIBITED":
   s->native_rf_lora_estimated?"HOLD / EST":s->rf_sources.lora.available?"MATCHED TIME":"WAIT PACKETS";
- R2_UI_BOOL_CALL(ht1_mast(fb,ht1_portrait?(v->transmitter?"LoRa TX":"LoRa RX"):v->transmitter?"LoRa TX TIMING":"LoRa RX TIMING",m->profile_rc?"RC":"GM",C_DIM,battery));
+ const char *role=m->profile_rc?"RC":"GM";
+#ifdef R2_LORA_DUAL_PROFILE
+ role=lora_role(m,fresh);
+ if(!v->transmitter)status=lora_rx_status(m,now,fresh);
+ else if(!fresh)status="STATUS STALE";
+#endif
+ R2_UI_BOOL_CALL(ht1_mast(fb,ht1_portrait?(v->transmitter?"LoRa TX":"LoRa RX"):v->transmitter?"LoRa TX TIMING":"LoRa RX TIMING",role,C_DIM,battery));
  const int col=ht1_portrait?8:88;
  const uint16_t ink=v->fault?C_RED:v->active?C_CYAN:C_AMBER;
  if(ht1_portrait){
@@ -514,9 +523,16 @@ static bool ht1_lora(uint8_t *fb,const struct r2_ui_model *m,const ui_snapshot_t
   R2_UI_BOOL_CALL(ht1_panel_time(fb,ht1_portrait?16:96,ht1_portrait?51:22,&s->rf_sources.lora,false));
   bool measured=lora_rms_current(m,now);
   char rms[16];
+#ifdef R2_LORA_DUAL_PROFILE
+  measured=measured&&v->metadata_cached;
+  R2_UI_OPTIONAL_CALL(shadow_value(rms,v->prediction_rms_ns,measured));
+  R2_UI_BOOL_CALL(ht1_value(fb,8,ht1_portrait?77:40,"PRED RMS",rms,measured?C_CYAN:C_DIM));
+  R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%u/8 PAIRS",v->prediction_n>8?8:v->prediction_n));
+#else
   R2_UI_OPTIONAL_CALL(shadow_value(rms,lora_metric_ns(v),measured));
   R2_UI_BOOL_CALL(ht1_value(fb,8,ht1_portrait?77:40,v->metadata_cached?"PRED RMS":"LINK RMS",rms,measured?C_CYAN:C_DIM));
   R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%u PAIRS",v->link_samples));
+#endif
   R2_UI_BOOL_CALL(ht1_value(fb,col,ht1_portrait?111:40,v->context_known?"META LIVE":v->metadata_cached?"META CACHED":"META WAIT",value,C_WHITE));
  }
  return label(fb,8,ht1_portrait?145:66,"UTC ACC --",1,C_DIM);
@@ -564,6 +580,9 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
  if(menu->lora){
   items[R2_MENU_MODE]=!m->lora.transmitter&&m->lora.requested?"RX OFF":"RX ON";
   items[R2_MENU_POWER]=m->lora.transmitter&&m->lora.requested?"TX OFF":"TX ON";
+#ifdef R2_LORA_DUAL_PROFILE
+  items[R2_LORA_RANGE]=lora_range_action(&m->lora);
+#endif
   items[R2_MENU_EXIT]="BACK";
  }
  if(menu->ble)R2_UI_BOOL_CALL(ble_menu_rows(fb,m,menu));

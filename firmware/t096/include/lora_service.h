@@ -36,6 +36,10 @@ struct r2_lora_view {
  };
  union {bool metadata_cached;bool tx_stats_valid;};
  bool observer_available;
+#ifdef R2_LORA_DUAL_PROFILE
+ uint8_t radio_schedule;
+ bool scanning;
+#endif
 };
 _Static_assert(sizeof(struct r2_lora_view)<=104,"LoRa view with retained observer diagnostics");
 /* Freshness limits from the original physical pair. Slow mode separately
@@ -128,6 +132,7 @@ int r2_lora_utc_json(char *,size_t,int result);
 /* Select an exclusive radio role after physical closure; requests remain volatile. */
 int r2_lora_mode_request(bool tx);
 #ifdef R2_LORA_DUAL_PROFILE
+int r2_lora_cycle_profile(void);
 int r2_lora_profile_request(unsigned schedule,uint32_t delay_ns);
 int r2_lora_restart(void);
 #ifdef R2_T096_TIMING_TRIAL

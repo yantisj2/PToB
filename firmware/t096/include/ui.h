@@ -181,8 +181,14 @@ static inline uint8_t r2_ui_menu_controls(const struct r2_ui_model *m,const stru
   unsigned hops=m->ble_rx_requested&&m->profile_rc?(1u<<R2_BLE_BACK)-(1u<<R2_BLE_AUTO):0u;
   return (1u<<R2_BLE_RX)|hops|(1u<<R2_BLE_BACK);
  }
- if(menu->open&&menu->lora)
-  return (1u<<R2_MENU_MODE)|(1u<<R2_MENU_EXIT)|(m->profile_rc?0u:(1u<<R2_MENU_POWER));
+ if(menu->open&&menu->lora){
+  unsigned mask=(1u<<R2_MENU_MODE)|(1u<<R2_MENU_EXIT)|(m->profile_rc?0u:(1u<<R2_MENU_POWER));
+#ifdef R2_LORA_DUAL_PROFILE
+  if(!m->profile_rc&&m->lora.transmitter&&m->lora.requested&&m->lora.active&&!m->lora.fault&&
+     m->lora.radio_schedule>=8&&m->lora.radio_schedule<=10)mask|=1u<<R2_LORA_RANGE;
+#endif
+  return mask;
+ }
  return r2_ui_menu_enabled(m);
 }
 /* Volatile, bounded 120ms tap or context-dependent hold for exact-device console checks.

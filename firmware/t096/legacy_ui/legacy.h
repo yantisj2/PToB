@@ -4,7 +4,7 @@
 #define TICKS_PER_SECOND 16000000u
 typedef enum {CLOCK_NO_TIME, CLOCK_ACQUIRING, CLOCK_LOCKED, CLOCK_HOLDOVER} clock_state_t;
 enum {UI_LORA_SYNC_NONE,UI_LORA_SYNC_META,UI_LORA_SYNC_PAIR,UI_LORA_SYNC_TRAIN,
-      UI_LORA_SYNC_GAP,UI_LORA_SYNC_OFF,UI_LORA_SYNC_FAULT,UI_LORA_SYNC_WAIT,UI_LORA_SYNC_STALE};
+      UI_LORA_SYNC_GAP,UI_LORA_SYNC_OFF,UI_LORA_SYNC_FAULT,UI_LORA_SYNC_WAIT,UI_LORA_SYNC_STALE,UI_LORA_SYNC_SCAN};
 #include "ptob_ui_role.h"
 
 #ifdef R2_HT1
@@ -66,6 +66,9 @@ typedef struct {
     bool native_hot_standby; /* Current local hot standby, never mere selection. */
     bool native_ble_time; /* Selected network UTC; local GPS remains diagnostic only. */
     bool native_lora_source,native_lora_acquiring; /* Selected/expected LoRa display; no BLE/PLL authority. */
+#ifdef R2_LORA_DUAL_PROFILE
+    const char *native_lora_role;
+#endif
     uint8_t native_lora_phase,native_lora_samples;uint16_t native_lora_fit_s;
     bool native_lora_observed;uint32_t native_lora_pair_s,native_lora_error_s;
     uint8_t native_rx_bars;

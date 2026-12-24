@@ -1014,6 +1014,10 @@ int main(void)
     unsigned lora_action=r2_ui_take_lora_toggle();
     if(lora_action){
       int result=maintenance.phase==R2_IDLE&&platform_ready&&!service.profile_pending?0:-EACCES;
+#ifdef R2_LORA_DUAL_PROFILE
+      if(!result&&lora_action==4)result=r2_lora_cycle_profile();
+      else
+#endif
       if(!result)result=r2_lora_mode_request(lora_action==3);
       r2_ui_menu_result(R2_MENU_LORA,result);
     }
