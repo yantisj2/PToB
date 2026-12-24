@@ -2,8 +2,9 @@
 
 ## 2026-12-24 — Choosing a LoRa Timing Profile for PToB
 
-- Package [Draft 2](ptob-lora-profiles.pdf) for public review. The [approval record](editions/lora-profiles-2026-12-24-publication.json) identifies the exact [LaTeX source](ptob-lora-profiles.tex), PDF and [edition record](editions/lora-profiles-2026-12-24.json) approved on 24 December.
-- Compare airtime and correction age for LR, MR and SR. The seven-page revision includes a modeled loss example, a proposed LoRa backbone with BLE extensions and planned LR2021 ranging. It adds no field measurements or firmware qualifications.
+- [Draft 3](ptob-lora-profiles.pdf) adds automatic profile discovery and the T096 and HT1 packet prediction checks after a manual MR to SR switch. The [edition record](editions/lora-profiles-2026-12-24-draft-3.json) identifies the [source](ptob-lora-profiles.tex) and PDF for author review. The checks did not measure pulse accuracy.
+- Draft 2 remains at Git revision `c0d3f4d6`. Its [approval](editions/lora-profiles-2026-12-24-publication.json) applies only to the [Draft 2 files](editions/lora-profiles-2026-12-24.json).
+- Draft 2 compares airtime and correction age for LR, MR and SR. The seven-page revision includes a modeled loss example, a proposed LoRa backbone with BLE extensions and planned LR2021 ranging. It adds no field measurements or firmware qualifications.
 
 ## 2026-12-22 — Approval for future publication
 

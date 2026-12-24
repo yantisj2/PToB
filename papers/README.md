@@ -4,20 +4,20 @@ The [PToB research library](https://ptob.dev/research/#paper-library) collects
 paper summaries, PDFs and related experiments. This index records the draft
 editions, source files and reproduction instructions.
 
-**Approved for public review · Draft 2 · 24 December 2026**
+**Author review · Draft 3 · 24 December 2026**
 
 [Choosing a LoRa Timing Profile for PToB](ptob-lora-profiles.pdf)
 compares how often LR, MR and SR deliver a timing observation, how much
 airtime they reserve and how far a clock can drift after a missed pair.
-It also examines a proposed LoRa backbone with local BLE distribution
-and planned two-way ranging on LR2021 radios.
+The T096 and HT1 bench tests show how receivers find a new profile and
+predict the next packet. Pulse accuracy remains unmeasured in these tests.
 
 [LaTeX](ptob-lora-profiles.tex) ·
-[Edition record](editions/lora-profiles-2026-12-24.json) ·
-[Publication approval](editions/lora-profiles-2026-12-24-publication.json)
+[Draft 3 record](editions/lora-profiles-2026-12-24-draft-3.json) ·
+[Earlier Draft 2 approval](editions/lora-profiles-2026-12-24-publication.json)
 
 Run `python3 -B tools/verify_lora_profiles.py` from the repository root
-to check the reviewed files and reproduce the calculations in Tables 1 and 2.
+to check the draft files and reproduce the calculations in Tables 1 and 2.
 The edition record includes the Tectonic rebuild command.
 
 The two 22 December drafts are approved for future publication. Their sources,

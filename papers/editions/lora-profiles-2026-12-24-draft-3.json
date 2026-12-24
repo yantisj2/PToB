@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "license": "MIT",
+  "paper_license": "CC-BY-4.0",
+  "author": "Jonathan Yantis",
+  "copyright": "2026 Jonathan Yantis",
+  "title": "Choosing a LoRa Timing Profile for PToB",
+  "edition_date": "2026-12-24",
+  "edition": "Draft 3",
+  "status": "AUTHOR_REVIEW_DRAFT",
+  "page_count": 7,
+  "base_repository_commit": "200560f94b0c0cc4c16fa3fd6ca426be6999c3ba",
+  "evidence_cutoff": "2026-12-24",
+  "scope": "One-way schedules and Nordic acquisition and packet prediction. Pulse accuracy and delivery fractions were not measured in this bench comparison. Historical Fixed500 and LongShoT results remain separate. LR2021 ranging and remote BLE distribution are proposed.",
+  "sources": [
+    "protocol/standard-lora/contract.md",
+    "docs/t096/lora-profiles.md",
+    "papers/lora-sparse-timing/",
+    "protocol/standard-ble/README.md",
+    "https://www.semtech.com/uploads/technology/LoRa/lora-and-lorawan.pdf",
+    "https://par.nsf.gov/servlets/purl/10107899",
+    "https://doi.org/10.1145/3302506.3310408",
+    "https://blog.semtech.com/electronica-india-2025-semtech-advancing-innovation-in-wireless-communication-sensing-and-protection"
+  ],
+  "compiler": "Tectonic 0.17.0",
+  "rebuild": "mkdir -p artifacts/papers && SOURCE_DATE_EPOCH=1798070400 tectonic --outdir artifacts/papers papers/ptob-lora-profiles.tex",
+  "files": [
+    {
+      "path": "papers/ptob-lora-profiles.tex",
+      "bytes": 19252,
+      "sha256": "4b0f97496a7ccca85e3de35f506baff775d9dd32af801359233fffb851813ad5"
+    },
+    {
+      "path": "papers/ptob-lora-profiles.pdf",
+      "bytes": 67726,
+      "sha256": "21648c84bf44b9d44f6317d6c4cc0b339c16f7e64bae5af7766803bd529f3fbb"
+    }
+  ],
+  "figure_license": "CC-BY-4.0",
+  "previous_edition": "Draft 2 at c0d3f4d6732df57ff1d610e1fc70760c83750a5f",
+  "layout_source": "Jonathan Yantis, papers/ble-correction-age/when-is-a-ble-timing-correction-too-late.tex, CC BY 4.0. Adapted title, running heads and captions for this draft.",
+  "nordic_guide_commit": "7e89c0432fc2570e9d940b114e0c91a8809cc6e1",
+  "bench": {
+    "source": "Five-device profile test, 24 December 2026, Nordic 0.15.508 subset. Summary only.",
+    "report_sha256": "7e5d0eb323c3c72c7b90596764f7bbc2bce7001d079a508ff04dc79ba1ea0f9b",
+    "receivers": [
+      "T096",
+      "HT1-1",
+      "HT1-2"
+    ],
+    "MR": {
+      "pairs_per_receiver": 23,
+      "window": 8,
+      "rolling_prediction_rms_ns": [
+        346,
+        915,
+        358
+      ],
+      "first_prediction_error_ns": [
+        -541,
+        54274,
+        65587
+      ],
+      "coverage": "The host observed accepted counts 1 through 19 and 23. Counts 20 through 22 lack individual snapshots. The final RMS comes from each receiver at count 23."
+    },
+    "SR": {
+      "pairs_per_receiver": 8,
+      "window": 6,
+      "rolling_prediction_rms_ns": [
+        225,
+        593,
+        328
+      ],
+      "first_prediction_error_ns": [
+        39,
+        17917,
+        22355
+      ]
+    }
+  }
+}
