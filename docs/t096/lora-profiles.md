@@ -41,6 +41,15 @@ the two-second receiver window starts at closure. For FOLLOW, it starts
 at the recorded SYNC completion. An abort never permits an immediate
 retransmission. Hardware faults still inhibit transmission.
 
+For an active SR transmitter, add `--fail-fast-sr` to a
+`tools/lora_trial.py --capture` command. The first detected interruption
+ends collection and records source, cursor and launch evidence. On T096
+0.15.483, `lora-diag` includes `sr_stage_us`. Both values are elapsed
+microseconds from physical SYNC completion. The first measures time to
+projection, the second time to FOLLOW FIFO readiness. A zero second value
+can indicate preparation in progress. These samples can cross poll
+boundaries and do not determine whether a packet was transmitted.
+
 ## Restart timing over USB
 
 Use the exact-device R2 console on the authorized, already enabled LoRa transmitter. These are the operation fields inside a framed request. Check the command result, boot and source identity. Do not send unframed text.
@@ -74,7 +83,7 @@ Poll `lora-diag` for the applied schedule, SF and event delay before enabling re
 
 For persistent startup configuration, use the local plan editor with `mesh timing FILE --dual on --lora-profile mr` and the intended `--tx NODE` when applicable. Inspect the existing TX field first. Omission can preserve an existing selection. Review each `mesh plan FILE --node NODE` and apply full enrollment only through the authorized setup workflow. Unsupported receivers must have LoRa disabled. Plan edits alone do not control hardware.
 
-The common Nordic enrollment uses byte 101 for the schedule extension (0 for legacy LR, 9 for MR, 10 for SR). The radio mode remains in byte 43. The CLI requires compatible 0.15.475 through 0.15.482 firmware for MR and 0.15.478 through 0.15.482 for SR. A names-only update does not change the radio. Restore LR enrollment before downgrading to older software. The experimental MR or SR correction is volatile. Reapply it after a restart or profile switch. The mesh file contains no calibration or runtime mesh binding.
+The common Nordic enrollment uses byte 101 for the schedule extension (0 for legacy LR, 9 for MR, 10 for SR). The radio mode remains in byte 43. The CLI requires compatible 0.15.475 through 0.15.483 firmware for MR and 0.15.478 through 0.15.483 for SR. A names-only update does not change the radio. Restore LR enrollment before downgrading to older software. The experimental MR or SR correction is volatile. Reapply it after a restart or profile switch. The mesh file contains no calibration or runtime mesh binding.
 
 ## Switch a USB bench without rebooting
 

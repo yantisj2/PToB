@@ -123,6 +123,13 @@
 #define UTC_PLAN_US (2*PRECHARGE_LEAD_US+LP_FRAME_END_US+UINT64_C(2000000))
 /* Unwind event/packet locals before recording the current-boot RAM fault. */
 #define EVENT_FH_FAULT 1
+#if defined(R2_LORA_DUAL_PROFILE) && !defined(R2_HT1)
+#define SR_TX_TIMING
+/* Microseconds from physical SYNC completion to projection and FIFO ready.
+ * The first value resets when a new projection replaces the last sample.
+ * Polls are observational only. Do not use them as launch authority. */
+static atomic_t sync_project_us,follow_ready_us;
+#endif
 static atomic_t observer_ready,flags,closed=1,faulted,source_revision;
 static struct k_spinlock lock;
 static const struct r2_group_config *group;
@@ -1523,6 +1530,9 @@ static int __attribute__((noinline)) transmit(uint64_t now){
   if(owner.prepared_kind!=LP_FOLLOW){
    int rc=tune(precision_phy(role.tx.reservation.cursor),lp_channel(t->order,role.tx.reservation.cursor+1),false);if(rc)return rc;
    rc=send_pair(LP_FOLLOW,0,limit);if(rc)return rc;
+#ifdef SR_TX_TIMING
+   atomic_set(&follow_ready_us,(uint32_t)(mono()-owner.last_sync_us));
+#endif
 #ifdef R2_LORA_BW_EXPERIMENT
    return 0; /* FIFO ready; no work is repeated on the launch poll. */
 #else
@@ -1950,6 +1960,10 @@ static int __attribute__((noinline)) tx_complete(const struct r2_lora_hw_event *
     * projection causes proven-quiescent retirement and retry, not a fault. */
    if(raced){begin_stop(0);return 0;}return EVENT_FH_FAULT;}
   owner.last_sync_us=h->end_local_us;owner.stage=2;
+#ifdef SR_TX_TIMING
+  atomic_set(&follow_ready_us,0);
+  atomic_set(&sync_project_us,(uint32_t)(mono()-owner.last_sync_us));
+#endif
  }else{owner.last_pair_us=h->end_local_us;role.tx.dirty=false;owner.stage=owner.prepared_kind=0;if(utc_running_token)utc_finish(UTC_COMPLETED,UTC_OK);}
  return 0;
 }
@@ -2259,6 +2273,11 @@ static void __attribute__((noinline)) service_step(void){
  r2_diag_scratch.lora.beat=k_uptime_get_32();
 }
 static int worker_priority(void){
+#ifdef SR_TX_TIMING
+ /* Keep urgent packet work level with the console and below all clock
+  * producers. Restore normal priority when the transaction ends. */
+ if(transmitter&&(owner.tx_kind==LP_SYNC||owner.stage==2)&&LP_SR)return DRAIN_PRIORITY;
+#endif
  return owner.stopping||fenced()?DRAIN_PRIORITY:WORKER_PRIORITY;
 }
 static void worker(void *a,void *b,void *c){
@@ -2548,6 +2567,9 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
   RX_WATCH_ARGS tx?0:d.accepted,tx?0:d.rejected,tx?0:d.missing);
  r2_json_fields(&j,second,sizeof second/sizeof second[0],bases,7);
  json_tx_due(&j,due);
+#ifdef SR_TX_TIMING
+ if(tx)r2_json_format(&j,"\"sr_stage_us\":[%u,%u],",(unsigned)atomic_get(&sync_project_us),(unsigned)atomic_get(&follow_ready_us));
+#endif
  r2_json_fields(&j,last,sizeof last/sizeof last[0],bases,7);r2_json_text(&j,",\"utc_accuracy\":\"UNQUALIFIED\"}");return r2_json_result(&j);
 }
 

@@ -4,11 +4,14 @@ Copyright (c) 2026 Jonathan Yantis. MIT.
 
 
 def sample(p):
-    return {k: p[k] for k in (
+    result = {k: p[k] for k in (
         'at_us', 'boot', 'stream', 'cursor', 'pending', 'sent', 'late',
         'source_gate', 'source_epoch', 'source_event_counts', 'restart_hold_ms',
         'active', 'fault', 'error', 'tx_gate', 'tx_due_us', 'pair_age_ms',
         'last_pair_us', 'owed')}
+    if 'sr_stage_us' in p:
+        result['sr_stage_us'] = p['sr_stage_us']
+    return result
 
 
 def detect(a, b):

@@ -58,6 +58,9 @@ static void profile_case(unsigned mode){
   uint64_t slot=role.tx.core.durable.next_slot_us;
   uint64_t charged=lp_charged(&role.tx.core.durable,now_us);
   uint32_t cursor=role.tx.core.durable.cursor;
+#ifdef SR_TX_TIMING
+  assert(worker_priority()==(follow?10:11));
+#endif
   fake_scheduling_abort=true;
   while(fake_scheduling_abort&&now_us<slot)step();
   assert(!fake_scheduling_abort&&owner.stopping&&owner.tx_kind==(follow?LP_FOLLOW:LP_SYNC));
@@ -74,6 +77,7 @@ static void profile_case(unsigned mode){
   }else{
    assert(!(atomic_get(&flags)&(RESTART_PENDING|RESTART_HELD))&&retry_at_us<=slot);
    drive_to(slot+LP_FRAME_END_US);
+   assert(worker_priority()==11);
    assert(owner.sent[2]==(follow?2:1)&&owner.sent[3]==1&&role.tx.stream==1);
    assert(!atomic_get(&faulted)&&!owner.error);
   }
