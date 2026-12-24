@@ -131,6 +131,7 @@ int r2_lora_mode_request(bool tx);
 int r2_lora_profile_request(unsigned schedule,uint32_t delay_ns);
 int r2_lora_restart(void);
 #ifdef R2_T096_TIMING_TRIAL
+#define R2_LORA_RX_BYPASS 256u
 int r2_lora_rx_gain_request(unsigned gain);
 #endif
 #endif

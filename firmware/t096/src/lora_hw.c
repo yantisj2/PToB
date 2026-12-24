@@ -573,7 +573,13 @@ static int enable_fem(bool transmit, uint32_t budget, uint64_t latest_finish,
 #ifdef R2_HT1
     rc = 0; /* The SX1262 owns its DIO2 switch in both directions. */
 #else
-    rc = gpio_pin_set_dt(&ctx, transmit ? 1 : 0);
+    /* In RX standby DIO2/CPS stays low. CTX high selects the KCT8103L
+     * bypass path there. Only the existing TX branch can issue SetTx. */
+    bool ctx_high = transmit;
+#ifdef R2_T096_TIMING_TRIAL
+    if (!transmit && r2_lora_sr_rx_bypass()) ctx_high = true;
+#endif
+    rc = gpio_pin_set_dt(&ctx, ctx_high ? 1 : 0);
 #endif
     if (!rc && transmit) {
       wd.launch_us=(uint32_t)now;wd.launch_ms=(uint32_t)(now/1000u);

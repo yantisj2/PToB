@@ -522,16 +522,19 @@ void r2_lora_request(bool on){
 #ifdef R2_T096_TIMING_TRIAL
 /* Bench comparison only. Reset on any role/profile change and on reboot.
  * The radio consumes this selection during reset with the RF path disabled. */
-static atomic_t sr_power_save_gain;
+static atomic_t sr_gain_selection;
+bool r2_lora_sr_rx_bypass(void){
+ return !transmitter&&LP_SR&&atomic_get(&sr_gain_selection)==R2_LORA_RX_BYPASS;
+}
 bool r2_lora_sr_power_save_gain(void){
- return !transmitter&&LP_SR&&atomic_get(&sr_power_save_gain);
+ return !transmitter&&LP_SR&&atomic_get(&sr_gain_selection)==0x94;
 }
 int r2_lora_rx_gain_request(unsigned gain){
- if(gain!=0x94&&gain!=0x96)return -EINVAL;
+ if(gain!=0x94&&gain!=0x96&&gain!=R2_LORA_RX_BYPASS)return -EINVAL;
  if(transmitter||!LP_SR)return -EACCES;
  if((atomic_get(&flags)&REQUESTED)||atomic_get(&faulted)||atomic_get(&mode_request)||
     r2_lora_close_result())return -EBUSY;
- atomic_set(&sr_power_save_gain,gain==0x94);
+ atomic_set(&sr_gain_selection,gain);
  return 0;
 }
 #endif
@@ -2124,7 +2127,7 @@ static void __attribute__((noinline)) apply_mode_request(void){
   bool tx=atomic_get(&mode_request)==2;
 #ifdef R2_LORA_DUAL_PROFILE
 #ifdef R2_T096_TIMING_TRIAL
-  atomic_set(&sr_power_save_gain,0);
+  atomic_set(&sr_gain_selection,0);
 #endif
   bool profile=atomic_get(&mode_request)>=PROFILE_REQUEST_BASE;
   if(profile){
@@ -2644,7 +2647,7 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
   d.sync_witness.snr_quarter_db,r2_json_bool(d.adaptive_hold_selected));
 #ifdef R2_T096_TIMING_TRIAL
  if(!tx&&LP_SR){
-  r2_json_format(&j,",\"rx_gain_reg\":%u",r2_lora_sr_power_save_gain()?0x94u:0x96u);
+  r2_json_format(&j,",\"rx_gain_reg\":%u,\"rx_bypass\":%s",r2_lora_sr_power_save_gain()?0x94u:0x96u,r2_json_bool(r2_lora_sr_rx_bypass()));
   const struct rc_ble_observation *b=&d.sync_witness.ble;
   r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
    (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,

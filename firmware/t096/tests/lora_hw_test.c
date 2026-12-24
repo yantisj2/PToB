@@ -304,11 +304,17 @@ static int spi_transceive_cb(const struct device *d,const struct spi_config *c,c
 #endif
   irq_flags&=~((a[1]<<8)|a[2]);if(!stuck_dio&&!irq_flags)pins[lora_dio1]=0;break;
  case 0x82:
-  assert(a[1]==0&&a[2]==0&&a[3]==0&&regs[0x08ac]==0x96);
+  assert(a[1]==0&&a[2]==0&&a[3]==0);
+#ifdef R2_T096_TIMING_TRIAL
+  assert(regs[0x08ac]==(r2_lora_sr_power_save_gain()?0x94:0x96));
+  assert(pins[12]&&pins[30]&&!!pins[41]==r2_lora_sr_rx_bypass());
+#else
+  assert(regs[0x08ac]==0x96);
 #ifdef R2_HT1
   assert(reset_pad_high&&!ht1_timer_running);
 #else
   assert(pins[12]&&pins[30]&&!pins[41]);
+#endif
 #endif
   break;
  case 0x8e:

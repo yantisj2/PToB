@@ -54,9 +54,11 @@ static void profile_case(unsigned mode){
   assert(!r2_lora_sr_power_save_gain()&&r2_lora_rx_gain_request(0x95)==-EINVAL);
   assert(!r2_lora_rx_gain_request(0x94)&&r2_lora_sr_power_save_gain());
   assert(!r2_lora_rx_gain_request(0x96)&&!r2_lora_sr_power_save_gain());
-  assert(!r2_lora_rx_gain_request(0x94));
+  assert(!r2_lora_rx_gain_request(R2_LORA_RX_BYPASS)&&r2_lora_sr_rx_bypass());
+  assert(!r2_lora_sr_power_save_gain());
+  assert(!r2_lora_rx_gain_request(0x94)&&!r2_lora_sr_rx_bypass());
   change_profile(8,0);
-  assert(!atomic_get(&sr_power_save_gain));
+  assert(!atomic_get(&sr_gain_selection));
 #endif
   puts("PASS MR 11/11 fit, 90s training, 150s history, independent correction, LR rollback");
   return;
