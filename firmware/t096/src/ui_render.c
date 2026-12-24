@@ -211,8 +211,11 @@ static bool ble_menu_rows(uint8_t *fb,const struct r2_ui_model *m,const struct r
  return true;
 }
 #ifdef R2_LORA_DUAL_PROFILE
-static const char *lora_range_action(const struct r2_lora_view *v){
- return v->radio_schedule==8?"TX LR > MR":v->radio_schedule==9?"TX MR > SR":"TX SR > LR";
+static const char *lora_range_label(const struct r2_lora_view *v,unsigned row){
+ if(row==0)return v->radio_schedule==8?"LR 30S ON":"LR 30S";
+ if(row==1)return v->radio_schedule==9?"MR 15S ON":"MR 15S";
+ if(row==2)return v->radio_schedule==10?"SR  5S ON":"SR  5S";
+ return "BACK";
 }
 static const char *lora_role(const struct r2_ui_model *m,bool fresh){
  const struct r2_lora_view *v=&m->lora;
@@ -228,24 +231,28 @@ static const char *menu_hold_hint(const struct r2_ui_status *s){
 }
 static bool menu_render(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *s,uint64_t now){
  char text[24];
- R2_UI_BOOL_CALL(watch_panel(fb,1,13));R2_UI_BOOL_CALL(label(fb,s->menu.ble?31:28,4,s->menu.ble?"BLE":s->menu.lora?"LoRa":"MENU",1,C_WHITE));
+ R2_UI_BOOL_CALL(watch_panel(fb,1,13));R2_UI_BOOL_CALL(label(fb,s->menu.range?19:s->menu.ble?31:28,4,s->menu.range?"PROFILE":s->menu.ble?"BLE":s->menu.lora?"LoRa":"MENU",1,C_WHITE));
  R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%.5s %s",m->unit,m->profile_rc?"RC":"GM"));R2_UI_BOOL_CALL(row_label5(fb,20,text,C_DIM));
  R2_UI_BOOL_CALL(fill(fb,5,30,70,1,C_BEZEL));
  unsigned row=0;uint8_t enabled=r2_ui_menu_controls(m,&s->menu);
  if(s->menu.ble)R2_UI_BOOL_CALL(ble_menu_rows(fb,m,&s->menu));
  else for(unsigned i=0;i<R2_MENU_ITEMS;i++){
-  if(s->menu.lora&&i!=R2_MENU_POWER&&!(enabled&(1u<<i)))continue;
-  if((i==R2_MENU_MODE&&!m->profile_supported)||(!s->menu.lora&&i==R2_MENU_BLE&&!m->ble_rx_supported))continue;
+  if(s->menu.lora&&(s->menu.range||i!=R2_MENU_POWER)&&!(enabled&(1u<<i)))continue;
+  if((!s->menu.lora&&i==R2_MENU_MODE&&!m->profile_supported)||(!s->menu.lora&&i==R2_MENU_BLE&&!m->ble_rx_supported))continue;
 #ifndef R2_LORA
   if(i==R2_MENU_LORA)continue;
 #endif
   const char *name="EXIT";
 #ifdef R2_LORA
   if(s->menu.lora){
+#ifdef R2_LORA_DUAL_PROFILE
+   if(s->menu.range)name=lora_range_label(&m->lora,i);
+   else
+#endif
    if(i==R2_MENU_MODE)name=!m->lora.transmitter&&m->lora.requested?"RX OFF":"RX ON";
    else if(i==R2_MENU_POWER)name=m->profile_rc?"TX --":m->lora.transmitter&&m->lora.requested?"TX OFF":"TX ON";
 #ifdef R2_LORA_DUAL_PROFILE
-   else if(i==R2_LORA_RANGE)name=lora_range_action(&m->lora);
+   else if(i==R2_LORA_RANGE)name="PROFILE >";
 #endif
    else name="BACK";
   }else

@@ -536,12 +536,13 @@ static struct {
 static uint64_t scan_loss_deadline(uint64_t anchor){
  return anchor+3*LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US;
 }
-int r2_lora_cycle_profile(void){
+int r2_lora_select_profile(unsigned schedule){
  atomic_val_t f=atomic_get(&flags);
  if(!transmitter||(f&(PROFILE_RC|REQUESTED|ALLOWED))!=(REQUESTED|ALLOWED))return -EACCES;
- unsigned current=LP_SCHEDULE;
- if(atomic_get(&faulted)||atomic_get(&closed)||
-    !atomic_cas(&mode_request,0,-(int)(current==10?8:current+1)))return -EBUSY;
+ if(schedule<8||schedule>10)return -EINVAL;
+ if(atomic_get(&faulted)||atomic_get(&closed)||atomic_get(&mode_request))return -EBUSY;
+ if(schedule==LP_SCHEDULE)return 0;
+ if(!atomic_cas(&mode_request,0,-(int)schedule))return -EBUSY;
  k_wakeup(&worker_thread);
  return 0;
 }

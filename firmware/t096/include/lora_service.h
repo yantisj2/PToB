@@ -132,7 +132,7 @@ int r2_lora_utc_json(char *,size_t,int result);
 /* Select an exclusive radio role after physical closure; requests remain volatile. */
 int r2_lora_mode_request(bool tx);
 #ifdef R2_LORA_DUAL_PROFILE
-int r2_lora_cycle_profile(void);
+int r2_lora_select_profile(unsigned schedule);
 int r2_lora_profile_request(unsigned schedule,uint32_t delay_ns);
 int r2_lora_restart(void);
 #ifdef R2_T096_TIMING_TRIAL

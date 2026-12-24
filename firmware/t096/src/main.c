@@ -358,7 +358,7 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
 #ifdef R2_GM7_NATIVE
     rx=r2_service_ble_rx_requested();min_hop=r2_service_ble_min_hop();
 #endif
-    int n=r2_console_snprintf(json,sizeof json,menu,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"silicon\":\"%s\",\"unit\":\"%s\",\"result\":%d,\"open\":%s,\"item\":%u,\"lora_menu\":%s,\"ble_menu\":%s,\"idle_seconds\":%u,\"hold_percent\":%u,\"button_down\":%s,\"drawn\":%s,\"page\":%u,\"ble_rx_requested\":%s,\"ble_min_hop\":%u,\"action_result\":%d,\"action_item\":%u}",R2_SOURCE_SHA,(unsigned long long)identity.boot,identity.silicon,identity.unit,result, r2_json_bool(u.menu.open),u.menu.item, r2_json_bool(u.menu.lora),r2_json_bool(u.menu.ble),u.menu.seconds,u.menu.hold_percent, r2_json_bool(u.button_down), r2_json_bool(u.drawn_menu),u.page, r2_json_bool(rx),min_hop,u.menu_result,u.menu_result_item);
+    int n=r2_console_snprintf(json,sizeof json,menu,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"silicon\":\"%s\",\"unit\":\"%s\",\"result\":%d,\"open\":%s,\"item\":%u,\"lora_menu\":%s,\"profile_menu\":%s,\"ble_menu\":%s,\"idle_seconds\":%u,\"hold_percent\":%u,\"button_down\":%s,\"drawn\":%s,\"page\":%u,\"ble_rx_requested\":%s,\"ble_min_hop\":%u,\"action_result\":%d,\"action_item\":%u}",R2_SOURCE_SHA,(unsigned long long)identity.boot,identity.silicon,identity.unit,result, r2_json_bool(u.menu.open),u.menu.item, r2_json_bool(u.menu.lora),r2_json_bool(u.menu.range),r2_json_bool(u.menu.ble),u.menu.seconds,u.menu.hold_percent, r2_json_bool(u.button_down), r2_json_bool(u.drawn_menu),u.page, r2_json_bool(rx),min_hop,u.menu_result,u.menu_result_item);
     if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
 #ifdef CONFIG_BOARD_HT1
     struct ht1_motion v=ht1_motion_snapshot();
@@ -1015,7 +1015,7 @@ int main(void)
     if(lora_action){
       int result=maintenance.phase==R2_IDLE&&platform_ready&&!service.profile_pending?0:-EACCES;
 #ifdef R2_LORA_DUAL_PROFILE
-      if(!result&&lora_action==4)result=r2_lora_cycle_profile();
+      if(!result&&lora_action>=8)result=r2_lora_select_profile(lora_action);
       else
 #endif
       if(!result)result=r2_lora_mode_request(lora_action==3);

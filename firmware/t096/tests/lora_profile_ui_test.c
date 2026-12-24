@@ -70,17 +70,27 @@ int main(int argc,char **argv){
   uint8_t enabled=r2_ui_menu_controls(&m,&s.menu);
   s.menu.item=r2_ui_menu_next(s.menu.item,enabled,R2_MENU_ITEMS);
   assert(s.menu.item==R2_LORA_RANGE);
+  capture(argv[1],"menu",&m,&s);
   struct r2_ui_button_state b={0};
   assert(r2_ui_menu_step(&s.menu,&b,true,false,enabled,0)==R2_MENU_NONE);
-  assert(r2_ui_menu_step(&s.menu,&b,true,false,enabled,R2_UI_MENU_HOLD_MS)==R2_MENU_CYCLE_RANGE);
+  assert(r2_ui_menu_step(&s.menu,&b,true,false,enabled,R2_UI_MENU_HOLD_MS)==R2_MENU_RANGE_OPEN);
+  assert(s.menu.range);enabled=r2_ui_menu_controls(&m,&s.menu);
   assert(r2_ui_menu_step(&s.menu,&b,false,false,enabled,R2_UI_MENU_HOLD_MS+1)==R2_MENU_NONE);
-  capture(argv[1],"menu",&m,&s);
-  const char *action=profile==8?"TX LR > MR":profile==9?"TX MR > SR":"TX SR > LR";
+  s.menu.item=profile-8;
+  capture(argv[1],"profiles",&m,&s);
+  const char *action=profile==8?"LR 30S ON":profile==9?"MR 15S ON":"SR  5S ON";
 #ifdef R2_HT1
-  expect_label(5,ht1_portrait?60:42,action,C_BG);
+  expect_label(5,ht1_portrait?34+13*(profile-8):18+12*(profile-8),action,C_BG);
 #else
-  expect_label(8,73,action,C_BG);
+  expect_label(8,39+17*(profile-8),action,C_BG);
 #endif
+  for(unsigned j=0;j<4;j++){
+   s.menu.range=true;s.menu.item=j==3?R2_MENU_EXIT:j;
+   b=(struct r2_ui_button_state){0};
+   assert(r2_ui_menu_step(&s.menu,&b,true,false,enabled,0)==R2_MENU_NONE);
+   assert(r2_ui_menu_step(&s.menu,&b,true,false,enabled,R2_UI_MENU_HOLD_MS)==(j==3?R2_MENU_BACK:R2_MENU_SET_LR+j));
+   assert(!s.menu.range&&s.menu.lora&&s.menu.item==R2_LORA_RANGE);
+  }
   m.lora.active=false;assert(!(r2_ui_menu_controls(&m,&s.menu)&(1u<<R2_LORA_RANGE)));
   m.lora.active=true;m.profile_rc=true;assert(!(r2_ui_menu_controls(&m,&s.menu)&(1u<<R2_LORA_RANGE)));
  }

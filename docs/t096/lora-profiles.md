@@ -14,9 +14,18 @@ The [Standard LoRa candidate](../../protocol/standard-lora/contract.md) adds MR 
 ## Choose the profile on a transmitter
 
 The transmitter starts on the profile stored in its mesh configuration.
-A legacy configuration starts on LR. On an active GM transmitter, open **LoRa**. Tap to the row showing the
-current and next profile, such as **TX LR > MR**. Hold to select the next
-profile. The order is LR → MR → SR → LR. The radio finishes its reserved
+A legacy configuration starts on LR.
+
+From 0.15.509, open **LoRa** on an active GM transmitter. Hold
+**PROFILE >** to see **LR 30S**, **MR 15S** and **SR 5S**.
+The selection starts on the current profile, marked **ON**. Tap to
+move and hold to apply. **BACK** returns without changing the radio.
+Selecting the active profile leaves the stream running.
+
+On 0.15.507 and 0.15.508, hold the profile row to advance one step
+in the order LR → MR → SR → LR.
+
+The radio finishes its reserved
 pair, closes, retunes and starts a fresh stream with META once source and
 airtime gates permit. This leaves the role, enrollment and accumulated
 airtime charges intact. A menu change lasts for this boot.

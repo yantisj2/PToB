@@ -572,7 +572,7 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
  const char *tz[]={c[HT1_MANUAL]?"AUTO OFF":"AUTO ON","SELECT ZONE","UTC OFFSET","BACK"};
  unsigned city=ht1_zone_index(c[HT1_ZONE_ID]);
  unsigned page=menu->settings;
- const char *heading=menu->ble?"BLE":menu->lora?"LoRa":title[page];
+ const char *heading=menu->range?"PROFILE":menu->ble?"BLE":menu->lora?"LoRa":title[page];
  R2_UI_BOOL_CALL(ht1_mast(fb,heading,m->profile_rc?"HT1 RC":"HT1 GM",C_CYAN,st->battery_level));
  const char *items[]={m->profile_rc?"GM MODE":"RC MODE","POWER OFF",
                       "BLE >","LoRa >","SETTINGS >","EXIT"};
@@ -581,7 +581,8 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
   items[R2_MENU_MODE]=!m->lora.transmitter&&m->lora.requested?"RX OFF":"RX ON";
   items[R2_MENU_POWER]=m->lora.transmitter&&m->lora.requested?"TX OFF":"TX ON";
 #ifdef R2_LORA_DUAL_PROFILE
-  items[R2_LORA_RANGE]=lora_range_action(&m->lora);
+  items[R2_LORA_RANGE]="PROFILE >";
+  if(menu->range)for(unsigned i=0;i<3;i++)items[i]=lora_range_label(&m->lora,i);
 #endif
   items[R2_MENU_EXIT]="BACK";
  }

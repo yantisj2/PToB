@@ -70,16 +70,16 @@ enum r2_ui_menu_item {R2_MENU_MODE,R2_MENU_POWER,R2_MENU_BLE,R2_MENU_LORA,
 enum {R2_LORA_RANGE=R2_MENU_BLE};
 enum r2_ui_ble_item {R2_BLE_RX,R2_BLE_AUTO,R2_BLE_HOP1,R2_BLE_HOP2,R2_BLE_HOP3,R2_BLE_BACK,R2_BLE_ITEMS};
 enum {R2_MENU_HOP_RESULT=R2_MENU_ITEMS};
-enum r2_ui_menu_action {R2_MENU_NONE,R2_MENU_OPEN,R2_MENU_NEXT,R2_MENU_CLOSE,R2_MENU_PROFILE,R2_MENU_OFF,R2_MENU_BLE_TOGGLE,R2_MENU_LORA_TOGGLE,R2_MENU_PAGE,R2_MENU_WAKE,R2_MENU_HELP,R2_MENU_LORA_OPEN,R2_MENU_RX_TOGGLE,R2_MENU_TX_TOGGLE,R2_MENU_BACK,R2_MENU_BLE_OPEN,R2_MENU_BLE_HOP,R2_MENU_CYCLE_RANGE};
+enum r2_ui_menu_action {R2_MENU_NONE,R2_MENU_OPEN,R2_MENU_NEXT,R2_MENU_CLOSE,R2_MENU_PROFILE,R2_MENU_OFF,R2_MENU_BLE_TOGGLE,R2_MENU_LORA_TOGGLE,R2_MENU_PAGE,R2_MENU_WAKE,R2_MENU_HELP,R2_MENU_LORA_OPEN,R2_MENU_RX_TOGGLE,R2_MENU_TX_TOGGLE,R2_MENU_BACK,R2_MENU_BLE_OPEN,R2_MENU_BLE_HOP,R2_MENU_RANGE_OPEN,R2_MENU_SET_LR,R2_MENU_SET_MR,R2_MENU_SET_SR};
 struct r2_ui_menu {
  uint64_t activity_ms;
  uint8_t item,hold_percent,seconds;
 #ifdef R2_HT1
- bool open:1,lora:1,ble:1;
+ bool open:1,lora:1,ble:1,range:1;
  uint8_t settings:3,save:2; /* save 1 pending, 2 failed */
  uint8_t group,choice[HT1_PREFS];
 #else
- bool open,lora,ble;
+ bool open,lora,ble,range;
 #endif
 };
 #ifdef R2_HT1
@@ -153,7 +153,7 @@ static inline unsigned r2_ui_menu_next(unsigned item,uint8_t enabled,unsigned co
 static inline enum r2_ui_menu_action r2_ui_menu_step(struct r2_ui_menu *m,
  struct r2_ui_button_state *b,bool down,bool saver,uint8_t enabled,uint64_t now){
  enum r2_ui_menu_action action=R2_MENU_NONE;
- if(!m->open)m->lora=m->ble=false;
+ if(!m->open)m->range=m->lora=m->ble=false;
  unsigned count=m->ble?R2_BLE_ITEMS:R2_MENU_ITEMS;
 #ifdef R2_HT1
  if(!m->open)m->settings=HT1_ROOT;
@@ -189,10 +189,18 @@ static inline enum r2_ui_menu_action r2_ui_menu_step(struct r2_ui_menu *m,
      else if(m->item==R2_BLE_BACK){m->ble=false;m->item=R2_MENU_BLE;action=R2_MENU_BACK;}
      else action=R2_MENU_BLE_HOP;
     }else if(m->lora){
+#ifdef R2_LORA_DUAL_PROFILE
+     if(m->range){
+      unsigned choice=m->item;
+      m->range=false;m->item=R2_LORA_RANGE;
+      if(choice<3)return (enum r2_ui_menu_action)(R2_MENU_SET_LR+choice);
+      return R2_MENU_BACK;
+     }
+#endif
      if(m->item==R2_MENU_MODE)action=R2_MENU_RX_TOGGLE;
      else if(m->item==R2_MENU_POWER)action=R2_MENU_TX_TOGGLE;
 #ifdef R2_LORA_DUAL_PROFILE
-     else if(m->item==R2_LORA_RANGE)action=R2_MENU_CYCLE_RANGE;
+     else if(m->item==R2_LORA_RANGE){m->range=true;m->item=0;return R2_MENU_RANGE_OPEN;}
 #endif
      else {m->lora=false;m->item=R2_MENU_LORA;action=R2_MENU_BACK;}
     }else switch(m->item){
@@ -230,7 +238,7 @@ static inline enum r2_ui_menu_action r2_ui_menu_step(struct r2_ui_menu *m,
 #endif
     !(enabled&(1u<<m->item)))m->item=(uint8_t)r2_ui_menu_next(m->item,enabled,count);
  uint64_t idle=now>=m->activity_ms?now-m->activity_ms:0;
- if(m->open&&!down&&idle>=R2_UI_MENU_IDLE_MS){m->open=m->lora=m->ble=false;action=R2_MENU_CLOSE;}
+ if(m->open&&!down&&idle>=R2_UI_MENU_IDLE_MS){m->open=m->range=m->lora=m->ble=false;action=R2_MENU_CLOSE;}
  m->seconds=(uint8_t)(idle>=R2_UI_MENU_IDLE_MS?0:(R2_UI_MENU_IDLE_MS-idle+999)/1000);
  return action;
 }

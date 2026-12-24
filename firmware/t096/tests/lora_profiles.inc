@@ -12,7 +12,7 @@ static void profile_case(unsigned mode){
  if(mode==67){
   init(false);step();step();
   assert(LP_SCHEDULE==10&&published.scanning&&published.radio_schedule==10);
-  assert(r2_lora_cycle_profile()==-EACCES);
+  assert(r2_lora_select_profile(9)==-EACCES);
   for(unsigned pass=0;pass<3;pass++){
    assert(scan_loss_deadline(0)==(pass==0?23510000:pass==1?72410000:132410000));
    now_us=scan.until;for(unsigned j=0;j<10;j++)step();
@@ -57,17 +57,19 @@ static void profile_case(unsigned mode){
    uint64_t end=now_us+120000000;
    while(!role.tx.core.durable.pending&&now_us<end)drive_to(now_us+2000);
    assert(role.tx.core.durable.pending);
-   unsigned next=LP_SCHEDULE==10?8:LP_SCHEDULE+1;
+   unsigned next=LP_SCHEDULE==8?10:LP_SCHEDULE-1;
+   assert(r2_lora_select_profile(11)==-EINVAL);
+   assert(!r2_lora_select_profile(LP_SCHEDULE)&&!atomic_get(&mode_request));
    uint32_t prior=owner.sent[3],serial=role.tx.core.durable.serial;
    uint64_t charge=lp_charged(&role.tx.core.durable,now_us);
-   assert(!r2_lora_cycle_profile()&&r2_lora_cycle_profile()==-EBUSY);
+   assert(!r2_lora_select_profile(next)&&r2_lora_select_profile(next)==-EBUSY);
    while(LP_SCHEDULE!=next&&now_us<end)drive_to(now_us+2000);
    assert(LP_SCHEDULE==next&&owner.sent[3]==prior+1&&!role.tx.core.durable.pending);
    assert(role.tx.core.durable.serial>=serial&&lp_charged(&role.tx.core.durable,now_us)>=charge);
    assert(!role.tx.context_ready&&transmitter&&(atomic_get(&flags)&REQUESTED));
    map=source();r2_lora_source_publish(&map);
   }
-  puts("PASS TX cycle completes every pending pair and preserves budget and role");return;
+  puts("PASS direct TX selection completes every pending pair and preserves budget and role");return;
  }
  if(mode==56){
   init(false);change_profile(8,0);
