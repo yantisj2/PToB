@@ -485,8 +485,8 @@ void stop_all(){
     }
   }
 #ifdef R2_LORA_DUAL_PROFILE
-  else if(!std::strcmp(action,"lora lr")||!std::strcmp(action,"lora mr")){
-    const bool ok=n30_lora_profile(!std::strcmp(action,"lora mr"));
+  else if(!std::strcmp(action,"lora lr")||!std::strcmp(action,"lora mr")||!std::strcmp(action,"lora sr")){
+    const bool ok=n30_lora_profile(!std::strcmp(action,"lora sr")?10:!std::strcmp(action,"lora mr")?9:8);
     last_command={nonce,admitted,ok,"LORA_PROFILE",ok?"VOLATILE_RX_ONLY":"REQUIRE_DRAINED_OFF"};
   }
 #endif

@@ -4,7 +4,7 @@
 #include <cstdio>
 using watch::LoRaShadow;
 static uint8_t ctx[16]={1};
-static void pair(LoRaShadow& s,unsigned i,uint64_t edge){s.observe(3,ctx,1,i*2,edge,edge,true);s.observe(4,ctx,1,i*2,edge+2500000,edge,true);s.tick(edge+2500000);}
+static void pair(LoRaShadow& s,unsigned i,uint64_t edge,uint64_t delay=2500000){s.observe(3,ctx,1,i*2,edge,edge,true);s.observe(4,ctx,1,i*2,edge+delay,edge,true);s.tick(edge+delay);}
 static LoRaShadow trained(){
  LoRaShadow s;s.tick(1000000);s.observe(2,ctx,1,0,1000000,0,true);
  for(unsigned i=0;i<12;++i)pair(s,i,8000000+30000000ULL*i);
@@ -13,13 +13,20 @@ static LoRaShadow trained(){
  assert(s.v.tracking&&s.v.qualified==4&&s.v.meta_phase);return s;
 }
 int main(){
- LoRaShadow mr;mr.profile(true);mr.tick(1000000);mr.observe(2,ctx,1,0,1000000,0,true);
+ LoRaShadow mr;mr.profile(15000000,360000000);mr.tick(1000000);mr.observe(2,ctx,1,0,1000000,0,true);
  for(unsigned i=0;i<24;i++)pair(mr,i,8000000+15000000ULL*i);
  mr.observe(2,ctx,1,48,361000000,0,true);
  assert(mr.v.tracking&&mr.v.next_meta==721000000);
  pair(mr,24,368000000);
  assert(mr.v.next_sync==383000000&&!mr.receive_due(380999999)&&mr.receive_due(381000000));
- mr.profile(false);assert(!mr.v.tracking&&!mr.v.next_sync&&mr.receive_due(381000000));
+ mr.profile(30000000,360000000);assert(!mr.v.tracking&&!mr.v.next_sync&&mr.receive_due(381000000));
+ LoRaShadow sr;sr.profile(5000000,180000000);sr.tick(1000000);sr.observe(2,ctx,1,0,1000000,0,true);
+ for(unsigned i=0;i<36;i++)pair(sr,i,2500000+5000000ULL*i,600000);
+ sr.observe(2,ctx,1,72,181000000,0,true);
+ assert(sr.v.tracking&&sr.v.next_meta==361000000&&sr.v.next_sync==182500000);
+ pair(sr,36,182500000,600000);
+ assert(sr.v.next_sync==187500000&&sr.receive_due(184500000)&&sr.receive_due(184999999));
+ sr.tick(195500001);assert(!sr.v.tracking&&sr.v.would_rx&&sr.v.misses==1);
  auto s=trained();assert(s.v.next_sync==368000000);s.tick(366000000);assert(s.v.would_rx);
  pair(s,12,368000000);assert(s.v.tracking&&s.v.outside==0);
  assert(!s.receive_due(370500000)); // Complete FOLLOW: no tail dwell.

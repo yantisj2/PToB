@@ -73,9 +73,9 @@ template<class... V> uint64_t fingerprint(V... values){uint64_t h=UINT64_C(14695
 uint64_t deadline(uint64_t tick,uint64_t now,uint64_t until){return until>now&&until-now<(UINT64_MAX-tick)/20?tick+(until-now)*20:tick;}
 bool ble_calibrated(const v12::R2Status& s){return profile.enabled&&s.root_identity==profile.ble_root&&
  (s.rc7_bound?s.joined_peer:0)==profile.ble_parent&&uint8_t(s.rc7_bound?s.rc7_depth:0)==profile.ble_depth;}
-bool lora_calibrated(const n30_lora_view& s){return profile.enabled&&!n30_mr(&s)&&s.emitter==profile.lora_emitter&&s.root==profile.lora_root;}
+bool lora_calibrated(const n30_lora_view& s){return profile.enabled&&!n30_mr(&s)&&!n30_sr(&s)&&s.emitter==profile.lora_emitter&&s.root==profile.lora_root;}
 int32_t ble_extra(bool match){return profile.enabled&&(match||profile.study_fixed_priors)?profile.ble_incremental_ns:0;}
-int32_t lora_extra(const n30_lora_view& s,bool match){return profile.enabled&&!n30_mr(&s)&&(match||profile.study_fixed_priors)?profile.lora_correction_ns:0;}
+int32_t lora_extra(const n30_lora_view& s,bool match){return profile.enabled&&!n30_mr(&s)&&!n30_sr(&s)&&(match||profile.study_fixed_priors)?profile.lora_correction_ns:0;}
 bool corrected(uint64_t ns,int32_t correction,uint64_t& out){
  if(!ns||ns>uint64_t(INT64_MAX)||int64_t(ns)<=-int64_t(correction)||
     (correction>0&&ns>uint64_t(INT64_MAX)-uint64_t(correction)))return false;

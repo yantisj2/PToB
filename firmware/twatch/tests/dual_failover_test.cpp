@@ -51,6 +51,8 @@ int main(){
  assert(watchdual::lora_extra(radio,false)==(watchdual::profile.study_fixed_priors?watchdual::profile.lora_correction_ns:0));
  auto mr=radio;mr.mr=true;mr.emitter=watchdual::profile.lora_emitter;mr.root=watchdual::profile.lora_root;
  assert(!watchdual::lora_calibrated(mr)&&!watchdual::lora_extra(mr,false));
+ mr.mr=false;mr.sr=true;
+ assert(!watchdual::lora_calibrated(mr)&&!watchdual::lora_extra(mr,false));
  // Backend expiry and authentication remain mandatory after failover.
  v12::test_status.service_until_us=shadow_fake::now;watchdual::poll(shadow_fake::now);assert(watchdual::clock().mode==Mode::Hold);
  shadow_fake::now+=62500;ble(99);v12::test_status.following=false;lora(watchdual::profile.lora_emitter);watchdual::poll(shadow_fake::now);

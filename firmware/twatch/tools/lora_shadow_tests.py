@@ -19,6 +19,9 @@ for name,extra in [('console_shape',[]),('lora_sleep_diagnostics',[APP/'main/lor
 # The current and historical host parsers select their exact receipt-bound rows.
 import importlib.util,copy
 path=APP/'tools/framed_console.py';spec=importlib.util.spec_from_file_location('watch_console',path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);sources.append(path);sources.append(APP/'main/console_shape.hpp')
+frame={'begin':dict(ticket='test',nonce='0000000000000001',factory='test',session='test')}
+for action in ('lora off','lora lr','lora mr','lora sr','lora on'):
+ assert module.mutation_command(frame,'0000000000000002',action).endswith((action+'\n').encode())
 for contract,count in [('SHADOW_ONLY_V1',11),('GUARDED_SLEEP_MISS_RELEARN_V2',12),('EARLY_SLEEP_COMPLETE_DATA_V3',12)]:
  parser=module.Parser('0000000000000001',dict(r2_profile='r2-g1',watch_frame='LORA',lora_shadow_schedule=contract))
  assert len(parser.expected_rows)==count

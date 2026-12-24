@@ -263,7 +263,7 @@ int start(){
  // Passive Fixed500 PHY. RX-only, V3 TCXO1.8V/RF switch.
  const uint8_t standby[]={0},tcxo[]={2,0,1,64},cal[]={0x7f},image[]={0xe1,0xe9},regulator[]={1},type[]={1},switching[]={1},bases[]={0,0},freq[]={0x39,0xa6,0x66,0x66},mod[]={
 #ifdef R2_LORA_DUAL_PROFILE
- uint8_t(lp_setting()?10:11),
+ uint8_t(LP_SF),
 #else
  11,
 #endif
@@ -435,7 +435,9 @@ void finish_worker(uint32_t generation,uint64_t begin){
 }
 bool configured_receiver(){
 #ifdef R2_LORA_DUAL_PROFILE
- sx1262_profile(ptob_node.lora_profile==9);
+ const unsigned schedule=ptob_node.lora_profile?ptob_node.lora_profile:8;
+ if(schedule<8||schedule>10)return false;
+ sx1262_select(schedule);
  if(ptob_node.lora==3){
   off_intent=true;policy.set(n30::LoRaMode::KeepOff);
   // Establish the same physical reset proof as a runtime OFF without
@@ -474,7 +476,7 @@ void worker_step(bool configured){
   generation=(want||owned.enabled||capture_active||inflight)?owner.begin():owner.generation;active_serial=serial;portEXIT_CRITICAL(&mux);
   if(want&&!owned.enabled){
 #ifdef R2_LORA_DUAL_PROFILE
-   shadow.profile(lp_setting()!=0);
+   shadow.profile(LP_BEAT_US,LP_BEAT_US*LP_META_BEATS);
 #endif
    const auto next=n30_rc8_switch(true);portENTER_CRITICAL(&mux);core_generation=next;portEXIT_CRITICAL(&mux);const int rc=next?start():-EOVERFLOW;
    if(rc&&rc!=-ECANCELED)fault(rc);
@@ -521,13 +523,14 @@ void n30_lora_control(bool locked,uint64_t sampled,bool permit,bool parked){
  if(permit_changed&&task)xTaskNotifyGive(task);
 }
 #ifdef R2_LORA_DUAL_PROFILE
-bool n30_lora_profile(bool mr){
+bool n30_lora_profile(unsigned schedule){
+ if(schedule<8||schedule>10)return false;
  portENTER_CRITICAL(&mux);
  const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&!recover_pending&&owner.drained()&&
   !core_generation&&!emergency&&!basic.failed&&!published_cleanup_fault&&published.off_acknowledged&&
   published.request_generation==owner.generation&&published.off_ack_generation==owner.off_ack&&
   !published.active&&published.spi_retired&&published.capture_released&&published.reset_asserted;
- if(ok)sx1262_profile(mr);
+ if(ok)sx1262_select(schedule);
  portEXIT_CRITICAL(&mux);
  return ok;
 }

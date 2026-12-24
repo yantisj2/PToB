@@ -508,7 +508,7 @@ void render(uint16_t* pixels,const Model& m,const View& v,uint64_t now,RenderCac
    std::snprintf(b,sizeof b,"%u%%",v.settings.brightness);setting(108,"Brightness",b,"Tap to adjust");
    std::snprintf(b,sizeof b,"%us",v.settings.timeout_s);setting(188,"Display sleep",b,"Tap to change");
    auto radio=[&](int y,const char* name,RadioState state){const char* value=state==RadioState::On?"ON":state==RadioState::Off?"OFF":state==RadioState::Fault?"FAULT":"WAIT";setting(y,name,value,state==RadioState::On?"Tap to turn off":state==RadioState::Off?"Tap to turn on":state==RadioState::Fault?"Radio fault / retry":"Changing receiver state",state!=RadioState::On);};
-   radio(268,"BLE radio",m.ble_state);radio(348,m.lora_mr?"LoRa MR 15s":"LoRa LR 30s",m.lora_state);
+   radio(268,"BLE radio",m.ble_state);radio(348,m.lora_sr?"LoRa SR 5s":m.lora_mr?"LoRa MR 15s":"LoRa LR 30s",m.lora_state);
    c.text(64,438,v.save_failed?"Display save failed":"Radios reset ON at boot",20,v.save_failed?Amber:Muted);
   }
   else {const char* names[]={"Digital","Instrument","Solar","Shadow"};const char* details[]={"Segmented instrument","Mechanical indicators","Sun, moon and tides","GNSS / PPS comparison"};for(unsigned i=0;i<FaceCount;++i){const int y=108+int(i)*80;c.text(42,y,names[i],26,Ink);c.text(42,y+32,v.settings.face==i?"SELECTED":details[i],20,v.settings.face==i?Green:Muted);c.chevron(350,y+14);c.rect(42,y+68,326,1,Rule);}c.text(64,438,"Tap a face to wear it",20,Muted);}

@@ -306,7 +306,7 @@ void n30_display_publish(const v12::R2Status& s,const DisplayState& d,uint64_t n
   rc.clock.time_valid=true;rc.clock.utc_us=utc;rc.clock.sampled_us=now;rc.clock.until_us=std::min(r.until_us,now+250000);
   rc.clock.source=watch::Source::RC9;rc.root=r.root;rc.boot=r.root_boot;rc.epoch=r.source_epoch;rc.fresh=true;
  }
- auto& w=publication->output;new(&w) watch::Model(selection.select(ble,lor,rc,now));w.lora_mr=n30_mr(&lora);w.lora_on=lor.clock.lora_on;w.lora_receiving=lor.clock.lora_receiving;
+ auto& w=publication->output;new(&w) watch::Model(selection.select(ble,lor,rc,now));w.lora_mr=n30_mr(&lora);w.lora_sr=n30_sr(&lora);w.lora_on=lor.clock.lora_on;w.lora_receiving=lor.clock.lora_receiving;
  const auto ble_power=v12::transport_watch_ble_status();
  w.ble_state=ble_power.off_proven&&!ble_power.requested?watch::RadioState::Off:ble_power.operating_fault||ble_power.stage==watch::BlePower::Fault||s.fault?watch::RadioState::Fault:ble_power.stage==watch::BlePower::Active&&s.requested?watch::RadioState::On:watch::RadioState::Changing;
  w.lora_state=lora.fault?watch::RadioState::Fault:lora.requested&&lora.active?watch::RadioState::On:!lora.requested&&lora.off_acknowledged&&lora.spi_retired&&lora.capture_released&&lora.reset_asserted?watch::RadioState::Off:watch::RadioState::Changing;

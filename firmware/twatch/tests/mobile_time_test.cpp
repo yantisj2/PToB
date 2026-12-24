@@ -79,8 +79,8 @@ int main(){
  assert(!usable(coarse,at+250000));s.service_until_us=at;assert(!ble_candidate(s,d,at,false).fresh);
  n30_lora_view rx{};rx.requested=rx.active=true;rx.sampled_us=at;rx.watch_pairs=1;rx.watch_age_ms=100;
 #ifdef R2_LORA_DUAL_PROFILE
- for(bool mr:{false,true}){
-  auto test=rx;test.mr=mr;test.gap_ms=mr?42410:72410;
+ for(unsigned schedule:{8u,9u,10u}){
+  auto test=rx;test.mr=schedule==9;test.sr=schedule==10;test.gap_ms=test.sr?13510:test.mr?42410:72410;
   test.metadata_known=test.time_valid=test.watch_valid=true;
   test.watch_sampled_us=at;test.watch_utc_us=123456789;
   assert(!lora_candidate(test,at).clock.time_valid);

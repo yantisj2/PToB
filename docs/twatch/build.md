@@ -88,30 +88,34 @@ Ordinary profiles default to matching-only extra corrections.
 ## Passive LoRa profiles in the P1 image
 
 The [ESP P1 builder](../../firmware/common/provisioning/esp/build.py) enables
-both [Standard LoRa profiles](../../protocol/standard-lora/contract.md) on the
+three [Standard LoRa profiles](../../protocol/standard-lora/contract.md) on the
 SX1262 watch. The device-specific builder below retains LR. In P1 settings,
-choose `lora = "rx"` or `lora = "off"` and `lora_profile = "lr"` or
-`lora_profile = "mr"`. The default is LR reception. Neither profile transmits.
+choose `lora = "rx"` or `lora = "off"` and set `lora_profile` to `"lr"`, `"mr"`
+or `"sr"`. The default is LR reception. All three profiles are receive-only.
 
 The Settings screen shows the selected cadence. To change it for this boot,
 send the framed command `lora off`, wait for `lora diag` to confirm OFF,
-retired SPI, released capture and asserted reset, then send `lora mr` or
-`lora lr` followed by `lora on`. A busy receiver refuses profile changes.
-Each restart requires fresh authenticated META and new pairs. Replay floors
+retired SPI, released capture and asserted reset, then choose `lora lr`,
+`lora mr` or `lora sr` and send `lora on`. This USB sequence keeps the watch
+running. A busy receiver refuses profile changes.
+Resuming reception requires fresh authenticated META and new pairs. Replay floors
 survive the change. BLE remains preferred.
 
-| P1 receiver | LR | MR |
-| --- | ---: | ---: |
-| Spreading factor and pair spacing | SF11, 30 s | SF10, 15 s |
-| Minimum training span and fit window | 180 s, 300 s | 90 s, 150 s |
-| Display HOLD threshold including launch and FOLLOW margins | 72.41 s | 42.41 s |
-| Uncalibrated HeaderValid delay model | 99.328 ms | 49.664 ms |
+| P1 receiver | LR | MR | SR |
+| --- | ---: | ---: | ---: |
+| Spreading factor and pair spacing | SF11, 30 s | SF10, 15 s | SF8, 5 s |
+| META period | 360 s | 360 s | 180 s |
+| Minimum training span and fit window | 180 s, 300 s | 90 s, 150 s | 30 s, 50 s |
+| Display HOLD threshold including launch and FOLLOW margins | 72.41 s | 42.41 s | 13.51 s |
+| Uncalibrated HeaderValid delay model | 99.328 ms | 49.664 ms | 12.416 ms |
 
 Before full training, the P1 face can use a current observer prediction with
 recent RMS below 10 µs. That reading has no clock authority. The original
-120 s physical limit, 420 s observation lease and 360 s META cadence stay
-fixed. Sleep requires four consecutive pairs and an observed META interval.
-MR omits the LR calibration correction, including fixed study priors. Absolute
+120 s physical limit applies to all profiles. The observation lease is 420 s
+for LR and MR and 240 s for SR. LR and MR can sleep after four consecutive
+pairs and an observed META interval. SR listens
+continuously because its five-second period is shorter than the guarded
+receive window. MR and SR omit the LR correction, including study priors. Absolute
 UTC accuracy and physical sleep behavior require independent validation.
 
 ## Inputs and build
