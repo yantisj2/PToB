@@ -787,13 +787,16 @@ int r2_lora_hw_start(uint32_t gen, bool receive) {
   uint8_t v;
   if (!(rc = reg_write(0x08e7, 0x38)) && !(rc = reg_read(0x08d8, &v)))
     rc = reg_write(0x08d8, v | 0x1e);
-  /* Semtech boosted RX gain. Reapply after each reset; this owner never
-   * sleeps the chip. Check actual readback before enabling the RF path. */
+  /* SX1262 Table 9-3. Check readback before enabling the RF path. */
+  uint8_t gain = RX_GAIN_BOOSTED;
+#ifdef R2_T096_TIMING_TRIAL
+  if (r2_lora_sr_power_save_gain()) gain = 0x94u;
+#endif
   if (!rc)
-    rc = reg_write(RX_GAIN_REG, RX_GAIN_BOOSTED);
+    rc = reg_write(RX_GAIN_REG, gain);
   if (!rc)
     rc = reg_read(RX_GAIN_REG, &v);
-  if (!rc && v != RX_GAIN_BOOSTED)
+  if (!rc && v != gain)
     rc = -EIO;
   if (!rc && !(rc = reg_read(0x0889, &v)))
     rc = reg_write(0x0889, v & ~4u);

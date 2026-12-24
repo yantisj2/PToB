@@ -144,6 +144,12 @@ int r2_parse(const char *line, struct r2_request *out)
    out->seconds=0;if(count==6)return 0;
 #ifdef R2_LORA_DUAL_PROFILE
    if(out->op==R2_LORA_CONTROL){
+#ifdef R2_T096_TIMING_TRIAL
+    if(count==8&&!strcmp(parts[6],"rxgain")){
+     if(!hex(parts[7],2,&out->nonce)||(out->nonce!=0x94&&out->nonce!=0x96))return -EINVAL;
+     out->seconds=3;return 0;
+    }
+#endif
     if(count==7&&!strcmp(parts[6],"restart")){out->seconds=2;return 0;}
     if(count==7&&!strcmp(parts[6],"lr")){out->seconds=8;return 0;}
     if(!strcmp(parts[6],"mr")||!strcmp(parts[6],"sr")){

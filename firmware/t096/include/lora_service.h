@@ -130,4 +130,7 @@ int r2_lora_mode_request(bool tx);
 #ifdef R2_LORA_DUAL_PROFILE
 int r2_lora_profile_request(unsigned schedule,uint32_t delay_ns);
 int r2_lora_restart(void);
+#ifdef R2_T096_TIMING_TRIAL
+int r2_lora_rx_gain_request(unsigned gain);
+#endif
 #endif

@@ -519,6 +519,22 @@ void r2_lora_request(bool on){
 /* USB control never grants a role or enables RF. Values 1 and 2 are the
  * existing RX/TX role requests. The worker commits a profile only OFF. */
 #define PROFILE_REQUEST_BASE 3
+#ifdef R2_T096_TIMING_TRIAL
+/* Bench comparison only. Reset on any role/profile change and on reboot.
+ * The radio consumes this selection during reset with the RF path disabled. */
+static atomic_t sr_power_save_gain;
+bool r2_lora_sr_power_save_gain(void){
+ return !transmitter&&LP_SR&&atomic_get(&sr_power_save_gain);
+}
+int r2_lora_rx_gain_request(unsigned gain){
+ if(gain!=0x94&&gain!=0x96)return -EINVAL;
+ if(transmitter||!LP_SR)return -EACCES;
+ if((atomic_get(&flags)&REQUESTED)||atomic_get(&faulted)||atomic_get(&mode_request)||
+    r2_lora_close_result())return -EBUSY;
+ atomic_set(&sr_power_save_gain,gain==0x94);
+ return 0;
+}
+#endif
 int r2_lora_profile_request(unsigned schedule,uint32_t delay_ns){
  if((schedule!=8&&schedule!=9&&schedule!=10)||delay_ns>1000000000||(schedule==8&&delay_ns))return -EINVAL;
  if((atomic_get(&flags)&REQUESTED)||atomic_get(&faulted)||r2_lora_close_result()||
@@ -2107,6 +2123,9 @@ static void __attribute__((noinline)) apply_mode_request(void){
   k_spinlock_key_t change_key=k_spin_lock(&lock);
   bool tx=atomic_get(&mode_request)==2;
 #ifdef R2_LORA_DUAL_PROFILE
+#ifdef R2_T096_TIMING_TRIAL
+  atomic_set(&sr_power_save_gain,0);
+#endif
   bool profile=atomic_get(&mode_request)>=PROFILE_REQUEST_BASE;
   if(profile){
    if(owner.active||owner.stopping||role.tx.core.durable.pending||(atomic_get(&flags)&REQUESTED)){
@@ -2625,6 +2644,7 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
   d.sync_witness.snr_quarter_db,r2_json_bool(d.adaptive_hold_selected));
 #ifdef R2_T096_TIMING_TRIAL
  if(!tx&&LP_SR){
+  r2_json_format(&j,",\"rx_gain_reg\":%u",r2_lora_sr_power_save_gain()?0x94u:0x96u);
   const struct rc_ble_observation *b=&d.sync_witness.ble;
   r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
    (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,

@@ -45,6 +45,19 @@ static void profile_case(unsigned mode){
   change_profile(8,0);
   assert(lp_decode(&decoded,mr,sizeof mr,NULL,&test_group));
   assert(!role.rx.have_pair&&!role.watch.admitted&&replay[0].serial==2);
+#ifdef R2_T096_TIMING_TRIAL
+  assert(r2_lora_rx_gain_request(0x94)==-EACCES);
+  change_profile(10,12815634);
+  assert(r2_lora_rx_gain_request(0x94)==-EBUSY);
+  r2_lora_request(false);
+  for(unsigned i=0;i<100&&!atomic_get(&closed);i++)step();
+  assert(!r2_lora_sr_power_save_gain()&&r2_lora_rx_gain_request(0x95)==-EINVAL);
+  assert(!r2_lora_rx_gain_request(0x94)&&r2_lora_sr_power_save_gain());
+  assert(!r2_lora_rx_gain_request(0x96)&&!r2_lora_sr_power_save_gain());
+  assert(!r2_lora_rx_gain_request(0x94));
+  change_profile(8,0);
+  assert(!atomic_get(&sr_power_save_gain));
+#endif
   puts("PASS MR 11/11 fit, 90s training, 150s history, independent correction, LR rollback");
   return;
  }
@@ -125,6 +138,9 @@ static void profile_case(unsigned mode){
   return;
  }
  if(mode==60){
+#ifdef R2_T096_TIMING_TRIAL
+  assert(r2_lora_rx_gain_request(0x94)==-EACCES);
+#endif
   /* Keep enough launch room for a 1.35 s scheduling delay. Even a late
    * FOLLOW must finish inside both the slot and the original RX window. */
   assert(LP_FOLLOW_OFFSET_US+1350000<LP_FOLLOW_LATEST_US);

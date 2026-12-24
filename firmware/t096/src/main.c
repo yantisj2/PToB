@@ -1273,6 +1273,9 @@ int main(void)
           if(r.seconds){rc=maintenance.phase==R2_IDLE&&platform_ready?0:-EACCES;if(!rc){
 #ifdef R2_LORA_DUAL_PROFILE
             if(r.seconds==2)rc=r2_lora_restart();
+#ifdef R2_T096_TIMING_TRIAL
+            else if(r.seconds==3)rc=r2_lora_rx_gain_request((unsigned)r.nonce);
+#endif
             else if(r.seconds>=8)rc=r2_lora_profile_request(r.seconds,(uint32_t)r.nonce);
             else
 #endif

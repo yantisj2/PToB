@@ -49,6 +49,12 @@ def main():
                .replace('141584','51088').replace('174352','59280').replace('436496','141200'))
  subprocess.run([*flags,'-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_OWNER_BODY="'+str(body)+'"',str(sr),'-o',str(dual)],check=True)
  subprocess.run([str(dual)],check=True)
+ gain=a.out.resolve()/'sr-gain.c'
+ gain.write_text(sr.read_text().replace('#undef main','#undef main\nbool r2_lora_sr_power_save_gain(void){return true;}')
+                 .replace('assert(!r2_lora_hw_start(4,false));','assert(!r2_lora_hw_start(4,false));assert(regs[0x08ac]==0x94);'))
+ trial=a.out.resolve()/'driver-sr-gain'
+ subprocess.run([*flags,'-DR2_T096_TIMING_TRIAL=1','-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_OWNER_BODY="'+str(body)+'"',str(gain),'-o',str(trial)],check=True)
+ subprocess.run([str(trial)],check=True)
  for mode in range(389,394):subprocess.run([str(dual),str(mode)],check=True)
  for mode in (379,380,381,382,383,384,385,386,387,388):subprocess.run([str(driver),str(mode)],check=True)
  meta_sources=[APP/'tests/lora_meta_processing_test.c',*sources[1:]]

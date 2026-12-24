@@ -93,6 +93,9 @@ _Static_assert(sizeof(struct r2_lora_hw_diag)==52,"LoRa diagnostics reserve");
  * the durable watchdog's MCU reset; they never reuse an unretired DMA owner.
  */
 int r2_lora_hw_start(uint32_t generation,bool receive);
+#ifdef R2_T096_TIMING_TRIAL
+bool r2_lora_sr_power_save_gain(void);
+#endif
 int r2_lora_hw_tx(const uint8_t *,size_t,uint32_t tx_generation);
 /* Physical FEM bound for this length, zero for an invalid size. The timing
  * frame retains its original bound; a longer diagnostic has its own bound. */
