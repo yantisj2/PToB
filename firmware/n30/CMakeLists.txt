@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 # Offline N30 target: one RC receiver profile. No legacy bench roster or GM.
 set(IDF_TARGET esp32s3)
 if(PTOB_ESP_P1 AND NOT PTOB_N30_STANDARD_BLE)
- set(PROJECT_VER "0.2.100")
+ set(PROJECT_VER "0.2.101")
 elseif(PTOB_ESP_P1)
  set(PROJECT_VER "0.2.98")
 else()
