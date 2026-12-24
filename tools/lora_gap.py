@@ -11,6 +11,8 @@ def sample(p):
         'last_pair_us', 'owed')}
     if 'sr_stage_us' in p:
         result['sr_stage_us'] = p['sr_stage_us']
+    if 'sr_busy' in p:
+        result['sr_busy'] = p['sr_busy']
     return result
 
 
@@ -20,6 +22,8 @@ def detect(a, b):
         return 'context changed'
     if b['fault'] or b['error']:
         return 'transmitter fault'
+    if 'sr_busy' in a and 'sr_busy' in b and b['sr_busy'][0] > a['sr_busy'][0]:
+        return 'SetTx BUSY abort'
     if (a['source_event_counts'][:2] != b['source_event_counts'][:2]
             or a['source_epoch'] != b['source_epoch'] or b['source_gate'] != 'READY'):
         return 'source interruption'

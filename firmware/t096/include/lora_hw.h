@@ -121,5 +121,8 @@ int r2_lora_hw_idle(void);
 void r2_lora_hw_stop_begin(uint64_t original_deadline_us);
 void r2_lora_hw_stop_poll(struct r2_lora_hw_ack *);
 void r2_lora_hw_diag(struct r2_lora_hw_diag *);
+#if defined(R2_LORA_DUAL_PROFILE) && !defined(R2_HT1)
+uint32_t r2_lora_hw_sr_busy(void);
+#endif
 /* Out-of-band worker-stall fence; records before reset/FEM inhibition. */
 void r2_lora_hw_watchdog_trip(int error);

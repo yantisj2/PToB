@@ -247,6 +247,10 @@ static void nrfx_timer_enable(const nrfx_timer_t *t){
 static void nrfx_timer_extended_compare(const nrfx_timer_t *t,int ch,unsigned us,int shorts,bool irq){
  (void)t;(void)ch;(void)shorts;(void)irq;
 #if defined(R2_LORA_FIXED500_EXPERIMENT)
+#ifdef R2_LORA_DUAL_PROFILE
+ if(LP_SR)assert(us==51088||us==59280||us==141200);
+ else
+#endif
  assert(us==273168||us==305936||us==797456);
 #elif defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
  assert(us==454416||us==1142544||us==231951||us==268814);
@@ -519,6 +523,31 @@ int main(int argc,char **argv){
  return 0;
 #endif
 #ifdef R2_LORA_FIXED500_EXPERIMENT
+#if defined(R2_LORA_DUAL_PROFILE) && !defined(R2_HT1)
+ if(mode>=389&&mode<=393){
+  assert(LP_SR&&!r2_lora_hw_start(4,false));
+  assert(!r2_lora_hw_passive_configure(R2_LORA_FHSS,50));
+  assert(!r2_lora_hw_prepare(payload,24,5));
+  physical_tick=mock_us*16+16000;
+  if(mode==390)missing_start=true;
+  if(mode==391)physical_tick=mock_us*16-1;
+  if(mode==392)physical_tick=mock_us*16+480001;
+  if(mode==393)busy_at_fem=true;else busy_on_settx=true;
+  int rc=r2_lora_hw_launch_before_source(5,mock_us+1000000,(mock_us+3000000)*16,7);
+  if(mode==389){
+   assert(!rc&&r2_lora_hw_sr_busy()==65536&&!counters.tx_done&&!counters.busy_aborts);
+   assert(atomic_get(&phase)==3&&set_tx_commands==1);
+   busy_high=0;mock_us=wd.launch_us+last_budget-10000;inject(1);
+   struct r2_lora_hw_event e;
+   assert(r2_lora_hw_take(&e)==1&&e.kind==R2_LORA_HW_TX_DONE&&e.tick==physical_tick);
+   r2_lora_hw_stop_begin(mock_us+200000);
+  }else{
+   assert(rc==-EINTR&&counters.busy_aborts==1&&!counters.tx_done);
+   assert(r2_lora_hw_sr_busy()==(mode==393?0:1));
+  }
+  closed();puts("PASS SR BUSY command edge, independent DONE and conservative abort");return 0;
+ }
+#endif
  if(mode>=386&&mode<=388){
   mock_us=UINT32_MAX-150000;
   assert(!r2_lora_hw_start(4,false));

@@ -2568,7 +2568,10 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
  r2_json_fields(&j,second,sizeof second/sizeof second[0],bases,7);
  json_tx_due(&j,due);
 #ifdef SR_TX_TIMING
- if(tx)r2_json_format(&j,"\"sr_stage_us\":[%u,%u],",(unsigned)atomic_get(&sync_project_us),(unsigned)atomic_get(&follow_ready_us));
+ if(tx){
+  uint32_t busy=r2_lora_hw_sr_busy();
+  r2_json_format(&j,"\"sr_stage_us\":[%u,%u],\"sr_busy\":[%u,%u],",(unsigned)atomic_get(&sync_project_us),(unsigned)atomic_get(&follow_ready_us),busy&65535u,busy>>16);
+ }
 #endif
  r2_json_fields(&j,last,sizeof last/sizeof last[0],bases,7);r2_json_text(&j,",\"utc_accuracy\":\"UNQUALIFIED\"}");return r2_json_result(&j);
 }

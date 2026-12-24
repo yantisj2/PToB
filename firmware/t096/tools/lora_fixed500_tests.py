@@ -49,6 +49,7 @@ def main():
                .replace('141584','51088').replace('174352','59280').replace('436496','141200'))
  subprocess.run([*flags,'-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_OWNER_BODY="'+str(body)+'"',str(sr),'-o',str(dual)],check=True)
  subprocess.run([str(dual)],check=True)
+ for mode in range(389,394):subprocess.run([str(dual),str(mode)],check=True)
  for mode in (379,380,381,382,383,384,385,386,387,388):subprocess.run([str(driver),str(mode)],check=True)
  meta_sources=[APP/'tests/lora_meta_processing_test.c',*sources[1:]]
  for fixed in (True,False):
@@ -60,6 +61,6 @@ def main():
  subprocess.run([str(ui),str(a.out.resolve())],check=True)
  files=[APP/'tests/lora_profiles.inc',APP/'tests/lora_boot_rx_test.c',*sources,APP/'include/lora_receiver_watch.h',APP/'include/lora_passive_core.h',APP/'include/lora_service.h',APP/'tests/lora_meta_processing_test.c',APP/'tests/lora_hw_test.c',APP/'tests/lora_tx_indicator_test.c',APP/'src/ui_render.c',APP/'legacy_ui/draw.inc',APP/'src/lora_passive_service.c',APP/'src/lora_hw.c',APP/'include/lora_hw.h',APP/'protocol/lora_passive_schedule.h',APP/'tests/lora_ram_fixture.h',Path(__file__)]
  assert before==source_manifest(),'T096 source changed during test; receipt refused'
- (a.out/'receipt.json').write_text(json.dumps(dict(status='PASS_FIXED500_SYNTHETIC_OWNER_CORE_DRIVER',hardware=False,profile_cases=11,boot_role_cases=6,cases=49,precommit_cases=6,phy_cache_cases=1,late_done_cases=3,tx_indicator_cases=18,schedule=8,frequency_hz=922400000,sf=11,cr='4/8',META_processing_us=1787456,normal_slow_META_processing_us=1000000,source_hashes={str(f):hashlib.sha256(f.read_bytes()).hexdigest()for f in files}),indent=2)+'\n')
+ (a.out/'receipt.json').write_text(json.dumps(dict(status='PASS_FIXED500_SYNTHETIC_OWNER_CORE_DRIVER',hardware=False,profile_cases=11,boot_role_cases=6,cases=49,precommit_cases=6,phy_cache_cases=1,late_done_cases=3,sr_busy_cases=5,tx_indicator_cases=18,schedule=8,frequency_hz=922400000,sf=11,cr='4/8',META_processing_us=1787456,normal_slow_META_processing_us=1000000,source_hashes={str(f):hashlib.sha256(f.read_bytes()).hexdigest()for f in files}),indent=2)+'\n')
  print('PASS actualdriver fixed922.4MHz/SF11/CR8/exactguardedbudgets/TxModbit2')
 if __name__=='__main__':main()

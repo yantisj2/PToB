@@ -332,6 +332,16 @@ static void spi_done(const struct device *dev, int rc, void *unused) {
   atomic_clear(&dma_inflight);
   k_sem_give(&completed);
 }
+#if defined(R2_LORA_DUAL_PROFILE) && !defined(R2_HT1)
+static uint64_t set_tx_floor;
+static uint16_t post_busy_aborts,post_busy_edges;
+uint32_t r2_lora_hw_sr_busy(void){
+ unsigned key=irq_lock();
+ uint32_t value=post_busy_aborts|((uint32_t)post_busy_edges<<16);
+ irq_unlock(key);
+ return value;
+}
+#endif
 static int busy_deadline(void) {
   unsigned key = irq_lock();
   int rc = -ETIMEDOUT;
@@ -347,6 +357,23 @@ static int busy_deadline(void) {
       counters.last_busy_op = dma_tx[0];
       if (dma_tx[0] == 0x83 && atomic_get(&phase) == 4 &&
           !atomic_get(&fault) && !atomic_get(&dma_inflight)) {
+#if defined(R2_LORA_DUAL_PROFILE) && !defined(R2_HT1)
+      /* A delayed worker can see BUSY high again after the first falling
+       * edge. Only that command's one-shot PPI timestamp can prove the
+       * original wait completed within budget. This retires the SetTx
+       * command only. DIO, IRQ status and the physical cutoff still govern
+       * TX completion. Each later SPI operation checks BUSY anew. */
+      if(LP_SR&&wd.command_committed){
+        struct r2_lora_hw_edge start;
+        if(r2_lora_hw_tx_edge(&start)&&start.generation==generation&&
+           start.tick>=set_tx_floor&&start.tick-set_tx_floor<=BUSY_MS*16000u){
+          if(post_busy_edges!=UINT16_MAX)++post_busy_edges;
+          irq_unlock(key);
+          return 0;
+        }
+        if(post_busy_aborts!=UINT16_MAX)++post_busy_aborts;
+      }
+#endif
       /* Only an unretired SetTx launch can take this bounded reset path.
        * RF delivery is ambiguous; the caller consumes its sequence and
        * closes before retry. A stuck BUSY remains visible, never hidden as
@@ -511,6 +538,9 @@ static int enable_fem(bool transmit, uint32_t budget, uint64_t latest_finish,
         if(deferred)*deferred=true;
         irq_unlock(key);return -EAGAIN;
       }
+#if defined(R2_LORA_DUAL_PROFILE) && !defined(R2_HT1)
+      set_tx_floor=at.tick;
+#endif
     }
 #endif
     uint64_t now = now_us();
