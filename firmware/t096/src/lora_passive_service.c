@@ -353,6 +353,11 @@ struct lp_diagnostics {
 #define RX_WATCH_ARGS
 #endif
 static struct lp_diagnostics diagnostics;
+#ifdef R2_T096_TIMING_TRIAL
+/* A delayed poll can straddle a subsequent SYNC. This history is never
+ * consulted for source selection, packet construction or admission. */
+static struct sync_projection prior_projection;
+#endif
 static struct {bool active,stopping,listening;uint8_t phy,channel,tx_kind,stage,prepared_kind;
  /* RX rendezvous and TX completed-pair age have disjoint owners. */
  union {uint64_t next_control_us,last_pair_us;};
@@ -1929,6 +1934,7 @@ static int __attribute__((noinline)) tx_complete(const struct r2_lora_hw_event *
    role.tx.sync_ns=sync_ns;
 #ifdef R2_T096_TIMING_TRIAL
    const struct rc8_export *m=&role.tx.maps[1];
+   prior_projection=diagnostics.projection;
    diagnostics.projection=(struct sync_projection){0};
    if(role.tx.pinned)diagnostics.projection=(struct sync_projection){
     .tick=h->tick,.epoch=h->capture_epoch,.ns=sync_ns,.generation=h->generation,
@@ -2106,7 +2112,7 @@ static void __attribute__((noinline)) apply_mode_request(void){
   lp_receiver_watch_fence(&role.watch,5);memset(&ble_return,0,sizeof ble_return);
 #endif
 #ifdef R2_T096_TIMING_TRIAL
- diagnostics.projection=(struct sync_projection){0};
+ diagnostics.projection=prior_projection=(struct sync_projection){0};
 #endif
   memset(&source_observation,0,sizeof source_observation);
   rf_observer.valid=false;published=(struct r2_lora_view){0};
@@ -2330,7 +2336,7 @@ void r2_lora_init(uint64_t f,uint64_t boot,uint64_t tx,const struct r2_group_con
  memset(&progress_watch,0,sizeof progress_watch);source_ready_at_us=0;
 #endif
 #ifdef R2_T096_TIMING_TRIAL
- diagnostics.projection=(struct sync_projection){0};
+ diagnostics.projection=prior_projection=(struct sync_projection){0};
 #endif
  atomic_set(&observer_ready,0);rf_observer=(struct rf_observer_map){0};map_version=0;memset(&source_observation,0,sizeof source_observation);memset(sync_map,0,sizeof sync_map);
 #ifdef R2_LORA_PASSIVE_SLOW
@@ -2446,6 +2452,15 @@ static void __attribute__((noinline)) radio_json(struct r2_json *j){
 #else
                 LP_SCHEDULE,LP_SF,(int)LP_FIXED_EVENT_DELAY_NS,(unsigned)LP_CONTROL_LAUNCH_LATE_US);
 #endif
+}
+#endif
+#ifdef R2_T096_TIMING_TRIAL
+static void projection_json(struct r2_json *j,const char *name,const struct sync_projection *p){
+ r2_json_format(j,"\"%s\":[%u,%u,%u,%llu,%llu,%llu,%u,%u,%u,%u,%llu,%llu,%llu,%lld,%d],",
+   name,p->stream,p->cursor,p->generation,(unsigned long long)p->epoch,(unsigned long long)p->tick,
+   (unsigned long long)p->ns,p->kind,p->mode,p->map_generation,p->age_us,
+   (unsigned long long)p->anchor_tick,(unsigned long long)p->anchor_ns,
+   (unsigned long long)p->rate_q16,(long long)p->phase,p->rate);
 }
 #endif
 int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
@@ -2604,18 +2619,33 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #ifdef SR_TX_TIMING
  if(tx){
 #ifdef R2_T096_TIMING_TRIAL
-  const struct sync_projection *p=&d.projection;
-  if(p->tick)r2_json_format(&j,"\"tx_projection\":[%u,%u,%u,%llu,%llu,%llu,%u,%u,%u,%u,%llu,%llu,%llu,%lld,%d],",
-   p->stream,p->cursor,p->generation,(unsigned long long)p->epoch,(unsigned long long)p->tick,
-   (unsigned long long)p->ns,p->kind,p->mode,p->map_generation,p->age_us,
-   (unsigned long long)p->anchor_tick,(unsigned long long)p->anchor_ns,
-   (unsigned long long)p->rate_q16,(long long)p->phase,p->rate);
+  if(d.projection.tick)projection_json(&j,"tx_projection",&d.projection);
 #endif
   uint32_t busy=r2_lora_hw_sr_busy();
   r2_json_format(&j,"\"sr_stage_us\":[%u,%u],\"sr_busy\":[%u,%u],",(unsigned)atomic_get(&sync_project_us),(unsigned)atomic_get(&follow_ready_us),busy&65535u,busy>>16);
  }
 #endif
- r2_json_fields(&j,last,sizeof last/sizeof last[0],bases,7);r2_json_text(&j,",\"utc_accuracy\":\"UNQUALIFIED\"}");return r2_json_result(&j);
+ r2_json_fields(&j,last,sizeof last/sizeof last[0],bases,7);
+#ifdef R2_T096_TIMING_TRIAL
+ /* The previous sample is optional. Reserve 300 bytes for the maximum
+  * encoded tuple plus 128 for the UTC qualification and source hash.
+  * Reuse the snapshot after its last field to avoid another stack copy. */
+ if(tx&&d.projection.tick&&!j.error&&capacity>=428&&j.used<=capacity-428){
+  key=k_spin_lock(&lock);
+  bool same=diagnostics.projection.tick==d.projection.tick&&
+   diagnostics.projection.epoch==d.projection.epoch&&
+   diagnostics.projection.generation==d.projection.generation;
+  if(same)d.projection=prior_projection;
+  k_spin_unlock(&lock,key);
+  if(same&&d.projection.tick){
+   r2_json_text(&j,",");
+   projection_json(&j,"prior_tx_projection",&d.projection);
+   r2_json_text(&j,"\"utc_accuracy\":\"UNQUALIFIED\"}");
+   return r2_json_result(&j);
+  }
+ }
+#endif
+ r2_json_text(&j,",\"utc_accuracy\":\"UNQUALIFIED\"}");return r2_json_result(&j);
 }
 
 int r2_lora_json(char *out,size_t capacity,int result){

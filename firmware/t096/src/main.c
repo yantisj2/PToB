@@ -296,7 +296,7 @@ static void __attribute__((noinline)) shadow_reply(const struct r2_request *r,ui
       SQ(R2_J_U32,R2_KEY(train),map.train),SQ(R2_J_U32,R2_KEY(accepted),map.accepted),SQ(R2_J_U64,R2_KEY(root_issued_ns),map.issued),
       SQ(R2_J_BOOL,R2_KEY(reference_seen),reference_seen),SQ(R2_J_U32,R2_KEY(association),association),
       SQ(R2_J_BOOL,R2_KEY(reference_fix),reference_fix),SQ(R2_J_BOOL,R2_KEY(reference_pps),reference_pps),
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_T096_TIMING_TRIAL)
       SQ(R2_J_BOOL,R2_KEY(reference_hold),reference_hold),
 #endif
       SQ(R2_J_U32,R2_KEY(reference_reason),reference_reason),SQ(R2_J_I64,R2_KEY(rmc_utc_us),rmc_utc_us),SQ(R2_J_I64,R2_KEY(rmc_at_us),rmc_at_us),

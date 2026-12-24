@@ -209,6 +209,17 @@ static int reply_reserved(const char *bytes,size_t size,uint64_t expiry)
   }
   s->length=size; s->offset=0; s->expiry=expiry;s->note=false;
   tail=(tail+1)%R2_TX_SLOTS; ++count;
+#ifdef R2_T096_TIMING_TRIAL
+  /* The SR transmitter can delay the periodic console worker. The pinned
+   * CDC driver queues callback work asynchronously. Use the same lock and
+   * cached DTR as the worker so reset and TX disable cannot race publication.
+   * Leave setup, unsolicited notes and periodic recovery unchanged. */
+#ifdef R2_COMMON_IMAGE
+  if(!setup && stats.dtr) uart_irq_tx_enable(cdc);
+#else
+  if(stats.dtr) uart_irq_tx_enable(cdc);
+#endif
+#endif
   k_spin_unlock(&lock,key);
   return 0;
 }

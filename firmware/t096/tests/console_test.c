@@ -28,6 +28,10 @@ int uart_fifo_fill(const struct device *d,const uint8_t *p,size_t n) {
 }
 static void *copy_with_interruption(void *,const void *,size_t);
 #define memcpy copy_with_interruption
+/* Exercise the T096 timing build in the default host suite. */
+#if !defined(R2_HT1) && !defined(R2_T096_TIMING_TRIAL)
+#define R2_T096_TIMING_TRIAL 1
+#endif
 #include "../src/console.c"
 #undef memcpy
 static unsigned copy_mode;
@@ -65,6 +69,21 @@ static void receive(const char *s,size_t n) {
  while(input_at<input_size) interrupt(cdc,NULL);
 }
 int main(void) {
+ reset();
+ assert(!r2_console_reply("ready",5,100));
+#ifdef R2_T096_TIMING_TRIAL
+ assert(tx_enabled && !output_size && !callback_fill_calls);
+ interrupt(cdc,NULL);
+ assert(!count && !tx_enabled && output_size==5 && !memcmp(output,"ready",5));
+ reset();assert(!r2_console_reply("stale",5,100));assert(tx_enabled);
+ usb_event(USB_DC_RESET,NULL);interrupt(cdc,NULL);
+ assert(!tx_enabled && !output_size && !count && stats.tx_drops==1);
+#else
+ assert(!tx_enabled);
+#endif
+#ifdef R2_COMMON_IMAGE
+ reset();setup=true;assert(!r2_console_reply("setup",5,100));assert(!tx_enabled);setup=false;
+#endif
  reset();fake_isr=true;assert(r2_console_reply("ISR",3,100)==-EWOULDBLOCK);fake_isr=false;fill_limit=3;
  assert(!r2_console_reply("abcdefghij",10,100));tx_enabled=true;
  interrupt(cdc,NULL);assert(output_size==10 && !memcmp(output,"abcdefghij",10) && !count && !tx_enabled);
@@ -78,13 +97,13 @@ int main(void) {
  now=100;tx_enabled=true;interrupt(cdc,NULL);assert(count==0 && stats.tx_expired==2 && !output_size);
  reset();char note[1537];memset(note,'n',sizeof note);
  assert(r2_console_note(note,sizeof note,100)==-EMSGSIZE);
- assert(!r2_console_note(note,sizeof note-1,100));
+ assert(!r2_console_note(note,sizeof note-1,100));assert(!tx_enabled);
  assert(r2_console_note("health",6,100)==-EAGAIN&&count==1);
  assert(!r2_console_reply("reply",5,100)&&count==2&&!stats.tx_drops);
  assert(r2_console_note("watchdog",8,100)==-EAGAIN&&!stats.tx_drops);
  tx_enabled=true;while(count)interrupt(cdc,NULL);
  assert(output_size==1541&&!memcmp(output+1536,"reply",5));
- reset();stats.dtr=false;assert(!r2_console_reply("abc",3,100));tx_enabled=true;
+ reset();stats.dtr=false;assert(!r2_console_reply("abc",3,100));assert(!tx_enabled);tx_enabled=true;
  interrupt(cdc,NULL);assert(count==1 && !output_size && !tx_enabled);
  reset();receive("status\n",7);struct r2_command cmd;assert(r2_console_get(&cmd) && !strcmp(cmd.text,"status") && cmd.arrival==10);
  for(unsigned i=0;i<R2_COMMAND_SLOTS+1;i++) receive("x\n",2);
@@ -95,10 +114,10 @@ int main(void) {
  reset();char bulk[512];memset(bulk,'x',sizeof(bulk));assert(!r2_console_reply(bulk,sizeof(bulk),100));tx_enabled=true;
  interrupt(cdc,NULL);assert(output_size==256 && callback_fill_calls==4 && count==1);
  usb_event(USB_DC_DISCONNECTED,NULL);assert(!count && !stats.dtr && stats.tx_drops==1);
- reset();copy_mode=1;assert(r2_console_reply("old",3,100)==-ENOBUFS);assert(!count&&!reply_copying);
+ reset();copy_mode=1;assert(r2_console_reply("old",3,100)==-ENOBUFS);assert(!count&&!reply_copying&&!tx_enabled);
  stats.dtr=true;assert(!r2_console_reply("new",3,100));tx_enabled=true;interrupt(cdc,NULL);assert(output_size==3&&!memcmp(output,"new",3));
  reset();assert(!r2_console_reply("old",3,100));copy_mode=2;assert(!r2_console_reply("new",3,100));tx_enabled=true;interrupt(cdc,NULL);assert(output_size==6&&!memcmp(output,"oldnew",6));
- reset();copy_mode=3;assert(r2_console_reply("late",4,100)==-ENOBUFS);assert(!count&&!reply_copying);
+ reset();copy_mode=3;assert(r2_console_reply("late",4,100)==-ENOBUFS);assert(!count&&!reply_copying&&!tx_enabled);
  reset();copy_mode=4;copy_started=copy_release=false;atomic_store(&main_reply_result,123);atomic_store(&main_reply_entered,false);
  pthread_t health_writer,main_writer;assert(!pthread_create(&health_writer,NULL,health_producer,NULL));
  pthread_mutex_lock(&copy_gate);while(!copy_started)pthread_cond_wait(&copy_condition,&copy_gate);pthread_mutex_unlock(&copy_gate);

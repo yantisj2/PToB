@@ -142,6 +142,25 @@ int main(void){
  assert(r2_shadow_read(cursor-1,&r,&st)&&r.rmc_utc_us==123);
  struct r2_capture other=r.edge;other.epoch^=UINT64_C(1)<<63;c.last_rmc_utc=456;r2_shadow_reference(other,&c);
  assert(r2_shadow_read(cursor-1,&r,&st)&&r.rmc_utc_us==123);
+#ifdef R2_T096_TIMING_TRIAL
+ /* Exercise a complete delayed USB read window, with later metadata and
+  * a distinct hold flag. Overwriting a slot cannot rebind an older epoch. */
+ struct r2_capture first_ref={UINT64_C(0x3456000000000000),17,R2_CAPTURE_PPS};
+ uint32_t floor=stats.edges;
+ for(unsigned i=0;i<RC_SHADOW_RECORDS;i++){
+  struct r2_capture a=first_ref;a.tick+=(uint64_t)i*16000000;
+  r2_shadow_edge(a,1000);r2_shadow_poll_normal();
+  c.view.state=i?R2_TIME_SYNCED:R2_TIME_PPS_HOLD;
+  c.last_rmc_utc=500+i;r2_shadow_reference(a,&c);
+ }
+ for(unsigned i=0;i<RC_SHADOW_RECORDS;i++){
+  assert(r2_shadow_read(floor+i,&r,&st)&&r.sequence==floor+i+1);
+  assert(r.reference_seen&&r.rmc_utc_us==500+i&&r.reference_hold==(i==0));
+ }
+ first_ref.epoch++;
+ r2_shadow_reference(first_ref,&c);
+ assert(r2_shadow_read(floor,&r,&st)&&!r.reference_seen);
+#endif
  /* Long-running counters retain their original saturating behavior. */
  stats.edges=UINT32_MAX-1;stats.drops=UINT32_MAX;
  for(unsigned i=0;i<RC_SHADOW_QUEUE+1;i++){e.tick+=16000000;r2_shadow_edge(e,1000);}

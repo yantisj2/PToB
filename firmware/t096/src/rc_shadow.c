@@ -37,11 +37,18 @@ static struct rc_shadow_status stats;
 #endif
 static atomic_t serving;
 static uint64_t last_edge,last_epoch;
+/* Delayed USB readers must retain the reference as long as the evaluated
+ * observation. Keep the independent IRQ queue and its overflow policy. */
+#ifdef R2_T096_TIMING_TRIAL
+#define REFERENCE_SLOTS RC_SHADOW_RECORDS
+#else
+#define REFERENCE_SLOTS RC_SHADOW_QUEUE
+#endif
 static struct {struct r2_capture edge;int64_t utc,at;uint32_t association,reason;bool fix,pps;
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_T096_TIMING_TRIAL)
  bool hold;
 #endif
-} refs[RC_SHADOW_QUEUE];
+} refs[REFERENCE_SLOTS];
 static unsigned ref_head,ref_count;
 static void sat(uint32_t *v){if(*v<UINT32_MAX)++*v;}
 void r2_shadow_normal_map(const struct rc_shadow_map *map){
@@ -196,13 +203,13 @@ void r2_shadow_poll_normal(void){shadow_poll(false);}
 void r2_shadow_reference(struct r2_capture edge,const struct r2_clock *c){
  /* Later receiver metadata is linked to the original edge; it never changes
   * the frozen evaluated relay clock or enters its estimator. */
- k_spinlock_key_t key=k_spin_lock(&lock);if(!stats.enabled){k_spin_unlock(&lock,key);return;}unsigned at=RC_SHADOW_QUEUE;
- for(unsigned i=0;i<ref_count;i++){unsigned q=(ref_head+RC_SHADOW_QUEUE-1-i)%RC_SHADOW_QUEUE;
+ k_spinlock_key_t key=k_spin_lock(&lock);if(!stats.enabled){k_spin_unlock(&lock,key);return;}unsigned at=REFERENCE_SLOTS;
+ for(unsigned i=0;i<ref_count;i++){unsigned q=(ref_head+REFERENCE_SLOTS-1-i)%REFERENCE_SLOTS;
   if(refs[q].edge.epoch==edge.epoch&&refs[q].edge.tick==edge.tick){at=q;break;}}
- if(at==RC_SHADOW_QUEUE){at=ref_head;ref_head=(ref_head+1)%RC_SHADOW_QUEUE;if(ref_count<RC_SHADOW_QUEUE)++ref_count;}
+ if(at==REFERENCE_SLOTS){at=ref_head;ref_head=(ref_head+1)%REFERENCE_SLOTS;if(ref_count<REFERENCE_SLOTS)++ref_count;}
  refs[at].edge=edge;refs[at].utc=c->last_rmc_utc;refs[at].at=c->last_rmc;
  refs[at].association=c->view.association;refs[at].reason=c->view.reason;refs[at].fix=c->view.fix_active;refs[at].pps=c->view.pps_present;
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_T096_TIMING_TRIAL)
  refs[at].hold=c->view.state==R2_TIME_PPS_HOLD;
 #endif
  k_spin_unlock(&lock,key);
@@ -231,10 +238,10 @@ bool r2_shadow_read(uint32_t after,struct rc_shadow_record *r,struct rc_shadow_s
    uint64_t now_us=k_ticks_to_us_floor64(k_uptime_ticks());
    if(q->arrival_us<0||now_us<(uint64_t)q->arrival_us||now_us-(uint64_t)q->arrival_us<800000)break;
    *r=*q;
-   for(unsigned j=0;j<ref_count;j++){unsigned k=(ref_head+RC_SHADOW_QUEUE-1-j)%RC_SHADOW_QUEUE;
+   for(unsigned j=0;j<ref_count;j++){unsigned k=(ref_head+REFERENCE_SLOTS-1-j)%REFERENCE_SLOTS;
     if(refs[k].edge.epoch==r->edge.epoch&&refs[k].edge.tick==r->edge.tick){r->association=refs[k].association;r->reference_reason=refs[k].reason;r->reference_seen=true;
      r->reference_fix=refs[k].fix;r->reference_pps=refs[k].pps;r->rmc_utc_us=refs[k].utc;r->rmc_at_us=refs[k].at;
-#ifdef R2_HT1
+#if defined(R2_HT1) || defined(R2_T096_TIMING_TRIAL)
      r->reference_hold=refs[k].hold;
 #endif
      break;}}

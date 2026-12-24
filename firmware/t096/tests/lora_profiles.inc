@@ -168,7 +168,11 @@ static void profile_case(unsigned mode){
   assert(trace.ns==expected.event_ns&&trace.age_us==expected.map_age_us);
   assert(trace.cursor==1438&&trace.stream==role.tx.stream&&trace.epoch==m.capture_epoch);
   char json[3072];int length=r2_lora_diagnostics_json(json,sizeof json,0);
-  assert(length>0&&length<(int)sizeof json&&strstr(json,"\"tx_projection\":["));
+  assert(length>0&&length<(int)sizeof json-96&&strstr(json,"\"tx_projection\":["));
+  assert(prior_projection.cursor==1436&&prior_projection.ns<trace.ns);
+  assert(strstr(json,"\"prior_tx_projection\":[1,1436,")&&strstr(json,"],\"utc_accuracy\":"));
+  int small=r2_lora_diagnostics_json(json,(size_t)length,0);
+  assert(small>0&&small<length&&!strstr(json,"prior_tx_projection")&&strstr(json,"tx_projection"));
 #endif
   change_profile(8,0);
   assert(lp_charged(&role.tx.core.durable,now_us)==82288960);
