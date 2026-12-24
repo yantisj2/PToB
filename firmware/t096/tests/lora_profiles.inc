@@ -16,10 +16,13 @@ static void profile_case(unsigned mode){
   assert(LP_CAP_US==130000000&&lp_duration(LP_META)==32288);
   assert(lp_duration(LP_SYNC)==16608&&lp_duration(LP_FOLLOW)==17952);
   while(!owner.sent[2]&&now_us<20000000)drive_to(now_us+2000);
+#ifdef SR_TX_TIMING
+  assert(owner.active&&worker_priority()==8);
+#endif
   uint64_t first=role.tx.reservation.slot_us;
   drive_to(first+LP_HOUR_US-PRECHARGE_LEAD_US-10000);
   printf("HF META=%u SYNC=%u FOLLOW=%u charged=%llu\n",owner.sent[1],owner.sent[2],owner.sent[3],(unsigned long long)lp_charged(&role.tx.core.durable,now_us));fflush(stdout);
-  assert(owner.sent[1]==60&&owner.sent[2]==3600&&owner.sent[3]==3600);
+  assert(!owner.late&&owner.sent[1]==60&&owner.sent[2]==3600&&owner.sent[3]==3600);
   assert(lp_charged(&role.tx.core.durable,now_us)==126353280);
   return;
  }

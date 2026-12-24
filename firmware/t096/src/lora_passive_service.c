@@ -2516,10 +2516,11 @@ static void __attribute__((noinline)) service_step(void){
 }
 static int worker_priority(void){
 #ifdef SR_TX_TIMING
- /* Reservation, META, SYNC and FOLLOW share one timing budget.
-  * Keep the active SR or HF transmitter level with ordinary UI and GM work,
-  * below precision (8) and GNSS (7). Preserve drain priority. */
- if(transmitter&&LP_FAST_PAIR&&owner.active&&!owner.stopping&&!fenced())return 9;
+ /* HF wakes between SPI transfers. At UI priority each wake can queue
+  * behind another display update, exhausting the short SYNC window.
+  * Share priority with precision work only while transmitting HF. The
+  * worker still sleeps between polls and yields to GNSS and supervision. */
+ if(transmitter&&LP_FAST_PAIR&&owner.active&&!owner.stopping&&!fenced())return LP_HF?8:9;
 #endif
  return owner.stopping||fenced()?DRAIN_PRIORITY:WORKER_PRIORITY;
 }
