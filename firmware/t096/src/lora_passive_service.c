@@ -302,6 +302,7 @@ struct lp_sync_witness {
  bool signal_valid;
 #ifdef R2_T096_TIMING_TRIAL
  struct rc_ble_observation ble;
+ uint32_t preamble_ticks,follow_preamble_ticks;
  uint64_t follow_utc_ns;
 #endif
 };
@@ -523,6 +524,9 @@ void r2_lora_request(bool on){
 /* Bench comparison only. Reset on any role/profile change and on reboot.
  * The radio consumes this selection during reset with the RF path disabled. */
 static atomic_t sr_gain_selection;
+bool r2_lora_sr_rx_probe(void){
+ return !transmitter&&LP_SR&&atomic_get(&sr_gain_selection)==R2_LORA_RX_PROBE;
+}
 bool r2_lora_sr_rx_bypass(void){
  return !transmitter&&LP_SR&&atomic_get(&sr_gain_selection)==R2_LORA_RX_BYPASS;
 }
@@ -530,7 +534,7 @@ bool r2_lora_sr_power_save_gain(void){
  return !transmitter&&LP_SR&&atomic_get(&sr_gain_selection)==0x94;
 }
 int r2_lora_rx_gain_request(unsigned gain){
- if(gain!=0x94&&gain!=0x96&&gain!=R2_LORA_RX_BYPASS)return -EINVAL;
+ if(gain!=0x94&&gain!=0x96&&gain!=R2_LORA_RX_BYPASS&&gain!=R2_LORA_RX_PROBE)return -EINVAL;
  if(transmitter||!LP_SR)return -EACCES;
  if((atomic_get(&flags)&REQUESTED)||atomic_get(&faulted)||atomic_get(&mode_request)||
     r2_lora_close_result())return -EBUSY;
@@ -1877,6 +1881,7 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
    pending_sync_witness=(struct lp_sync_witness){.done_ticks=h->rx_done_after_header_ticks,.rssi_half_dbm=h->rssi_half_dbm,
      .snr_quarter_db=h->snr_quarter_db,.signal_valid=h->packet_status_valid};
 #ifdef R2_T096_TIMING_TRIAL
+   pending_sync_witness.preamble_ticks=h->preamble_to_header_ticks;
    if(LP_SR)r2_shadow_ble_at_header((struct r2_capture){h->tick,h->capture_epoch,R2_CAPTURE_LORA},&pending_sync_witness.ble);
 #endif
 #endif
@@ -1897,6 +1902,7 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
   if(accepted){
    last_sync_witness=pending_sync_witness;
 #ifdef R2_T096_TIMING_TRIAL
+   last_sync_witness.follow_preamble_ticks=h->preamble_to_header_ticks;
    const struct rc_ble_observation *a=&last_sync_witness.ble;
    if(a->utc_ns){
     struct rc_ble_observation b;
@@ -2648,6 +2654,7 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #ifdef R2_T096_TIMING_TRIAL
  if(!tx&&LP_SR){
   r2_json_format(&j,",\"rx_gain_reg\":%u,\"rx_bypass\":%s",r2_lora_sr_power_save_gain()?0x94u:0x96u,r2_json_bool(r2_lora_sr_rx_bypass()));
+  if(r2_lora_sr_rx_probe())r2_json_format(&j,",\"preamble_ticks\":[%u,%u]",d.sync_witness.preamble_ticks,d.sync_witness.follow_preamble_ticks);
   const struct rc_ble_observation *b=&d.sync_witness.ble;
   r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
    (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,

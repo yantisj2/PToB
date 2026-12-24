@@ -124,6 +124,10 @@ static bool reset_asserted(void) {
 static atomic_t running, dma_inflight, result, fault, latched, phase,
     cutoff_expired, stop_serial, launch_aborted;
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
+#ifdef R2_T096_TIMING_TRIAL
+static atomic_t awaiting_header;
+static uint32_t preamble_ticks;
+#endif
 static atomic_t rx_done_armed;
 #endif
 static struct r2_lora_hw_diag counters;
@@ -271,6 +275,9 @@ static void dio_irq(const struct device *dev, struct gpio_callback *cb,
 #endif
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
   /* The second edge reuses CC4. The header snapshot remains in edge. */
+#ifdef R2_T096_TIMING_TRIAL
+  if (atomic_get(&awaiting_header)) return;
+#endif
   if (atomic_get(&rx_done_armed)) return;
 #endif
   if (atomic_cas(&latched, 2, 1))
@@ -512,7 +519,12 @@ static int mask_irq(bool tx) {
    * RxDone: DIO remains high and its first edge cannot be replaced. Errors
    * win over success. PreambleDetected is acquisition-dependent; LoRa has
    * no SyncWordValid IRQ (that event is GFSK-only). */
+  /* The opt-in SR probe can latch an earlier provisional preamble.
+   * Only an independently captured HeaderValid may reach the estimator. */
   uint16_t flags = tx ? 0x201 : 0x272;
+#if defined(R2_T096_TIMING_TRIAL) && defined(R2_LORA_FIXED500_RX_REFINEMENT)
+  if (!tx && r2_lora_sr_rx_probe()) flags |= 4;
+#endif
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
 #ifndef R2_LORA_FIXED500_EXPERIMENT
   if(!tx&&passive_phy==R2_LORA_DTS)flags=0x262; /* DIO rises at physical RxDone. */
@@ -841,6 +853,10 @@ static int arm_edge(uint32_t gen, uint8_t new_phase) {
     generation = gen;
     atomic_clear(&latched);
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
+#ifdef R2_T096_TIMING_TRIAL
+    atomic_clear(&awaiting_header);
+    preamble_ticks = 0;
+#endif
     atomic_clear(&rx_done_armed);
 #endif
     if (new_phase == 4)
@@ -1204,6 +1220,9 @@ static bool physical_edge(struct r2_lora_hw_edge *out,bool receive) {
       capture_owned && (receive ? receive_mode && state==2 : !receive_mode && (state==3||state==4));
   struct r2_capture captured = {0};
   uint32_t captured_generation = generation;
+#if defined(R2_T096_TIMING_TRIAL) && defined(R2_LORA_FIXED500_RX_REFINEMENT)
+  if (receive && r2_lora_sr_rx_probe()) valid = false;
+#endif
   if (valid && atomic_get(&latched)) {
     captured = edge;
     captured_generation = edge_generation;
@@ -1263,6 +1282,42 @@ int r2_lora_hw_take(struct r2_lora_hw_event *out) {
 #else
   const bool observing_done = false;
 #endif
+#if defined(R2_T096_TIMING_TRIAL) && defined(R2_LORA_FIXED500_RX_REFINEMENT)
+  if (!rc && state == 2 && r2_lora_sr_rx_probe()) {
+    /* DIO1 is level high until its cause is cleared. Keep latched set
+     * during the handoff. PPI freezes the next rising edge independently
+     * of the ISR. A coalesced preamble/header cannot prove HeaderValid. */
+    bool waiting = atomic_get(&awaiting_header);
+    if (flags == 4 && !waiting && !preamble_ticks && !observing_done &&
+        edge.tick && !r2_capture_lora_arm(false)) {
+      atomic_set(&awaiting_header, 1);
+      const uint8_t clear_pre[] = {0, 4};
+      rc = command(0x02, clear_pre, sizeof(clear_pre));
+      return rc && rc != -ECANCELED ? fail(rc) : rc;
+    }
+    if (waiting && !flags) {
+      struct r2_capture now;
+      if (r2_capture_now(&now) && now.epoch == edge.epoch && now.tick >= edge.tick &&
+          now.tick - edge.tick < R2_CAPTURE_HZ / 10) return 0;
+    }
+    if (waiting && (flags == 0x10 || flags == 0x12)) {
+      struct r2_capture header;
+      if (r2_capture_lora(&header) && header.epoch == edge.epoch &&
+          header.tick > edge.tick && header.tick - edge.tick < R2_CAPTURE_HZ / 10) {
+        preamble_ticks = (uint32_t)(header.tick - edge.tick);
+        edge = header;
+        edge_us = now_us();
+        atomic_clear(&awaiting_header);
+        waiting = false;
+      }
+    }
+    if (waiting || (flags & 4) || !preamble_ticks) {
+      const uint8_t standby[] = {0};
+      rc = command(0x80, standby, sizeof(standby));
+      if (!rc) { count(&counters.invalid_capture); rc = -EBADMSG; }
+    }
+  }
+#endif
   if (!rc) {
     *out = (struct r2_lora_hw_event){.tick = edge.tick,
                                      .capture_epoch = edge.epoch,
@@ -1318,6 +1373,9 @@ int r2_lora_hw_take(struct r2_lora_hw_event *out) {
 #endif
                 )) {
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
+#ifdef R2_T096_TIMING_TRIAL
+      out->preamble_to_header_ticks = preamble_ticks;
+#endif
       struct r2_capture done;
       if (observing_done && r2_capture_lora(&done) && done.epoch == edge.epoch &&
           done.tick > edge.tick && done.tick - edge.tick < R2_CAPTURE_HZ)
