@@ -85,7 +85,7 @@
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 #define FIXED_STRING_INNER(v) #v
 #define FIXED_STRING(v) FIXED_STRING_INNER(v)
-#define BW_EXPERIMENT_JSON "\"fixed500_experiment\":true,\"frequency_hz\":922400000,\"coding_rate_denominator\":8,\"ble_return_dwell_us\":30000000,\"deferred_fault_ms\":300000,\"operator_rearm\":true,"
+#define BW_EXPERIMENT_JSON "\"fixed500_experiment\":true,\"frequency_hz\":922400000,\"ble_return_dwell_us\":30000000,\"deferred_fault_ms\":300000,\"operator_rearm\":true,"
 #define SOURCE_GRID_PHASE_NS UINT64_C(400000000)
 #elif defined(R2_LORA_BW_EXPERIMENT)
 #ifdef R2_LORA_PASSIVE_SLOW
@@ -415,13 +415,13 @@ static void stop_request(bool local_miss){
  k_spinlock_key_t key=k_spin_lock(&lock);
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  atomic_val_t f=atomic_get(&flags);
- /* An SR precision miss alone does not change the source. Always drain
+ /* An SR or HF precision miss alone does not change the source. Always drain
   * the radio, preserve the paid reservation and retire both hops only on
   * quiescence. A racing source stop must still arm the full return hold. */
  if(transmitter&&owner.active&&(f&(ALLOWED|REQUESTED|PROFILE_RC))==(ALLOWED|REQUESTED)&&
     (!local_miss||
 #ifdef R2_LORA_DUAL_PROFILE
-     !LP_SR||role.tx.core.manual||
+     !LP_FAST_PAIR||role.tx.core.manual||
 #endif
      !(f&SOURCE_PRESENT)||owner.revision!=(uint32_t)atomic_get(&source_revision)))
   atomic_or(&flags,RESTART_PENDING);
@@ -1438,7 +1438,7 @@ static int send_packet(struct lp_packet *p,uint64_t finish,struct r2_capture lim
 #ifdef STAGED_PACKETS
  (void)finish;(void)limit;
 #ifdef R2_T096_TIMING_TRIAL
- sr_preparing=LP_SR&&(p->kind==LP_SYNC||p->kind==LP_FOLLOW);
+ sr_preparing=LP_FAST_PAIR&&(p->kind==LP_SYNC||p->kind==LP_FOLLOW);
  sr_slot_phase=0;
  if(sr_preparing&&p->kind==LP_FOLLOW){
   /* Approximate nominal 350 ms pair spacing. Rate trim only changes
@@ -1730,7 +1730,7 @@ static int __attribute__((noinline)) transmit(uint64_t now){
 #endif
  target+=skipped*beat;
 #ifdef R2_LORA_DUAL_PROFILE
- if(LP_SR&&!owner.stage&&t->durable.owed&&now<retry_at_us)return 0;
+ if(LP_FAST_PAIR&&!owner.stage&&t->durable.owed&&now<retry_at_us)return 0;
 #endif
 #if defined(R2_LORA_PASSIVE_SLOW) && !defined(R2_LORA_FIXED500_EXPERIMENT)
  target=t->durable.next_slot_us;
@@ -2420,8 +2420,8 @@ static void __attribute__((noinline)) service_step(void){
      if(rendezvous<hint)rendezvous=hint;
 #ifdef R2_LORA_DUAL_PROFILE
      /* A scheduling abort may have emitted RF. For an ambiguous SYNC count the
-      * pending interval from closure. Fixed SR has no hop hint. */
-     if(LP_SR){
+      * pending interval from closure. Fixed SR and HF have no hop hint. */
+     if(LP_FAST_PAIR){
       rendezvous=(sync_pending?observed:owner.last_sync_us)+LP_PENDING_US;
       if(rendezvous<observed)rendezvous=observed;
      }
@@ -2517,9 +2517,9 @@ static void __attribute__((noinline)) service_step(void){
 static int worker_priority(void){
 #ifdef SR_TX_TIMING
  /* Reservation, META, SYNC and FOLLOW share one timing budget.
-  * Keep the active SR transmitter level with ordinary UI and GM work,
+  * Keep the active SR or HF transmitter level with ordinary UI and GM work,
   * below precision (8) and GNSS (7). Preserve drain priority. */
- if(transmitter&&LP_SR&&owner.active&&!owner.stopping&&!fenced())return 9;
+ if(transmitter&&LP_FAST_PAIR&&owner.active&&!owner.stopping&&!fenced())return 9;
 #endif
  return owner.stopping||fenced()?DRAIN_PRIORITY:WORKER_PRIORITY;
 }
@@ -2658,11 +2658,11 @@ static void __attribute__((noinline)) radio_json(struct r2_json *j){
 #ifdef R2_LORA_DUAL_PROFILE
  const struct lp_profile *profile=lp_current();
 #endif
- r2_json_format(j,"\"schedule\":%u,\"precision_sf\":%u,\"event_delay_ns\":%d,\"meta_late_us\":%u,",
+ r2_json_format(j,"\"schedule\":%u,\"precision_sf\":%u,\"coding_rate_denominator\":%u,\"event_delay_ns\":%d,\"meta_late_us\":%u,",
 #ifdef R2_LORA_DUAL_PROFILE
-                profile->schedule,profile->sf,(int)LP_FIXED_EVENT_DELAY_NS,profile->control_late_us);
+                profile->schedule,profile->sf,profile->schedule==11?7u:8u,(int)LP_FIXED_EVENT_DELAY_NS,profile->control_late_us);
 #else
-                LP_SCHEDULE,LP_SF,(int)LP_FIXED_EVENT_DELAY_NS,(unsigned)LP_CONTROL_LAUNCH_LATE_US);
+                LP_SCHEDULE,LP_SF,8u,(int)LP_FIXED_EVENT_DELAY_NS,(unsigned)LP_CONTROL_LAUNCH_LATE_US);
 #endif
 }
 #endif

@@ -10,15 +10,19 @@ int main(int argc, char **argv)
     unsigned scenario = atoi(argv[1]);
     bool rc = scenario == 1;
     if (scenario >= 2) {
-        r2_runtime.lora_profile = scenario >= 6 ? (scenario % 2 ? 10 : 9) : 0;
+        r2_runtime.lora_profile = scenario == 10 ? 11 : scenario >= 6 ? (scenario % 2 ? 10 : 9) : 0;
         r2_runtime.role = scenario == 5 ? 2 : 1;
         r2_runtime.lora = scenario == 4 ? 3 : (scenario == 3 || scenario == 6 || scenario == 7) ? 1 : 2;
         assert(!ps_transmitter(&r2_runtime, 2, 0, 1));
         assert(!ps_transmitter(&r2_runtime, 2, 22, 0));
         r2_lora_init(2, 22, ps_transmitter(&r2_runtime, 2, 22, test_group.id), &test_group);
-        assert(LP_SCHEDULE == (scenario >= 6 ? (scenario % 2 ? 10 : 9) : 8));
-        if(scenario >= 6)assert(lp_delay_ns() == (scenario % 2 ? R2_LORA_SR_DELAY_NS : R2_LORA_MR_DELAY_NS));
-        assert(transmitter == (scenario == 2 || scenario >= 8));
+        const bool tx = scenario == 2 || scenario >= 8;
+        const unsigned schedule = !tx || scenario == 10 ? 11 : scenario == 9 ? 10 : scenario == 8 ? 9 : 8;
+        assert(LP_SCHEDULE == schedule && scan.automatic == !tx);
+        if (schedule == 11) assert(lp_delay_ns() == LP_HF_DELAY_NS);
+        if (schedule == 10) assert(lp_delay_ns() == R2_LORA_SR_DELAY_NS);
+        if (schedule == 9) assert(lp_delay_ns() == R2_LORA_MR_DELAY_NS);
+        assert(transmitter == tx);
         assert(!!(atomic_get(&flags)&REQUESTED) == (scenario != 4));
         r2_lora_control(true, true, RC8_SELECT_NONE);
         step();

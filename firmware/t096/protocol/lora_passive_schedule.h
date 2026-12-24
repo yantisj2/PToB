@@ -198,12 +198,13 @@ static inline uint32_t lp_setting(void){
  * bit 30 for HF, keeping signed owner requests and SR words disjoint. */
 #define LP_HF_BASE UINT32_C(1000000002)
 #define LP_HF_WORD(w) ((uint32_t)((w)-LP_HF_BASE)<LP_SR_BIT-LP_HF_BASE)
-#define LP_HF LP_HF_WORD(lp_setting())
+#define LP_HF (LP_SCHEDULE==11u)
+#define LP_FAST_PAIR (LP_SCHEDULE>=10u)
 #define LP_CR (LP_HF?3u:4u)
 /* HF trial only. 61 charged minute buckets each reserve 60 pairs and
  * one META (128459168 us total). Retain the full per-packet margin. */
 #undef LP_CAP_US
-#define LP_CAP_US (LP_HF?UINT64_C(130000000):UINT64_C(90000000))
+#define LP_CAP_US ((uint64_t)lp_current()->cap)
 #define LP_HF_DELAY_NS 1680000u /* 26.25 symbols, uncalibrated */
 static inline uint32_t lp_profile_word(unsigned schedule,uint32_t delay){
  return schedule==11?LP_HF_BASE+delay:schedule==8?0u:(schedule==10?LP_SR_BIT:0u)|(delay+1u);
@@ -217,7 +218,7 @@ static __attribute__((noinline,unused)) int32_t lp_delay_ns(void){
  * the profile only after physical closure, with no packet pending. */
 struct lp_profile {
  const char *name;
- uint32_t schedule,sf,beat,meta_beats,precharge_us;
+ uint32_t cap,schedule,sf,beat,meta_beats,precharge_us;
  uint32_t control_pad_us,control_late_us,lease,meta,hold,cadence;
  uint32_t rf[8],prediction_window[2],schedule_window[4];
 };
@@ -230,7 +231,7 @@ const struct lp_profile *lp_current(void);
  * schedule arrays follow the USB diagnostic order for all profiles. */
 const struct lp_profile *lp_current(void){
 #define LP_ROW(label,id,sf,beat,n,lead,pad,late,lease,sync,end,launch,pair_pad,follow,latest,pending) \
- {label,id,sf,beat,n,lead,pad,late,lease,(beat)*(n),LP_HOLD_US,(beat)+((id)==10?1500000:2*(pair_pad))+10000, \
+ {label,(id)==11?130000000u:90000000u,id,sf,beat,n,lead,pad,late,lease,(beat)*(n),LP_HOLD_US,(beat)+((id)==10?1500000:2*(pair_pad))+10000, \
   {launch,pair_pad,follow,latest,LP_HEADER_WINDOW_US,LP_HINT_RETIRE_US,pending,LP_CONTROL_PROCESS_US}, \
   {LP_PREDICT_HEADER_WINDOW_US,LP_PREDICT_HINT_RETIRE_US}, \
   {sync,end,LP_RX_TUNE_LEAD_US,LP_CONTROL_RETIRE_US}}
@@ -244,7 +245,7 @@ const struct lp_profile *lp_current(void){
          7000000,15000000,1000000,2700000,2500000,4500000,7000000),
   LP_ROW("RAM_FIXED500_5_180",10,8,5000000,36,1000000,900000,750000,240000000,
          1500000,4900000,500000,1400000,300000,1800000,2000000),
-  LP_ROW("RAM_FIXED500_1_60",11,5,1000000,60,150000,160000,120000,75000000,
+  LP_ROW("RAM_FIXED500_1_60",11,5,1000000,60,240000,210000,180000,75000000,
          300000,960000,100000,140000,280000,450000,600000)
  };
 #undef LP_ROW

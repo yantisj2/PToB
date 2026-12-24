@@ -73,7 +73,7 @@ int main(int argc,char **argv){
  if(mode>=51&&mode<=55){fixed500_holdover_case(mode);return 0;}
 #endif
 #ifdef R2_LORA_DUAL_PROFILE
- if(mode>=56&&mode<=68){profile_case(mode);return 0;}
+ if(mode>=56&&mode<=69){profile_case(mode);return 0;}
 #endif
  if(mode==50){
   init(true);struct rc8_export m=source();m.scope.kind=RC8_SELECTED_BLE;

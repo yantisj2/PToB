@@ -363,7 +363,7 @@ static int busy_deadline(void) {
        * original wait completed within budget. This retires the SetTx
        * command only. DIO, IRQ status and the physical cutoff still govern
        * TX completion. Each later SPI operation checks BUSY anew. */
-      if(LP_SR&&wd.command_committed){
+      if(LP_FAST_PAIR&&wd.command_committed){
         struct r2_lora_hw_edge start;
         if(r2_lora_hw_tx_edge(&start)&&start.generation==generation&&
            start.tick>=set_tx_floor&&start.tick-set_tx_floor<=BUSY_MS*16000u){
