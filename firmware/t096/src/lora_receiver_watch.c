@@ -42,28 +42,34 @@ bool lp_receiver_watch_sync(struct lp_receiver_watch *w,uint32_t cursor,uint64_t
  if(!w->admitted||epoch!=w->admission_epoch){w->rx.pending=false;return false;}
  return lp_rx_watch_sync(&w->rx,cursor,tick,epoch,event,now);
 }
-static void record(struct lp_receiver_watch *w,uint64_t actual,uint64_t predicted,uint64_t event){
+static void record(struct lp_receiver_watch *w,uint64_t actual,uint64_t predicted,uint64_t event,bool rate_known){
  const uint64_t magnitude=actual>=predicted?actual-predicted:predicted-actual;
  const uint32_t value=magnitude>UINT32_MAX?UINT32_MAX:(uint32_t)magnitude;
  if(w->total_predictions==UINT32_MAX)return;
- w->recent[w->recent_head]=value;w->recent_head=(w->recent_head+1)%8;
- if(w->recent_count<8)++w->recent_count;
- inc(&w->predictions);inc(&w->total_predictions);w->square+=(double)value*value;
+ inc(&w->total_predictions);w->square+=(double)value*value;
  if(value>w->maximum)w->maximum=value;
  if(value>=1000)inc(&w->over1us);
  const int32_t signed_value=value>INT32_MAX?INT32_MAX:(int32_t)value;
  w->last_error=actual>=predicted?signed_value:-signed_value;w->last_clipped=magnitude>INT32_MAX;w->error_us=event;
+ w->total_rms=rms(w->square,w->total_predictions);
+ /* A single phase anchor cannot predict oscillator drift. Keep the raw
+  * innovation in diagnostics, but start the dial window with a learned rate. */
+ if(!rate_known){w->recent_count=w->recent_head=w->predictions=0;return;}
+ w->recent[w->recent_head]=value;w->recent_head=(w->recent_head+1)%8;
+ if(w->recent_count<8)++w->recent_count;
+ inc(&w->predictions);
  double recent=0;for(unsigned i=0;i<w->recent_count;i++)recent+=(double)w->recent[i]*w->recent[i];
- w->recent_rms=rms(recent,w->recent_count);w->total_rms=rms(w->square,w->total_predictions);
+ w->recent_rms=rms(recent,w->recent_count);
 }
 bool lp_receiver_watch_follow(struct lp_receiver_watch *w,const struct lp_packet *p,uint64_t epoch,uint64_t now,bool delivered_known,uint64_t delivered_ns){
  if(!w||!p)return false;
  struct lp_rx *r=&w->rx;
  if(!w->admitted||epoch!=w->admission_epoch)return false;
+ const bool rate_known=r->fit_count>=2;
  uint64_t predicted=delivered_ns;
  const bool known=delivered_known||(r->pending&&lp_rx_display_estimate(r,r->pending_tick,epoch,r->pending_us,&predicted));
  if(!lp_rx_watch_follow(r,p,epoch,now))return false;
- if(known)record(w,r->last_tx_ns,predicted,r->last_us);
+ if(known)record(w,r->last_tx_ns,predicted,r->last_us,rate_known);
  return true;
 }
 /* Early local rate learning has no training/precision permission. Its measured

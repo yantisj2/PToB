@@ -14,6 +14,7 @@ static void profile_case(unsigned mode){
   assert(LP_SCHEDULE==10&&published.scanning&&published.radio_schedule==10);
   assert(r2_lora_cycle_profile()==-EACCES);
   for(unsigned pass=0;pass<3;pass++){
+   assert(scan_loss_deadline(0)==(pass==0?23510000:pass==1?72410000:132410000));
    now_us=scan.until;for(unsigned j=0;j<10;j++)step();
    assert(LP_SCHEDULE==(pass==0?9:pass==1?8:10)&&published.scanning&&owner.active);
   }
@@ -37,10 +38,18 @@ static void profile_case(unsigned mode){
    .delay_10ms=658,.utc_ns=UINT64_C(1000000000000),.tz={0,INT16_MIN},
    .scope={.emitter=3,.boot=2,.root=3,.root_boot=2,.epoch=1,.stream=1,.seed=17,.kind=1}};
   t=now_us+1000000;rx(&m,t,t+450000);assert(scan.admitted&&role.rx.cached&&!published.scanning);
+  assert(scan.until==t+72410000);
+  for(unsigned i=0;i<=4;i+=4){
+   uint64_t event=t+7000000+i*LP_BEAT_US;
+   p.kind=LP_SYNC;p.schedule=9;p.cursor=2*i;rx(&p,event,event+200000);
+   p.kind=LP_FOLLOW;p.utc_ns=m.utc_ns+event*1000;rx(&p,event+2700000,event+2900000);
+   assert(scan.admitted&&scan.until==event+72410000);
+   now_us=event+58000000;step();assert(scan.admitted&&LP_SCHEDULE==9);
+  }
   now_us=scan.until-5000;step();assert(LP_SCHEDULE==9&&owner.active);
   now_us=scan.until;for(unsigned j=0;j<10;j++)step();
   assert(LP_SCHEDULE==10&&published.scanning&&!role.rx.cached&&!role.watch.admitted&&replay[0].serial==1);
-  puts("PASS ordered profile scan, bounded hint, META admission, two-pair loss and replay floor");return;
+  puts("PASS ordered profile scan, bounded hint, META admission, three-miss recovery, four-pair loss and replay floor");return;
  }
  if(mode==68){
   init(true);struct rc8_export map=source();r2_lora_source_publish(&map);

@@ -490,15 +490,21 @@ int main(int argc,char **argv){
  report(now_us);assert(published.context_known&&published.activity_kind==LP_META&&published.activity_age_ms<10&&published.rx_age_ms==UINT32_MAX);
  assert(role.rx.observed_deadline_us==10000000-787456+LP_LEASE_US);
  if(mode==31){
-  for(unsigned i=0;i<3;i++){
+  for(unsigned i=0;i<4;i++){
    uint64_t event=UINT64_C(17000000)+(uint64_t)i*LP_BEAT_US;
    struct lp_packet sync={.kind=LP_SYNC,.schedule=LP_SCHEDULE,.cursor=2*i};rx(&sync,event,event+200000);
    struct lp_packet follow={.kind=LP_FOLLOW,.schedule=LP_SCHEDULE,.cursor=2*i,.utc_ns=UINT64_C(1000000000000)+event*1000+event*2700/1000000};
+   if(i==3)follow.utc_ns+=50000;
    rx(&follow,event+2800000,event+3000000);report(now_us);
    assert(published.observer_available&&published.utc_us&&published.display_acquiring&&!published.time_valid&&!published.quality_known);
    if(!i)assert(!published.prediction_n&&published.prediction_rms_ns==UINT32_MAX);
-   if(i==1)assert(published.prediction_n==1&&published.prediction_rms_ns>80000&&published.prediction_rms_ns<82000);
-   if(i==2)assert(published.prediction_n==2&&role.watch.last_error>-200&&role.watch.last_error<200);
+   if(i==1){
+    assert(!published.prediction_n&&published.prediction_rms_ns==UINT32_MAX);
+    assert(role.watch.total_predictions==1&&role.watch.total_rms>80000&&role.watch.total_rms<82000);
+    assert((diagnostics.pair_prediction_flags&1)&&diagnostics.pair_prediction_error_ns==role.watch.last_error);
+   }
+   if(i==3)assert(published.prediction_n==2&&published.prediction_rms_ns>30000);
+   if(i==2)assert(published.prediction_n==1&&role.watch.total_predictions==2&&role.watch.last_error>-200&&role.watch.last_error<200);
   }
   puts("PASS real MAC owner first-pair human UTC, pair2 causal error and early rate learning without trained permissions");return 0;
  }

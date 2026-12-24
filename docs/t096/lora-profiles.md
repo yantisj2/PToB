@@ -13,7 +13,8 @@ The [Standard LoRa candidate](../../protocol/standard-lora/contract.md) adds MR 
 
 ## Choose the profile on a transmitter
 
-On an active GM transmitter, open **LoRa**. Tap to the row showing the
+The transmitter starts on the profile stored in its mesh configuration.
+A legacy configuration starts on LR. On an active GM transmitter, open **LoRa**. Tap to the row showing the
 current and next profile, such as **TX LR > MR**. Hold to select the next
 profile. The order is LR → MR → SR → LR. The radio finishes its reserved
 pair, closes, retunes and starts a fresh stream with META once source and
@@ -30,9 +31,13 @@ are a tuning hint. The clock shows the profile beside GM or RC and reads
 can also arrive first. Hints cannot set time or renew an existing clock.
 
 A candidate gets one META interval plus cadence tolerance while pairs keep
-arriving. Two missed pairs release the candidate. After a synchronized
-source misses two pairs, automatic RX starts a new search at SR and clears
-the previous clock. A change can take a full META period after discovery.
+arriving. Two missed pairs release the candidate. After authentication,
+0.15.507 resumes the search at SR after two misses. From 0.15.508 the
+clock shows HOLD after two misses and stays tuned through three misses.
+It searches again after four misses, 23.51 s for SR, 72.41 s for MR or
+132.41 s for LR after the last accepted SYNC. The 120 s clock expiry
+still applies during the longer LR wait. A repeat META alone cannot
+extend the deadline once a pair has been received. A change can take a full META period after discovery.
 For faster acquisition, issue the USB restart below once the receivers
 show the new profile. A restart invalidates prior training.
 
@@ -59,6 +64,11 @@ watch continues training in the background. Early display grants no
 authority to publish time and does not count as trained delivery.
 
 Each profile trains after at least the required elapsed time, nominally seven pairs. From 0.15.506 the adaptive receiver clock tracks phase, frequency and frequency drift from accepted SYNC observations. On SR it also uses a consistent scheduled FOLLOW edge when available. The filter history counter saturates at 16. **PRED RMS** measures up to eight recent pre-update packet prediction errors. It includes packet capture noise and cannot establish absolute UTC accuracy.
+
+From 0.15.508 the rolling RMS starts with the first prediction made
+after two phase observations, normally at pair three. The first prediction
+uses only one phase observation. Its error remains in the raw diagnostics
+and lifetime RMS. Later errors count regardless of size.
 
 The clock uses a one-second slew, a 120 s physical hold ceiling and a META observation lease of 420 s for LR and MR or 240 s for SR. Source authority and BLE expiry are unchanged. Automatic discovery can withdraw the clock sooner to search for a new profile.
 

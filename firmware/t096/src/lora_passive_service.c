@@ -533,6 +533,9 @@ static struct {
  uint32_t cursor;
  bool automatic,candidate,admitted,restart;
 } scan;
+static uint64_t scan_loss_deadline(uint64_t anchor){
+ return anchor+3*LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US;
+}
 int r2_lora_cycle_profile(void){
  atomic_val_t f=atomic_get(&flags);
  if(!transmitter||(f&(PROFILE_RC|REQUESTED|ALLOWED))!=(REQUESTED|ALLOWED))return -EACCES;
@@ -570,7 +573,7 @@ static void scan_step(uint64_t now){
  }
  if(!scan.until)scan.until=now+LP_CADENCE_BOUND_US+LP_PENDING_US;
  if(now<scan.until&&(!scan.candidate||now<scan.meta_limit))return;
- /* Once admitted, two missed pairs start a fresh SR-first search. A
+ /* Once admitted, four missed pairs start a fresh SR-first search. A
   * candidate without META can hold a channel for at most one META cycle. */
  int next=scan.admitted||LP_SCHEDULE==8?10:LP_SCHEDULE-1;
  atomic_cas(&mode_request,0,-next);
@@ -1948,8 +1951,9 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
 #ifdef R2_LORA_DUAL_PROFILE
    if(scan.automatic){
+    /* A lease renewal alone is no evidence of a timing pair. */
+    if(!scan.admitted||!r->last_tick)scan.until=scan_loss_deadline(event);
     scan.admitted=true;scan.candidate=false;scan.sync_us=0;
-    scan.until=event+LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US;
    }
 #endif
    if(lp_receiver_watch_meta(&role.watch,&p,group,h->capture_epoch,event,now))role.watch.rx.observed_deadline_us=start+LP_LEASE_US;
@@ -2020,12 +2024,12 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
   bool observed=lp_receiver_watch_follow(&role.watch,&p,h->capture_epoch,now,prediction,predicted);
   r->deferred=role.watch.rx.deferred=false;
 #ifdef R2_LORA_DUAL_PROFILE
-  if(accepted&&scan.automatic)scan.until=r->last_us+LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US;
+  if(accepted&&scan.automatic)scan.until=scan_loss_deadline(r->last_us);
 #endif
   if(accepted)r->follow_tick=h->tick;
   if(observed)role.watch.rx.follow_tick=h->tick;
   if(observed){
-   source_observation.rx_packet.prediction_known=role.watch.predictions&&role.watch.error_us==role.watch.rx.last_us;
+   source_observation.rx_packet.prediction_known=role.watch.total_predictions&&role.watch.error_us==role.watch.rx.last_us;
    source_observation.rx_packet.prediction_clipped=role.watch.last_clipped;
    source_observation.rx_packet.prediction_error_ns=role.watch.last_error;
   }else
