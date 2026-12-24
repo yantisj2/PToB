@@ -23,6 +23,9 @@ void w12_lora_diagnostics(v12::ConsoleFrame& f){
 #ifdef PTOB_HV4_MR_DELAY_NS
  if(l.mr&&!l.sr)calibration="SX1262_PPS_FIT_UNQUALIFIED";
 #endif
+#ifdef PTOB_SR_BLE_FIT_NS
+ if(l.sr)calibration="LR2021_BLE_FIT_UNQUALIFIED";
+#endif
 #ifdef PTOB_HV4_SR_DELAY_NS
  if(l.sr)calibration="SX1262_PPS_FIT_UNQUALIFIED";
 #endif

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 # Offline T-Watch Ultra target with one RC receiver profile.
 set(IDF_TARGET esp32s3)
 if(PTOB_ESP_P1)
- set(PROJECT_VER "0.1.58")
+ set(PROJECT_VER "0.1.59")
 else()
  set(PROJECT_VER "0.1.57")
 endif()

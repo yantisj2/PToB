@@ -13,7 +13,14 @@
 #else
 #define SX1262_MR_DELAY_NS 49664000u
 #endif
-#ifdef PTOB_HV4_SR_DELAY_NS
+/* SR only. Relative BLE fits for the tested board families include
+ * receiver capture and reference path bias. They confer no UTC bound. */
+#ifdef PTOB_SR_BLE_FIT_NS
+#if !defined(PTOB_ESP_P1) || defined(PTOB_HV4) || defined(PTOB_HV4_SR_DELAY_NS) || PTOB_SR_BLE_FIT_NS < 1 || PTOB_SR_BLE_FIT_NS > 1000000000
+#error "Unexpected SR receiver fit"
+#endif
+#define SX1262_SR_DELAY_NS ((unsigned)PTOB_SR_BLE_FIT_NS)
+#elif defined(PTOB_HV4_SR_DELAY_NS)
 #if !defined(PTOB_HV4) || (!defined(PTOB_MR_OBSERVER) && (!defined(PTOB_ESP_P1) || PTOB_HV4_SR_DELAY_NS != 12815984)) || PTOB_HV4_SR_DELAY_NS < 1 || PTOB_HV4_SR_DELAY_NS > 1000000000
 #error "Only the isolated HV4 observer can replace its SR prior"
 #endif

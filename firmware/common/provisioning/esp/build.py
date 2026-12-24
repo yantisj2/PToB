@@ -239,13 +239,15 @@ def main():
                    fine_clock=True, rc9=not standard, lora_rx=not standard, standard_ble=standard,
                    listening_percent=100, status='FAILED')
     if profiles:
+        sr_fit = {'w12': 12580356, 'twatch': 12810398}.get(board)
         receipt.update(lora_schedules=[8, 9, 10], lora_profiles=dict(
                            wire=3, default='LR',
                            LR=dict(schedule=8, sf=11, pair_s=30, meta_s=360),
                            MR=dict(schedule=9, sf=10, pair_s=15, meta_s=360),
                            SR=dict(schedule=10, sf=8, pair_s=5, meta_s=180)),
-                       sr_delay_ns=sr_delay or 12416000,
-                       sr_calibration='PPS_FIT_UNQUALIFIED' if sr_delay else 'ENGINEERING_UNVERIFIED',
+                       sr_delay_ns=sr_fit or sr_delay or 12416000,
+                       sr_calibration=('BLE_FIT_UNQUALIFIED' if sr_fit else
+                                       'PPS_FIT_UNQUALIFIED' if sr_delay else 'ENGINEERING_UNVERIFIED'),
                        lora_tx=False, mr_observer=args.mr_observer,
                        ble_parked_at_boot=args.mr_observer, mr_delay_ns=delay or 49664000,
                        mr_calibration='PPS_FIT_UNQUALIFIED' if delay else 'ENGINEERING_UNVERIFIED')
@@ -283,6 +285,9 @@ def main():
                 if len(selected) != 1:
                     raise ValueError('Missing LoRa profile source '+unit)
                 flags = selected[0]['command'].split()
+                actual_fit = [flag for flag in flags if flag.startswith('-DPTOB_SR_BLE_FIT_NS=')]
+                if actual_fit != ([f'-DPTOB_SR_BLE_FIT_NS={sr_fit}'] if sr_fit else []):
+                    raise ValueError('Incorrect SR receiver fit for '+unit)
                 for name, value in (('MR', delay), ('SR', sr_delay)):
                     prefix = f'-DPTOB_HV4_{name}_DELAY_NS='
                     delays = [f for f in flags if f.startswith(prefix)]

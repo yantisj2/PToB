@@ -107,7 +107,7 @@ survive the change. BLE remains preferred.
 | META period | 360 s | 360 s | 180 s |
 | Minimum training span and fit window | 180 s, 300 s | 90 s, 150 s | 30 s, 50 s |
 | Display HOLD threshold including launch and FOLLOW margins | 72.41 s | 42.41 s | 13.51 s |
-| Uncalibrated HeaderValid delay model | 99.328 ms | 49.664 ms | 12.416 ms |
+| HeaderValid delay model | 99.328 ms | 49.664 ms | 12.810398 ms |
 
 Before full training, the P1 face can use a current observer prediction with
 recent RMS below 10 µs. That reading has no clock authority. The original
@@ -115,8 +115,10 @@ recent RMS below 10 µs. That reading has no clock authority. The original
 for LR and MR and 240 s for SR. LR and MR can sleep after four consecutive
 pairs and an observed META interval. SR listens
 continuously because its five-second period is shorter than the guarded
-receive window. MR and SR omit the LR correction, including study priors. Absolute
-UTC accuracy and physical sleep behavior require independent validation.
+receive window. MR and SR omit the LR correction, including study priors. From 0.1.59 the P1 SR model uses the median difference between eligible
+BLE and LoRa projections at the same tick on a common root. This relative
+fit includes path and reference bias. Absolute UTC accuracy and physical
+sleep behavior require independent validation.
 
 ## Inputs and build
 
