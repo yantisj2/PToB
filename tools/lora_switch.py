@@ -73,7 +73,7 @@ class Nordic:
             wait_for(self.read, lambda p: not p['pending'], 40)
         self.query('lora 00')
         wait_for(lambda: self.query('lora'), lambda p: p['closed'] and not p['active'])
-        require(not self.read()['requested'], 'Radio still requested')
+        wait_for(self.read, lambda p: not p['requested'] and not p['active'])
 
     def select(self, name):
         schedule, sf, beat, meta = PROFILES[name]
