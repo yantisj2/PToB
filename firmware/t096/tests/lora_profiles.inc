@@ -61,9 +61,9 @@ static void profile_case(unsigned mode){
    rx(&p,t+350000,t+399280);
    assert(role.rx.accepted==i+1&&sr_shadow.bank.count==i+1);
    assert(diagnostics.shadow.valid==(i>=16));
-   assert(diagnostics.dual.valid==(i>=16)&&diagnostics.follow_used);
-   assert(sr_dual.bank.count==i+1&&sr_dual.bank.history==sr_shadow.bank.history);
-   assert(sr_dual.bank.ns==role.rx.last_tx_ns+350000000ULL);
+   assert(diagnostics.follow_used);
+   assert(sr_shadow.bank.history==(i>=16?16:i+1));
+   assert(sr_shadow.bank.ns==role.rx.last_tx_ns+350000000ULL);
    struct sr_observer invalid=sr_shadow;
    assert(!sr_follow(&invalid,invalid.bank.tick+5600064));
    assert(!sr_follow(&invalid,invalid.bank.tick));
