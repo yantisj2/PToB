@@ -76,6 +76,11 @@ static void profile_case(unsigned mode){
     const struct lp_rx *r=&role.rx;
     sr_observe(&alternate,r->context,r->last_epoch,r->last_tick,r->last_tx_ns+900,r->highest,r->accepted);
     assert(alternate.result.valid&&alternate.result.error_ns==diagnostics.shadow.error_ns+900);
+    assert(alternate.result.packet_error_ns==diagnostics.shadow.packet_error_ns+900);
+    int offset=diagnostics.shadow.packet_error_ns-diagnostics.shadow.error_ns;
+    assert(offset==141||offset==142); /* separately rounded in ns */
+   }else{
+    assert(!diagnostics.shadow.packet_error_ns);
    }
    step();assert(sr_shadow.bank.count==i+1);
   }
@@ -85,7 +90,7 @@ static void profile_case(unsigned mode){
    if(!fault)trial.context[0]^=1;
    sr_observe(&trial,r->context,r->last_epoch+(fault==1),r->last_tick+(fault==2?160000000:80000000),
               r->last_tx_ns+5000000000ULL,r->highest+(fault==3?4:2),r->accepted+(fault==4?2:1));
-   assert(!trial.result.valid&&trial.result.history==1);
+   assert(!trial.result.valid&&trial.result.history==1&&!trial.result.packet_error_ns);
   }
   r2_lora_request(false);
   for(unsigned i=0;i<100&&!atomic_get(&closed);i++)step();

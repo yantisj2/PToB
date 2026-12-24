@@ -101,6 +101,7 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
 
 struct sr_forecast {
     int32_t error_ns, rate_ppb;
+    int32_t packet_error_ns; /* observed SYNC minus prior packet forecast */
     uint32_t cost_us;
     uint8_t history;
     bool valid;
@@ -128,10 +129,16 @@ static void __attribute__((noinline)) sr_observe(struct sr_observer *o,
     float phase,rate;
     /* Full context equality above. Generation 1 denotes this admitted run. */
     bool ready=sr_bank_predict(b,1,tick,&phase,&rate);
+    /* A packet arrives with a nonzero mean capture residual. Forecast it
+     * from the frozen timing likelihood before ingesting either edge.
+     * Keep the clock prior and both updates independent of this offset. */
+    const float packet_phase=phase+sr_weights[0]*sr_means[0]+sr_weights[1]*sr_means[1];
     uint64_t dt=tick-b->tick, elapsed=ns-b->ns;
     if(sr_bank_ingest(b,1,tick,ns,cursor,count) && ready){
-        float error=0.5f*(float)(2*(int64_t)elapsed-125*(int64_t)dt)-phase;
-        if(fabsf(error)<2147483000.f && fabsf(rate)<2147483000.f){
+        float observed=0.5f*(float)(2*(int64_t)elapsed-125*(int64_t)dt);
+        float error=observed-phase, packet=observed-packet_phase;
+        if(fabsf(error)<2147483000.f && fabsf(packet)<2147483000.f && fabsf(rate)<2147483000.f){
+            result.packet_error_ns=(int32_t)(packet+(packet<0?-.5f:.5f));
             result.error_ns=(int32_t)(error+(error<0?-.5f:.5f));
             result.rate_ppb=(int32_t)(rate+(rate<0?-.5f:.5f));
             result.valid=true;

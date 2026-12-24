@@ -2714,6 +2714,8 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
   r2_json_format(&j,",\"rx_gain_reg\":%u,\"rx_bypass\":%s",r2_lora_sr_power_save_gain()?0x94u:0x96u,r2_json_bool(r2_lora_sr_rx_bypass()));
   r2_json_format(&j,",\"sr_dual\":[%u,%s,%d,%d,%u,%s]",d.shadow.history,
    r2_json_bool(d.shadow.valid),d.shadow.error_ns,d.shadow.rate_ppb,d.shadow.cost_us,r2_json_bool(d.follow_used));
+  /* sr_dual validity applies to both prior forecasts. USB only. */
+  r2_json_format(&j,",\"sr_packet_error_ns\":%d",d.shadow.packet_error_ns);
   const struct rc_ble_observation *b=&d.sync_witness.ble;
   r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
    (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,
