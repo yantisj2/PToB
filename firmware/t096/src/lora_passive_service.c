@@ -374,17 +374,17 @@ static struct k_thread worker_thread;
 static uint64_t mono(void){return k_ticks_to_us_floor64(k_uptime_ticks());}
 static bool fenced(void);
 static void inc(uint32_t *v){if(*v<UINT32_MAX)++*v;}
-static void stop_request(bool missed_follow){
- (void)missed_follow;
+static void stop_request(bool local_miss){
+ (void)local_miss;
  k_thread_priority_set(&worker_thread,DRAIN_PRIORITY);
  k_spinlock_key_t key=k_spin_lock(&lock);
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  atomic_val_t f=atomic_get(&flags);
- /* A late, unlaunched SR FOLLOW is not a source transition. Always drain
+ /* An SR precision miss alone does not change the source. Always drain
   * the radio, preserve the paid reservation and retire both hops only on
   * quiescence. A racing source stop must still arm the full return hold. */
  if(transmitter&&owner.active&&(f&(ALLOWED|REQUESTED|PROFILE_RC))==(ALLOWED|REQUESTED)&&
-    (!missed_follow||!(f&SOURCE_PRESENT)||owner.revision!=(uint32_t)atomic_get(&source_revision)))
+    (!local_miss||!(f&SOURCE_PRESENT)||owner.revision!=(uint32_t)atomic_get(&source_revision)))
   atomic_or(&flags,RESTART_PENDING);
 #endif
  if(!stop_deadline){stop_deadline=mono()+PASSIVE_DRAIN_US;
@@ -869,9 +869,9 @@ int r2_lora_utc_json(char *out,size_t capacity,int result){
  result,(unsigned long long)physical_boot,(unsigned long long)j.token,(unsigned long long)j.floor,j.state,j.reason,j.wait_reason,j.admitted,j.completed,j.refused,j.expired,j.deferrals,(unsigned long long)j.due_us,(unsigned long long)j.deadline_us, r2_json_bool(j.override),j.reserved_us,j.token?j.scope.kind:v.kind,(unsigned long long)j.scope.root_boot,j.scope.source_epoch,(unsigned long long)j.capture_epoch,clock_reason, r2_json_bool(v.time_valid), r2_json_bool(v.quality_known),v.link_samples,span,remain);
 }
 
-static void drain_owner(int error,bool missed_follow){
+static void drain_owner(int error,bool local_miss){
  if(error){owner.error=error;r2_lora_hw_watchdog_trip(error);atomic_or(&faulted,1);}
- stop_request(missed_follow);owner.stopping=true;
+ stop_request(local_miss);owner.stopping=true;
  if(!transmitter){
  role.rx.display_valid=role.rx.display_acquiring=false;
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
@@ -2143,7 +2143,7 @@ static void __attribute__((noinline)) service_step(void){
     * A DTS control may have completed or been cut off; its full reservation
     * stays charged. Possible RF retires both hops only after proven closure. */
 #ifdef R2_LORA_DUAL_PROFILE
-   bool sr_follow=transmitter&&LP_SR&&owner.stage==2&&!owner.tx_kind&&role.tx.core.durable.pending==2;
+   bool sync_pending=role.tx.core.durable.pending==1;
 #endif
    bool no_fh=role.tx.core.durable.pending==1&&(owner.stage==3||owner.stage==1)&&owner.tx_kind!=LP_SYNC&&owner.tx_kind!=LP_FOLLOW;
    owner.active=owner.stopping=owner.listening=false;owner.tx_kind=owner.stage=owner.prepared_kind=0;atomic_set(&closed,1);
@@ -2179,10 +2179,10 @@ static void __attribute__((noinline)) service_step(void){
      uint64_t hint=role.tx.reservation.slot_us+LP_SYNC_OFFSET_US+LP_LAUNCH_PAD_US+LP_HINT_RETIRE_US+LP_RX_TUNE_LEAD_US+10000;
      if(rendezvous<hint)rendezvous=hint;
 #ifdef R2_LORA_DUAL_PROFILE
-     /* Fixed-channel SR has already emitted SYNC. Its original pending
-      * window ends before the next grid slot. No hopping hint is owed. */
-     if(sr_follow){
-      rendezvous=owner.last_sync_us+LP_PENDING_US;
+     /* A scheduling abort may have emitted RF. For an ambiguous SYNC count the
+      * pending interval from closure. Fixed SR has no hop hint. */
+     if(LP_SR){
+      rendezvous=(sync_pending?observed:owner.last_sync_us)+LP_PENDING_US;
       if(rendezvous<observed)rendezvous=observed;
      }
 #endif
@@ -2223,6 +2223,12 @@ static void __attribute__((noinline)) service_step(void){
    if(!role.tx.context_ready&&role.tx.stream)role.tx.dirty=true;
 #endif
   }}
+#ifdef R2_LORA_DUAL_PROFILE
+  /* The driver already inhibited RF. Retain the ambiguous launch and
+   * charge through the ordinary stop ACK, including both cursor hops. */
+  else if(rc==-EINTR&&transmitter&&LP_SR&&!role.tx.core.manual&&
+          (owner.tx_kind==LP_SYNC||owner.tx_kind==LP_FOLLOW))drain_owner(0,true);
+#endif
   else if(rc)begin_stop(rc==-EINTR||(rc==-ECANCELED&&fenced())?0:rc);
  }
 #ifdef R2_LORA_PASSIVE_SLOW

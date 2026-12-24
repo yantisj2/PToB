@@ -51,6 +51,35 @@ static void profile_case(unsigned mode){
  init(true);
  if(mode!=59)change_profile(mode>=60?10:9,0);
  struct rc8_export m=source();r2_lora_source_publish(&m);
+ if(mode>=63&&mode<=66){
+  bool follow=mode==64||mode==66,withdraw=mode>=65;
+  while(owner.prepared_kind!=(follow?LP_FOLLOW:LP_SYNC)&&now_us<20000000)drive_to(now_us+2000);
+  assert(owner.prepared_kind==(follow?LP_FOLLOW:LP_SYNC));
+  uint64_t slot=role.tx.core.durable.next_slot_us;
+  uint64_t charged=lp_charged(&role.tx.core.durable,now_us);
+  uint32_t cursor=role.tx.core.durable.cursor;
+  fake_scheduling_abort=true;
+  while(fake_scheduling_abort&&now_us<slot)step();
+  assert(!fake_scheduling_abort&&owner.stopping&&owner.tx_kind==(follow?LP_FOLLOW:LP_SYNC));
+  assert(role.tx.core.durable.cursor==cursor&&role.tx.core.durable.pending==(follow?2:1));
+  if(withdraw)r2_lora_source_withdraw();
+  drive_to(now_us+200000);
+  assert(!role.tx.core.durable.pending&&role.tx.core.durable.cursor==cursor+(follow?1:2));
+  assert(lp_charged(&role.tx.core.durable,now_us)==charged);
+  fprintf(stderr,"mode=%u hold=%d retry=%llu slot=%llu\n",mode,!!(atomic_get(&flags)&RESTART_HELD),(unsigned long long)retry_at_us,(unsigned long long)slot);
+  if(withdraw){
+   assert(atomic_get(&flags)&RESTART_HELD);
+   drive_to(now_us+10000000);
+   assert(!owner.active&&!owner.sent[3]);
+  }else{
+   assert(!(atomic_get(&flags)&(RESTART_PENDING|RESTART_HELD))&&retry_at_us<=slot);
+   drive_to(slot+LP_FRAME_END_US);
+   assert(owner.sent[2]==(follow?2:1)&&owner.sent[3]==1&&role.tx.stream==1);
+   assert(!atomic_get(&faulted)&&!owner.error);
+  }
+  puts("PASS SR scheduling abort, conservative retirement and source fencing");
+  return;
+ }
  if(mode==61||mode==62){
   while(owner.stage!=2&&now_us<20000000)drive_to(now_us+2000);
   assert(owner.stage==2&&owner.sent[2]==1&&!owner.sent[3]);
