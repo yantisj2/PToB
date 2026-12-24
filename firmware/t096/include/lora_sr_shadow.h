@@ -38,6 +38,7 @@ static void sr_seed(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32
     for(unsigned j=0;j<2;j++)
         s->a[j]=(sr_branch){logf(sr_weights[j]),-sr_means[j],0,sr_sd[j]*sr_sd[j],0,25000000};
 }
+static bool sr_update(sr_bank *,uint64_t,uint64_t,uint32_t,uint32_t,bool);
 /* Process each distinct accepted event once. false sr_means initialization or
  * reset. Tick and ns discontinuities restart acquisition with this event. */
 static bool __attribute__((noinline)) sr_bank_ingest(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32_t cursor,uint32_t count){
@@ -46,6 +47,9 @@ static bool __attribute__((noinline)) sr_bank_ingest(sr_bank *s,uint32_t context
        count!=s->count+1||tick<=s->tick||tick-s->tick>104160000||ns<=s->ns||ns-s->ns>6510000000ULL){
         sr_seed(s,context,tick,ns,cursor,count);return false;
     }
+    return sr_update(s,tick,ns,cursor,count,true);
+}
+static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_t ns,uint32_t cursor,uint32_t count,bool sync){
     uint64_t delta=tick-s->tick;
     float t=(float)delta/16000000.0f;
     float y=0.5f*(float)(2*(int64_t)(ns-s->ns)-125*(int64_t)delta);
@@ -77,7 +81,7 @@ static bool __attribute__((noinline)) sr_bank_ingest(sr_bank *s,uint32_t context
     float norm=logf(sum);
     for(unsigned i=0;i<n;i++){best[i].logw-=norm;s->a[i]=best[i];}
     s->tick=tick;s->ns=ns;s->cursor=cursor;s->count=count;s->used=n;
-    if(s->history<16)s->history++;
+    if(sync&&s->history<16)s->history++;
     return true;
 }
 
@@ -121,4 +125,18 @@ static void __attribute__((noinline)) sr_observe(struct sr_observer *o,
     }
     result.history=b->history;
     o->result=result;
+}
+
+/* Infer an integer number of TX slots, never treating RX arrival as a
+ * source timestamp. Retain the SYNC cursor/count and 16-pair warmup.
+ * A missing or ambiguous second edge leaves the SYNC posterior intact. */
+static bool __attribute__((noinline)) sr_follow(struct sr_observer *o,uint64_t tick){
+    sr_bank *s=&o->bank;
+    if(!s->used||tick<=s->tick)return false;
+    uint64_t dt=tick-s->tick;
+    if(dt<1600000||dt>16000000)return false;
+    uint64_t slots=(dt+64)/128;
+    int32_t residual=(int32_t)dt-(int32_t)(slots*128);
+    if(residual < -32||residual > 32||s->ns>UINT64_MAX-slots*8000)return false;
+    return sr_update(s,tick,s->ns+slots*8000,s->cursor,s->count,false);
 }

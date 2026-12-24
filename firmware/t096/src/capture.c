@@ -450,6 +450,19 @@ int r2_capture_stop(void) {
     fault(rc);
   return rc;
 }
+#if defined(R2_T096_TIMING_TRIAL) && defined(__ZEPHYR__)
+/* Caller holds the final IRQ fence. CC2 is the capture owner's scratch
+ * channel. Never touch a PPI endpoint. Stop even if the timer stalls.
+ * Unsigned subtraction spans TIMER3 wrap. No deadline is extended. */
+void r2_capture_sr_align_locked(void){
+  uint32_t first=nrfx_timer_capture(&timer,NRF_TIMER_CC_CHANNEL2);
+  uint32_t delta=(-first)&127u;
+  for(unsigned i=0;i<64;i++){
+    uint32_t now=nrfx_timer_capture(&timer,NRF_TIMER_CC_CHANNEL2);
+    if(now-first>=delta)break;
+  }
+}
+#endif
 bool r2_capture_now_at(struct r2_capture *current,uint64_t *sampled_us) {
   bool valid=false;
   k_spinlock_key_t key=k_spin_lock(&lock);

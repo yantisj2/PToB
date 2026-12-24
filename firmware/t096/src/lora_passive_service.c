@@ -310,7 +310,9 @@ struct lp_sync_witness {
 };
 static struct lp_sync_witness pending_sync_witness,last_sync_witness;
 #ifdef R2_T096_TIMING_TRIAL
-static struct sr_observer sr_shadow;
+static struct sr_observer sr_shadow,sr_dual;
+static uint64_t sr_follow_tick;
+static bool sr_follow_used;
 static bool sr_new_pair;
 #endif
 #endif
@@ -347,7 +349,8 @@ struct lp_diagnostics {
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  struct lp_sync_witness sync_witness;
 #ifdef R2_T096_TIMING_TRIAL
- struct sr_forecast shadow;
+ struct sr_forecast shadow,dual;
+ bool follow_used;
 #endif
  bool adaptive_hold_selected;
 #endif
@@ -533,6 +536,9 @@ void r2_lora_request(bool on){
 /* Bench comparison only. Reset on any role/profile change and on reboot.
  * The radio consumes this selection during reset with the RF path disabled. */
 static atomic_t sr_gain_selection;
+bool r2_lora_sr_grid_tx(void){
+ return transmitter&&LP_SR&&(owner.tx_kind==LP_SYNC||owner.tx_kind==LP_FOLLOW);
+}
 bool r2_lora_sr_rx_bypass(void){
  return !transmitter&&LP_SR&&atomic_get(&sr_gain_selection)==R2_LORA_RX_BYPASS;
 }
@@ -1141,7 +1147,7 @@ static void __attribute__((noinline)) report(uint64_t now){
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  d->sync_witness=role.rx.have_pair?last_sync_witness:(struct lp_sync_witness){0};
 #ifdef R2_T096_TIMING_TRIAL
- d->shadow=sr_shadow.result;
+ d->shadow=sr_shadow.result;d->dual=sr_dual.result;d->follow_used=sr_follow_used;
 #endif
  d->adaptive_hold_selected=role.rx.trained&&role.rx.adaptive_hold_selected;
 #endif
@@ -1924,7 +1930,8 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
   bool observed=lp_receiver_watch_follow(&role.watch,&p,h->capture_epoch,now,prediction,predicted);
 #ifdef R2_T096_TIMING_TRIAL
   sr_new_pair=LP_SR&&accepted&&observed;
-  if(!sr_new_pair)sr_shadow=(struct sr_observer){0};
+  if(sr_new_pair)sr_follow_tick=h->tick;
+  else{sr_shadow=sr_dual=(struct sr_observer){0};sr_follow_used=false;}
 #endif
   if(observed){
    source_observation.rx_packet.prediction_known=role.watch.predictions&&role.watch.error_us==role.watch.rx.last_us;
@@ -2349,12 +2356,18 @@ static void __attribute__((noinline)) service_step(void){
  if(transmitter||!LP_SR||!desired||!owner.active||owner.stopping||!role.watch.admitted||
     !role.rx.have_pair||role.rx.last_epoch!=role.watch.admission_epoch||
     !role.rx.physical_deadline_us||mono()>=role.rx.physical_deadline_us){
-  if(sr_shadow.bank.used||sr_shadow.result.history)sr_shadow=(struct sr_observer){0};
+  if(sr_shadow.bank.used||sr_shadow.result.history||sr_dual.bank.used||sr_dual.result.history)
+   sr_shadow=sr_dual=(struct sr_observer){0};
+  sr_follow_used=false;
  }else if(sr_new_pair){
   const struct lp_rx *r=&role.rx;
   uint64_t start=mono();
   sr_observe(&sr_shadow,r->context,r->last_epoch,r->last_tick,r->last_tx_ns,r->highest,r->accepted);
   sr_shadow.result.cost_us=(uint32_t)(mono()-start);
+  start=mono();
+  sr_observe(&sr_dual,r->context,r->last_epoch,r->last_tick,r->last_tx_ns,r->highest,r->accepted);
+  sr_follow_used=sr_follow(&sr_dual,sr_follow_tick);
+  sr_dual.result.cost_us=(uint32_t)(mono()-start);
  }
  sr_new_pair=false;
 #endif
@@ -2681,6 +2694,8 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
   r2_json_format(&j,",\"rx_gain_reg\":%u,\"rx_bypass\":%s",r2_lora_sr_power_save_gain()?0x94u:0x96u,r2_json_bool(r2_lora_sr_rx_bypass()));
   r2_json_format(&j,",\"sr_shadow\":[%u,%s,%d,%d,%u]",d.shadow.history,
    r2_json_bool(d.shadow.valid),d.shadow.error_ns,d.shadow.rate_ppb,d.shadow.cost_us);
+  r2_json_format(&j,",\"sr_dual\":[%u,%s,%d,%d,%u,%s]",d.dual.history,
+   r2_json_bool(d.dual.valid),d.dual.error_ns,d.dual.rate_ppb,d.dual.cost_us,r2_json_bool(d.follow_used));
   const struct rc_ble_observation *b=&d.sync_witness.ble;
   r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
    (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,

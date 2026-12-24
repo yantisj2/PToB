@@ -598,7 +598,7 @@ static int enable_fem(bool transmit, uint32_t budget, uint64_t latest_finish,
     if (!rc && transmit) {
       /* All command bytes have retired from DMA. Start the ORIGINAL FEM
        * window immediately before the real NSS command-commit edge. This
-       * short GPIO/timer fence contains no SPI or waits. BLE priorities stay
+       * GPIO/timer fence contains no SPI or scheduler calls. BLE priorities stay
        * unchanged; a delayed worker return cannot renew this window. */
       /* Arm only after the SetTx bytes have retired, immediately before its
        * NSS commit. No preceding command/internal BUSY fall can masquerade
@@ -606,6 +606,12 @@ static int enable_fem(bool transmit, uint32_t budget, uint64_t latest_finish,
       int level=gpio_pin_get_dt(&busy);
       if(level)rc=level<0?level:-EIO;
       else rc=r2_capture_lora_arm(true);
+#if defined(R2_T096_TIMING_TRIAL) && defined(__ZEPHYR__)
+      /* SR trial only. Quantize both NSS releases to the next 8 us grid
+       * inside the existing 1 ms margin, after source and cutoff checks.
+       * Worker lateness changes the slot index, not the intended phase. */
+      if(!rc&&r2_lora_sr_grid_tx())r2_capture_sr_align_locked();
+#endif
       if(!rc)rc=atomic_get(&running) ? gpio_pin_set_dt(&chip_select, 0) : -ECANCELED;
       if (!rc) {
         wd.command_commit_us = (uint32_t)now_us();
