@@ -265,11 +265,11 @@ int start(){
  // Passive Fixed500 PHY. RX-only, V3 TCXO1.8V/RF switch.
  const uint8_t standby[]={0},tcxo[]={2,0,1,64},cal[]={0x7f},image[]={0xe1,0xe9},regulator[]={1},type[]={1},switching[]={1},bases[]={0,0},freq[]={0x39,0xa6,0x66,0x66},mod[]={
 #ifdef R2_LORA_DUAL_PROFILE
- uint8_t(LP_SF),
+ uint8_t(LP_SF),6,uint8_t(LP_CR),
 #else
- 11,
+ 11,6,4,
 #endif
- 6,4,0},fallback[]={0x20};
+ 0},fallback[]={0x20};
  #define CMD(op,args) do{rc=command(op,args,sizeof args);if(rc)return rc;}while(0)
  CMD(0x80,standby);CMD(0x97,tcxo);CMD(0x89,cal);CMD(0x98,image);CMD(0x96,regulator);CMD(0x8a,type);CMD(0x9d,switching);CMD(0x8f,bases);CMD(0x86,freq);CMD(0x8b,mod);CMD(0x93,fallback);
  #undef CMD
@@ -438,14 +438,14 @@ void finish_worker(uint32_t generation,uint64_t begin){
 bool configured_receiver(){
 #ifdef R2_LORA_DUAL_PROFILE
  const unsigned schedule=ptob_node.lora_profile?ptob_node.lora_profile:8;
- if(schedule<8||schedule>10)return false;
+ if(schedule<8||schedule>11)return false;
 #ifdef PTOB_MR_OBSERVER
  profile_pinned=true;
 #else
  profile_pinned=false;
 #endif
  next_profile=0;
- sx1262_select(profile_pinned||ptob_node.lora==3?schedule:10);
+ sx1262_select(profile_pinned||ptob_node.lora==3?schedule:11);
  if(ptob_node.lora==3){
   off_intent=true;policy.set(n30::LoRaMode::KeepOff);
   // Establish the same physical reset proof as a runtime OFF without
@@ -494,7 +494,7 @@ void worker_step(bool configured){
 #endif
   if(want&&!owned.enabled){
 #ifdef R2_LORA_DUAL_PROFILE
-   if(!profile_pinned)sx1262_select(next_profile?next_profile:10);
+   if(!profile_pinned)sx1262_select(next_profile?next_profile:11);
    next_profile=0;
    shadow.profile(LP_BEAT_US,LP_BEAT_US*LP_META_BEATS);
 #endif
@@ -550,7 +550,7 @@ void n30_lora_control(bool locked,uint64_t sampled,bool permit,bool parked){
 }
 #ifdef R2_LORA_DUAL_PROFILE
 bool n30_lora_profile(unsigned schedule){
- if(schedule<8||schedule>10)return false;
+ if(schedule<8||schedule>11)return false;
  portENTER_CRITICAL(&mux);
  const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&!recover_pending&&owner.drained()&&
   !core_generation&&!emergency&&!basic.failed&&!published_cleanup_fault&&published.off_acknowledged&&

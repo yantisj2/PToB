@@ -539,7 +539,7 @@ static uint64_t scan_loss_deadline(uint64_t anchor){
 int r2_lora_select_profile(unsigned schedule){
  atomic_val_t f=atomic_get(&flags);
  if(!transmitter||(f&(PROFILE_RC|REQUESTED|ALLOWED))!=(REQUESTED|ALLOWED))return -EACCES;
- if(schedule<8||schedule>10)return -EINVAL;
+ if(schedule<8||schedule>11)return -EINVAL;
  if(atomic_get(&faulted)||atomic_get(&closed)||atomic_get(&mode_request))return -EBUSY;
  if(schedule==LP_SCHEDULE)return 0;
  if(!atomic_cas(&mode_request,0,-(int)schedule))return -EBUSY;
@@ -570,13 +570,13 @@ static void scan_step(uint64_t now){
  if(!scan.automatic||!owner.active||owner.stopping||atomic_get(&mode_request))return;
  if(scan.restart){
   scan.restart=false;
-  if(LP_SCHEDULE!=10){atomic_cas(&mode_request,0,-10);return;}
+  if(LP_SCHEDULE!=11){atomic_cas(&mode_request,0,-11);return;}
  }
  if(!scan.until)scan.until=now+LP_CADENCE_BOUND_US+LP_PENDING_US;
  if(now<scan.until&&(!scan.candidate||now<scan.meta_limit))return;
- /* Once admitted, four missed pairs start a fresh SR-first search. A
+ /* Once admitted, four missed pairs start a fresh HF-first search. A
   * candidate without META can hold a channel for at most one META cycle. */
- int next=scan.admitted||LP_SCHEDULE==8?10:LP_SCHEDULE-1;
+ int next=scan.admitted||LP_SCHEDULE==8?11:LP_SCHEDULE-1;
  atomic_cas(&mode_request,0,-next);
 }
 #ifdef R2_T096_TIMING_TRIAL
@@ -610,7 +610,7 @@ int r2_lora_rx_gain_request(unsigned gain){
 }
 #endif
 int r2_lora_profile_request(unsigned schedule,uint32_t delay_ns){
- if((schedule!=8&&schedule!=9&&schedule!=10)||delay_ns>1000000000||(schedule==8&&delay_ns))return -EINVAL;
+ if((schedule<8||schedule>11)||(schedule==11&&delay_ns>=LP_SR_BIT-LP_HF_BASE)||delay_ns>1000000000||(schedule==8&&delay_ns))return -EINVAL;
  if((atomic_get(&flags)&REQUESTED)||atomic_get(&faulted)||r2_lora_close_result()||
     !atomic_cas(&mode_request,0,PROFILE_REQUEST_BASE+lp_profile_word(schedule,delay_ns)))return -EBUSY;
  k_wakeup(&worker_thread);
@@ -1129,7 +1129,7 @@ static void __attribute__((noinline)) report(uint64_t now){
   struct lp_receiver_watch *w=&role.watch;
 #ifdef R2_LORA_DUAL_PROFILE
   /* Raw MR and SR captures are diagnostic inputs only until calibrated. */
-  if((lp_setting()&~LP_SR_BIT)==1)display_eligible=false;
+  if(lp_setting()&&!LP_FIXED_EVENT_DELAY_NS)display_eligible=false;
 #endif
   if(backwards)lp_receiver_watch_fence(w,4);
   uint64_t observed_ns=0;
@@ -2272,7 +2272,7 @@ static void __attribute__((noinline)) apply_mode_request(void){
   memset(&scan,0,sizeof scan);
   scan.automatic=!tx&&(!profile||retune);
   if(!profile){
-   __atomic_store_n(&lp_radio_setting,tx?tx_word:lp_boot_word(10),__ATOMIC_RELAXED);
+   __atomic_store_n(&lp_radio_setting,tx?tx_word:lp_boot_word(11),__ATOMIC_RELAXED);
    role.tx.core.durable.schedule=LP_SCHEDULE;
    memset(&role.watch,0,sizeof role.watch);
   }
@@ -2591,7 +2591,7 @@ void r2_lora_init(uint64_t f,uint64_t boot,uint64_t tx,const struct r2_group_con
  memset(&scan,0,sizeof scan);
  tx_word=lp_setting();
  scan.automatic=!transmitter;
- if(scan.automatic)__atomic_store_n(&lp_radio_setting,lp_boot_word(10),__ATOMIC_RELAXED);
+ if(scan.automatic)__atomic_store_n(&lp_radio_setting,lp_boot_word(11),__ATOMIC_RELAXED);
 #endif
  atomic_set(&observer_ready,1);
  k_thread_create(&worker_thread,worker_stack,K_THREAD_STACK_SIZEOF(worker_stack),worker,NULL,NULL,NULL,WORKER_PRIORITY,0,K_NO_WAIT);

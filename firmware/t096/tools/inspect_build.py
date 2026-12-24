@@ -943,6 +943,8 @@ def inspect(out,allow_development=False):
         require(slow and not r.get('lora_bw_experiment') and not r.get('lora_tx_diagnostic') and 'R2_LORA_FIXED500_EXPERIMENT=1' in commands,'Fixed500 experiment binding')
         if tuple(map(int,r['version'].split('.')))>=(0,15,484):
             expected = radio_profiles('ht1' if ht1 else 't096')
+            if tuple(map(int,r['version'].split('.'))) < (0,15,510):
+                expected.pop('HF')
             require('R2_LORA_DUAL_PROFILE=1' in commands and r.get('lora_profiles') == expected,
                     'Standard LoRa LR/MR/SR profiles')
             for name in ('MR', 'SR'):

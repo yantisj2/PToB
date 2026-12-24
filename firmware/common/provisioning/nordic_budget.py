@@ -5,18 +5,18 @@ import re
 from elftools.elf.elffile import ELFFile
 
 # Maximum bytes, including the initial values of writable data in image_bytes.
-# Leave at least 8 KiB (HT1) and 13 KiB (T096) within the current partitions.
+# Reserve whole 4 KiB flash pages inside each application partition.
+# T096 uses the extra 1 KiB above three pages for profile discovery.
 # Each grouped text budget includes only separate, non-LTO application units.
 # Read-only data, initialized data and linker padding count towards the total.
-# Allocate part of the read-only allowance to the three-profile radio and
-# profile-aware UI. Per-board aggregate, image and RAM limits are unchanged.
+# Profile discovery, the receiver estimator and the three-way menu are in
+# the linked application. Component ceilings are independent of the total.
 MESH_TEXT_BYTES = 117736
-# T096 shares 128 bytes of its LoRa code allowance with the timing table.
 LIMITS = {
-    'ht1': dict(image_bytes=700*1024, static_ram=252428, ui=61440,
-                mesh=MESH_TEXT_BYTES, lora=27904, rodata=30464),
-    't096': dict(image_bytes=687*1024, static_ram=252012, ui=52992,
-                 mesh=MESH_TEXT_BYTES, lora=29312, rodata=28288),
+    'ht1': dict(image_bytes=0xd7000 - 0x26000 - 2*4096, static_ram=252428, ui=61696,
+                mesh=MESH_TEXT_BYTES, lora=29696, rodata=30720),
+    't096': dict(image_bytes=0xd5000 - 0x26000 - 3*4096, static_ram=252012, ui=52992,
+                 mesh=MESH_TEXT_BYTES, lora=32768, rodata=28672),
 }
 UNITS = {'ui': ('ui_render', 'ui_service'),
          'mesh': ('rc_dynamic_service', 'gm7_service', 'radio_service'),

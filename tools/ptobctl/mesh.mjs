@@ -150,7 +150,7 @@ export function validate(m) {
     );
   }
   if ('loraProfile' in m) {
-    check(m.dual && ['lr', 'mr', 'sr'].includes(m.loraProfile), 'Choose LR, MR or SR with dual timing.');
+    check(m.dual && ['lr', 'mr', 'sr', 'hf'].includes(m.loraProfile), 'Choose LR, MR, SR or HF with dual timing.');
   }
   check(!('dual' in m) || typeof m.dual === 'boolean', 'Check dual timing.');
   check(

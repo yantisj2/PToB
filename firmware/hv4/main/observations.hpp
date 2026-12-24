@@ -10,6 +10,7 @@
 namespace hv4 {
 template<class State> const char *radio_profile(const State &s) {
 #ifdef R2_LORA_DUAL_PROFILE
+    if (s.lora_hf)return "HF";
     if (s.lora_sr)return "SR";
     if (s.lora_mr)return "MR";
 #else

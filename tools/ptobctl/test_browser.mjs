@@ -9,7 +9,7 @@ for (const target of ['ht1', 't096']) {
   const mesh = createPlan('Bench', [{id:'gm', target, name:'Roof', role:'GM', silicon}])
   mesh.dual = true
   mesh.tx = 'gm'
-  for (const [profile, code] of [[undefined, 0], ['lr', 0], ['mr', 9], ['sr', 10], ['lr', 0]]) {
+  for (const [profile, code] of [[undefined, 0], ['lr', 0], ['mr', 9], ['sr', 10], ['hf', 11], ['lr', 0]]) {
     if (profile) mesh.loraProfile = profile
     const {E} = records({...setupOptions(mesh, 'gm'), target, silicon,
       generation:1n, mapGeneration:1n, prefsGeneration:1n})

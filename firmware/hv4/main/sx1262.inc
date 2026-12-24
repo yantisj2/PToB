@@ -185,11 +185,11 @@ W12_STACK_FRAME int start() {
                   regulator[] = {1}, type[] = {1}, switching[] = {1}, bases[] = {0, 0},
                   freq[] = {0x39, 0xa6, 0x66, 0x66}, mod[]={
 #ifdef R2_LORA_DUAL_PROFILE
- uint8_t(LP_SF),
+ uint8_t(LP_SF),6,uint8_t(LP_CR),
 #else
- 11,
+ 11,6,4,
 #endif
- 6,4,0}, fallback[] = {0x20};
+ 0}, fallback[] = {0x20};
 #define CMD(op, args)                                                                                  \
     do {                                                                                               \
         rc = command(op, args, sizeof args);                                                           \

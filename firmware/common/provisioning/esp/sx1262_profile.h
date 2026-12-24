@@ -34,7 +34,7 @@
 /* Called once before opening the radio, or with a drained OFF owner.
  * lp_radio_setting is the codec's shared schedule and correction word. */
 static inline void sx1262_select(unsigned schedule){
- const uint32_t delay=schedule==10?SX1262_SR_DELAY_NS:SX1262_MR_DELAY_NS;
+ const uint32_t delay=schedule==11?LP_HF_DELAY_NS:schedule==10?SX1262_SR_DELAY_NS:SX1262_MR_DELAY_NS;
  __atomic_store_n(&lp_radio_setting,lp_profile_word(schedule,delay),__ATOMIC_RELAXED);
 }
 static inline void sx1262_profile(bool mr){

@@ -244,11 +244,11 @@ int start(){
  // Same passive schedule8 fixed PHY as T096. RX-only, V3 TCXO1.8V/RF switch.
  const uint8_t standby[]={0},tcxo[]={2,0,1,64},cal[]={0x7f},image[]={0xe1,0xe9},regulator[]={1},type[]={1},switching[]={1},bases[]={0,0},freq[]={0x39,0xa6,0x66,0x66},mod[]={
 #ifdef R2_LORA_DUAL_PROFILE
- uint8_t(LP_SF),
+ uint8_t(LP_SF),6,uint8_t(LP_CR),
 #else
- 11,
+ 11,6,4,
 #endif
- 6,4,0},fallback[]={0x20};
+ 0},fallback[]={0x20};
  #define CMD(op,args) do{rc=command(op,args,sizeof args);if(rc)return rc;}while(0)
  CMD(0x80,standby);CMD(0x97,tcxo);CMD(0x89,cal);CMD(0x98,image);CMD(0x96,regulator);CMD(0x8a,type);CMD(0x9d,switching);CMD(0x8f,bases);CMD(0x86,freq);CMD(0x8b,mod);CMD(0x93,fallback);
  #undef CMD
@@ -367,7 +367,7 @@ bool configured_receiver(){
  profile_pinned=false;
 #endif
  next_profile=0;
- sx1262_select(profile_pinned||ptob_node.lora==3?schedule:10);
+ sx1262_select(profile_pinned||ptob_node.lora==3?schedule:11);
  if(ptob_node.lora==3){off_intent=true;policy.set(n30::LoRaMode::KeepOff);}
  else if(ptob_node.lora==1)policy.set(n30::LoRaMode::KeepOn);
 #endif
@@ -394,7 +394,7 @@ void worker_step(bool configured){
 #endif
   if(want&&!owned.enabled){
 #ifdef R2_LORA_DUAL_PROFILE
-   if(!profile_pinned)sx1262_select(next_profile?next_profile:10);
+   if(!profile_pinned)sx1262_select(next_profile?next_profile:11);
    next_profile=0;
 #endif
    const auto next=n30_rc8_switch(true);portENTER_CRITICAL(&mux);core_generation=next;portEXIT_CRITICAL(&mux);const int rc=next?start():-EOVERFLOW;
@@ -437,7 +437,7 @@ bool n30_lora_mode(n30::LoRaMode mode){
 }
 #ifdef R2_LORA_DUAL_PROFILE
 bool n30_lora_profile(unsigned schedule){
- if(schedule<8||schedule>10)return false;
+ if(schedule<8||schedule>11)return false;
  portENTER_CRITICAL(&mux);
  const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&owner.drained()&&
    !core_generation&&!emergency&&!basic.failed&&published.off_acknowledged&&!published.active;

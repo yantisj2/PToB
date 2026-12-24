@@ -194,11 +194,19 @@ static inline uint32_t lp_setting(void){
 }
 #define LP_SR_BIT UINT32_C(0x40000000)
 #define LP_SR ((lp_setting() & LP_SR_BIT)!=0)
+/* MR occupies 1..1000000001. Use the remaining positive space below
+ * bit 30 for HF, keeping signed owner requests and SR words disjoint. */
+#define LP_HF_BASE UINT32_C(1000000002)
+#define LP_HF_WORD(w) ((uint32_t)((w)-LP_HF_BASE)<LP_SR_BIT-LP_HF_BASE)
+#define LP_HF LP_HF_WORD(lp_setting())
+#define LP_CR (LP_HF?3u:4u)
+#define LP_HF_DELAY_NS 1680000u /* 26.25 symbols, uncalibrated */
 static inline uint32_t lp_profile_word(unsigned schedule,uint32_t delay){
- return schedule==8?0u:(schedule==10?LP_SR_BIT:0u)|(delay+1u);
+ return schedule==11?LP_HF_BASE+delay:schedule==8?0u:(schedule==10?LP_SR_BIT:0u)|(delay+1u);
 }
 static __attribute__((noinline,unused)) int32_t lp_delay_ns(void){
  uint32_t setting=lp_setting();
+ if(LP_HF_WORD(setting))return (int32_t)(setting-LP_HF_BASE);
  return setting?(int32_t)((setting&~LP_SR_BIT)-1):R2_LORA_FIXED500_EVENT_DELAY_NS;
 }
 /* Fixed offsets also feed the diagnostic arrays. The radio owner changes
@@ -215,7 +223,7 @@ extern "C" {
 const struct lp_profile *lp_current(void);
 #ifdef LP_PROFILE_IMPLEMENTATION
 /* One copy per image. Durations in microseconds. The rf, prediction and
- * schedule arrays follow the USB diagnostic order for all three profiles. */
+ * schedule arrays follow the USB diagnostic order for all profiles. */
 const struct lp_profile *lp_current(void){
 #define LP_ROW(label,id,sf,beat,n,lead,pad,late,lease,sync,end,launch,pair_pad,follow,latest,pending) \
  {label,id,sf,beat,n,lead,pad,late,lease,(beat)*(n),LP_HOLD_US,(beat)+((id)==10?1500000:2*(pair_pad))+10000, \
@@ -231,11 +239,13 @@ const struct lp_profile *lp_current(void){
   LP_ROW("RAM_FIXED500_15_360",9,10,15000000,24,4000000,3250000,3000000,420000000,
          7000000,15000000,1000000,2700000,2500000,4500000,7000000),
   LP_ROW("RAM_FIXED500_5_180",10,8,5000000,36,1000000,900000,750000,240000000,
-         1500000,4900000,500000,1400000,300000,1800000,2000000)
+         1500000,4900000,500000,1400000,300000,1800000,2000000),
+  LP_ROW("RAM_FIXED500_1_60",11,5,1000000,60,150000,160000,120000,75000000,
+         300000,960000,100000,140000,280000,450000,600000)
  };
 #undef LP_ROW
  uint32_t setting=lp_setting();
- return &profiles[(setting&LP_SR_BIT)?2:setting!=0];
+ return &profiles[LP_HF_WORD(setting)?3:(setting&LP_SR_BIT)?2:setting!=0];
 }
 #endif
 #ifdef __cplusplus
@@ -284,6 +294,16 @@ static inline uint32_t lp_radio_budget(unsigned bytes){
  /* Explicit header, CRC, CR4/8, preamble 12, BW500, no LDRO. Each
   * reservation includes the existing 10 ms engineering margin. */
  const uint32_t mr=lp_setting();
+ /* SF5 uses 6.25 extra preamble symbols and seven coded symbols
+  * per block. Keep the full 10 ms scheduling margin. */
+ if(LP_HF_WORD(mr)){
+  switch(bytes){
+  case 112:return 32288;
+  case 24:return 16608;
+  case 32:return 17952;
+  default:return 0;
+  }
+ }
  switch(bytes){
  case 112:return (mr&LP_SR_BIT)?141200:mr?436496:797456;
  case 24:return (mr&LP_SR_BIT)?51088:mr?141584:273168;

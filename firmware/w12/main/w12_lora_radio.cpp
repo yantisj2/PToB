@@ -188,7 +188,7 @@ W12_STACK_FRAME int start(){
 #else
  constexpr uint8_t sf=11;
 #endif
- int rc=checked(radio.begin(922.4f,500.0f,sf,8,0x12,10,12,0.0f));
+ int rc=checked(radio.begin(922.4f,500.0f,sf,sf==5?7:8,0x12,10,12,0.0f));
  // RadioLib's table convenience API discards status. Check every DIO command.
  for(const uint8_t dio:w12::lora_board::SwitchDios){
   const uint8_t function[]={dio,uint8_t(RADIOLIB_LR2021_DIO_FUNCTION_RF_SWITCH|(dio==5?RADIOLIB_LR2021_DIO_SLEEP_PULL_UP:RADIOLIB_LR2021_DIO_SLEEP_PULL_AUTO))};
@@ -279,14 +279,14 @@ bool configured_receiver(){
 #ifdef PTOB_MR_OBSERVER
  if(!ptob_node.lora)schedule=9;
 #endif
- if(schedule<8||schedule>10)return false;
+ if(schedule<8||schedule>11)return false;
 #ifdef PTOB_MR_OBSERVER
  profile_pinned=true;
 #else
  profile_pinned=false;
 #endif
  next_profile=0;
- sx1262_select(profile_pinned||ptob_node.lora==3?schedule:10);
+ sx1262_select(profile_pinned||ptob_node.lora==3?schedule:11);
  if(ptob_node.lora==3){off_intent=true;policy.set(w12::LoRaMode::KeepOff);}
  else if(ptob_node.lora==1)policy.set(w12::LoRaMode::KeepOn);
 #endif
@@ -320,7 +320,7 @@ W12_STACK_FRAME void worker_step(bool configured){
 #endif
   if(want&&!owned.enabled){
 #ifdef R2_LORA_DUAL_PROFILE
-   if(!profile_pinned)sx1262_select(next_profile?next_profile:10);
+   if(!profile_pinned)sx1262_select(next_profile?next_profile:11);
    next_profile=0;
 #endif
    const auto next=w12_rc8_switch(true);portENTER_CRITICAL(&mux);core_generation=next;portEXIT_CRITICAL(&mux);const int rc=next?start():-EOVERFLOW;
@@ -381,7 +381,7 @@ W12_STACK_FRAME bool queue_mode(w12::LoRaMode mode,bool cycle){
 bool w12_lora_mode(w12::LoRaMode mode){return queue_mode(mode,false);}
 #ifdef R2_LORA_DUAL_PROFILE
 bool w12_lora_profile(unsigned schedule){
- if(schedule<8||schedule>10)return false;
+ if(schedule<8||schedule>11)return false;
  portENTER_CRITICAL(&mux);
  const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&owner.drained()&&
    !core_generation&&!emergency&&!basic.failed&&published.off_acknowledged&&!published.active;

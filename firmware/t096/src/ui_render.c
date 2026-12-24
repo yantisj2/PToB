@@ -214,6 +214,7 @@ static bool ble_menu_rows(uint8_t *fb,const struct r2_ui_model *m,const struct r
 static const char *lora_range_label(const struct r2_lora_view *v,unsigned row){
  if(row==0)return v->radio_schedule==8?"LR 30S ON":"LR 30S";
  if(row==1)return v->radio_schedule==9?"MR 15S ON":"MR 15S";
+ if(row==3)return v->radio_schedule==11?"HF 1Hz ON":"HF 1Hz";
  if(row==2)return v->radio_schedule==10?"SR  5S ON":"SR  5S";
  return "BACK";
 }
@@ -222,8 +223,8 @@ static const char *lora_role(const struct r2_ui_model *m,bool fresh){
  if(!fresh||!v->requested||v->fault||(!v->transmitter&&(!v->active||v->scanning)))
   return m->profile_rc?"RC":"GM";
  return m->profile_rc?
-  (v->radio_schedule==8?"RC LR":v->radio_schedule==9?"RC MR":v->radio_schedule==10?"RC SR":"RC"):
-  (v->radio_schedule==8?"GM LR":v->radio_schedule==9?"GM MR":v->radio_schedule==10?"GM SR":"GM");
+  (v->radio_schedule==8?"RC LR":v->radio_schedule==9?"RC MR":v->radio_schedule==10?"RC SR":v->radio_schedule==11?"RC HF":"RC"):
+  (v->radio_schedule==8?"GM LR":v->radio_schedule==9?"GM MR":v->radio_schedule==10?"GM SR":v->radio_schedule==11?"GM HF":"GM");
 }
 #endif
 static const char *menu_hold_hint(const struct r2_ui_status *s){

@@ -21,7 +21,7 @@ extern struct esp_lora_scan esp_scan;
 static inline unsigned esp_scan_next(uint64_t now){
  if(!esp_scan.until)esp_scan.until=now+LP_CADENCE_BOUND_US+LP_PENDING_US;
  if(now<esp_scan.until&&(!esp_scan.meta_limit||now<esp_scan.meta_limit))return 0;
- return esp_scan.admitted||LP_SCHEDULE==8?10:LP_SCHEDULE-1;
+ return esp_scan.admitted||LP_SCHEDULE==8?11:LP_SCHEDULE-1;
 }
 
 #ifndef __cplusplus

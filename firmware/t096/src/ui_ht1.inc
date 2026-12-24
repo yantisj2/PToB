@@ -582,7 +582,7 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
   items[R2_MENU_POWER]=m->lora.transmitter&&m->lora.requested?"TX OFF":"TX ON";
 #ifdef R2_LORA_DUAL_PROFILE
   items[R2_LORA_RANGE]="PROFILE >";
-  if(menu->range)for(unsigned i=0;i<3;i++)items[i]=lora_range_label(&m->lora,i);
+  if(menu->range)for(unsigned i=0;i<4;i++)items[i]=lora_range_label(&m->lora,i);
 #endif
   items[R2_MENU_EXIT]="BACK";
  }

@@ -54,7 +54,7 @@ void face(const DisplayState &s, int sec, const char *title=nullptr) {
         line(61+i*5+col,61,61+i*5+col,61-(s.signal_bars>i?3+i*4:0));
     instrument(s,105,32,sec);
 #ifdef R2_LORA_DUAL_PROFILE
-    if(s.precision_lora)centered(105,56,s.lora_sr?"5s":s.lora_mr?"15s":"30s");
+    if(s.precision_lora)centered(105,56,s.lora_hf?"1Hz":s.lora_sr?"5s":s.lora_mr?"15s":"30s");
 #else
     if(s.precision_lora)centered(105,56,"30s");
 #endif

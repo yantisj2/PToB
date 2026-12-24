@@ -50,7 +50,7 @@ struct Model {
  double rms_position=0,hold_position=0,reserve_position=0,phase_position=0;
  RadioState ble_state=RadioState::Changing,lora_state=RadioState::Changing;
  bool common_clock=false;
- bool motion=false,slewing=false,lora_receiving=false,lora_mr=false,lora_sr=false;
+ bool motion=false,slewing=false,lora_receiving=false,lora_mr=false,lora_sr=false,lora_hf=false;
  bool local_time=false,time_valid=false,locked=false,holding=false,hold_valid=false,hold_lower=false,lora_on=false,charging=false;
 };
 inline bool shadow_comparison_allowed(const Model& m,uint64_t now){

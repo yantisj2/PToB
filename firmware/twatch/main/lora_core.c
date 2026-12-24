@@ -245,7 +245,7 @@ void n30_rc8_snapshot_sample(struct n30_lora_view* out,uint64_t sampled,uint64_t
  expire(now);memset(out,0,sizeof *out);const struct lp_rx* r=&receiver;
  #ifdef R2_LORA_DUAL_PROFILE
  const unsigned schedule=LP_SCHEDULE;
- out->mr=schedule==9;out->sr=schedule==10;out->gap_ms=SX1262_GAP_MS;
+ out->mr=schedule==9;out->sr=schedule==10;out->hf=LP_HF;out->gap_ms=SX1262_GAP_MS;
 #endif
  out->tz_id=r->tz.id;out->tz_offset_min=r->tz.offset_min;
  out->sampled_us=sampled;out->generation=generation;out->state=enabled?1:0;

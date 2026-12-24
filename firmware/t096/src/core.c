@@ -153,9 +153,9 @@ int r2_parse(const char *line, struct r2_request *out)
 #endif
     if(count==7&&!strcmp(parts[6],"restart")){out->seconds=2;return 0;}
     if(count==7&&!strcmp(parts[6],"lr")){out->seconds=8;return 0;}
-    if(!strcmp(parts[6],"mr")||!strcmp(parts[6],"sr")){
+    if(!strcmp(parts[6],"mr")||!strcmp(parts[6],"sr")||!strcmp(parts[6],"hf")){
      if(count!=7&&(count!=8||!hex(parts[7],8,&out->nonce)||out->nonce>1000000000))return -EINVAL;
-     out->seconds=parts[6][0]=='s'?10:9;return 0;
+     out->seconds=parts[6][0]=='h'?11:parts[6][0]=='s'?10:9;return 0;
     }
    }
 #endif

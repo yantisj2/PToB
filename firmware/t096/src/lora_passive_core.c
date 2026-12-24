@@ -8,6 +8,7 @@
 /* An enrolled receiver needs a display estimate immediately after reboot.
  * Explicit zero-delay USB calibration still uses lp_profile_word directly. */
 uint32_t lp_boot_word(unsigned schedule){
+ if(schedule==11)return lp_profile_word(11,LP_HF_DELAY_NS);
  if(schedule==10)return lp_profile_word(10,R2_LORA_SR_DELAY_NS);
  if(schedule==9)return lp_profile_word(9,R2_LORA_MR_DELAY_NS);
  return 0;

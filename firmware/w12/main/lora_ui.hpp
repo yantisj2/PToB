@@ -17,7 +17,7 @@ inline LoRaUiPhase lora_ui_phase(const w12_lora_view& v,bool configured,uint64_t
  if(!v.edge_tick)return LoRaUiPhase::WaitPair;
  if(v.age_ms>=120000)return LoRaUiPhase::PairOld;
 #ifdef R2_LORA_DUAL_PROFILE
- if(v.fit_span_ms<(v.sr?30000u:v.mr?90000u:180000u))return LoRaUiPhase::Training;
+ if(v.fit_span_ms<(v.hf?6000u:v.sr?30000u:v.mr?90000u:180000u))return LoRaUiPhase::Training;
 #else
  if(v.fit_span_ms<180000)return LoRaUiPhase::Training;
 #endif
