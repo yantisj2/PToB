@@ -55,6 +55,17 @@ int main(void){
  struct rc5_clock rc={.head=1,.count=1,.map={{.effective=24001000,.anchor_tick=24000000,.anchor_ns=1500000123,.generation=2,.continuous=true}}};
  struct rc5_state path={.routes={.count=2,.node={{.id=1},{.id=2,.parent=0}}},.self=1,.parent_boot=9,.root_boot=9,.root_epoch=3,.parent_epoch=1,.reference={.origin={.root=1,.expires=4000000000,.utc_offset=1000000000000LL}}};
  now_tick=24002000;r2_shadow_map(&rc,&path,24001000,1);e.tick=32000001;r2_shadow_edge(e,1000);r2_shadow_poll();assert(r2_shadow_read(2,&r,&st)&&r.valid&&r.phase_ns>=185&&r.phase_ns<=186&&!r.map.normal);
+#ifdef R2_T096_TIMING_TRIAL
+ hdr.tick=32000001;r2_shadow_ble_at_header(hdr,&obs);
+ assert(obs.kind==2&&obs.utc_ns==(uint64_t)r.utc_ns&&obs.reason==RC_SHADOW_OK);
+ struct rc_shadow_map *field=&history.map[(history.head+RC_SHADOW_HISTORY-1)%RC_SHADOW_HISTORY];
+ field->normal=field->local_hold=true;field->normal_until=60000000;
+ r2_shadow_ble_at_header(hdr,&obs);assert(obs.kind==3&&obs.utc_ns==(uint64_t)r.utc_ns);
+ hdr.tick=32001000;r2_shadow_ble_at_header(hdr,&obs);assert(!obs.utc_ns&&obs.reason==RC_SHADOW_EXPIRED);
+ hdr.tick=32000001;field->source_expires=2000000000;
+ r2_shadow_ble_at_header(hdr,&obs);assert(!obs.utc_ns&&obs.reason==RC_SHADOW_EXPIRED);
+ field->normal=field->local_hold=false;field->field_hold_ticks=0;
+#endif
  e.tick=24001000;r2_shadow_edge(e,1000);r2_shadow_poll();assert(r2_shadow_read(3,&r,&st)&&r.reason==RC_SHADOW_ACTIVATION_RACE);
  r2_shadow_serving(true);assert(!r2_shadow_enabled());r2_shadow_enable(true);assert(!r2_shadow_enabled());
  unsigned old_edges=stats.edges;e.tick+=16000000;r2_shadow_edge(e,1000);r2_shadow_poll();assert(stats.edges==old_edges&&!qcount&&!history.count);

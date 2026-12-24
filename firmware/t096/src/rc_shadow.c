@@ -70,17 +70,35 @@ void r2_shadow_ble_at_header(struct r2_capture edge,struct rc_ble_observation *o
  if(edge.kind!=R2_CAPTURE_LORA||!edge.tick)return;
  struct rc_shadow_map m;
  k_spinlock_key_t key=k_spin_lock(&lock);
- bool found=stats.enabled&&rc_shadow_lookup(&history,edge,&m)==RC_SHADOW_OK;
+ out->reason=stats.enabled?rc_shadow_lookup(&history,edge,&m):RC_SHADOW_NO_MAP;
  k_spin_unlock(&lock,key);
- if(!found||!m.normal||m.lora||m.local_hold||!m.root||!m.root_boot)return;
+ if(out->reason!=RC_SHADOW_OK)return;
+ out->reason=RC_SHADOW_ARITHMETIC;
+ if(m.lora||!m.root||!m.root_boot)return;
  int64_t ns;
- if(!r2_servo_mapped(&m.normal_map,edge.tick,&ns)||ns<0||
-    (m.utc_offset>0&&ns>INT64_MAX-m.utc_offset)||
+ uint64_t origin=m.normal_map.delivery;
+ if(m.normal&&!m.local_hold){
+  out->kind=1;
+  if(!r2_servo_mapped(&m.normal_map,edge.tick,&ns)||ns<0)return;
+ }else{
+  /* RC receivers publish either the boundary map or the BLE hold model.
+   * Never count a coasting clock as a fresh BLE reference. */
+  out->kind=m.local_hold?3:2;
+  origin=m.map.effective;
+  uint64_t value,elapsed;
+  if(!m.map.generation||!rc5_map_project(&m.map,edge.tick,&value,&elapsed)||value>INT64_MAX)return;
+  if(edge.tick-origin>=RC_SHADOW_HOLD_TICKS||value<m.issued||value>=m.source_expires){
+   out->reason=RC_SHADOW_EXPIRED;return;
+  }
+  ns=(int64_t)value;
+ }
+ if((m.utc_offset>0&&ns>INT64_MAX-m.utc_offset)||
     (m.utc_offset<0&&ns<INT64_MIN-m.utc_offset))return;
  ns+=m.utc_offset;
- uint64_t age=(edge.tick-m.normal_map.delivery)/16;
+ uint64_t age=(edge.tick-origin)/16;
  if(ns<=0||age>UINT32_MAX)return;
- *out=(struct rc_ble_observation){(uint64_t)ns,m.root,m.root_boot,m.root_epoch,m.train,(uint32_t)age};
+ out->utc_ns=(uint64_t)ns;out->root=m.root;out->boot=m.root_boot;
+ out->epoch=m.root_epoch;out->train=m.train;out->age_us=(uint32_t)age;out->reason=RC_SHADOW_OK;
 }
 #endif
 static void withdraw_input(bool lora){

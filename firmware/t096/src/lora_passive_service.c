@@ -1882,7 +1882,7 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
    if(a->utc_ns){
     struct rc_ble_observation b;
     r2_shadow_ble_at_header((struct r2_capture){h->tick,h->capture_epoch,R2_CAPTURE_LORA},&b);
-    if(b.root==a->root&&b.boot==a->boot&&b.epoch==a->epoch&&b.train==a->train&&b.utc_ns>a->utc_ns)
+    if(b.kind==a->kind&&b.root==a->root&&b.boot==a->boot&&b.epoch==a->epoch&&b.train==a->train&&b.utc_ns>a->utc_ns)
      last_sync_witness.follow_utc_ns=b.utc_ns;
    }
 #endif
@@ -2624,11 +2624,11 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
   d.sync_witness.done_ticks,r2_json_bool(d.sync_witness.signal_valid),d.sync_witness.rssi_half_dbm,
   d.sync_witness.snr_quarter_db,r2_json_bool(d.adaptive_hold_selected));
 #ifdef R2_T096_TIMING_TRIAL
- if(!tx&&LP_SR&&d.sync_witness.ble.utc_ns){
+ if(!tx&&LP_SR){
   const struct rc_ble_observation *b=&d.sync_witness.ble;
-  r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u]",
+  r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
    (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,
-   (unsigned long long)b->root,(unsigned long long)b->boot,b->epoch,b->train,b->age_us);
+   (unsigned long long)b->root,(unsigned long long)b->boot,b->epoch,b->train,b->age_us,b->kind,b->reason);
  }
 #endif
 #endif

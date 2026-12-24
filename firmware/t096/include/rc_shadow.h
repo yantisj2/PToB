@@ -41,6 +41,7 @@ static inline enum rc_shadow_reason rc_shadow_select(const struct rc_shadow_hist
 struct rc_ble_observation {
  uint64_t utc_ns,root,boot;
  uint32_t epoch,train,age_us;
+ uint8_t kind,reason; /* 1 normal, 2 RC field, 3 fresh BLE hold model */
 };
 void r2_shadow_ble_at_header(struct r2_capture,struct rc_ble_observation *);
 #endif
