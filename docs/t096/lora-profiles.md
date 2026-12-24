@@ -83,7 +83,16 @@ Poll `lora-diag` for the applied schedule, SF and event delay before enabling re
 
 For persistent startup configuration, use the local plan editor with `mesh timing FILE --dual on --lora-profile mr` and the intended `--tx NODE` when applicable. Inspect the existing TX field first. Omission can preserve an existing selection. Review each `mesh plan FILE --node NODE` and apply full enrollment only through the authorized setup workflow. Unsupported receivers must have LoRa disabled. Plan edits alone do not control hardware.
 
-The common Nordic enrollment uses byte 101 for the schedule extension (0 for legacy LR, 9 for MR, 10 for SR). The radio mode remains in byte 43. The CLI requires compatible 0.15.475 through 0.15.483 firmware for MR and 0.15.478 through 0.15.483 for SR. A names-only update does not change the radio. Restore LR enrollment before downgrading to older software. The experimental MR or SR correction is volatile. Reapply it after a restart or profile switch. The mesh file contains no calibration or runtime mesh binding.
+The common Nordic enrollment uses byte 101 for the schedule extension (0 for legacy LR, 9 for MR, 10 for SR). The radio mode remains in byte 43. The CLI requires compatible 0.15.475 through 0.15.484 firmware for MR and 0.15.478 through 0.15.484 for SR. A names-only update does not change the radio. Restore LR enrollment before downgrading to older software. Starting with 0.15.484, Nordic MR and SR receivers boot with a board estimate. Earlier builds require a USB correction after boot. An explicit USB override still lasts only for the selected session. The mesh file contains no calibration or runtime mesh binding.
+
+| Receiver | MR estimate (ns) | SR estimate (ns) |
+|---|---:|---:|
+| T096 | 51,363,754 | 12,815,634 |
+| HT1 | 51,363,846 | 12,815,636 |
+| HV4 V4.3 P1 from 0.1.9 | 51,364,102 | 12,815,984 |
+| N30, W12, T-Watch | 49,664,000 | 12,416,000 |
+
+These estimates enable the local display. They carry no precision qualification. The last row uses nominal radio timing and needs board-specific measurement. Verify a stable independent PPS reference before relying on any correction. The USB switch tool uses board estimates for Nordic 0.15.484 when the device configuration omits an override. Direct zero-delay commands still select raw capture.
 
 ## Switch a USB bench without rebooting
 

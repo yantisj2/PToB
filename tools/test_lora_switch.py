@@ -15,6 +15,19 @@ class Switching(unittest.TestCase):
                 getattr(radio, op).side_effect = lambda *args, item=(role, op): self.calls.append(item)
             self.radios.append(radio)
 
+    def test_board_defaults_and_raw(self):
+        for target, mr, sr in [('t096', 51363754, 12815634), ('ht1', 51363846, 12815636)]:
+            console = Mock()
+            console.query.return_value = dict(boot='a', result=0, version='0.15.484',
+                                              platform_ready=True, dirty=False,
+                                              transmitter=False, fault=False, error=0)
+            rx = Nordic(dict(target=target, boot='a', role='rx'), console)
+            for name, delay in [('mr', mr), ('sr', sr)]:
+                rx.prepare(name, False)
+                self.assertEqual(rx.delay, delay)
+                rx.prepare(name, True)
+                self.assertEqual(rx.delay, 0)
+
     def test_order(self):
         for profile in PROFILES:
             self.calls.clear()

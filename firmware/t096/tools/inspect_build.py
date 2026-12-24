@@ -9,7 +9,7 @@ from uf2 import verify
 from ble_channels import channel_map
 from tz_compile_mode import require_tz_compile_mode
 import ht1_inputs
-from fixed500 import event_delay_ns
+from fixed500 import event_delay_ns, profiles as radio_profiles
 import ht1_map_asset
 
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -941,7 +941,15 @@ def inspect(out,allow_development=False):
     else:require('R2_LORA_TX_DIAGNOSTIC=1' not in commands,'Unexpected diagnostic TX')
     if r.get('lora_fixed500_experiment'):
         require(slow and not r.get('lora_bw_experiment') and not r.get('lora_tx_diagnostic') and 'R2_LORA_FIXED500_EXPERIMENT=1' in commands,'Fixed500 experiment binding')
-        if tuple(map(int,r['version'].split('.')))>=(0,15,475):
+        if tuple(map(int,r['version'].split('.')))>=(0,15,484):
+            expected = radio_profiles('ht1' if ht1 else 't096')
+            require('R2_LORA_DUAL_PROFILE=1' in commands and r.get('lora_profiles') == expected,
+                    'Standard LoRa LR/MR/SR profiles')
+            for name in ('MR', 'SR'):
+                macro = 'R2_LORA_'+name+'_DELAY_NS'
+                require(set(re.findall(macro+r'=(\d+)(?!\d)', commands)) ==
+                        {str(expected[name]['rx_delay_ns'])}, 'Board profile delay binding')
+        elif tuple(map(int,r['version'].split('.')))>=(0,15,475):
             require('R2_LORA_DUAL_PROFILE=1' in commands and r.get('lora_profiles')==dict(
                 wire=3,default='LR',meta_s=360,LR=dict(schedule=8,sf=11,pair_s=30,train_s=180,fit_s=300),
                 MR=dict(schedule=9,sf=10,pair_s=15,train_s=90,fit_s=150,calibration='USB_REQUIRED')),

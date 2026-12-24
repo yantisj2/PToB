@@ -17,6 +17,8 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'firmware/ht1/tools'), str(ROOT/'firmware/w12/tools')]
 from control import connect
+sys.path.insert(0, str(ROOT/'firmware/t096/tools'))
+from fixed500 import RX_DEFAULTS
 from framed_console import fields, fresh_nonce, mutation_command, status_command
 
 PROFILES = {'lr': (8, 11, 30, 360), 'mr': (9, 10, 15, 360), 'sr': (10, 8, 5, 180)}
@@ -44,8 +46,9 @@ class Nordic:
         self.tx = device['role'] == 'tx'
         self.delay = None
         status = self.query('status')
+        self.version = status['version']
         require(status['platform_ready'] and not status['dirty'] and
-                status['version'] in ('0.15.478', '0.15.479', '0.15.480', '0.15.481', '0.15.482', '0.15.483'), 'Expected a clean three-profile common image')
+                status['version'] in ('0.15.478', '0.15.479', '0.15.480', '0.15.481', '0.15.482', '0.15.483', '0.15.484'), 'Expected a clean three-profile common image')
 
     def query(self, op):
         if op.startswith('lora '):
@@ -64,6 +67,8 @@ class Nordic:
         self.delay = None
         if name != 'lr' and not self.tx:
             self.delay = 0 if raw else self.device.get('delay_ns', {}).get(name)
+            if self.delay is None and self.version == '0.15.484':
+                self.delay = RX_DEFAULTS[self.device['target']][name]
             require(type(self.delay) is int and int(not raw) <= self.delay <= 1000000000,
                     'Supply a receiver delay or explicitly select raw calibration')
         self.read()

@@ -18,7 +18,7 @@ sys.path[:0] = [str(ROOT/'tools'), str(ROOT/'firmware/t096/tools')]
 from firmware_resources import audit
 from nordic_budget import check_budget
 from inspect_build import inspect
-from fixed500 import event_delay_ns
+from fixed500 import event_delay_ns, RX_DEFAULTS
 
 
 from usb_fixture import setup
@@ -41,6 +41,8 @@ def radio(app, deps, board):
                         '-DR2_LORA_DUAL_PROFILE=1', '-DR2_COMMON_IMAGE=1', '-DR2_LORA_PASSIVE_SLOW=1', '-DR2_LORA_BOOT_RX=1',
                         '-DR2_LORA_FIXED500_RX_REFINEMENT=1', '-DR2_LORA_FIXED500_EXPERIMENT=1',
                         '-DR2_LORA_FIXED500_EVENT_DELAY_NS='+str(event_delay_ns(board)),
+                        '-DR2_LORA_MR_DELAY_NS='+str(RX_DEFAULTS[board]['mr']),
+                        '-DR2_LORA_SR_DELAY_NS='+str(RX_DEFAULTS[board]['sr']),
                         f'-DR2_PASSIVE_SERVICE_BODY="{owner}"', f'-DR2_HW_ADMISSION_BODY="{admission}"',
                         *['-I'+str(app/d) for d in ('include','protocol','tests')],
                         '-I'+str(tiny/'include'), HERE/'test_common_radio.c',
@@ -49,7 +51,7 @@ def radio(app, deps, board):
                         app/'protocol/lora_rc8.c', app/'protocol/group_auth.c',
                         *[tiny/'source'/(n+'.c') for n in ('hmac','sha256','utils')],
                         '-o', binary], check=True)
-        for rc in ('0','1','2','3','4','5','6'):
+        for rc in map(str, range(10)):
             subprocess.run([binary,rc], check=True, timeout=10)
 
 

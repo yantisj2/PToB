@@ -1,6 +1,9 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
 #pragma once
 #include "../protocol/lora_passive.h"
+#if defined(R2_COMMON_IMAGE) && defined(R2_LORA_DUAL_PROFILE)
+uint32_t lp_boot_word(unsigned schedule);
+#endif
 #define LP_FIT_CAPACITY 16u
 /* Rolling accounting conservatively retains complete minute buckets through
  * minute end + one hour. Extra refusals are permitted, undercharging is not. */

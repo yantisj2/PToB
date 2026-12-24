@@ -1002,7 +1002,7 @@ static void __attribute__((noinline)) report(uint64_t now){
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
   struct lp_receiver_watch *w=&role.watch;
 #ifdef R2_LORA_DUAL_PROFILE
-  /* Raw SF10 captures are diagnostic inputs only until calibrated. */
+  /* Raw MR and SR captures are diagnostic inputs only until calibrated. */
   if((lp_setting()&~LP_SR_BIT)==1)display_eligible=false;
 #endif
   if(backwards)lp_receiver_watch_fence(w,4);
@@ -2321,7 +2321,7 @@ void r2_lora_init(uint64_t f,uint64_t boot,uint64_t tx,const struct r2_group_con
  /* Explicit mesh defaults apply at boot only. The source, role and
   * airtime gates below remain mandatory before any transmission. */
 #ifdef R2_LORA_DUAL_PROFILE
- __atomic_store_n(&lp_radio_setting,lp_profile_word(r2_runtime.lora_profile?r2_runtime.lora_profile:8,0),__ATOMIC_RELAXED);
+ __atomic_store_n(&lp_radio_setting,lp_boot_word(r2_runtime.lora_profile),__ATOMIC_RELAXED);
 #endif
  if(r2_runtime.lora){
    transmitter=tx&&tx==f; /* ps_transmitter already checked role and boot. */

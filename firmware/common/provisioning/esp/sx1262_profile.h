@@ -6,7 +6,7 @@
 /* Explicit header, preamble 12 and 8 header symbols. Engineering prior
  * only, before board-specific calibration. No Nordic radio residual. */
 #ifdef PTOB_HV4_MR_DELAY_NS
-#if !defined(PTOB_HV4) || !defined(PTOB_MR_OBSERVER) || PTOB_HV4_MR_DELAY_NS < 1 || PTOB_HV4_MR_DELAY_NS > 1000000000
+#if !defined(PTOB_HV4) || (!defined(PTOB_MR_OBSERVER) && (!defined(PTOB_ESP_P1) || PTOB_HV4_MR_DELAY_NS != 51364102)) || PTOB_HV4_MR_DELAY_NS < 1 || PTOB_HV4_MR_DELAY_NS > 1000000000
 #error "Only the isolated HV4 observer can replace its MR prior"
 #endif
 #define SX1262_MR_DELAY_NS ((unsigned)PTOB_HV4_MR_DELAY_NS)
@@ -14,7 +14,7 @@
 #define SX1262_MR_DELAY_NS 49664000u
 #endif
 #ifdef PTOB_HV4_SR_DELAY_NS
-#if !defined(PTOB_HV4) || !defined(PTOB_MR_OBSERVER) || PTOB_HV4_SR_DELAY_NS < 1 || PTOB_HV4_SR_DELAY_NS > 1000000000
+#if !defined(PTOB_HV4) || (!defined(PTOB_MR_OBSERVER) && (!defined(PTOB_ESP_P1) || PTOB_HV4_SR_DELAY_NS != 12815984)) || PTOB_HV4_SR_DELAY_NS < 1 || PTOB_HV4_SR_DELAY_NS > 1000000000
 #error "Only the isolated HV4 observer can replace its SR prior"
 #endif
 #define SX1262_SR_DELAY_NS ((unsigned)PTOB_HV4_SR_DELAY_NS)

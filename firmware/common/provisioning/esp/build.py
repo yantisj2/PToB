@@ -188,6 +188,10 @@ def main():
                    PTOB_REGISTRY_HEADER=HERE/'registry.h', PTOB_FINE_HEADER=HERE/'fine.h',
                    PTOB_LORA_HEADER=HERE/'lora.h', V12_R2_RC7_TX_ESTIMATE_LAB='ON',
                    V12_R2_G1_LISTENING_PERCENT='100', CCACHE_ENABLE='OFF')
+    if dual and not args.mr_observer:
+        # Common V4.3 RX corrections are unqualified bench estimates.
+        delay, sr_delay = 51364102, 12815984
+        options.update(PTOB_HV4_MR_DELAY_NS=delay, PTOB_HV4_SR_DELAY_NS=sr_delay)
     if args.mr_observer:
         options.update(PTOB_MR_OBSERVER='ON')
         if delay is not None:
@@ -235,7 +239,12 @@ def main():
                    fine_clock=True, rc9=not standard, lora_rx=not standard, standard_ble=standard,
                    listening_percent=100, status='FAILED')
     if profiles:
-        receipt.update(lora_schedules=[8, 9, 10], sr_delay_ns=sr_delay or 12416000,
+        receipt.update(lora_schedules=[8, 9, 10], lora_profiles=dict(
+                           wire=3, default='LR',
+                           LR=dict(schedule=8, sf=11, pair_s=30, meta_s=360),
+                           MR=dict(schedule=9, sf=10, pair_s=15, meta_s=360),
+                           SR=dict(schedule=10, sf=8, pair_s=5, meta_s=180)),
+                       sr_delay_ns=sr_delay or 12416000,
                        sr_calibration='PPS_FIT_UNQUALIFIED' if sr_delay else 'ENGINEERING_UNVERIFIED',
                        lora_tx=False, mr_observer=args.mr_observer,
                        ble_parked_at_boot=args.mr_observer, mr_delay_ns=delay or 49664000,
@@ -274,9 +283,11 @@ def main():
                 if len(selected) != 1:
                     raise ValueError('Missing LoRa profile source '+unit)
                 flags = selected[0]['command'].split()
-                delays = [f for f in flags if f.startswith('-DPTOB_HV4_MR_DELAY_NS=')]
-                if delays != ([f'-DPTOB_HV4_MR_DELAY_NS={delay}'] if delay else []):
-                    raise ValueError('Incorrect HTV4 MR delay for '+unit)
+                for name, value in (('MR', delay), ('SR', sr_delay)):
+                    prefix = f'-DPTOB_HV4_{name}_DELAY_NS='
+                    delays = [f for f in flags if f.startswith(prefix)]
+                    if delays != ([prefix+str(value)] if value else []):
+                        raise ValueError(f'Incorrect HTV4 {name} delay for '+unit)
                 if ('-DR2_LORA_DUAL_PROFILE=1' not in flags or '-DPTOB_ESP_LORA_PROFILES=1' not in flags
                         or ('-DPTOB_MR_OBSERVER=1' in flags) != args.mr_observer):
                     raise ValueError('Incorrect LoRa profile configuration for '+unit)
