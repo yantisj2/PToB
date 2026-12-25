@@ -20,10 +20,15 @@ RX_DEFAULTS = {
 }
 
 
-def profiles(target):
+def profiles(target, lr62=False):
     delays = RX_DEFAULTS[target]
     return dict(wire=3, default='LR',
-                LR=dict(schedule=8, sf=11, pair_s=30, meta_s=360, train_s=180, fit_s=300),
+                LR=dict(schedule=12, sf=8, cr=5, bandwidth_hz=62500, channels=64,
+                        first_hz=902400000, spacing_hz=400000, pair_s=30, meta_s=180,
+                        meta_hz=922400000, meta_bandwidth_hz=500000, meta_sf=11, meta_cr=8,
+                        train_s=180, fit_s=300, calibration='RAW_UNQUALIFIED', rx_delay_ns=0,
+                        recovery='META_GRID_TWO_HOPS_PER_SLOT') if lr62 else
+                   dict(schedule=8, sf=11, pair_s=30, meta_s=360, train_s=180, fit_s=300),
                 MR=dict(schedule=9, sf=10, pair_s=15, meta_s=360, train_s=90, fit_s=150,
                         calibration='BOARD_ESTIMATE_UNQUALIFIED', rx_delay_ns=delays['mr']),
                 HF=dict(schedule=11, sf=5, cr=7, pair_s=1, meta_s=60, train_s=6, fit_s=10,

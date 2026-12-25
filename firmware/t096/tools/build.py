@@ -182,7 +182,7 @@ def main():
         parser.error('Fixed500 requires slow normal GM/RC without another experiment')
     if args.lora_fixed500_experiment:
         try:
-            args.lora_fixed500_event_delay_ns = event_delay_ns(args.target, args.lora_fixed500_event_delay_ns)
+            args.lora_fixed500_event_delay_ns = 0 if common else event_delay_ns(args.target, args.lora_fixed500_event_delay_ns)
         except ValueError as error:
             parser.error(str(error))
     elif args.lora_fixed500_event_delay_ns is None:
@@ -341,12 +341,15 @@ def main():
                                          metadata_us=300000000,rolling_hour_cap_us=108000000)
     if args.lora_fixed500_experiment:
         receipt['passive_schedule'].update(id=8,discovery_us=0,metadata_us=360000000,rolling_hour_cap_us=90000000)
-        receipt['lora_profiles'] = radio_profiles(args.target)
+        receipt['lora_profiles'] = radio_profiles(args.target, common)
+        if common:
+            receipt['secondary_lora_class'] = 'RAM_LR62_30_180'
+            receipt['passive_schedule'].update(id=12, metadata_us=180000000)
         receipt['fixed500_experiment'] = dict(frequency_hz=922400000,sf=11,bandwidth_hz=500000,
             coding_rate='4/8',preamble=12,explicit_header=True,crc=True,source_hold_us=5000000,
-            rx='CONTINUOUS_HEADER_VALID_CRC_CONFIRMED',event_delay_ns=args.lora_fixed500_event_delay_ns,default_on=True)
+            rx='META_HEADER_VALID_HOPPED_PAIR' if common else 'CONTINUOUS_HEADER_VALID_CRC_CONFIRMED',event_delay_ns=args.lora_fixed500_event_delay_ns,default_on=not common)
         receipt['fixed500_runtime'] = dict(ble_return_dwell_us=30000000,rc_ble_return_dwell_us=0,deferred_fault_ms=300000,
-            precharge_lead_us=4000000,meta_launch_late_us=3000000,operator_rearm=True,
+            precharge_lead_us=4000000,meta_launch_late_us=1000000 if common else 3000000,operator_rearm=True,
             source_gap='EXACT_AUTHENTICATED_SCOPE_FUTURE_PRECISION',normal_export_authority=False)
         receipt['fixed500_runtime'].update(context_change='FRESH_TRAIN_META_AFTER_QUIESCENCE',
             unannounced_context_retry=True,train_indicator='COMPLETED_FOLLOW_CADENCE')
@@ -500,6 +503,8 @@ def main():
         if args.lora_fixed500_experiment:
             private_hash=hashlib.sha256((private_hash+':fixed500:922400000_LR8_MR9_CR8_P30_15_M360').encode()).hexdigest()
             private_hash=hashlib.sha256((private_hash+':event-delay-ns:'+str(args.lora_fixed500_event_delay_ns)).encode()).hexdigest()
+            if common:
+                private_hash=hashlib.sha256((private_hash+':LR62_S12_P30_M180').encode()).hexdigest()
         if args.controller_diagnostics:private_hash=hashlib.sha256((private_hash+':controller-diag:1').encode()).hexdigest()
         if args.lora_boot_rx:private_hash=hashlib.sha256((private_hash+':lora-boot-rx:1').encode()).hexdigest()
         if args.lora_boot_tx:private_hash=hashlib.sha256((private_hash+':lora-boot-tx:1').encode()).hexdigest()

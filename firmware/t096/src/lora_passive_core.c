@@ -34,7 +34,7 @@ bool lp_tx_start(struct lp_tx *t,uint32_t seed,uint64_t now,uint64_t first,uint3
  if(!t||!seed||first<now||now/1000>UINT32_MAX||boot_ms>now/1000+1)return false;
  memset(t,0,sizeof *t);t->durable.seed=seed;t->durable.schedule=LP_SCHEDULE;
  t->durable.minute=now/LP_MINUTE_US;t->durable.next_slot_us=first;
-#ifndef R2_LORA_FIXED500_EXPERIMENT
+#if !defined(R2_LORA_FIXED500_EXPERIMENT) || defined(R2_LORA_LR62)
  if(lp_hop_order(t->order,seed))return false;
 #endif
  t->ready=true;return true;
@@ -104,7 +104,7 @@ bool lp_tx_restore(struct lp_tx *t,const struct lp_checkpoint *s,lp_save_fn save
  if(!save||!trusted||!checkpoint_valid(s))return false;
  t->durable=*s;t->save=save;t->storage=storage;
  if(t->durable.schedule!=LP_SCHEDULE){t->durable.schedule=LP_SCHEDULE;t->durable.owed=0;}
-#ifndef R2_LORA_FIXED500_EXPERIMENT
+#if !defined(R2_LORA_FIXED500_EXPERIMENT) || defined(R2_LORA_LR62)
  if(lp_hop_order(t->order,s->seed))return false;
 #endif
  t->ready=true;
@@ -122,12 +122,18 @@ static bool reserve_control(struct lp_tx *t,uint64_t now,struct lp_reservation *
  /* Skip missed precision slots. An unconfirmed META stays due on the grid. */
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  uint64_t slot=t->durable.next_slot_us,skipped=(now-slot)/LP_BEAT_US;
- if(skipped>UINT32_MAX-t->durable.slot)return false;
+ if(skipped>=UINT32_MAX-t->durable.slot)return false;
  uint32_t index=t->durable.slot+(uint32_t)skipped;slot+=skipped*LP_BEAT_US;
  if(now-slot>50000)return false;
  unsigned control=index>=t->next_meta_index?LP_META:0;
  if(force_meta&&control!=LP_META)return false;
  struct lp_checkpoint s=t->durable;
+ /* A lost opportunity consumes both hops even when no RF was submitted.
+  * Derive the skip from the last committed grid, never polling frequency. */
+ if(LP_LR62){
+  if(skipped>(UINT32_MAX-s.cursor)/2)return false;
+  s.cursor+=2*(uint32_t)skipped;
+ }
  s.slot=index+1;s.owed=0;s.next_slot_us=slot+LP_BEAT_US;s.schedule=LP_SCHEDULE;
 #else
  uint64_t slot=manual?now:t->durable.next_slot_us;
@@ -191,8 +197,9 @@ static bool reserve_control(struct lp_tx *t,uint64_t now,struct lp_reservation *
 #endif
  bool pair=!s.fh_disabled&&s.cursor<=UINT32_MAX-3&&
 #ifdef R2_LORA_FIXED500_EXPERIMENT
- true;
- (void)a;(void)b;(void)follow_at;
+ (!LP_LR62||(a!=b&&
+  (!s.channel_end_ms[a]||sync_at>=(uint64_t)s.channel_end_ms[a]*1000+20000000)&&
+  (!s.channel_end_ms[b]||follow_at>=(uint64_t)s.channel_end_ms[b]*1000+20000000)));
 #else
  a!=b&&
  (!s.channel_end_ms[a]||sync_at>=(uint64_t)s.channel_end_ms[a]*1000+20000000)&&
@@ -204,7 +211,7 @@ static bool reserve_control(struct lp_tx *t,uint64_t now,struct lp_reservation *
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  /* A scheduled META is independently useful when pair headroom is absent.
   * Physical faults still inhibit the entire service; no off-grid retry. */
- if(!pair&&(s.fh_disabled||control!=LP_META))return false;
+ if(!pair&&(LP_LR62||s.fh_disabled||control!=LP_META))return false;
 #else
  /* Do not burn META-only retries while the owed precision cannot fit.
   * A genuine latched FH fault still permits separately due META only. */
@@ -315,7 +322,9 @@ void lp_tx_cancel(struct lp_tx *t,bool no_fh_rf){
  t->unlaunched=false;
  if(!no_fh_rf||t->durable.pending==2){lp_tx_fault(t);return;}
  if(!t->durable.pending){t->pair=false;return;}
- struct lp_checkpoint s=t->durable;s.pending=0;t->pair=false;(void)commit(t,&s);
+ struct lp_checkpoint s=t->durable;s.pending=0;
+ if(LP_LR62)s.cursor+=2;
+ t->pair=false;(void)commit(t,&s);
 }
 
 bool lp_tx_refund_no_rf(struct lp_tx *t,const struct lp_reservation *r){
@@ -329,6 +338,7 @@ bool lp_tx_refund_no_rf(struct lp_tx *t,const struct lp_reservation *r){
  t->durable.buckets[minute%61]-=cost;t->durable.pending=0;
  /* An identity that provably never reached RF is reusable. Keep receiver
   * serial continuity; ordinary cancel/possible RF never takes this path. */
+ if(LP_LR62&&r->has_pair)t->durable.cursor+=2;
  if(r->control==LP_META)--t->durable.serial;
  t->pair=t->unlaunched=false;return true;
 }
@@ -374,7 +384,7 @@ bool lp_rx_meta(struct lp_rx *r,const struct lp_packet *p,const struct r2_group_
   false
 #endif
  );r->last_tick=r->last_tx_ns=r->last_epoch=0;r->highest=p->cursor;r->scope=p->scope;memcpy(r->context,context,16);
-#ifndef R2_LORA_FIXED500_EXPERIMENT
+#if !defined(R2_LORA_FIXED500_EXPERIMENT) || defined(R2_LORA_LR62)
   if(lp_hop_order(r->order,p->scope.seed))return false;
 #endif
  }

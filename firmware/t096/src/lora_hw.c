@@ -934,13 +934,13 @@ int r2_lora_hw_passive_configure(enum r2_lora_passive_phy phy,unsigned channel){
 #ifdef R2_LORA_FIXED500_EXPERIMENT
   /* Both logical packet types use the same frequency and modulation. The
    * first configuration after hardware start still programs both registers. */
-  if(passive_phy){passive_phy=(uint8_t)phy;return 0;}
+  if(passive_phy&&!LP_LR62){passive_phy=(uint8_t)phy;return 0;}
 #endif
   /* SX1262 SetRfFrequency units=32MHz/2^25; round nearest. The regional
    * 64-channel raster is902.4MHz+400kHz*i; rendezvous is915MHz. */
   uint64_t hz=
 #ifdef R2_LORA_FIXED500_EXPERIMENT
-    UINT64_C(922400000);
+    LP_LR62&&phy==R2_LORA_FHSS?UINT64_C(902400000)+400000*channel:UINT64_C(922400000);
 #else
     phy==R2_LORA_DTS?UINT64_C(915000000):UINT64_C(902400000)+400000*channel;
 #endif
@@ -949,7 +949,9 @@ int r2_lora_hw_passive_configure(enum r2_lora_passive_phy phy,unsigned channel){
   const uint8_t mod[]={
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 #ifdef R2_LORA_DUAL_PROFILE
-    LP_SF,6,LP_CR,0};
+    LP_LR62&&phy==R2_LORA_DTS?11:LP_SF,
+    LP_LR62&&phy==R2_LORA_FHSS?3:6,
+    LP_LR62&&phy==R2_LORA_FHSS?1:LP_CR,0};
 #else
     11,6,4,0};
 #endif
@@ -974,6 +976,7 @@ uint32_t r2_lora_hw_budget_us(size_t n) {
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 #ifdef R2_LORA_DUAL_PROFILE
+  if(LP_LR62&&((n==112?R2_LORA_DTS:R2_LORA_FHSS)!=passive_phy))return 0;
   return lp_radio_budget(n);
 #else
   return n==24?273168:n==32?305936:n==112?797456:0;
@@ -1063,7 +1066,8 @@ static int prepare_tx(const uint8_t *bytes,size_t n,uint32_t gen) {
   if(!rc)rc=reg_read(0x0889,&modulation);
   if(!rc){
 #ifdef R2_LORA_FIXED500_EXPERIMENT
-    modulation&=(uint8_t)~4u;
+    if(LP_LR62&&passive_phy==R2_LORA_FHSS)modulation|=4u;
+    else modulation&=(uint8_t)~4u;
 #elif defined(R2_LORA_BW_EXPERIMENT)
     if(passive_phy!=R2_LORA_DTS&&passive_phy!=R2_LORA_FHSS_BW500)modulation|=4u;
 #else

@@ -39,6 +39,7 @@ int lp_context(uint8_t out[16],const struct lp_scope *s,unsigned schedule,const 
 }
 static bool valid(const struct lp_packet *p){
  if(!p||p->schedule!=LP_SCHEDULE||!lp_size(p->kind)||p->cursor>UINT32_MAX-2)return false;
+ if(LP_LR62&&((p->cursor&1)||(p->kind==LP_META&&p->has_pair&&p->delay_10ms!=622)))return false;
  if(p->kind==LP_META&&(!scope_valid(&p->scope)||!p->serial||!p->utc_ns||!(r2_tz_valid(p->tz)||(!p->tz.id&&p->tz.offset_min==INT16_MIN))))return false;
  if(p->kind==LP_FOLLOW&&!p->utc_ns)return false;
  if(p->kind==LP_META||p->kind==LP_DISC){
@@ -114,6 +115,9 @@ int lp_hop_order(uint8_t out[64],uint32_t seed){
 }
 unsigned lp_channel(const uint8_t *order,uint32_t cursor){
 #ifdef R2_LORA_FIXED500_EXPERIMENT
+#ifdef R2_LORA_LR62
+ if(LP_LR62)return order[(cursor%64+cursor/64)%64];
+#endif
  (void)order;(void)cursor;return 50u; /*922.4MHz, all packet classes.*/
 #elif defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_BW_EXPERIMENT)
  /* Actual lab frequencies, shared by every bandwidth. All reservations,

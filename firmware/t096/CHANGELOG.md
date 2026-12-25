@@ -11,6 +11,11 @@
 
 ## Unreleased
 
+- T096 and HT1 common image 0.15.524 replaces the LR selection with
+  experimental schedule 12. META stays on BW500. SF8 BW62.5 CR 4/5
+  timing hops twice per 30 s slot. The first receiver build exposes raw
+  phase to the PPS witness only. [Trial details](../../docs/t096/lora-profiles.md#lr62-trial).
+
 - Adjust T096 SR receiver tracking for the five-second pair interval.
   Reduce sensitivity to individual capture errors while allowing the
   oscillator drift rate to change. The HT1 model, HF timing and radio

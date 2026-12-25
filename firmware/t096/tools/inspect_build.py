@@ -188,13 +188,14 @@ def inspect(out,allow_development=False):
     fit = r.get('provisioning_fit', False)
     common = r.get('common_image', False)
     require(type(common) is bool and (r['profile']=='MESH') == common, 'Invalid common profile')
+    lr62=common and tuple(map(int,r['version'].split('.')))>=(0,15,524)
     if common:
         require(not fit and gm7 and slow and
                 ((r['status']=='BUILD_COMPLETE_PHYSICAL_UNKNOWN' and r['source_dirty'] is False)
                  or (allow_development and r['status']=='DEVELOPMENT_NOT_FLASHABLE'))
                 and r.get('runtime_modes')==['GM','RC'] and r.get('enrollment_mode')=='RUNTIME_STORAGE_V1'
                 and r.get('storage_access')=='USB_SETUP_V1' and r.get('lora_fixed500_experiment')
-                and r['fixed500_experiment']['event_delay_ns']==event_delay_ns('ht1' if ht1 else 't096')
+                and r['fixed500_experiment']['event_delay_ns']==(0 if lr62 else event_delay_ns('ht1' if ht1 else 't096'))
                 and r['lora_boot_rx'] and not r['lora_boot_tx'] and r.get('rc1_preferred')==ht1
                 and r['lora_transmitter_factory']=='0'*16 and not r.get('timing_checkpoint')
                 and r.get('flash_layout')==('HT1_CHART_TEST' if chart else 'HT1_COMBINED' if ht1 else 'T096_SPLIT'),
@@ -854,10 +855,11 @@ def inspect(out,allow_development=False):
         profile='RAM_30_120_300' if slow else 'RAM_LAB_4_12'
         fixed=r.get('lora_fixed500_experiment',False)
         fixed_meta_360=fixed and tuple(map(int,r['version'].split('.')))>=(0,15,330)
-        fixed_profile='RAM_FIXED500_30_360' if fixed_meta_360 else 'RAM_FIXED500_30_300'
+        require(lr62==('R2_LORA_LR62=1' in commands),'LR62 native profile binding')
+        fixed_profile='RAM_LR62_30_180' if lr62 else 'RAM_FIXED500_30_360' if fixed_meta_360 else 'RAM_FIXED500_30_300'
         if slow:
-            require(r.get('passive_schedule')==dict(id=8 if fixed else 7 if r.get('lora_bw_experiment') else 3,precision_us=30000000,discovery_us=0 if fixed else 120000000,
-                    metadata_us=360000000 if fixed_meta_360 else 300000000,rolling_hour_cap_us=90000000 if fixed else 108000000),'Enhanced passive schedule/cap binding')
+            require(r.get('passive_schedule')==dict(id=12 if lr62 else 8 if fixed else 7 if r.get('lora_bw_experiment') else 3,precision_us=30000000,discovery_us=0 if fixed else 120000000,
+                    metadata_us=180000000 if lr62 else 360000000 if fixed_meta_360 else 300000000,rolling_hour_cap_us=90000000 if fixed else 108000000),'Enhanced passive schedule/cap binding')
         require(r.get('secondary_lora_class')==(fixed_profile if fixed else ('RAM_BW_SWEEP_30' if slow else 'RAM_BW_AB_4_12') if r.get('lora_bw_experiment') else 'RAM_DIAG_4_12' if r.get('lora_tx_diagnostic') else profile) and ('R2_LORA_PASSIVE_SLOW=1' if slow else 'R2_LORA_PASSIVE_FAST=1') in commands, 'Passive profile binding')
         require(r.get('runtime_state')=='RAM_ONLY' and r.get('passive_wire_version')==3,'RAM/wire cohort receipt')
         require(not ({'lp_store_load','lp_store_save','lp_store_prepare','lp_tx_restore','lp_checkpoint_carry'}&linked_names),'Persistence leaked into native LoRa owner')
@@ -942,7 +944,7 @@ def inspect(out,allow_development=False):
     if r.get('lora_fixed500_experiment'):
         require(slow and not r.get('lora_bw_experiment') and not r.get('lora_tx_diagnostic') and 'R2_LORA_FIXED500_EXPERIMENT=1' in commands,'Fixed500 experiment binding')
         if tuple(map(int,r['version'].split('.')))>=(0,15,484):
-            expected = radio_profiles('ht1' if ht1 else 't096')
+            expected = radio_profiles('ht1' if ht1 else 't096', lr62)
             version = tuple(map(int, r['version'].split('.')))
             if version < (0, 15, 510):
                 expected.pop('HF')
@@ -965,13 +967,15 @@ def inspect(out,allow_development=False):
         require(set(re.findall(r'R2_LORA_FIXED500_EVENT_DELAY_NS=(-?\d+)(?!\d)',commands))=={str(event_delay)},'Fixed500 native event correction binding')
         require(r.get('fixed500_experiment')==dict(frequency_hz=922400000,sf=11,bandwidth_hz=500000,
             coding_rate='4/8',preamble=12,explicit_header=True,crc=True,source_hold_us=5000000,
-            rx='CONTINUOUS_HEADER_VALID_CRC_CONFIRMED',event_delay_ns=event_delay,default_on=True),'Fixed500 receipt')
+            rx='META_HEADER_VALID_HOPPED_PAIR' if lr62 else 'CONTINUOUS_HEADER_VALID_CRC_CONFIRMED',event_delay_ns=event_delay,default_on=not lr62),'Fixed500 receipt')
         profile_binding='922400000_LR8_MR9_CR8_P30_15_M360' if tuple(map(int,r['version'].split('.')))>=(0,15,475) else '922400000_SF11_CR8_P30_M300'
         private_sha=hashlib.sha256((private_sha+':fixed500:'+profile_binding).encode()).hexdigest()
         private_sha=hashlib.sha256((private_sha+':event-delay-ns:'+str(event_delay)).encode()).hexdigest()
+        if lr62:
+            private_sha=hashlib.sha256((private_sha+':LR62_S12_P30_M180').encode()).hexdigest()
         if tuple(map(int,r['version'].split('.')))>=(0,15,288):
             expected_runtime=dict(ble_return_dwell_us=30000000,deferred_fault_ms=300000,
-                precharge_lead_us=4000000,meta_launch_late_us=3000000,operator_rearm=True,
+                precharge_lead_us=4000000,meta_launch_late_us=1000000 if lr62 else 3000000,operator_rearm=True,
                 source_gap='EXACT_AUTHENTICATED_SCOPE_FUTURE_PRECISION',normal_export_authority=False)
             if tuple(map(int,r['version'].split('.')))>=(0,15,291):
                 expected_runtime.update(context_change='FRESH_TRAIN_META_AFTER_QUIESCENCE',

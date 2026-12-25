@@ -1,5 +1,44 @@
 # LoRa LR, MR, SR and HF on T096 and HT1
 
+## LR62 trial
+
+Common T096 and HT1 images at 0.15.524 replace the LR selector with
+schedule 12. MR, SR and HF retain their existing schedules. The tables and
+LR calibration commands below describe earlier Fixed500 firmware. Rollback
+requires restoring matched earlier images. Switching to LR on 0.15.524
+selects the trial even with legacy enrollment. No enrollment change is needed.
+
+| Packet | PHY | Payload | Calculated airtime |
+| --- | --- | ---: | ---: |
+| META | 922.4 MHz, BW500, SF11, CR 4/8 | 112 B | 787.456 ms |
+| SYNC | Hopped BW62.5, SF8, CR 4/5 | 24 B | 242.688 ms |
+| FOLLOW | Next hop, BW62.5, SF8, CR 4/5 | 32 B | 283.648 ms |
+
+All packets retain explicit headers, CRC, a 12-symbol preamble and wire 3
+authentication. The authenticated META carries a public seed, an even cursor
+and delay 622. SYNC targets 7 s after META launch. FOLLOW targets 2.5 s
+after physical SYNC completion and labels that SYNC. Each 30 s slot consumes
+two positions, including skipped slots. The radio uses the
+[64-channel permutation](lora-protocol.md#wire-format-and-authentication)
+on 902.4 MHz + 0.4 MHz × channel. Nominal reservations total 81.50944 s/h,
+including 10 ms per packet. The rolling engineering cap remains 90 s/h.
+
+Automatic search listens for LR META for 187 s. Every sixth slot normally
+carries META. The receiver predicts the hop from the last authenticated
+META capture and elapsed slots, even when an entire pair is lost. A missed
+pair cannot extend the 120 s physical or 420 s context limit. Automatic
+search resumes after four misses. A profile change needs fresh admission.
+
+For an authorized bench comparison, verify schedule 12, SF8, coding
+denominator 5 and zero event delay in `lora-diag`. Use the independent
+positioned PPS witness after at least 180 s of training, with normal timing
+withdrawn on the test receiver. Preserve signed raw bias, missing pulses,
+invalid references and map gaps. Raw LR62 cannot set the watch. The old
+Fixed500 receive delay and accuracy estimates do not apply. Range, phase
+and hardware reliability remain unqualified.
+
+## Fixed500 reference
+
 Choose one transmitter profile for the mesh. The four profiles share the
 [Standard LoRa record layout](../../protocol/standard-lora/contract.md)
 and authenticate the schedule. Legacy settings select LR. T096 and HT1

@@ -14,7 +14,11 @@
 #define LP_SLOW 3u
 #define LP_HISTORY_CAP_US UINT64_C(1080000000)
 #ifdef R2_LORA_FIXED500_EXPERIMENT
+#ifdef R2_LORA_LR62
+#define LP_ORDER_BYTES 64u
+#else
 #define LP_ORDER_BYTES 1u /* Fixed PHY never derives or reads a hop order. */
+#endif
 #define LP_CONTROL_LAUNCH_LATE_US UINT64_C(3000000)
 #define LP_CONTROL_LAUNCH_PAD_US UINT64_C(3250000)
 #else
@@ -181,6 +185,15 @@ static inline uint32_t lp_bw_packet_budget_us(uint32_t cursor,unsigned bytes){
 #define LP_OWED_PAIR 1u
 #define LP_OWED_META 2u
 
+#ifdef R2_LORA_LR62
+#ifndef R2_LORA_DUAL_PROFILE
+#error "LR62 requires the Nordic profile owner"
+#endif
+#define LP_LR62 (LP_SCHEDULE==12u)
+#else
+#define LP_LR62 0
+#endif
+
 /* Standard LoRa v1. Only the Nordic radio owner changes this word, after
  * physical closure. Zero is legacy LR. MR and SR store delay + 1. Bit 30 selects SR.
  * A delay of zero selects raw HeaderValid calibration. */
@@ -199,7 +212,7 @@ static inline uint32_t lp_setting(void){
 #define LP_HF_BASE UINT32_C(1000000002)
 #define LP_HF_WORD(w) ((uint32_t)((w)-LP_HF_BASE)<LP_SR_BIT-LP_HF_BASE)
 #define LP_HF (LP_SCHEDULE==11u)
-#define LP_FAST_PAIR (LP_SCHEDULE>=10u)
+#define LP_FAST_PAIR (LP_HF||LP_SR)
 #define LP_CR (LP_HF?3u:4u)
 /* HF trial only. 61 charged minute buckets each reserve 60 pairs and
  * one META (128459168 us total). Retain the full per-packet margin. */
@@ -239,8 +252,13 @@ const struct lp_profile *lp_current(void){
   * plus 50 ms early completion tolerance fits the original 1.51 s
   * cadence allowance. Keep all existing listeners on the same bound. */
  static const struct lp_profile profiles[]={
+#ifdef R2_LORA_LR62
+  LP_ROW("RAM_LR62_30_180",12,8,30000000,6,4000000,1250000,1000000,420000000,
+         7000000,15000000,1000000,1250000,2500000,4500000,7000000),
+#else
   LP_ROW("RAM_FIXED500_30_360",8,11,30000000,12,4000000,3250000,3000000,420000000,
          7000000,15000000,1000000,2700000,2500000,4500000,7000000),
+#endif
   LP_ROW("RAM_FIXED500_15_360",9,10,15000000,24,4000000,3250000,3000000,420000000,
          7000000,15000000,1000000,2700000,2500000,4500000,7000000),
   LP_ROW("RAM_FIXED500_5_180",10,8,5000000,36,1000000,900000,750000,240000000,
@@ -261,6 +279,8 @@ const struct lp_profile *lp_current(void){
 #undef LP_META_PROCESS_US
 #undef LP_SCHEDULE
 #define LP_SCHEDULE (lp_current()->schedule)
+/* The UI and provisioned selector keep LR in slot 8. */
+#define LP_SELECTOR (LP_LR62?8u:LP_SCHEDULE)
 #undef LP_SF
 #define LP_SF (lp_current()->sf)
 #undef LP_BEAT_US
@@ -299,6 +319,9 @@ static inline uint32_t lp_radio_budget(unsigned bytes){
  /* Explicit header, CRC, CR4/8, preamble 12, BW500, no LDRO. Each
   * reservation includes the existing 10 ms engineering margin. */
  const uint32_t mr=lp_setting();
+#ifdef R2_LORA_LR62
+ if(!mr)return bytes==112?797456:bytes==24?252688:bytes==32?293648:0;
+#endif
  /* SF5 uses 6.25 extra preamble symbols and seven coded symbols
   * per block. Keep the full 10 ms scheduling margin. */
  if(LP_HF_WORD(mr)){

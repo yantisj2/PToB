@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#ifdef R2_LORA_DUAL_PROFILE
+#ifdef R2_LORA_FIXED500_EXPERIMENT
 #include "../protocol/lora_passive_schedule.h"
 #endif
 #define R2_LORA_HW_BYTES 128u

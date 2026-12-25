@@ -218,6 +218,8 @@ def grouping(root, r):
             options['sx1262'] = device['sx1262']
     # Preserve existing ordinary group identities. Explicit PHY controls must
     # never rotate an ordinary image out of its latest-two retention group.
+    if r.get('secondary_lora_class') == 'RAM_LR62_30_180':
+        options['lr62'] = True
     if r.get('provisioning_fit', False):
         options['provisioning_fit'] = True
     if r.get('usb_awake_control', False):
