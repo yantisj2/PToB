@@ -181,7 +181,7 @@ static bool ht1_watch(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
  R2_UI_BOOL_CALL(bluetooth_badge_at(fb,7,56,s->ble_tx_active));
  }
  const char *metric=s->native_lora_source?(s->native_lora_observed?R2_LORA_RMS_LABEL:s->native_lora_acquiring?"SYNCING":
-                    s->state==CLOCK_HOLDOVER?"REF AGE":"FIT RMS"):s->ui_role.grandmaster?"BEAT RMS":"SYNC RMS";
+                    s->state==CLOCK_HOLDOVER?"REF AGE":"PRED RMS"):s->ui_role.grandmaster?"BEAT RMS":"SYNC RMS";
  if(ht1_portrait){
   int x=(80-(int)strlen(s->native_rms)*6-(s->native_pll_locked?11:0))/2;
   R2_UI_BOOL_CALL(label(fb,26,122,metric,1,C_DIM));

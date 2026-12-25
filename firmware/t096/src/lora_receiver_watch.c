@@ -69,7 +69,10 @@ bool lp_receiver_watch_follow(struct lp_receiver_watch *w,const struct lp_packet
  uint64_t predicted=delivered_ns;
  const bool known=delivered_known||(r->pending&&lp_rx_display_estimate(r,r->pending_tick,epoch,r->pending_us,&predicted));
  if(!lp_rx_watch_follow(r,p,epoch,now))return false;
- if(known)record(w,r->last_tx_ns,predicted,r->last_us,rate_known);
+ /* A coarse LR face is not a fine prediction. Wait for an actual
+  * delivered map and restart the recent window on withdrawal. */
+ if(LP_LR62&&!delivered_known)w->recent_count=w->recent_head=w->predictions=0;
+ else if(known)record(w,r->last_tx_ns,predicted,r->last_us,rate_known);
  return true;
 }
 /* Early local rate learning has no training/precision permission. Its measured

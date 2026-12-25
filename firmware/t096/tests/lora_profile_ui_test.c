@@ -64,7 +64,13 @@ int main(int argc,char **argv){
    a.lora.lr_pair=a.lora.lr_fine=true;a.lora.link_samples=4;
    assert(r2_ui_display_time(&a,1100,&time,&coarse)&&!coarse);
    assert(r2_ui_analog(&a,1100)&&r2_ui_face_locked(&a,1100));
+   assert(!lora_rms_current(&a,1100));
+   a.lora.prediction_n=3;a.lora.prediction_rms_ns=3840;
+   assert(lora_rms_current(&a,1100)&&lora_metric_ns(&a.lora)==3840);
    capture(argv[1],"fine",&a,&s);
+#ifdef R2_HT1
+   expect_label(ht1_portrait?16:8,ht1_portrait?133:68,"3.840 us",C_CYAN);
+#endif
    a.lora.context_known=false;a.lora.tz_until_us=1000000;
    assert(r2_ui_analog(&a,1100)&&!r2_ui_analog(&a,3000));
    a.lora.fault=true;assert(!r2_ui_display_time(&a,1100,&time,&coarse));

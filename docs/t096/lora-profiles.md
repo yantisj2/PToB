@@ -105,6 +105,13 @@ anchors in the delivered fit. The dial grants no source or export
 authority. The LR progress count shows accepted pairs up to 255,
 independent of the filter's 16-entry history.
 
+On 0.15.529 the Nordic LR dial shows **PRED RMS** in ns or µs.
+Each sample compares the previous clock projection with the next
+authenticated SYNC label, before incorporating that pair. The dial
+uses up to eight recent errors and shows `--` until the first
+prediction is measured. Withdrawing the map resets this window.
+PPS remains an independent check.
+
 ## Fixed500 reference
 
 Choose one transmitter profile for the mesh. The four profiles share the

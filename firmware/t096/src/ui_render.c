@@ -589,6 +589,7 @@ static bool lora_observer_current(const struct r2_ui_model *m,uint64_t now){
  return !m->lora.transmitter&&m->lora.observer_available&&lora_at(m,now,m->lora.display_until_us,NULL);
 }
 static uint32_t lora_metric_ns(const struct r2_lora_view *v){
+ if(v->lr_fine)return v->prediction_rms_ns;
 #ifndef R2_LORA_DUAL_PROFILE
  if(v->metadata_cached)return v->prediction_rms_ns;
 #endif
@@ -620,7 +621,7 @@ static bool lora_dial_current(const struct r2_ui_model *m,uint64_t now){
   ((m->lora.context_known||m->lora.lr_fine)&&((m->lora.quality_known&&!m->lora.display_acquiring)||lora_early_face(&m->lora))&&(uint64_t)m->lora.rx_age_ms+now-m->sampled_ms<lora_gap_ms()));
 }
 static bool lora_rms_current(const struct r2_ui_model *m,uint64_t now){
- if(m->lora.metadata_cached)return m->lora.prediction_n&&lora_metric_ns(&m->lora)&&lora_metric_ns(&m->lora)!=UINT32_MAX&&
+ if(m->lora.metadata_cached)return m->lora.prediction_n&&(m->lora.lr_fine||lora_metric_ns(&m->lora))&&lora_metric_ns(&m->lora)!=UINT32_MAX&&
   (lora_observer_current(m,now)||lora_input_current(m,now)||lora_current(m,now));
  return !m->lora.transmitter&&lora_input_current(m,now)&&m->lora.link_samples>=4&&
 #if defined(R2_LORA_PASSIVE_FAST)||defined(R2_LORA_PASSIVE_SLOW)
@@ -1048,8 +1049,8 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
   if(s->native_lora_acquiring)s->native_analog_eligible=false;
   s->native_rms_valid=lora_rms_current(m,now);
   if(!critical)R2_UI_OPTIONAL_CALL(r2_precision_format(s->native_rms,sizeof s->native_rms,lora_metric_ns(&m->lora),s->native_rms_valid));
-  if(s->utc_valid&&m->lora.display_acquiring&&!m->lora.observer_available&&m->lora.metadata_cached)
-   R2_UI_BOOL_CALL(snprintf(s->native_rms,sizeof s->native_rms,"%s",m->lora.lr_fine?"FINE":"COARSE"));
+  if(s->utc_valid&&!m->lora.lr_fine&&m->lora.display_acquiring&&!m->lora.observer_available&&m->lora.metadata_cached)
+   R2_UI_BOOL_CALL(snprintf(s->native_rms,sizeof s->native_rms,"COARSE"));
   if(s->native_lora_observed&&!m->lora.prediction_n)R2_UI_BOOL_CALL(snprintf(s->native_rms,sizeof s->native_rms,"NEXT PAIR"));
 #ifndef R2_HT1
   bool signal=model_fresh&&m->lora.requested&&m->lora.active&&!m->lora.fault&&m->lora.rssi_valid&&
@@ -1141,7 +1142,7 @@ static const char *lora_rx_status(const struct r2_ui_model *m,uint64_t now,bool 
  if(!fresh)return "STATUS STALE";
  if(!v->active&&!v->fault&&v->requested)return "INHIBITED";
  unsigned phase=lora_sync_phase(m,now);
- if(v->display_acquiring&&!v->observer_available&&lora_current(m,now))return v->lr_fine?"FINE":"COARSE";
+ if(v->display_acquiring&&!v->observer_available&&lora_current(m,now))return v->lr_fine?"TRACKING":"COARSE";
  if(phase==UI_LORA_SYNC_GAP&&v->observer_available)return "HOLD / EST";
  if(phase!=UI_LORA_SYNC_TRAIN)return lora_sync_text(phase);
  return v->quality_known&&v->time_valid?"MATCHED TIME":v->observer_available?"ACQ / EST":"TRAINING";
