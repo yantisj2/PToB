@@ -53,9 +53,20 @@ extend the deadline once a pair has been received. A change can take a full META
 For faster acquisition, issue the USB restart below once the receivers
 show the new profile. A restart invalidates prior training.
 
-USB profile selection pins the receiver for calibration. Use the menu to
-turn RX off and back on, or reboot to resume discovery. The selected TX
-profile remains independent of a receiver's search. The **LoRa** page
+**After USB calibration, restore automatic discovery before returning a
+receiver to the field.** Selecting a profile over USB pins the receiver
+even if the transmitter disappears. Cycling `lora 00` and `lora 01` keeps
+the pin. Use the LoRa menu to turn RX off and back on, or reboot. This
+clears the temporary delay and restores the board estimate. With the
+transmitter silent, check for **SCANNING** and a change from HF to SR
+after about two seconds.
+
+When changing TX from HF to SR, prior airtime still counts against the
+lower SR limit. If `tx_gate & 0x100` is nonzero, check `charged_us` and wait
+for enough room for META, SYNC and FOLLOW. A receiver can scan repeatedly
+during this interval.
+
+Receiver discovery leaves the TX profile unchanged. The **LoRa** page
 shows the profile during acquisition and tracking. In USB diagnostics,
 `schedule` reports the tuned radio and `scanning` distinguishes search
 from a candidate or an admitted source. Check `meta_until_us` against `at_us` for the META lease.

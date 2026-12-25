@@ -144,6 +144,21 @@ static void profile_case(unsigned mode){
   now_us=scan.until-5000;step();assert(LP_SCHEDULE==9&&owner.active);
   now_us=scan.until;for(unsigned j=0;j<10;j++)step();
   assert(LP_SCHEDULE==11&&published.scanning&&!role.rx.cached&&!role.watch.admitted&&replay[0].serial==1);
+  /* USB ON preserves the calibration pin through a transmitter outage.
+   * Entering RX through the menu must discard it even on the same HF
+   * schedule, then progress to SR without a restart or fresh META. */
+  change_profile(11,1763690);
+  for(unsigned j=0;j<10;j++)step();
+  now_us+=10000000;for(unsigned j=0;j<10;j++)step();
+  assert(owner.active&&!scan.automatic&&!published.scanning&&LP_SCHEDULE==11&&lp_delay_ns()==1763690);
+  assert(!r2_lora_mode_request(false));
+  for(unsigned j=0;j<100&&!atomic_get(&closed);j++)step();
+  assert(atomic_get(&closed)&&!owner.active);
+  assert(!r2_lora_mode_request(false));
+  for(unsigned j=0;j<10;j++)step();
+  assert(owner.active&&published.scanning&&LP_SCHEDULE==11&&lp_delay_ns()==1763750);
+  now_us=scan.until;for(unsigned j=0;j<10;j++)step();
+  assert(owner.active&&published.scanning&&LP_SCHEDULE==10&&replay[0].serial==1);
   puts("PASS ordered profile scan, bounded hint, META admission, three-miss recovery, four-pair loss and replay floor");return;
  }
  if(mode==68){
