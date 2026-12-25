@@ -32,6 +32,22 @@ static void profile_case(unsigned mode){
   assert(sr_clock_rms_ns(bank,bank->tick,bank->ns+1000)>1000);
   sr_bank mix={.used=2,.history=2};
   for(unsigned i=0;i<2;i++)mix.a[i]=(sr_branch){.logw=logf(.5f),.phase=i?30.f:-30.f,.p=1600.f,.d=100.f};
+  /* Keep equal and opposite errors symmetric. Profile switches must not
+   * carry the LR/MR allowance into the next profile or change the bank. */
+  uint32_t saved=lp_radio_setting;
+#ifdef CONFIG_BOARD_HT1
+  const unsigned expected[]={1202,379,50,50};
+#else
+  const unsigned expected[]={207,50,50,50};
+#endif
+  for(unsigned schedule=8;schedule<=11;schedule++){
+   lp_radio_setting=lp_profile_word(schedule,0);
+   assert(sr_clock_rms_ns(&mix,0,0)==expected[schedule-8]);
+   mix.history=1;
+   assert(sr_clock_rms_ns(&mix,0,0)==UINT32_MAX);
+   mix.history=2;
+  }
+  lp_radio_setting=saved;
   assert(sr_clock_rms_ns(&mix,0,0)==50);
   assert(sr_clock_rms_ns(&mix,16000000,1000000000)>50);
   mix.a[1].p=NAN;

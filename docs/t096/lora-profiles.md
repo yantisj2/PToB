@@ -1,23 +1,26 @@
-# LoRa LR, MR and SR on T096 and HT1
+# LoRa LR, MR, SR and HF on T096 and HT1
 
-The [Standard LoRa candidate](../../protocol/standard-lora/contract.md) adds MR and SR to the shared Nordic Fixed500 firmware. Legacy settings select LR. The three profiles use identical record layouts and different authenticated schedules. Choose one TX profile for the mesh. From 0.15.507, T096 and HT1 listeners automatically search all three profiles. Older listeners and receivers pinned over USB need a matching setting.
+Choose one transmitter profile for the mesh. The four profiles share the
+[Standard LoRa record layout](../../protocol/standard-lora/contract.md)
+and authenticate the schedule. Legacy settings select LR. T096 and HT1
+receivers on 0.15.516 search all four profiles unless pinned over USB.
 
-| Timing | LR | MR | SR |
-| --- | ---: | ---: | ---: |
-| Schedule / spreading factor | 8 / SF11 | 9 / SF10 | 10 / SF8 |
-| Precision period | 30 s | 15 s | 5 s |
-| META period | 360 s | 360 s | 180 s |
-| Minimum training span | 180 s | 90 s | 30 s |
-| Initial search dwell | 42.41 s | 27.41 s | 8.51 s |
-| Normal cadence upper bound | 35.41 s | 20.41 s | 6.51 s |
+| Timing | LR | MR | SR | HF |
+| --- | ---: | ---: | ---: | ---: |
+| Schedule / spreading factor | 8 / SF11 | 9 / SF10 | 10 / SF8 | 11 / SF5 |
+| Timing cadence | 30 s | 15 s | 5 s | 1 Hz |
+| META period | 360 s | 360 s | 180 s | 60 s |
+| Minimum training span | 180 s | 90 s | 30 s | 6 s |
+| Initial search dwell | 42.41 s | 27.41 s | 8.51 s | 1.89 s |
+| Normal cadence upper bound | 35.41 s | 20.41 s | 6.51 s | 1.29 s |
 
 ## Choose the profile on a transmitter
 
 The transmitter starts on the profile stored in its mesh configuration.
 A legacy configuration starts on LR.
 
-From 0.15.509, open **LoRa** on an active GM transmitter. Hold
-**PROFILE >** to see **LR 30S**, **MR 15S** and **SR 5S**.
+On 0.15.516, open **LoRa** on an active GM transmitter. Hold
+**PROFILE >** to see **LR 30S**, **MR 15S**, **SR 5S** and **HF 1Hz**.
 The selection starts on the current profile, marked **ON**. Tap to
 move and hold to apply. **BACK** returns without changing the radio.
 Selecting the active profile leaves the stream running.
@@ -32,7 +35,7 @@ airtime charges intact. A menu change lasts for this boot.
 
 ## Find the profile on a receiver
 
-At startup or when entering RX from the menu, the receiver listens for SR,
+At startup or when entering RX from the menu, the receiver listens for HF, then SR,
 then MR, then LR. **SCANNING** means it has yet to find a profile. A
 CRC-valid SYNC and FOLLOW with the same schedule, cursor and capture epoch
 are a tuning hint. The clock shows the profile beside GM or RC and reads
@@ -43,7 +46,7 @@ A candidate gets one META interval plus cadence tolerance while pairs keep
 arriving. Two missed pairs release the candidate. After authentication,
 0.15.507 resumes the search at SR after two misses. From 0.15.508 the
 clock shows HOLD after two misses and stays tuned through three misses.
-It searches again after four misses, 23.51 s for SR, 72.41 s for MR or
+It searches again after four misses, 4.89 s for HF, 23.51 s for SR, 72.41 s for MR or
 132.41 s for LR after the last accepted SYNC. The 120 s clock expiry
 still applies during the longer LR wait. A repeat META alone cannot
 extend the deadline once a pair has been received. A change can take a full META period after discovery.
@@ -72,14 +75,40 @@ A missing prediction or a value of exactly 10 µs does not qualify. The
 watch continues training in the background. Early display grants no
 authority to publish time and does not count as trained delivery.
 
-Each profile trains after at least the required elapsed time, nominally seven pairs. From 0.15.506 the adaptive receiver clock tracks phase, frequency and frequency drift from accepted SYNC observations. On SR it also uses a consistent scheduled FOLLOW edge when available. The filter history counter saturates at 16. **PRED RMS** measures up to eight recent pre-update packet prediction errors. It includes packet capture noise and cannot establish absolute UTC accuracy.
+### Read the clock estimate
+
+**EST RMS** on T096 and HT1 from 0.15.516 estimates the current receiver
+clock error relative to the radio timing model. It needs no PPS input.
+All four profiles use the history of accepted SYNC observations. SR and
+HF also incorporate the FOLLOW edge when its transmit slot can be inferred
+reliably. LR and MR still use FOLLOW to complete the timing pair.
+
+The receiver projects phase, rate and drift uncertainty to the display
+time. For each possible capture offset it adds the squared difference
+between the predicted time and the clock actually being displayed,
+including any unfinished correction. It weights these values by their
+probabilities and takes the square root. The estimate can increase between
+pairs. It cannot reveal shared source error or an unknown propagation
+delay and gives no absolute UTC bound.
+
+On 0.15.517 the estimate includes a provisional allowance for error
+that the receiver model missed in short trials. The clock combines it
+in quadrature with the model RMS. The allowance is 200 ns on T096 LR,
+1,200 ns on HT1 LR and 375 ns on HT1 MR. It has no effect on clock
+phase or rate. T096 MR, SR and HF retain the previous calculation.
+
+USB `lora-diag` reports the same estimate in `clock_rms_ns` with
+`4294967295` for unavailable. The previous **PRED RMS** remains at
+`watch[5]`. It measures up to eight packet forecast errors and includes
+the noise of each new capture. The receiver still uses that separate
+measurement for early display during training.
 
 From 0.15.508 the rolling RMS starts with the first prediction made
 after two phase observations, normally at pair three. The first prediction
 uses only one phase observation. Its error remains in the raw diagnostics
 and lifetime RMS. Later errors count regardless of size.
 
-The clock uses a one-second slew, a 120 s physical hold ceiling and a META observation lease of 420 s for LR and MR or 240 s for SR. Source authority and BLE expiry are unchanged. Automatic discovery can withdraw the clock sooner to search for a new profile.
+The clock uses a one-second slew, a 120 s physical hold ceiling and a META observation lease of 420 s for LR and MR, 240 s for SR or 75 s for HF. Source authority and BLE expiry are unchanged. Automatic discovery can withdraw the clock sooner to search for a new profile.
 
 On Nordic 0.15.481, an SR transmitter that misses the FOLLOW launch
 deadline keeps the airtime charge. It waits for physical radio closure

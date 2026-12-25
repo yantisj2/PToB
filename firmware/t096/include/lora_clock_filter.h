@@ -81,6 +81,20 @@ static inline float sr_rate_noise(int16_t trend_ns){
     return .25f+scale*scale*scale*scale;
 }
 
+/* Provisional excess RMS in ns, rounded from the positive part of
+ * mean(PPS error^2 - model variance) by board and profile, then square
+ * rooted. A sign-independent display allowance, never a phase correction.
+ * Keep other profiles and standalone filter builds on their own model. */
+static inline float sr_excess_rms_ns(unsigned schedule){
+#ifdef CONFIG_BOARD_HT1
+    if(schedule==8)return 1200.f;
+    if(schedule==9)return 375.f;
+#else
+    if(schedule==8)return 200.f;
+#endif
+    return 0.f;
+}
+
 /* Conditional RMS of the delivered clock relative to the radio model.
  * Project each posterior through the time since its last usable edge.
  * The squared offset includes branch disagreement, rate rounding and any
@@ -103,7 +117,13 @@ static inline uint32_t sr_clock_rms_ns(const sr_bank *s,uint64_t tick,uint64_t d
         weight+=w;
     }
     if(!(weight>0))return UINT32_MAX;
-    float rms=sqrtf(sum/weight);
+    float mse=sum/weight;
+    if(!(mse>0))return UINT32_MAX;
+#ifdef R2_LORA_DUAL_PROFILE
+    float extra=sr_excess_rms_ns(LP_SCHEDULE);
+    mse+=extra*extra;
+#endif
+    float rms=sqrtf(mse);
     return rms>0&&rms<4294967040.f?(uint32_t)ceilf(rms):UINT32_MAX;
 }
 static inline bool sr_bank_predict(const sr_bank *s,uint32_t context,uint64_t tick,float *phase,float *rate,float *slope){
