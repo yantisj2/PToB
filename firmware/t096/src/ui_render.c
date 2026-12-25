@@ -1360,7 +1360,7 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
  if(status->page==R2_UI_SHADOW_PAGE&&!status->help){
   const struct r2_shadow_session_view *v=&status->shadow;char text[24];
   R2_UI_BOOL_CALL(watch_panel(fb,1,13));R2_UI_BOOL_CALL(label(fb,10,4,"SHADOW PPS",1,C_WHITE));
-  const char *state=v->state==R2_SHADOW_GM?"GM: NO TEST":v->state==R2_SHADOW_DWELL?"START IN 1S":v->state==R2_SHADOW_WAIT_PPS?"WAIT PPS":v->state==R2_SHADOW_WAIT_MAP?"WAIT BLE MAP":v->state==R2_SHADOW_SETTLING?"SETTLING 10S":v->state==R2_SHADOW_RUNNING?"MEASURING":v->state==R2_SHADOW_FULL?"SESSION FULL":"READY";
+  const char *state=v->state==R2_SHADOW_GM?"GM: NO TEST":v->state==R2_SHADOW_DWELL?"START IN 1S":v->state==R2_SHADOW_WAIT_PPS?"WAIT PPS":v->state==R2_SHADOW_WAIT_MAP?"WAIT MAP":v->state==R2_SHADOW_SETTLING?"SETTLING 10S":v->state==R2_SHADOW_RUNNING?"MEASURING":v->state==R2_SHADOW_FULL?"SESSION FULL":"READY";
   R2_UI_BOOL_CALL(row_label4(fb,20,state,v->state==R2_SHADOW_RUNNING?C_GREEN:C_AMBER));
   uint64_t secs=v->elapsed_ms/1000;
   if(secs<360000)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"TIME %02u:%02u",(unsigned)(secs/60),(unsigned)(secs%60)));else R2_UI_BOOL_CALL(snprintf(text,sizeof text,"TIME >99H"));

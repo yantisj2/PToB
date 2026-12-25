@@ -652,7 +652,7 @@ static void __attribute__((noinline)) shadow_tick(const struct r2_ui_model *m,co
  bool gm=m->scope_active&&m->role==R2_UI_GM;
  bool map_valid=m->precision.map_valid;
 #ifdef R2_LORA
- map_valid=map_valid||(m->lora.choice==RC8_SELECT_LORA&&m->lora.state==RC8_AVAILABLE);
+ map_valid=map_valid||r2_lora_shadow_ready(&m->lora);
 #endif
 #ifdef R2_DC_PROFILE
  gm=true; /* No mesh witness session, including while GNSS is unavailable. */

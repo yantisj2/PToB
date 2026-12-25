@@ -341,9 +341,6 @@ struct lp_diagnostics {
  };
  uint32_t reject_phase_us,no_rf_refunds,fit_span_us;
  int32_t rate;uint32_t storage_max_us;int error;uint8_t pending,fh_disabled,stage,phy,channel;bool trained;
-#ifdef R2_LORA_LR62
- bool raw_shadow;
-#endif
  uint64_t model_tick,model_ns;int32_t model_phase;
  uint32_t raw_rms;uint8_t raw_samples;
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
@@ -1278,7 +1275,7 @@ static void __attribute__((noinline)) report(uint64_t now){
  k_spinlock_key_t key=k_spin_lock(&lock);
  struct lp_diagnostics *d=&diagnostics;
 #ifdef R2_LORA_LR62
- d->raw_shadow=raw_shadow;
+ v.lr_shadow=raw_shadow;
 #endif
  if(transmitter){d->emitter=factory;d->boot=physical_boot;d->stream=role.tx.stream;d->source_epoch=role.tx.context_epoch;d->seed=role.tx.core.durable.seed;d->cursor=role.tx.core.durable.cursor;d->serial=role.tx.core.durable.serial;
   d->pending=role.tx.core.durable.pending;d->fh_disabled=role.tx.core.durable.fh_disabled;d->next_slot=role.tx.core.durable.next_slot_us;
@@ -1334,6 +1331,10 @@ static void view_advance(struct r2_lora_view *v,uint64_t now){
  ADVANCE_AGE(age_ms);ADVANCE_AGE(rx_age_ms);ADVANCE_AGE(fit_age_ms);ADVANCE_AGE(prediction_age_ms);
  #undef ADVANCE_AGE
  atomic_val_t permission=atomic_get(&flags);
+#ifdef R2_LORA_LR62
+ if((permission&NORMAL)||now<v->sampled_us||now>=v->display_until_us||
+    (permission&(DISPLAY_CLEAR|GM_TIME_BLOCKED))||atomic_get(&faulted))v->lr_shadow=false;
+#endif
  if(permission&GM_TIME_BLOCKED){
   v->observer_available=false;v->utc_us=v->until_us=v->display_until_us=0;v->choice=RC8_SELECT_NONE;
   v->time_valid=v->quality_known=v->display_held=v->display_acquiring=false;
@@ -1443,7 +1444,7 @@ void __attribute__((noinline)) r2_lora_shadow_publish(void){
  const struct lp_diagnostics *d=&diagnostics;
  bool selected=published.choice==RC8_SELECT_LORA;
 #ifdef R2_LORA_LR62
- selected|=LP_LR62&&d->raw_shadow;
+ selected|=LP_LR62&&published.lr_shadow;
 #endif
  bool valid=!(atomic_get(&flags)&(NORMAL|GM_TIME_BLOCKED|DISPLAY_CLEAR))&&published.active&&published.requested&&selected&&!published.fault&&d->trained&&d->epoch==at.epoch&&now<d->physical_until&&d->last_ns<=INT64_MAX;
  if(valid){m=(struct rc_shadow_map){.normal=true,.lora=true,.normal_map={.delivery=d->model_tick,.anchor=(int64_t)d->model_ns,.rate=d->rate,.valid=true},

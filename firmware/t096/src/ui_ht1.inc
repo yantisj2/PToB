@@ -458,7 +458,7 @@ static bool ht1_precision(uint8_t *fb,const struct r2_ui_model *m,const struct r
 static bool ht1_shadow(uint8_t *fb,const struct r2_shadow_session_view *v,bool gnss_fix,bool hold,unsigned battery)
 {
  const char *state=v->state==R2_SHADOW_GM?"GM: NO TEST":v->state==R2_SHADOW_DWELL?"START IN 1S":
-  v->state==R2_SHADOW_WAIT_PPS?"WAIT PPS":v->state==R2_SHADOW_WAIT_MAP?"WAIT BLE MAP":
+  v->state==R2_SHADOW_WAIT_PPS?"WAIT PPS":v->state==R2_SHADOW_WAIT_MAP?"WAIT MAP":
   v->state==R2_SHADOW_SETTLING?"SETTLING":v->state==R2_SHADOW_RUNNING?(gnss_fix?"MEASURING":hold?"PPS HOLD":"PPS NO FIX"):
   v->state==R2_SHADOW_FULL?"SESSION FULL":"READY";
  R2_UI_BOOL_CALL(ht1_mast(fb,"SHADOW PPS",state,v->active&&gnss_fix?C_GREEN:C_AMBER,battery));

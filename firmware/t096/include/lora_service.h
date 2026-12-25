@@ -37,12 +37,17 @@ struct r2_lora_view {
   struct {uint32_t tx_pairs,tx_restart_ms,tx_airtime_ms;};
  };
  union {bool metadata_cached;bool tx_stats_valid;};
- bool observer_available:1,lr_fine:1,lr_pair:1;
+ bool observer_available:1,lr_fine:1,lr_pair:1,lr_shadow:1;
 #ifdef R2_LORA_DUAL_PROFILE
  uint8_t radio_schedule;
  bool scanning;
 #endif
 };
+/* A trained LR trial map can witness PPS without selecting a clock source.
+ * Raw edge validity, reference and population checks still apply. */
+static inline bool r2_lora_shadow_ready(const struct r2_lora_view *v){
+ return v->lr_shadow||(v->choice==RC8_SELECT_LORA&&v->state==RC8_AVAILABLE);
+}
 _Static_assert(sizeof(struct r2_lora_view)<=104,"LoRa view with retained observer diagnostics");
 /* Freshness limits from the original physical pair. Slow mode separately
  * retains a same-boot UI-only HOLD cache;120s is not its display lifetime.

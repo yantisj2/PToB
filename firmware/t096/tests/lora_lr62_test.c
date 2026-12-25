@@ -186,6 +186,7 @@ int main(int argc,char **argv){
   assert(r->physical_deadline_us==physical);
   if(shadow&&i<5){
    report(now_us);
+   assert(r2_lora_shadow_ready(&published)==(i>=3));
    assert(published.lr_pair&&published.lr_fine==(i>=3)&&!published.choice&&!rf_observer.valid);
   }
   if(shadow&&now_us>=lease){
@@ -205,9 +206,11 @@ int main(int argc,char **argv){
   assert(r->trained&&!published.time_valid&&published.utc_us&&!published.observer_available);
   assert(published.display_until_us==physical&&!published.choice&&!rf_observer.valid);
   witness_enabled=true;r2_lora_shadow_publish();
+  assert(r2_lora_shadow_ready(&published));
   assert(witness_published==1&&witness.lora&&witness.lora_delay_ns==LR_SHADOW_DELAY_NS);
   assert(witness.normal_until<=physical*16);
   now_us=physical;step();r2_lora_shadow_publish();
+  assert(!r2_lora_shadow_ready(&published));
   assert(witness_withdrawn&&!r->have_pair&&!published.utc_us);
   assert(!lp_rx_tracking(r,now_us,r->last_epoch));
   now_us+=LP_BEAT_US;step();assert(tuning_phy==R2_LORA_DTS&&!r->hint);
