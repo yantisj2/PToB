@@ -3,6 +3,11 @@
 
 static void lr_fit_vectors(void){
  struct lp_rx r={0};
+ struct lp_pair early[4];
+ for(unsigned i=0;i<4;i++)early[i]=(struct lp_pair){1+i*UINT64_C(480000000),1+i*UINT64_C(30000000000)};
+ assert(!lr62_fit(&r,early,3)&&lr62_fit(&r,early,4));
+ early[3].tx_ns+=12000;assert(!lr62_fit(&r,early,4));
+ early[3].tx_ns-=24000;assert(!lr62_fit(&r,early,4));
  for(unsigned j=0;j<2;j++){
   int rate=j?-2100:375;
   for(unsigned i=1;i<=9;i++){
@@ -10,7 +15,7 @@ static void lr_fit_vectors(void){
    r.last_tick=UINT64_C(9000000000)+i*UINT64_C(480000000);
    r.last_tx_ns=UINT64_C(1798233462000000000)+i*(INT64_C(30000000000)+30*rate);
    lr_shadow_fit(&r);
-   assert(r.trained==(i>=7));
+   assert(r.trained==(i>=4));
    if(r.trained)assert(r.rate_ppb==rate&&r.phase_offset_ns==0);
   }
  }
@@ -179,6 +184,10 @@ int main(int argc,char **argv){
   now_us=at+8000000;step();
   assert(tuning_phy==R2_LORA_DTS&&r->observed_deadline_us==lease);
   assert(r->physical_deadline_us==physical);
+  if(shadow&&i<5){
+   report(now_us);
+   assert(published.lr_pair&&published.lr_fine==(i>=3)&&!published.choice&&!rf_observer.valid);
+  }
   if(shadow&&now_us>=lease){
    assert(r->have_pair&&!r->bounded&&!r->tz_deadline_us&&!r->meta_deadline_us);
    assert(!lp_rx_tracking(r,now_us,r->last_epoch+1));
@@ -186,7 +195,7 @@ int main(int argc,char **argv){
    if(i<34||(i>=41&&i<73)||i>=80)assert(r->trained);
    report(now_us);
    assert(!published.tz_observed&&!published.time_valid&&published.utc_us);
-   assert(published.display_until_us==physical);
+   assert(published.display_until_us==physical&&published.link_samples==r->accepted);
   }
   if(!shadow&&i==8)assert(!r->have_pair&&!r->trained);
  }

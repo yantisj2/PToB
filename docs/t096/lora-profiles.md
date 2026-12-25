@@ -93,6 +93,18 @@ missed pairs. A new context also requires fresh admission. A data gap
 can restart clock training while the coarse display continues within
 its original physical deadline.
 
+### Early LR clock display
+
+The 0.15.528 Nordic candidate starts with the coarse digital estimate.
+After four complete pairs the receiver can enable the local dial and
+the PPS shadow. It first projects the preceding anchors to the newest
+SYNC. Early acquisition requires an absolute prediction error below
+10 µs. If the check fails it retries with more pairs. From seven
+anchors the normal fit limits apply. The receiver uses at most five
+anchors in the delivered fit. The dial grants no source or export
+authority. The LR progress count shows accepted pairs up to 255,
+independent of the filter's 16-entry history.
+
 ## Fixed500 reference
 
 Choose one transmitter profile for the mesh. The four profiles share the

@@ -1060,25 +1060,8 @@ static void __attribute__((noinline)) lr_shadow_fit(struct lp_rx *r){
  if(!n)return;
  if(n>5)memmove(history,history+1,4*sizeof *history);
  history[n>5?4:n-1]=(struct lp_pair){r->last_tick,r->last_tx_ns};
- if(!r->trained)return;
- r->trained=false;
- if(n<5)return;
- /* Difference timestamps in integer half-ns before converting to float.
-  * Fit residual ns against seconds relative to the newest radio edge. */
- float sx=0,sy=0,sxx=0,sxy=0;
- for(unsigned i=0;i<4;i++){
-  uint64_t dt=r->last_tick-history[i].tick,ds=r->last_tx_ns-history[i].tx_ns;
-  if(!dt||!ds||dt>4*LP_HOLD_US*16||ds>4*LP_HOLD_US*1000)return;
-  float x=-(float)dt/16000000.f,y=.5f*(float)((int64_t)(125*dt)-(int64_t)(2*ds));
-  sx+=x;sy+=y;sxx+=x*x;sxy+=x*y;
- }
- float denom=5*sxx-sx*sx;
- if(!(denom>0))return;
- float rate=(5*sxy-sx*sy)/denom,offset=(sy-rate*sx)/5;
- if(!(rate>=-100000.f&&rate<=100000.f&&offset>=-1000000.f&&offset<=1000000.f))return;
- r->rate_ppb=(int32_t)(rate+(rate<0?-.5f:.5f));
- r->phase_offset_ns=(int32_t)(offset+(offset<0?-.5f:.5f));
- r->trained=true;
+ if(n==1)r->model_accepted=0;
+ r->trained=lr62_fit(r,history,n);
 }
 #endif
 static int tune(unsigned phy,unsigned channel,bool receive){
@@ -1193,8 +1176,14 @@ static void __attribute__((noinline)) report(uint64_t now){
      expiry=r->physical_deadline_us;
     }else if(r->last_tick&&r->last_us>=edge)expiry=0;
     if(now>=edge&&now<expiry&&base<=INT64_MAX/1000-(now-edge)){
-     v.utc_us=base+(now-edge);v.display_until_us=expiry;
+     v.lr_pair=r->have_pair&&r->last_epoch==at.epoch&&now<r->physical_deadline_us;
+     v.lr_fine=raw_shadow&&v.lr_pair&&ns<=INT64_MAX-LR_SHADOW_DELAY_NS;
+     v.utc_us=v.lr_fine?(ns+LR_SHADOW_DELAY_NS)/1000:base+(now-edge);
+     v.display_until_us=expiry;
      v.state=RC8_EXPIRED;v.display_acquiring=true;
+     if(v.lr_pair&&now-r->last_us>=LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US){
+      v.lr_fine=false;v.display_held=true;v.display_acquiring=false;
+     }
     }
    }
    display_eligible=false;
@@ -1230,6 +1219,13 @@ static void __attribute__((noinline)) report(uint64_t now){
   v.fit_age_ms=v.rx_age_ms;v.prediction_n=w->predictions;
   v.prediction_rms_ns=lp_receiver_watch_rms(w);v.prediction_age_ms=lp_receiver_watch_age(now,w->error_us);
   v.time_valid=live;v.quality_known=live&&r->trained;
+#ifdef R2_LORA_LR62
+  if(LP_LR62){
+   /* UI progress counts accepted pairs, not the capped fit history. */
+   v.link_samples=r->accepted>255?255:r->accepted;
+   if(v.lr_fine)v.link_rms_ns=r->rms_ns;
+  }
+#endif
   if(observed&&w->admitted&&w->rx.cached&&w->rx.display_valid&&w->rx.display_epoch==at.epoch){
    const struct lp_rx *o=&w->rx;
    uint64_t window=LP_ESTIMATE_INTERVAL(35000000);
@@ -2656,7 +2652,7 @@ static void __attribute__((noinline)) service_step(void){
   if(role.watch.admitted&&watch->have_pair&&watch->update_due){
    lp_rx_update(watch);
    watch->rms_ns=lp_receiver_watch_rms(&role.watch);
-   if(r->have_pair&&r->last_tick==watch->last_tick&&r->last_epoch==watch->last_epoch)
+   if(!LP_LR62&&r->have_pair&&r->last_tick==watch->last_tick&&r->last_epoch==watch->last_epoch)
     r->rms_ns=watch->rms_ns;
   }
  }
@@ -2923,7 +2919,7 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
   .tx=tx,.requested=v.requested,.active=v.active,.fault=v.fault,.inhibited=inhibited,
   .train_active=tx&&v.active&&v.requested&&!v.fault&&v.time_valid&&v.state==RC8_AVAILABLE,
   .trained=!tx&&d.trained,.time_valid=v.time_valid,.display_available=display_available,
-  .display_held=v.display_held,.display_acquiring=v.display_acquiring,.manual_active=manual_active
+  .display_held=v.display_held,.display_acquiring=v.display_acquiring&&!v.lr_fine,.manual_active=manual_active
  };
  if(!tx)memcpy(x.received,d.received,sizeof x.received);
 #define DJ(kind,key,member) R2_JSON_FIELD(kind,key,0,struct lp_diagnostics,member)

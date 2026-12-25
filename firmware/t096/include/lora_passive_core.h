@@ -174,3 +174,7 @@ bool lp_rx_display_estimate(struct lp_rx *,uint64_t tick,uint64_t epoch,uint64_t
 /* Original envelope only. This never qualifies absolute uncertainty or grants
  * GM/election, BLE relay, RC7/RC9 or USB authority. */
 bool lp_rx_envelope_current(const struct lp_rx *,const struct lp_age *,uint64_t now_us);
+
+#ifdef R2_LORA_LR62
+#include "lr62_fit.h"
+#endif

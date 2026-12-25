@@ -37,7 +37,7 @@ struct r2_lora_view {
   struct {uint32_t tx_pairs,tx_restart_ms,tx_airtime_ms;};
  };
  union {bool metadata_cached;bool tx_stats_valid;};
- bool observer_available;
+ bool observer_available:1,lr_fine:1,lr_pair:1;
 #ifdef R2_LORA_DUAL_PROFILE
  uint8_t radio_schedule;
  bool scanning;

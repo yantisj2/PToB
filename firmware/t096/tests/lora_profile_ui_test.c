@@ -61,6 +61,12 @@ int main(int argc,char **argv){
    assert(!r2_ui_analog(&a,1100)&&!r2_ui_face_locked(&a,1100)&&!r2_ui_saver_allowed(&a,1100));
    assert(!r2_ui_display_time(&a,3000,&time,&coarse));
    capture(argv[1],"coarse",&a,&s);
+   a.lora.lr_pair=a.lora.lr_fine=true;a.lora.link_samples=4;
+   assert(r2_ui_display_time(&a,1100,&time,&coarse)&&!coarse);
+   assert(r2_ui_analog(&a,1100)&&r2_ui_face_locked(&a,1100));
+   capture(argv[1],"fine",&a,&s);
+   a.lora.context_known=false;a.lora.tz_until_us=1000000;
+   assert(r2_ui_analog(&a,1100)&&!r2_ui_analog(&a,3000));
    a.lora.fault=true;assert(!r2_ui_display_time(&a,1100,&time,&coarse));
    capture(argv[1],"fault",&a,&s);
   }
