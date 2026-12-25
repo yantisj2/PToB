@@ -325,6 +325,7 @@ W12_STACK_FRAME int receive() {
     const uint64_t before = now();
     const bool readable = local(tick);
     const uint64_t after = now();
+    bool paired = false;
     const auto edge = header_capture;
     gen = header_generation;
     serial = header_serial;
@@ -339,7 +340,7 @@ W12_STACK_FRAME int receive() {
             hardware.capture_bound_ns =
                 50 + uint32_t(std::min<uint64_t>((after - before) * 1000, UINT32_MAX - 50));
             // The shared passive core adds LP_FIXED_EVENT_DELAY_NS once to TX UTC.
-            (void)w12_rc8_receive(wire, size, edge * 4 / 5, capture_epoch, mid - age, after, gen);
+            paired = w12_rc8_receive(wire, size, edge * 4 / 5, capture_epoch, mid - age, after, gen);
         }
     }
     rc = command(0x14, dummy, sizeof dummy);
@@ -349,5 +350,18 @@ W12_STACK_FRAME int receive() {
         hardware.rssi_dbm = -int16_t(rx[2]) / 2;
         hardware.snr_quarter_db = int8_t(rx[3]);
     }
-    return rearm();
+    rc = rearm();
+#ifdef LP_HF
+    // Publish an accepted HF pair with its new map in the same worker
+    // pass. Never label the pre-decode tick as the activation instant.
+    if (!rc && paired && LP_HF && !cancelled() && gen == core_generation) {
+        uint64_t activation;
+        if (!local(activation) || activation < tick || activation > UINT64_MAX / 4)
+            return -EIO;
+        w12_rc8_clock(activation * 4 / 5, capture_epoch, now());
+    }
+#else
+    (void)paired;
+#endif
+    return rc;
 }

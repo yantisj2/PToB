@@ -10,6 +10,7 @@
 #include <cstring>
 uint32_t test_irq = 0;
 uint64_t edge16 = 0;
+unsigned clock_reads = 0;
 uint8_t regs[65536];
 uint8_t packet_size = 24;
 namespace fake {
@@ -137,13 +138,13 @@ extern "C" bool w12_rc8_init(uint64_t f, uint64_t t, uint64_t, uint32_t, const u
     return f == 2 && t == 0;
 }
 extern "C" uint32_t w12_rc8_switch(bool) { return ++fake::gen; }
-extern "C" void w12_rc8_clock(uint64_t t, uint64_t e, uint64_t n) { assert(t && e && n); }
+extern "C" void w12_rc8_clock(uint64_t t, uint64_t e, uint64_t n) { assert(t && e && n); ++clock_reads; }
 extern "C" bool w12_rc8_receive(const uint8_t *, size_t n, uint64_t t, uint64_t e, uint64_t l,
                                 uint64_t now, uint32_t g) {
     assert((n == 24 || n == 32 || n == 112) && t && e && g && l <= now);
     edge16 = t;
     ++fake::inputs;
-    return false;
+    return n == 32;
 }
 extern "C" void w12_rc8_snapshot(w12_lora_view *o, uint64_t n) {
     *o = {};
@@ -194,8 +195,14 @@ int main() {
         step(false);
         fake::us += size == 112 ? 700000 : 100000;
         irq(2);
+        const auto before = clock_reads;
         step(false);
         assert(edge16 == at * 16);
+#ifdef LP_HF
+        assert(clock_reads == before + (size == 32 && LP_HF ? 2 : 1));
+#else
+        assert(clock_reads == before + 1);
+#endif
     }
     assert(fake::inputs == 3);
     assert(v12::lora_request(false, 0));

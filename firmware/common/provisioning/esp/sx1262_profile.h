@@ -31,7 +31,7 @@
 /* HV4 HF HeaderValid delay from local PPS comparisons. The fit includes
  * capture and reference-path offsets and does not qualify absolute time. */
 #if defined(PTOB_HV4) && defined(PTOB_ESP_P1)
-#define SX1262_HF_DELAY_NS 1763750u
+#define SX1262_HF_DELAY_NS 1763830u
 #define SX1262_HF_CALIBRATION "SX1262_PPS_FIT_UNQUALIFIED"
 #else
 #define SX1262_HF_DELAY_NS LP_HF_DELAY_NS

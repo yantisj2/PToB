@@ -11,7 +11,7 @@ int main(void){
  struct sr_observer o={0};
  struct lp_rx r={.have_pair=true,.last_epoch=1,.context={3}};
  sx1262_select(11);
- assert(LP_HF&&LP_FIXED_EVENT_DELAY_NS==1763750);
+ assert(LP_HF&&LP_FIXED_EVENT_DELAY_NS==1763830);
  for(unsigned i=1;i<=40;i++){
   r.accepted=i;r.highest=i*2;r.fit_count=i<16?i:16;r.trained=i>=16;
   r.last_tick=16000000ULL*i;r.last_tx_ns=1000000000ULL*i;
