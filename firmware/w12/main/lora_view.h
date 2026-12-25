@@ -33,7 +33,7 @@ struct w12_lora_view {
  int32_t error;int16_t rssi_dbm,snr_quarter_db;
 #if defined(R2_LORA_LR62) && !defined(PTOB_HV4)
  uint32_t header_crc;
- uint8_t lr_target;
+ uint8_t lr_target,rx_boost;
 #endif
  uint8_t mode,stage,opcode;uint32_t transition_remaining_ms;
  uint32_t rc9_hold_remaining_ms;

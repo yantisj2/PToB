@@ -16,7 +16,9 @@ static unsigned next_profile;
 #include "w12_lora_board.hpp"
 #ifndef PTOB_HV4
 #include <modules/LR2021/LR2021.h>
+#ifdef R2_LORA_LR62
 #include <modules/LR2021/LR2021_registers.h>
+#endif
 #endif
 #include "w12_lora_config.h"
 #include "driver/spi_master.h"
@@ -139,6 +141,11 @@ class Hal final:public RadioLibHal {
   inflight=true;spi_transaction_t* completed=nullptr;
   if(spi_device_get_trans_result(spi,&completed,pdMS_TO_TICKS(5))!=ESP_OK||completed!=&transaction){ready=false;inc(hardware.spi_error);return;}
   inflight=false;inc(hardware.spi_ok);if(output)std::memcpy(output,rx,size);
+#ifdef R2_LORA_LR62
+  // Report the completed LF path command, including after hop retunes.
+  if(size==4&&((uint16_t(tx[0])<<8)|tx[1])==RADIOLIB_LR2021_CMD_SET_RX_PATH&&
+     tx[2]==RADIOLIB_LR2021_RX_PATH_LF)hardware.rx_boost=tx[3];
+#endif
  }
  void yield()override{vTaskDelay(pdMS_TO_TICKS(1));}
 };
@@ -199,6 +206,9 @@ int rearm(){
  rc=checked(radio.clearIrqFlags(RADIOLIB_LR2021_IRQ_ALL));if(rc)return rc;
  header_pending=false;portENTER_CRITICAL(&mux);latched=false;portEXIT_CRITICAL(&mux);
  if(gpio_get_level(Irq))return -EIO;
+#ifdef R2_LORA_LR62
+ hardware.rx_boost=UINT8_MAX;
+#endif
  return checked(radio.startReceive(RADIOLIB_LR2021_RX_TIMEOUT_INF,RADIOLIB_IRQ_RX_DEFAULT_FLAGS,RADIOLIB_IRQ_RX_DEFAULT_FLAGS));
 }
 W12_STACK_FRAME int start(){
@@ -216,6 +226,10 @@ W12_STACK_FRAME int start(){
  constexpr uint8_t sf=11;
 #endif
  int rc=checked(radio.begin(922.4f,500.0f,sf,sf==5?7:8,0x12,10,12,0.0f));
+#ifdef R2_LORA_LR62
+ // RadioLib retains this LF gain across startReceive() calls.
+ if(!rc)rc=checked(radio.setRxBoostedGainMode(7));
+#endif
  // RadioLib's table convenience API discards status. Check every DIO command.
  for(const uint8_t dio:w12::lora_board::SwitchDios){
   const uint8_t function[]={dio,uint8_t(RADIOLIB_LR2021_DIO_FUNCTION_RF_SWITCH|(dio==5?RADIOLIB_LR2021_DIO_SLEEP_PULL_UP:RADIOLIB_LR2021_DIO_SLEEP_PULL_AUTO))};
@@ -255,6 +269,11 @@ W12_STACK_FRAME int receive(){
  inc(hardware.rx_done);const size_t size=radio.getPacketLength();if(!hal.ready)return -EIO;
  if(size!=112&&size!=24&&size!=32){inc(hardware.malformed);return rearm();}
  if(!header_pending){inc(hardware.invalid_capture);return rearm();}
+#ifdef R2_LORA_LR62
+ float snr=0,packet=0,signal=0;
+ const int status=checked(radio.getLoRaPacketStatus(nullptr,nullptr,nullptr,&snr,&packet,&signal));
+ if(status)return status;
+#endif
  uint8_t wire[128];int rc=checked(radio.readData(wire,size));
  if(rc==RADIOLIB_ERR_CRC_MISMATCH||rc==RADIOLIB_ERR_LORA_HEADER_DAMAGED){inc(hardware.crc_bad);return rearm();}
  if(rc)return rc;
@@ -270,10 +289,12 @@ W12_STACK_FRAME int receive(){
  }
 #ifdef R2_LORA_LR62
  if(LP_LR62&&!paired)return rearm();
+ hardware.rssi_dbm=int16_t(packet < -127 && signal >= -127 ? signal : packet);
+ hardware.snr_quarter_db=int16_t(snr*4);
 #else
  (void)paired;
-#endif
  hardware.rssi_dbm=int16_t(radio.getRSSI());hardware.snr_quarter_db=int16_t(radio.getSNR()*4);
+#endif
  if(!hal.ready)return -EIO;
  return rearm();
 }
@@ -283,7 +304,7 @@ void publish(){
  view.origin80=origin80;
 #if defined(R2_LORA_LR62) && !defined(PTOB_HV4)
  view.header_crc=hardware.header_crc;
- view.lr_target=lr_programmed;
+ view.lr_target=lr_programmed;view.rx_boost=hardware.rx_boost;
 #endif
  // Worker-owned protocol state and hardware counters are merged outside the
  // short cross-core publication lock. Unknown uncertainty remains unknown.

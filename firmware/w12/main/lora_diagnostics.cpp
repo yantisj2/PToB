@@ -34,7 +34,7 @@ void w12_lora_diagnostics(v12::ConsoleFrame& f){
 #ifdef R2_LORA_LR62
  if(!l.hf&&!l.sr&&!l.mr){
 #ifndef PTOB_HV4
-  f.format(" hop_channel=%d header_crc=%" PRIu32,int(l.lr_target)-1,l.header_crc);
+  f.format(" hop_channel=%d header_crc=%" PRIu32 " rx_boost=%u",int(l.lr_target)-1,l.header_crc,unsigned(l.rx_boost));
 #endif
   f.format(" mode=%s state=%u sampled_us=%" PRIu64 " UTC_us=%" PRIu64 " wire=3 schedule=12 frequency_hz=HOP SF=8 BW_hz=62500 CR=5 preamble=12 META_hz=922400000 META_BW_hz=500000 RX_ONLY=1 source_freshness=UNKNOWN uncertainty=UNKNOWN model_delay_ns=102500000 calibration=HEADER_PRIOR_UNQUALIFIED\n",l.mode==1?"KEEP_ON":l.mode==2?"KEEP_OFF":"AUTO",unsigned(l.state),l.sampled_us,l.utc_us);
   return;
