@@ -183,11 +183,12 @@ if(PTOB_N30_STANDARD_BLE)
 else()
   target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_RC9=1 PTOB_N30_LORA_RX_ONLY=1)
   if(PTOB_ESP_P1)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_DUAL_PROFILE=1 PTOB_ESP_LORA_PROFILES=1)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_LR62=1 R2_LORA_DUAL_PROFILE=1 PTOB_ESP_LORA_PROFILES=1)
+    set(lr_header_ns 102500000)
+  else()
+    set(lr_header_ns 99328000)
   endif()
-# Passive fixed500 namespace; the N30 pipeline has no measured bias prior.
-# Engineering symbol model: (12 + 4.25 + 8) * 2^11 / 500k = 99.328ms.
-target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_PASSIVE_SLOW=1 R2_LORA_FIXED500_EXPERIMENT=1 R2_LORA_FIXED500_EVENT_DELAY_NS=99328000)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_PASSIVE_SLOW=1 R2_LORA_FIXED500_EXPERIMENT=1 R2_LORA_FIXED500_EVENT_DELAY_NS=${lr_header_ns})
 endif()
 
 # N30-only receiver build: preserve all shared G1 source behavior and guards.

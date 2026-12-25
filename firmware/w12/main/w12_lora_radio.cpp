@@ -167,8 +167,23 @@ void capture_stop(){
 #include "sx1262.inc"
 #else
 int checked(int16_t rc){if(cancelled())return -ECANCELED;return rc==RADIOLIB_ERR_NONE&&hal.ready?0:(hal.ready?int(rc):-EIO);}
+#ifdef R2_LORA_LR62
+static unsigned lr_programmed;
+static int tune_lr(unsigned target){
+ const bool hop=target!=0;
+ int rc=checked(radio.setFrequency(hop?902.4f+(target-1)*0.4f:922.4f));
+ if(!rc)rc=checked(radio.setBandwidth(hop?62.5f:500.f));
+ if(!rc)rc=checked(radio.setSpreadingFactor(hop?8:11));
+ if(!rc)rc=checked(radio.setCodingRate(hop?5:8));
+ if(!rc){lr_programmed=target;esp_lr_tuned(target);}
+ return rc;
+}
+#endif
 int rearm(){
  hardware.stage=7;int rc=checked(radio.standby());if(rc)return rc;
+#ifdef R2_LORA_LR62
+ if(LP_LR62){rc=tune_lr(esp_lr_target(now()));if(rc)return rc;}
+#endif
  rc=checked(radio.clearIrqFlags(RADIOLIB_LR2021_IRQ_ALL));if(rc)return rc;
  header_pending=false;portENTER_CRITICAL(&mux);latched=false;portEXIT_CRITICAL(&mux);
  if(gpio_get_level(Irq))return -EIO;
@@ -184,7 +199,7 @@ W12_STACK_FRAME int start(){
  module.spiConfig.timeout=30;radio.irqDioNum=w12::lora_board::IrqDio;
  // Freeze the same setting used by the codec before opening RX.
 #ifdef R2_LORA_DUAL_PROFILE
- const uint8_t sf=LP_SF;
+ const uint8_t sf=LP_LR62?11:LP_SF;
 #else
  constexpr uint8_t sf=11;
 #endif
@@ -204,6 +219,9 @@ W12_STACK_FRAME int start(){
 W12_STACK_FRAME int receive(){
  uint64_t edge;uint32_t gen,serial;bool have;
  portENTER_CRITICAL(&mux);have=latched;edge=raw_capture;gen=raw_generation;serial=raw_serial;portEXIT_CRITICAL(&mux);
+#ifdef R2_LORA_LR62
+ if(!have&&!header_pending&&LP_LR62&&esp_lr_target(now())!=lr_programmed)return rearm();
+#endif
  if(!have&&!header_pending)return 0;
  if(header_pending&&now()>=header_until){inc(hardware.invalid_capture);return rearm();}
  hardware.stage=5;const uint32_t flags=radio.getIrqFlags();if(!hal.ready)return -EIO;
@@ -226,14 +244,20 @@ W12_STACK_FRAME int receive(){
  if(rc==RADIOLIB_ERR_CRC_MISMATCH||rc==RADIOLIB_ERR_LORA_HEADER_DAMAGED){inc(hardware.crc_bad);return rearm();}
  if(rc)return rc;
  uint64_t tick=0;const uint64_t before=now();const bool readable=local(tick);const uint64_t after=now();
+ bool paired=false;
  edge=header_capture;gen=header_generation;serial=header_serial;
  if(!readable||!header_pending||tick<edge||tick-edge>20000000||gen!=core_generation||serial!=active_serial||after<before)inc(hardware.invalid_capture);
  else{
   const uint64_t age=(tick-edge+19)/20,mid=before+(after-before)/2;
   if(age>mid||edge>UINT64_MAX/4)inc(hardware.invalid_capture);
   else{hardware.capture_bound_ns=50+uint32_t(std::min<uint64_t>((after-before)*1000,UINT32_MAX-50));
-   (void)w12_rc8_receive(wire,size,edge*4/5,capture_epoch,mid-age,after,gen);}
+   paired=w12_rc8_receive(wire,size,edge*4/5,capture_epoch,mid-age,after,gen);}
  }
+#ifdef R2_LORA_LR62
+ if(LP_LR62&&!paired)return rearm();
+#else
+ (void)paired;
+#endif
  hardware.rssi_dbm=int16_t(radio.getRSSI());hardware.snr_quarter_db=int16_t(radio.getSNR()*4);
  if(!hal.ready)return -EIO;
  return rearm();

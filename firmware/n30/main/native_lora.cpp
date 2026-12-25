@@ -227,9 +227,18 @@ int resources_start(){
  if(spi_bus_add_device(SPI2_HOST,&device,&spi)!=ESP_OK)return -EIO;
  portENTER_CRITICAL(&mux);resources=true;portEXIT_CRITICAL(&mux);return 0;
 }
+#ifdef R2_LORA_LR62
+#include "lr62_sx1262.inc"
+#endif
 int rearm(){
  hardware.stage=7;const uint8_t standby[]={0},packet[]={0,12,0,128,1,0},mask[]={2,0x72,2,0x72,0,0,0,0},clear[]={0xff,0xff},continuous[]={0xff,0xff,0xff};
- int rc=command(0x80,standby,sizeof standby);if(!rc)rc=command(0x8c,packet,sizeof packet);if(!rc)rc=command(0x08,mask,sizeof mask);if(!rc)rc=command(0x02,clear,sizeof clear);
+ int rc=command(0x80,standby,sizeof standby);
+#ifdef R2_LORA_LR62
+ if(!rc&&LP_LR62)rc=lr_program(esp_lr_target(now()));
+#endif
+ if(!rc)rc=command(0x8c,packet,sizeof packet);
+ if(!rc)rc=command(0x08,mask,sizeof mask);
+ if(!rc)rc=command(0x02,clear,sizeof clear);
  if(rc)return rc;
  header_pending=false;portENTER_CRITICAL(&mux);latched=false;portEXIT_CRITICAL(&mux);
  if(gpio_get_level(Irq))return -EIO;
@@ -241,10 +250,10 @@ int start(){
  if(permit)rc=gpio_set_level(Reset,1)==ESP_OK?0:-EIO;else rc=-ECANCELED;portEXIT_CRITICAL(&mux);
  if(rc)return rc;
  vTaskDelay(pdMS_TO_TICKS(10));
- // Same passive schedule8 fixed PHY as T096. RX-only, V3 TCXO1.8V/RF switch.
+ // Start on the discovery PHY. RX-only, V3 TCXO1.8V/RF switch.
  const uint8_t standby[]={0},tcxo[]={2,0,1,64},cal[]={0x7f},image[]={0xe1,0xe9},regulator[]={1},type[]={1},switching[]={1},bases[]={0,0},freq[]={0x39,0xa6,0x66,0x66},mod[]={
 #ifdef R2_LORA_DUAL_PROFILE
- uint8_t(LP_SF),6,uint8_t(LP_CR),
+ uint8_t(LP_LR62?11:LP_SF),6,uint8_t(LP_CR),
 #else
  11,6,4,
 #endif
@@ -271,6 +280,9 @@ int start(){
 }
 int receive(){
  uint32_t raw,gen,serial;bool have;portENTER_CRITICAL(&mux);have=latched;raw=raw_capture;gen=raw_generation;serial=raw_serial;portEXIT_CRITICAL(&mux);
+#ifdef R2_LORA_LR62
+ if(!have&&LP_LR62&&!header_pending&&esp_lr_target(now())!=lr_programmed)return rearm();
+#endif
  if(!have){if(header_pending&&now()>=header_until){inc(hardware.invalid_capture);return rearm();}return 0;}
  hardware.stage=5;const uint8_t dummy[]={0,0,0};int rc=command(0x12,dummy,sizeof dummy);if(rc)return rc;
  if(!status_ok(rx[1]))return -EIO;
@@ -302,13 +314,20 @@ int receive(){
  uint64_t native_now=0,native_edge=0;
  const bool native_valid=edge.valid&&native_local(native_now)&&native_clock.event(capture_epoch,header_capture,native_edge);
  gen=header_generation;serial=header_serial;
+ bool paired=false;
  if(!edge.valid||!native_valid||gen!=core_generation||serial!=active_serial||tick<edge.tick||tick-edge.tick>UINT64_C(8000000)*20||after<before){inc(hardware.invalid_capture);}
  else{
   const uint64_t age=(tick-edge.tick+19)/20,mid=before+(after-before)/2;
   if(age>mid||edge.tick>UINT64_MAX/4)inc(hardware.invalid_capture);
   else{hardware.capture_bound_ns=edge.bracket_ns+uint32_t(std::min<uint64_t>((after-before)*1000,UINT32_MAX-edge.bracket_ns));
-   (void)n30_rc8_receive(wire,size,native_edge,capture_epoch,mid-age,after,gen);}
+   paired=n30_rc8_receive(wire,size,native_edge,capture_epoch,mid-age,after,gen);}
  }
+#ifdef R2_LORA_LR62
+ if(LP_LR62&&!paired)return rearm();
+ if(LP_LR62)hardware.rssi_dbm=INT16_MIN;
+#else
+ (void)paired;
+#endif
  rc=command(0x14,dummy,sizeof dummy);if(rc)return rc;
  if(status_ok(rx[1])){hardware.rssi_dbm=-int16_t(rx[2])/2;hardware.snr_quarter_db=int8_t(rx[3]);}
  return rearm();

@@ -4,7 +4,7 @@
 #include <cassert>
 
 int main() {
-#ifdef PTOB_HV4
+#if defined(PTOB_HV4) || defined(TEST_W12)
  w12_lora_view radio{};
 #else
  n30_lora_view radio{};

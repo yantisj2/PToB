@@ -4,7 +4,7 @@
 #include "lora_discovery.h"
 #include <assert.h>
 #include <stdio.h>
-#ifdef PTOB_HV4
+#if defined(PTOB_HV4) || defined(TEST_W12)
 #define rx(name) w12_rc8_##name
 static struct w12_lora_view view;
 #else

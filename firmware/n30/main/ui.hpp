@@ -5,6 +5,9 @@
 #include <cstdint>
 #include "../../w12/main/coarse_time_zone.hpp"
 #include "lora_view.h"
+#ifdef R2_LORA_LR62
+#include "lora_signal.hpp"
+#endif
 #include "signal_strength.hpp"
 namespace n30 {
 constexpr unsigned Width=64,Height=128,FrameBytes=1024;
@@ -102,7 +105,14 @@ inline bool corrected_face(const Model& m,uint64_t now){
 inline bool relay_ready(const Model& m,uint64_t now){
  return m.serving&&!m.mode_pending&&precision_current(m,now);
 }
-inline unsigned rf_bars(const Model& m,uint64_t now){return current(m,now)&&m.source!=Source::LoRa?signal_bars(m.signal,now):0;}
+inline unsigned rf_bars(const Model& m,uint64_t now){
+ if(!current(m,now))return 0;
+ unsigned bars=m.source==Source::LoRa?0:signal_bars(m.signal,now);
+#ifdef R2_LORA_LR62
+ if(!bars)bars=ptob::lora_bars(m.lora,now);
+#endif
+ return bars;
+}
 // Duration of the final live, settled BLE lock. Scope, loss, expiry and a
 // missing publication reset it; navigation and new fit generations do not.
 class LockTimer {

@@ -7,11 +7,19 @@ trap 'rm -rf "$out"' EXIT
 esp=firmware/common/provisioning/esp
 w12=firmware/w12/main
 crypto=${IDF_PATH:?}/components/bt/host/nimble/nimble/ext/tinycrypt
-for board in hv4 twatch; do
+for board in hv4 twatch w12 n30; do
     if [ "$board" = hv4 ]; then
         set -- -DPTOB_HV4=1 -I"$w12" -I"$w12/rc8"
         core=$w12/lora_core.c
         observer=$w12/esp_lora/lora_receiver_watch.c
+    elif [ "$board" = w12 ]; then
+        set -- -DTEST_W12=1 -I"$w12" -I"$w12/rc8"
+        core=$w12/lora_core.c
+        observer=$w12/esp_lora/lora_receiver_watch.c
+    elif [ "$board" = n30 ]; then
+        set -- -Ifirmware/n30/main
+        core=firmware/n30/main/lora_core.c
+        observer=firmware/n30/main/lora_thermal.c
     else
         set -- -DPTOB_TWATCH=1 -Ifirmware/twatch/main -Ifirmware/n30/main
         core=firmware/twatch/main/lora_core.c
