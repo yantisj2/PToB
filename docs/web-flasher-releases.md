@@ -166,6 +166,53 @@ recovery digest and loader digest of INFO_UF2.TXT. The contract uses
 may set `export_family` to 0x239a0071 (decimal in JSON).
 Never sign a device-specific manifest. Do not use a mesh key for signing.
 
+### Configure the offline signer once
+
+Use a trusted POSIX checkout. Point the repository's local Git configuration at
+the existing owner-only Ed25519 PEM file. Linked worktrees share the setting.
+Keep the key in a durable private location outside tracked files. The setting
+stores only its absolute path. If the key moves, update the setting and rerun
+the check. Never generate a replacement to get past a pin mismatch.
+
+```sh
+tool=firmware/common/provisioning
+git config --local ptob.releaseSigner /absolute/path/to/release-key.pem
+node "$tool/sign_release.mjs" check
+```
+
+### Review and sign each tag
+
+Set `tag` to the exact preview tag. Save the reviewed policy under
+`artifacts/local/release-policies/$tag.json`. It has exactly two fields.
+For a download-only image without radio startup, use
+`{"radio_startup":false,"supported_upgrades":[]}`. For updates, enter only
+the reviewed transitions described above. Keep object key order and transition
+order fixed when reproducing a signature. Each listed board gets install
+permission only when its transitions pass catalog validation.
+
+```sh
+tool=firmware/common/provisioning
+node "$tool/sign_release.mjs" check
+node "$tool/sign_release.mjs" review "$tag"
+```
+
+Review uses an ephemeral key to exercise the catalog verifier and compare all
+applications against the preview. Inspect the printed source, board versions,
+hashes and transitions. Record the displayed SHA-256 of the exact compact
+manifest bytes. After approval, set `digest` to that recorded value. Avoid
+piping fresh review output directly into signing.
+
+```sh
+node "$tool/sign_release.mjs" sign "$tag" "$digest"
+```
+
+Signing repeats validation, checks the digest, then verifies the detached
+signature and staged files before installing the approval directory. A repeat
+with identical bytes verifies the existing approval. A different approval
+requires a new tag. Keep the preview, policy and approval together locally.
+
+### Publish and verify production
+
 ```sh
 tool=firmware/common/provisioning
 approval="artifacts/local/approvals/$tag"
@@ -177,7 +224,7 @@ node "$tool/publish_release.mjs" "$tag" "$approval" --publish
 
 The test uses a temporary key and a simulated GitHub API. The default command
 checks the real signature, preview equality and binary hashes offline.
-Only the final command uses a repository-scoped token with Contents write
+Only the publication command uses a repository-scoped token with Contents write
 permission. It creates a GitHub draft, uploads just the signed manifest,
 signature and listed preview applications, checks each upload and downloads
 it for byte comparison. It checks the draft again before publishing and
@@ -185,6 +232,15 @@ verifies the new tag points at the selected source. On failure, inspect the
 draft or published tag before retrying. Never replace an existing release.
 Verify the public catalog and downloads after publication. Allow two
 five-minute refresh intervals for the relay and open browser tabs.
+
+For each tag expected to be selected in production, run this read-only check
+before opening a device. It checks the live board selection, exact manifest,
+signature and every application against the local approval. It needs neither
+the signer nor a GitHub token. A superseded tag will fail selection.
+
+```sh
+node "$tool/publish_release.mjs" "$tag" "$approval" --verify-live
+```
 
 The standalone verifier and public bootstrap constants are the selected
 MIT modules shared with the PToB site under `src/lib/`. Their original

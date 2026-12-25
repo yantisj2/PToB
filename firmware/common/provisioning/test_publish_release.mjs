@@ -5,7 +5,8 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { mkdtemp, writeFile, mkdir, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bundle, publish } from './publish_release.mjs';
+import { loadSigner, review, seal } from './sign_release.mjs';
+import { bundle, publish, verifyLive } from './publish_release.mjs';
 import { sha, manifestName, signatureName } from './firmware-catalog.mjs';
 import { pin } from './firmware-pin.mjs';
 
@@ -60,6 +61,32 @@ test('approved preview only, exact draft payload, draft readback before tag publ
     await writeFile(join(approval, manifestName), raw);
     await writeFile(join(approval, signatureName), sign(null, raw, privateKey));
   }
+  await t.test('pinned signer, exact review and repeatable offline approval', async () => {
+    const path = join(dir, 'test.pem');
+    await writeFile(path, privateKey.export({format:'pem',type:'pkcs8'}), {mode:0o600});
+    await assert.rejects(loadSigner(path), /pinned/);
+    const key = await loadSigner(path, trust);
+    const policy = {radio_startup:true, supported_upgrades:[]};
+    const raw = await review(dir, preview.tag, policy, trust);
+    assert.deepEqual(await review(dir, preview.tag, policy, trust), raw);
+    await assert.rejects(review(dir, preview.tag, {...policy, private:true}, trust));
+    const out = join(dir, 'signed');
+    const digest = await sha(raw);
+    await assert.rejects(seal(dir, out, raw, '0'.repeat(64), key, trust), /digest/);
+    await seal(dir, out, raw, digest, key, trust);
+    assert.match(await seal(dir, out, raw, digest, key, trust), /Identical/);
+    const changed = await review(dir, preview.tag, {...policy, radio_startup:false}, trust);
+    await assert.rejects(seal(dir, out, changed, await sha(changed), key, trust), /differs/);
+    const checked = await bundle(dir, out, trust);
+    const envelope = {manifest:raw.toString('base64'),
+      signature:checked.assets.get(signatureName).toString('base64')};
+    const relay = (boards, bytes) => async url => url.endsWith('/catalog.json')
+      ? Response.json({boards, releases:[envelope]})
+      : new Response(bytes, {headers:{'content-length':String(data.length)}});
+    await verifyLive(checked, relay(['ht1'], data), trust);
+    await assert.rejects(verifyLive(checked, relay([], data), trust), /select/);
+    await assert.rejects(verifyLive(checked, relay(['ht1'], Buffer.alloc(data.length)), trust), /differs/);
+  });
   await approve(preview);
   await assert.rejects(bundle(dir, approval, trust));
   const m = { ...preview, status: 'signed-release', release_approved: true };

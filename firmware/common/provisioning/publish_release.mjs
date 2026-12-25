@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import {
   verifyCatalog,
+  selectReleases,
   manifestName,
   signatureName,
   tagPattern,
@@ -22,10 +23,13 @@ async function file(dir, name, limit) {
   return readFile(path);
 }
 export async function bundle(preview, approval, trust = pin) {
-  const raw = await file(preview, manifestName, 65536),
-    original = JSON.parse(raw);
   const manifest = await file(approval, manifestName, 65536),
     signature = await file(approval, signatureName, 64);
+  return verifyBundle(preview, manifest, signature, trust);
+}
+export async function verifyBundle(preview, manifest, signature, trust = pin) {
+  const raw = await file(preview, manifestName, 65536),
+    original = JSON.parse(raw);
   const { manifest: m } = await verifyCatalog(
     { manifest: manifest.toString('base64'), signature: signature.toString('base64') },
     trust,
@@ -183,19 +187,49 @@ export async function publish({ m, assets }, token, send = fetch) {
   );
   return published.html_url;
 }
+export async function verifyLive({ m, assets }, send = fetch, trust = pin) {
+  const get = async path => {
+    const response = await send('https://ptob.dev/api/firmware/' + path, {
+      redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(30000),
+    });
+    requireOK(response.ok, 'Live firmware unavailable: ' + path);
+    return response;
+  };
+  const { releases, boards } = await (await get('catalog.json')).json();
+  requireOK(Array.isArray(releases) && releases.length <= 8 && Array.isArray(boards),
+    'Invalid live catalog');
+  const catalogs = await Promise.all(releases.map(e => verifyCatalog(e, trust)));
+  const selected = selectReleases(catalogs);
+  for (const row of m.images) {
+    const choice = selected.get(row.board);
+    requireOK(boards.includes(row.board) && choice?.manifest.tag === m.tag,
+      'Flasher does not select this release for ' + row.board);
+    const envelope = releases[catalogs.findIndex(c => c.manifest === choice.manifest)];
+    requireOK(envelope.manifest === assets.get(manifestName).toString('base64') &&
+      envelope.signature === assets.get(signatureName).toString('base64'), 'Live approval differs');
+    const response = await get(m.tag + '/' + row.file);
+    requireOK(Number(response.headers.get('content-length')) === row.size_bytes &&
+      assets.get(row.file).equals(Buffer.from(await response.arrayBuffer())),
+      'Live application differs for ' + row.board);
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [tag, approval, mode, ...more] = process.argv.slice(2);
   requireOK(
     tagPattern.test(tag) &&
       !tag.includes('..') &&
       approval &&
-      (!mode || mode === '--publish') &&
+      (!mode || mode === '--publish' || mode === '--verify-live') &&
       !more.length,
-    'Usage: node firmware/common/provisioning/publish_release.mjs TAG APPROVAL_DIRECTORY [--publish]',
+    'Usage: node firmware/common/provisioning/publish_release.mjs TAG APPROVAL_DIRECTORY [--publish|--verify-live]',
   );
   const checked = await bundle(join('artifacts/local/release-previews', tag), approval);
   requireOK(tag === checked.m.tag, 'Wrong signed tag');
   console.log(tag, checked.m.source_commit, [...checked.assets.keys()]);
-  if (mode) console.log(await publish(checked, process.env.GH_TOKEN));
+  if (mode === '--verify-live') {
+    await verifyLive(checked);
+    console.log('Production selection, signature and downloads match', tag);
+  } else if (mode === '--publish') console.log(await publish(checked, process.env.GH_TOKEN));
   else console.log('Verified offline. No release created.');
 }
