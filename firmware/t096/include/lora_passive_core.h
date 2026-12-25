@@ -2,6 +2,9 @@
 #pragma once
 #include "../protocol/lora_passive.h"
 #ifdef R2_LORA_DUAL_PROFILE
+/* T096 and HT1 HF HeaderValid correction from local PPS comparisons.
+ * Use a common board estimate, never a bound on absolute accuracy. */
+#define R2_LORA_HF_DELAY_NS 1763750u
 uint32_t lp_boot_word(unsigned schedule);
 #endif
 #ifdef R2_LORA_PASSIVE_SLOW

@@ -19,7 +19,7 @@ int main(int argc, char **argv)
         const bool tx = scenario == 2 || scenario >= 8;
         const unsigned schedule = !tx || scenario == 10 ? 11 : scenario == 9 ? 10 : scenario == 8 ? 9 : 8;
         assert(LP_SCHEDULE == schedule && scan.automatic == !tx);
-        if (schedule == 11) assert(lp_delay_ns() == LP_HF_DELAY_NS);
+        if (schedule == 11) assert(lp_delay_ns() == R2_LORA_HF_DELAY_NS);
         if (schedule == 10) assert(lp_delay_ns() == R2_LORA_SR_DELAY_NS);
         if (schedule == 9) assert(lp_delay_ns() == R2_LORA_MR_DELAY_NS);
         assert(transmitter == tx);

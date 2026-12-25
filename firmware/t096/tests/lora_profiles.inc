@@ -10,7 +10,9 @@ static void change_profile(unsigned schedule,uint32_t delay){
 }
 static void profile_case(unsigned mode){
  if(mode==69){
+  assert(lp_boot_word(11)==lp_profile_word(11,1763750u));
   init(true);change_profile(11,0);
+  assert(lp_delay_ns()==0); /* Explicit USB calibration bypasses the prior. */
   struct rc8_export map=source();r2_lora_source_publish(&map);
   assert(LP_SF==5&&LP_CR==3&&LP_BEAT_US==1000000&&LP_META_BEATS==60);
   assert(LP_CAP_US==130000000&&lp_duration(LP_META)==32288);
