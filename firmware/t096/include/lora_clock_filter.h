@@ -68,6 +68,13 @@ static inline uint64_t filter_cadence_us(void){
     return 6510000; /* standalone SR test */
 #endif
 }
+static inline bool hf_capture_model(void){
+#ifdef LP_HF
+    return LP_HF;
+#else
+    return false;
+#endif
+}
 static inline bool sr_bank_predict(const sr_bank *s,uint32_t context,uint64_t tick,float *phase,float *rate,float *slope){
     *phase=*rate=*slope=0;
     if(!context||context!=s->context||s->history<16||tick<=s->tick||tick-s->tick>filter_cadence_us()*32)return false;
@@ -83,6 +90,11 @@ static inline bool sr_bank_predict(const sr_bank *s,uint32_t context,uint64_t ti
 }
 static void sr_seed(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32_t cursor,uint32_t count){
     *s=(sr_bank){.tick=tick,.ns=ns,.cursor=cursor,.count=count,.context=context,.used=2,.history=1};
+    if(hf_capture_model()){
+        s->used=1;
+        s->a[0]=(sr_branch){0,0,0,350.f*350.f,0,25000000,0,0,0,sr_initial_slope_variance};
+        return;
+    }
     for(unsigned j=0;j<2;j++)
         s->a[j]=(sr_branch){logf(sr_weights[j]),-sr_means[j],0,sr_sd[j]*sr_sd[j],0,25000000,0,0,0,sr_initial_slope_variance};
 }
@@ -107,6 +119,14 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
     /* Persistent innovations raise the next interval's process noise.
      * Limit the contribution of one capture and cap the variance at 5x. */
     float q=sr_diffusion(s->trend_ns),decay=expf(-t/180.f),innovation=sr_sync_offset-(sync?0.f:sr_follow_shift);
+    const bool hf=hf_capture_model();
+    if(hf){
+        /* At 1 Hz a persistent phase residual can outlast the SR rate prior.
+         * Raise rate variance gradually and cap the response to a run of errors. */
+        float scale=fminf(fabsf((float)s->trend_ns)/120.f,2.f);
+        q=.25f+scale*scale*scale*scale;
+        innovation=sync?0.f:-32.f;
+    }
     sr_branch best[4];unsigned n=0;
     for(unsigned i=0;i<s->used;i++){
         sr_branch a=s->a[i];
@@ -116,9 +136,18 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
         float p=a.p+2*t*a.c+2*u*(a.d+a.l+t*a.m)+u*u*a.e+2*q*t*u/3;
         float c=a.c+t*(a.d+a.l)+3*u*a.m+u*t*a.e+q*u;
         float l=a.l+t*a.m+u*a.e,m=a.m+t*a.e;
-        for(unsigned j=0;j<2;j++){
-            float mean=sr_means[j]+(sync?0.f:sr_follow_shift);
-            float R=sr_sd[j]*sr_sd[j]+(sync?0.f:sr_extra_variance[j]),S=p+R,v=-z-mean;
+        for(unsigned j=0;j<(hf?1:2);j++){
+            float mean=hf?(sync?0.f:32.f):sr_means[j]+(sync?0.f:sr_follow_shift);
+            float R=hf?350.f*350.f:sr_sd[j]*sr_sd[j]+(sync?0.f:sr_extra_variance[j]);
+            float v=-z-mean;
+            if(hf){
+                /* SYNC and inferred FOLLOW have similar spread on HF. Downweight
+                 * isolated residuals above 900 ns after learning the rate. */
+                if(s->history>=8&&fabsf(v)>900.f){
+                    float extra=fminf(fabsf(v)-900.f,4000.f);
+                    R+=extra*extra;
+                }
+            }
             /* An isolated late capture on a slow link must not steer a
              * full beat of holdover. Bound the extra variance so sustained
              * changes can still reacquire. Leave acquisition and SR alone. */
@@ -126,9 +155,9 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
                 float excess=fabsf(v)-2000.f;
                 if(excess>4000.f)excess=4000.f;
                 R+=excess*excess;
-                S=p+R;
             }
-            float logw=a.logw+logf(sr_weights[j])-0.5f*(logf(S)+v*v/S);
+            float S=p+R;
+            float logw=a.logw+(hf?0.f:logf(sr_weights[j]))-0.5f*(logf(S)+v*v/S);
             if(n==4&&logw<=best[3].logw)continue;
             /* Joseph form for rate variance avoids cancellation during acquisition. */
             float g=c/S,w=1-g*t,f=t-g*u;
@@ -192,7 +221,7 @@ static void __attribute__((noinline,unused)) sr_observe(struct sr_observer *o,
     /* A packet arrives with a nonzero mean capture residual. Forecast it
      * with the independent frozen packet offset before ingesting either edge.
      * Keep the clock prior and both updates independent of this offset. */
-    const float packet_phase=phase-105.5f;
+    const float packet_phase=hf_capture_model()?phase:phase-105.5f;
     uint64_t dt=tick-b->tick, elapsed=ns-b->ns;
     if(sr_bank_ingest(b,1,tick,ns,cursor,count) && ready){
         float observed=0.5f*(float)(2*(int64_t)elapsed-125*(int64_t)dt);

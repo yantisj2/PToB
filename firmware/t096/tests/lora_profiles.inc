@@ -25,6 +25,15 @@ static void profile_case(unsigned mode){
    assert(hf.follow_used==(j>1&&j!=6));
    assert(hf.filter.bank.ns==hf.last_tx_ns+(hf.follow_used?288000000ULL:0));
   }
+  assert(hf.filter.bank.used==1);
+  /* An isolated 3 us error should change the HF rate less than a 900 ns
+   * error. Neither can erase history or block the next update. */
+  sr_bank spike=hf.filter.bank,normal=spike;
+  uint64_t next=spike.tick+16000000;
+  assert(sr_update(&spike,next,spike.ns+1000003000,22,11,true));
+  assert(sr_update(&normal,next,normal.ns+1000000900,22,11,true));
+  assert(spike.history==11&&fabsf(spike.a[0].rate)<fabsf(normal.a[0].rate));
+  assert(sr_update(&spike,next+16000000,hf.filter.bank.ns+2000000000,24,12,true));
   assert(LP_CAP_US==130000000&&lp_duration(LP_META)==32288);
   assert(lp_duration(LP_SYNC)==16608&&lp_duration(LP_FOLLOW)==17952);
   while(!owner.sent[2]&&now_us<20000000)drive_to(now_us+2000);
