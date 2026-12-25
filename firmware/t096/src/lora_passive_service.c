@@ -1229,6 +1229,14 @@ static void __attribute__((noinline)) report(uint64_t now){
   v.time_valid=live;v.quality_known=live&&r->trained;
 #ifdef R2_LORA_LR62
   if(LP_LR62){
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+   /* An accepted SYNC/FOLLOW supplies signal strength even while the
+    * clock is shadow-only. A later META or orphan SYNC cannot replace it. */
+   v.rx_age_ms=v.fit_age_ms=v.age_ms;
+   v.rssi_valid=v.lr_pair&&last_sync_witness.signal_valid;
+   v.rssi_half_dbm=last_sync_witness.rssi_half_dbm;
+   v.snr_quarter_db=last_sync_witness.snr_quarter_db;
+#endif
    /* UI progress counts accepted pairs, not the capped fit history. */
    v.link_samples=r->accepted>255?255:r->accepted;
    if(v.lr_fine)v.link_rms_ns=r->rms_ns;

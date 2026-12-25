@@ -204,6 +204,7 @@ static struct rc8_export source(void){return(struct rc8_export){.scope={.emitter
 static void init(bool tx){memset(&r2_diag_scratch,0xa5,sizeof r2_diag_scratch);r2_lora_init(tx?1:2,22,1,&test_group);assert(!r2_diag_scratch.lora.drain_late&&!r2_diag_scratch.lora.origin.active&&!r2_diag_scratch.lora.monitor);r2_lora_control(false,true,RC8_SELECT_NONE);}
 static void done(uint64_t start,unsigned kind){now_us=start+lp_duration(kind)-10000;queued=(struct r2_lora_hw_event){.tick=start*16,.capture_epoch=7,.generation=sent_generation,.kind=R2_LORA_HW_TX_DONE,.end_local_us=now_us};have_event=true;step();}
 static void packet(const struct lp_packet *p,const uint8_t ctx[16],uint64_t event,uint64_t completion){
- now_us=completion;queued=(struct r2_lora_hw_event){.tick=event*16,.capture_epoch=7,.generation=generation,.kind=R2_LORA_HW_RX_DONE,.length=(uint8_t)lp_size(p->kind)};
+ now_us=completion;queued=(struct r2_lora_hw_event){.tick=event*16,.capture_epoch=7,.generation=generation,.kind=R2_LORA_HW_RX_DONE,.length=(uint8_t)lp_size(p->kind),
+  .packet_status_valid=p->kind==LP_SYNC,.rssi_half_dbm=p->kind==LP_SYNC?-175:-200};
  assert(!lp_encode(queued.frame,sizeof queued.frame,p,ctx,&test_group));have_event=true;step();
 }

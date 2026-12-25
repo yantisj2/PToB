@@ -67,6 +67,7 @@ int main(int argc,char **argv){
    assert(!lora_rms_current(&a,1100));
    a.lora.prediction_n=3;a.lora.prediction_rms_ns=3840;
    assert(lora_rms_current(&a,1100)&&lora_metric_ns(&a.lora)==3840);
+   a.lora.rssi_valid=true;a.lora.rssi_half_dbm=-175;a.lora.rx_age_ms=29000;
    capture(argv[1],"fine",&a,&s);
 #ifdef R2_HT1
    expect_label(ht1_portrait?26:23,ht1_portrait?122:56,"PRED RMS",C_DIM);
@@ -74,6 +75,16 @@ int main(int argc,char **argv){
 #else
    expect_label(26,122,"PRED RMS",C_DIM);
 #endif
+#ifdef R2_HT1
+   int x=(ht1_portrait?3:83)+HT1_WATCH_BARS_X, y=(ht1_portrait?114:HT1_WATCH_BARS_BOTTOM)-1, stride=4;
+#else
+   int x=49,y=153,stride=6;
+#endif
+   for(int i=0;i<4;i++)assert(fb[y*CANVAS_W+x+i*stride]==(i<3?C_BLUE:C_BEZEL));
+   a.lora.rx_age_ms=R2_LORA_SIGNAL_HOLD_MS;
+   r2_ui_render(fb,&a,&s,1000);
+   assert(fb[y*CANVAS_W+x]!=C_BLUE);
+   a.lora.rx_age_ms=500;
    struct r2_ui_status witness={.page=R2_UI_SHADOW_PAGE,.shadow={.state=R2_SHADOW_WAIT_MAP}};
    capture(argv[1],"shadow-wait",&a,&witness);
    witness.shadow=(struct r2_shadow_session_view){.state=R2_SHADOW_RUNNING,.active=true,

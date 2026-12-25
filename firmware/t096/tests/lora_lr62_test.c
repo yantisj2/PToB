@@ -155,7 +155,7 @@ int main(int argc,char **argv){
  assert(!lp_hop_order(expected_order,m.scope.seed)&&!memcmp(expected_order,rx_order,sizeof rx_order));
  report(now_us);
  assert(published.display_acquiring&&published.utc_us==m.utc_ns/1000+100000+now_us-10000000);
- assert(!published.observer_available&&!published.time_valid&&!published.quality_known&&!published.choice);
+ assert(!published.rssi_valid&&!published.observer_available&&!published.time_valid&&!published.quality_known&&!published.choice);
  assert(published.display_until_us==r->observed_deadline_us&&!rf_observer.valid);
  struct r2_lora_view expired=published;
  view_advance(&expired,r->observed_deadline_us);
@@ -190,6 +190,9 @@ int main(int argc,char **argv){
   if(shadow&&i<5){
    report(now_us);
    assert(r2_lora_shadow_ready(&published)==(i>=3));
+   assert(published.rssi_valid&&published.rssi_half_dbm==-175&&published.rx_age_ms==8000);
+   last_sync_witness.signal_valid=false;report(now_us);assert(!published.rssi_valid);
+   last_sync_witness.signal_valid=true;
    assert(published.lr_pair&&published.lr_fine==(i>=3)&&!published.choice&&!rf_observer.valid);
   }
   if(shadow&&now_us>=lease){
@@ -214,7 +217,7 @@ int main(int argc,char **argv){
   assert(witness.normal_until<=physical*16);
   now_us=physical;step();r2_lora_shadow_publish();
   assert(!r2_lora_shadow_ready(&published));
-  assert(witness_withdrawn&&!r->have_pair&&!published.utc_us);
+  assert(!published.rssi_valid&&witness_withdrawn&&!r->have_pair&&!published.utc_us);
   assert(!lp_rx_tracking(r,now_us,r->last_epoch));
   now_us+=LP_BEAT_US;step();assert(tuning_phy==R2_LORA_DTS&&!r->hint);
   puts("PASS LR62 single META, 117/120 pairs, coarse and shadow withdrawn on data expiry");
