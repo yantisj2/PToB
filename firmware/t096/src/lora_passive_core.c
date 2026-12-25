@@ -440,8 +440,8 @@ void __attribute__((noinline)) lp_rx_update(struct lp_rx *r){
  sr_bank *b=&o->bank;
  r->follow_used=false;
 #ifdef R2_LORA_DUAL_PROFILE
- /* Only SR schedules FOLLOW on a predictable source-time grid. */
- if(LP_SR&&r->follow_tick)r->follow_used=sr_follow(o,r->follow_tick);
+ /* SR and HF align both commands to an 8 us source-time grid. */
+ if(LP_FAST_PAIR&&r->follow_tick)r->follow_used=sr_follow(o,r->follow_tick);
 #endif
  r->follow_tick=0;
  r->trained=false;

@@ -15,6 +15,16 @@ static void profile_case(unsigned mode){
   assert(lp_delay_ns()==0); /* Explicit USB calibration bypasses the prior. */
   struct rc8_export map=source();r2_lora_source_publish(&map);
   assert(LP_SF==5&&LP_CR==3&&LP_BEAT_US==1000000&&LP_META_BEATS==60);
+  assert(sr_grid_trim(1000,0,false,true)==123);
+  struct lp_rx hf={0};
+  for(unsigned j=1;j<=10;j++){
+   hf.last_epoch=1;hf.last_tick=16000000ULL*j;hf.last_tx_ns=1000000000ULL*j;
+   hf.highest=2*j;hf.accepted=j;hf.update_due=true;
+   hf.follow_tick=hf.last_tick+4608000+(j==6?64:0);
+   lp_rx_update(&hf);
+   assert(hf.follow_used==(j>1&&j!=6));
+   assert(hf.filter.bank.ns==hf.last_tx_ns+(hf.follow_used?288000000ULL:0));
+  }
   assert(LP_CAP_US==130000000&&lp_duration(LP_META)==32288);
   assert(lp_duration(LP_SYNC)==16608&&lp_duration(LP_FOLLOW)==17952);
   while(!owner.sent[2]&&now_us<20000000)drive_to(now_us+2000);
@@ -146,9 +156,9 @@ static void profile_case(unsigned mode){
   float prior_ns,prior_rate,prior_slope;
   assert(sr_bank_predict(&drift,1,64000001,&prior_ns,&prior_rate,&prior_slope));
   assert(prior_ns==34&&prior_rate==9&&prior_slope==.5f);
-  assert(sr_grid_trim(0,0,false)==0&&sr_grid_trim(360,0,false)==126);
-  assert(sr_grid_trim(-360,0,false)==2&&sr_grid_trim(360,16000000ULL*65536,true)==2);
-  assert(sr_grid_trim(0,0,true)==0&&sr_grid_trim(INT32_MIN,0,false)==0);
+  assert(sr_grid_trim(0,0,false,false)==0&&sr_grid_trim(360,0,false,false)==126);
+  assert(sr_grid_trim(-360,0,false,false)==2&&sr_grid_trim(360,16000000ULL*65536,true,false)==2);
+  assert(sr_grid_trim(0,0,true,false)==0&&sr_grid_trim(INT32_MIN,0,false,false)==0);
   for(unsigned i=0;i<20;i++){
    uint64_t t=185000000+5000000*i;
    struct lp_packet p={.kind=LP_SYNC,.schedule=10,.cursor=22+2*i};

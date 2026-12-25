@@ -11,14 +11,15 @@
 /* A positive UTC rate advances the desired FOLLOW release. The Q16
  * maps contain oscillator ticks/second and subtract their ppb adjustment.
  * Limit to a quarter slot. Signed rounding handles either direction. */
-static inline uint32_t sr_grid_trim(int32_t ppb,uint64_t q16,bool source){
+static inline uint32_t sr_grid_trim(int32_t ppb,uint64_t q16,bool source,bool hf){
     const int64_t nominal=INT64_C(16000000)*65536;
     int64_t rate=ppb;
     if(source){
         if(q16<15990000ULL*65536||q16>16010000ULL*65536)return 0;
         rate=(nominal-(int64_t)q16)*1000000000/nominal-rate;
     }
-    int64_t ticks=(-rate*56+(rate<0?5000:-5000))/10000;
+    /* 16 MHz ticks per 10,000 ppb over the nominal inter-packet time. */
+    int64_t ticks=(-rate*(hf?46:56)+(rate<0?5000:-5000))/10000;
     return ticks>=-32&&ticks<=32?((uint32_t)ticks&127u):0;
 }
 

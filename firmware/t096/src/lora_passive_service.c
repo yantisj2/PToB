@@ -592,7 +592,7 @@ void r2_lora_sr_commit_phase(uint32_t raw){
  atomic_set(&sr_command_phase[owner.tx_kind==LP_FOLLOW],raw&127u);
 }
 bool r2_lora_sr_grid_tx(void){
- return transmitter&&LP_SR&&(owner.tx_kind==LP_SYNC||owner.tx_kind==LP_FOLLOW);
+ return transmitter&&LP_FAST_PAIR&&(owner.tx_kind==LP_SYNC||owner.tx_kind==LP_FOLLOW);
 }
 bool r2_lora_sr_rx_bypass(void){
  return !transmitter&&LP_SR&&atomic_get(&sr_gain_selection)==R2_LORA_RX_BYPASS;
@@ -1441,12 +1441,12 @@ static int send_packet(struct lp_packet *p,uint64_t finish,struct r2_capture lim
  sr_preparing=LP_FAST_PAIR&&(p->kind==LP_SYNC||p->kind==LP_FOLLOW);
  sr_slot_phase=0;
  if(sr_preparing&&p->kind==LP_FOLLOW){
-  /* Approximate nominal 350 ms pair spacing. Rate trim only changes
+  /* Approximate SR (350 ms) or HF (287 ms) pair spacing. Rate trim only changes
    * sub-slot placement. No extension of the pinned map or source grant. */
   const struct sync_projection *m=&diagnostics.projection;
   if(m->tick&&m->stream==role.tx.stream&&m->generation==generation)
    sr_slot_phase=sr_grid_trim(m->rate,m->rate_q16,
-      m->mode==RC8_MAP_SOURCE_Q16||m->mode==RC8_MAP_PASSIVE_Q16);
+      m->mode==RC8_MAP_SOURCE_Q16||m->mode==RC8_MAP_PASSIVE_Q16,LP_HF);
  }
 #endif
  rc=r2_lora_hw_prepare(wire,lp_size(p->kind),generation);
