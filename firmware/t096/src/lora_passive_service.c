@@ -2496,7 +2496,10 @@ static void __attribute__((noinline)) service_step(void){
  if(utc_check(now)&&job_inflight&&role.tx.core.durable.pending&&!owner.stopping)begin_stop(0);
  if(!transmitter&&(f&GM_TIME_CLEAR)){
   /* Worker alone mutates maps. Keep META/TZ/replay and RF listening intact. */
-  role.rx.pending=role.rx.hint=role.rx.prediction=role.rx.have_pair=role.rx.trained=role.rx.bounded=role.rx.update_due=false;
+  role.rx.pending=role.rx.hint=role.rx.prediction=role.rx.have_pair=role.rx.trained=role.rx.bounded=false;
+#ifdef R2_LORA_PASSIVE_SLOW
+  role.rx.update_due=false;
+#endif
   role.rx.display_valid=role.rx.display_acquiring=false;role.rx.fit_count=0;role.rx.model_accepted=0;
   role.rx.physical_deadline_us=0;
 #ifdef R2_LORA_FIXED500_EXPERIMENT
