@@ -88,37 +88,51 @@ Ordinary profiles default to matching-only extra corrections.
 ## Passive LoRa profiles in the P1 image
 
 The [ESP P1 builder](../../firmware/common/provisioning/esp/build.py) enables
-three [Standard LoRa profiles](../../protocol/standard-lora/contract.md) on the
+four [Standard LoRa profiles](../../protocol/standard-lora/contract.md) on the
 SX1262 watch. The device-specific builder below retains LR. In P1 settings,
-choose `lora = "rx"` or `lora = "off"` and set `lora_profile` to `"lr"`, `"mr"`
-or `"sr"`. The default is LR reception. All three profiles are receive-only.
+choose `lora = "rx"` or `lora = "off"` and set `lora_profile` to `"lr"`, `"mr"`,
+`"sr"` or `"hf"`. All four profiles are receive-only.
+Automatic discovery scans HF, SR, MR and LR.
 
 The Settings screen shows the selected cadence. To change it for this boot,
 send the framed command `lora off`, wait for `lora diag` to confirm OFF,
 retired SPI, released capture and asserted reset, then choose `lora lr`,
-`lora mr` or `lora sr` and send `lora on`. This USB sequence keeps the watch
+`lora mr`, `lora sr` or `lora hf` and send `lora on`. This USB sequence keeps the watch
 running. A busy receiver refuses profile changes.
 Resuming reception requires fresh authenticated META and new pairs. Replay floors
 survive the change. BLE remains preferred.
 
-| P1 receiver | LR | MR | SR |
-| --- | ---: | ---: | ---: |
-| Spreading factor and pair spacing | SF11, 30 s | SF10, 15 s | SF8, 5 s |
-| META period | 360 s | 360 s | 180 s |
-| Minimum training span and fit window | 180 s, 300 s | 90 s, 150 s | 30 s, 50 s |
-| Display HOLD threshold including launch and FOLLOW margins | 72.41 s | 42.41 s | 13.51 s |
-| HeaderValid delay model | 99.328 ms | 49.664 ms | 12.810398 ms |
+| P1 receiver | Schedule | Data SF | Pair interval | META period |
+| --- | ---: | ---: | ---: | ---: |
+| LR | 12 | 8 | 30 s | 180 s |
+| MR | 9 | 10 | 15 s | 360 s |
+| SR | 10 | 8 | 5 s | 180 s |
+| HF | 11 | 5 | 1 s | 60 s |
 
-Before full training, the P1 face can use a current observer prediction with
-recent RMS below 10 µs. That reading has no clock authority. The original
-120 s physical limit applies to all profiles. The observation lease is 420 s
-for LR and MR and 240 s for SR. LR and MR can sleep after four consecutive
-pairs and an observed META interval. SR listens
-continuously because its five-second period is shorter than the guarded
-receive window. MR and SR omit the LR correction, including study priors. From 0.1.59 the P1 SR model uses the median difference between eligible
+LR receives discovery META on 922.4 MHz at SF11, 500 kHz and 4/8.
+It follows deterministic hops for SYNC and FOLLOW at SF8, 62.5 kHz and
+4/5. Four authenticated pairs can establish the initial fit when the
+earlier pairs predict the latest SYNC within 10 µs. The 102.5 ms
+HeaderValid delay is an engineering prior. The dial can show a
+provisional prediction before full training. That reading has no
+clock authority.
+
+LR stays awake while tracking. Live pairs can maintain tracking beyond
+the 420 s observation lease through missing META. The physical clock
+permission expires 120 seconds after the last pair. MR retains its 420 s
+lease and guarded sleep after four consecutive pairs and a META interval.
+SR listens continuously with a 240 s lease.
+
+MR and SR omit the LR correction, including study priors. The P1 SR
+model uses the median difference between eligible
 BLE and LoRa projections at the same tick on a common root. This relative
 fit includes path and reference bias. Absolute UTC accuracy and physical
 sleep behavior require independent validation.
+
+The Shadow face powers the GNSS witness. Its BLE comparison is separate
+from the LoRa measurement. Use [dual PPS reads](dual-radio-test.md)
+to check the LoRa capture, reference, eligibility and projection. A
+running radio fit alone does not establish PPS coverage.
 
 ## Inputs and build
 

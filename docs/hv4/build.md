@@ -293,8 +293,8 @@ Count gaps against the full scheduled interval including acquisition losses.
 Use separate validation runs across restarts. Agreement measures relative
 timing and can include shared receiver bias.
 
-Optional passive SX1262 reception uses the N30 fixed500 timing model. The
-receiver projects TX time forward by 99,328,000 ns to HeaderValid once.
+Passive SX1262 reception uses one profile-specific delay from TX time to
+HeaderValid. LR on the P1 receiver uses a 102.5 ms engineering prior.
 There is no separate measured HV4 radio bias. RX completion delivers bytes
 while the earlier captured header edge supplies the observation. The radio
 never transmits. The W12 LR2021 driver is excluded.
@@ -318,21 +318,29 @@ The display reports relative phase and the current offsets remain provisional.
 
 ### Passive LoRa reception
 
-The [dual-role P1 image](#dual-role-p1-image) supports three wire 3
-profiles on the V4.3 SX1262. Each uses one spreading factor for all
-packets. Authenticated metadata repeats every 360 seconds on LR and MR
-and every 180 seconds on SR.
+The [dual-role P1 image](#dual-role-p1-image) supports four receive-only
+wire 3 profiles on the V4.3 SX1262. Automatic discovery scans HF, SR,
+MR and LR. Selecting LR now uses schedule 12. Its discovery META stays
+on 922.4 MHz at SF11, 500 kHz and 4/8. SYNC and FOLLOW use separate
+deterministic hops at SF8, 62.5 kHz and 4/5.
 
-| Profile | Schedule | Spreading factor | Pair interval | Beats per META |
-| --- | --- | --- | --- | --- |
-| LR (default) | 8 | SF11 | 30 s | 12 |
-| MR | 9 | SF10 | 15 s | 24 |
-| SR | 10 | SF8 | 5 s | 36 |
+| Profile | Schedule | Data SF | Pair interval | META period |
+| --- | ---: | ---: | ---: | ---: |
+| LR | 12 | 8 | 30 s | 180 s |
+| MR | 9 | 10 | 15 s | 360 s |
+| SR | 10 | 8 | 5 s | 180 s |
+| HF | 11 | 5 | 1 s | 60 s |
+
+After authenticated admission, four good LR pairs can establish the
+initial clock fit. The fit checks how well the earlier pairs predict
+the latest SYNC. The 102.5 ms HeaderValid delay is an engineering prior.
+Live pairs can maintain tracking through missing META. Without a fresh
+pair, the physical clock permission expires at 120 seconds.
 
 Select the receive profile in enrollment for a persistent change. For a
 temporary switch, use a fresh ticket and nonce with each framed console
 action. Request `lora off`, then poll `lora diag` until `active=0` and
-`off_ack=1`. Request `lora sr`, `lora mr` or `lora lr`, followed by `lora on`
+`off_ack=1`. Request `lora hf`, `lora sr`, `lora mr` or `lora lr`, followed by `lora on`
 or `lora auto`. Check the action acknowledgements and confirm `schedule`,
 `SF` and `RX_ONLY=1` in the diagnostics. A reboot restores the boot policy.
 
