@@ -66,20 +66,21 @@ int main(int argc,char** argv){
 #ifdef R2_LORA_DUAL_PROFILE
  if(!std::strcmp(mode,"off9")){
   assert(!resources&&!owned.enabled&&!fake::capture&&owner.drained()&&LP_SCHEDULE==9);
-  assert(!w12_lora_profile(7)&&!w12_lora_profile(11)&&LP_SCHEDULE==9);
+  assert(!w12_lora_profile(7)&&!w12_lora_profile(12)&&LP_SCHEDULE==9);
+  assert(w12_lora_profile(11)&&LP_SCHEDULE==11);
   assert(w12_lora_profile(8)&&LP_SCHEDULE==8);
   assert(w12_lora_mode(w12::LoRaMode::KeepOn)&&!w12_lora_profile(10));step(false);
   assert(owned.enabled&&test_sf==11);return 0;
  }
 #ifndef PTOB_MR_OBSERVER
- assert(owned.enabled&&LP_SCHEDULE==10&&test_sf==8);
- if(!sr){
-  for(unsigned next:{9u,8u}){
+ assert(owned.enabled&&LP_SCHEDULE==11&&test_sf==5&&test_cr==7);
+ {
+  for(unsigned next:{10u,9u,8u}){
    const auto old_epoch=capture_epoch;
    for(unsigned i=0;i<500&&owned.enabled;++i)step(false,100000);
    assert(!failed&&next_profile==next&&!capture_active&&!core_generation);
    step(false);assert(owned.enabled&&LP_SCHEDULE==next&&capture_epoch>old_epoch);
-   if(mr)break;
+   if((sr&&next==10)||(mr&&next==9))break;
   }
  }
 #endif

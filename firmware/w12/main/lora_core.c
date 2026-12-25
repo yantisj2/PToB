@@ -8,6 +8,10 @@
 struct esp_lora_scan esp_scan;
 #include "esp_lora/lora_receiver_watch.h"
 static struct lp_receiver_watch observer;
+#if defined(PTOB_HV4) && defined(PTOB_ESP_P1)
+#include "../../hv4/main/hf_filter.h"
+static struct sr_observer hf_observer;
+#endif
 #endif
 #include <string.h>
 static struct lp_rx receiver;
@@ -25,6 +29,9 @@ bool w12_rc8_init(uint64_t factory,uint64_t source,uint64_t id,uint32_t epoch,co
  if(!key||!factory)return false;
  group=(struct r2_group_config){.id=id,.epoch=epoch};memcpy(group.psk,key,32);
  if(!r2_group_valid(&group))return false;
+#if defined(R2_LORA_DUAL_PROFILE) && defined(PTOB_HV4) && defined(PTOB_ESP_P1)
+ memset(&hf_observer,0,sizeof hf_observer);
+#endif
  lp_rx_clear(&receiver);memset(&replay,0,sizeof replay);factory_id=factory;
  generation=metadata=rejected=replayed=0;current_tick=current_epoch=current_us=meta_us=0;enabled=time_valid=false;return true;
 }
@@ -35,6 +42,9 @@ uint32_t w12_rc8_switch(bool on){
  if(generation==UINT32_MAX){enabled=false;return 0;}
 #ifdef R2_LORA_DUAL_PROFILE
  memset(&observer,0,sizeof observer);
+#if defined(PTOB_HV4) && defined(PTOB_ESP_P1)
+ memset(&hf_observer,0,sizeof hf_observer);
+#endif
 #endif
  ++generation;enabled=on;lp_rx_clear(&receiver);time_valid=false;current_tick=current_epoch=current_us=meta_us=0;return generation;
 }
@@ -83,6 +93,9 @@ bool w12_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
  }
  const bool ok=lp_rx_follow(&receiver,&packet,NULL,epoch,now);
 #ifdef R2_LORA_DUAL_PROFILE
+#if defined(PTOB_HV4) && defined(PTOB_ESP_P1)
+ if(ok)hv4_hf_update(&hf_observer,&receiver,tick);
+#endif
  if(ok)esp_scan_admit(receiver.last_us);
  if(ok&&!lp_receiver_watch_follow(&observer,&packet,epoch,now,false,0))lp_receiver_watch_fence(&observer,4);
 #endif

@@ -246,7 +246,8 @@ def main():
                            LR=dict(schedule=8, sf=11, pair_s=30, meta_s=360),
                            MR=dict(schedule=9, sf=10, pair_s=15, meta_s=360),
                            HF=dict(schedule=11, sf=5, cr=7, pair_s=1, meta_s=60,
-                                   rx_delay_ns=1680000, calibration='SYMBOL_PRIOR_UNQUALIFIED'),
+                                   rx_delay_ns=1763750 if board=='hv4' else 1680000,
+                                   calibration='SX1262_PPS_FIT_UNQUALIFIED' if board=='hv4' else 'SYMBOL_PRIOR_UNQUALIFIED'),
                            SR=dict(schedule=10, sf=8, pair_s=5, meta_s=180)),
                        sr_delay_ns=sr_fit or sr_delay or 12416000,
                        sr_calibration=('BLE_FIT_UNQUALIFIED' if sr_fit else

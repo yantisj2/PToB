@@ -28,13 +28,22 @@
 #else
 #define SX1262_SR_DELAY_NS 12416000u
 #endif
+/* HV4 HF HeaderValid delay from local PPS comparisons. The fit includes
+ * capture and reference-path offsets and does not qualify absolute time. */
+#if defined(PTOB_HV4) && defined(PTOB_ESP_P1)
+#define SX1262_HF_DELAY_NS 1763750u
+#define SX1262_HF_CALIBRATION "SX1262_PPS_FIT_UNQUALIFIED"
+#else
+#define SX1262_HF_DELAY_NS LP_HF_DELAY_NS
+#define SX1262_HF_CALIBRATION "SYMBOL_PRIOR_UNQUALIFIED"
+#endif
 #define SX1262_LR_DELAY_NS 99328000u
 #define SX1262_GAP_MS ((uint32_t)((LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US)/1000))
 
 /* Called once before opening the radio, or with a drained OFF owner.
  * lp_radio_setting is the codec's shared schedule and correction word. */
 static inline void sx1262_select(unsigned schedule){
- const uint32_t delay=schedule==11?LP_HF_DELAY_NS:schedule==10?SX1262_SR_DELAY_NS:SX1262_MR_DELAY_NS;
+ const uint32_t delay=schedule==11?SX1262_HF_DELAY_NS:schedule==10?SX1262_SR_DELAY_NS:SX1262_MR_DELAY_NS;
  __atomic_store_n(&lp_radio_setting,lp_profile_word(schedule,delay),__ATOMIC_RELAXED);
 }
 static inline void sx1262_profile(bool mr){
