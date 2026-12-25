@@ -2,11 +2,12 @@
 
 ## LR62 trial
 
-Common T096 and HT1 images at 0.15.524 replace the LR selector with
-schedule 12. MR, SR and HF retain their existing schedules. The tables and
-LR calibration commands below describe earlier Fixed500 firmware. Rollback
-requires restoring matched earlier images. Switching to LR on 0.15.524
-selects the trial even with legacy enrollment. No enrollment change is needed.
+LR selects schedule 12 in T096 and HT1 common images from 0.15.524
+and in standard device-bound builds from 0.15.534. MR, SR and HF retain
+their existing schedules. The stored LR selector stays in slot 8 for
+enrollment compatibility. The old schedule 8 is unavailable on air.
+Rollback requires matched earlier images. The Fixed500 calibration
+commands below apply only to those earlier images.
 
 | Packet | PHY | Payload | Calculated airtime |
 | --- | --- | ---: | ---: |
@@ -31,9 +32,8 @@ search resumes after four misses. A profile change needs fresh admission.
 
 For an authorized bench comparison, verify schedule 12, SF8, coding
 denominator 5 and zero event delay in `lora-diag`. Use the independent
-positioned PPS witness after at least 180 s of training, with normal timing
-withdrawn on the test receiver. Preserve signed raw bias, missing pulses,
-invalid references and map gaps. The 0.15.524 and 0.15.525 trial maps cannot set the watch. The old
+positioned PPS witness starting with the first delivered map. Preserve
+signed raw bias, missing pulses, invalid references and map gaps. The old
 Fixed500 receive delay and accuracy estimates do not apply. Range, phase
 and hardware reliability remain unqualified.
 
@@ -52,11 +52,11 @@ Launch jitter and the nominal header delay limit accuracy. A complete
 pair replaces this estimate and its expiry cannot be extended by a
 missed pair. Orange indicates acquisition. A fault remains red.
 
-The candidate fits rate and phase to five accepted SYNC anchors after
-the existing training gate. The PPS shadow projection adds 102.5 ms
-for HeaderValid. The raw event delay remains zero. Neither PPS nor the
-coarse face contributes measurements to the estimator. The candidate
-does not authorize time export or establish absolute UTC accuracy.
+Since 0.15.531, opening Shadow PPS starts an independent comparison after
+a one-second dwell and ten seconds of eligible PPS edges. The shadow adds
+a nominal 102.5 ms HeaderValid offset. The raw event delay stays zero.
+Neither PPS nor the coarse face trains the estimate. This map has no time
+export authority and does not establish absolute UTC accuracy.
 
 To compare a zero-delay 0.15.525 recording offline, supply one receiver's
 interleaved `lora-diag` and `shadow` JSON lines including acquisition.
@@ -113,6 +113,9 @@ prediction is measured. Withdrawing the map resets this window.
 PPS remains an independent check.
 
 ## Fixed500 reference
+
+The schedule 8 details and calibration commands below are historical.
+Use the schedule 12 settings above for current LR receivers.
 
 Choose one transmitter profile for the mesh. The four profiles share the
 [Standard LoRa record layout](../../protocol/standard-lora/contract.md)

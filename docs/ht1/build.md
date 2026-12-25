@@ -5,7 +5,7 @@ Copyright (c) 2026 Jonathan Yantis. MIT.
 Use the [T096 pinned dependencies](../t096/build.md#prerequisites-and-dependencies).
 For dual timing on the common image, see [LoRa LR/MR/SR, discovery, USB restart and calibration](../t096/lora-profiles.md).
 
-For PToB 1.0 Standard BLE use the Fixed500 GM/RC image. Follow the
+For Standard BLE use the common GM/RC image. Follow the
 [common image and node configuration guide](../../firmware/common/provisioning/README.md#one-image-per-nordic-board).
 The [P4 setup host](../../tools/ptobctl/README.md) handles the combined HT1
 snapshot in a separate boot mode. On switchable cards, a completed front-button GM/RC selection
@@ -356,8 +356,8 @@ artifacts/deps/venv/bin/python firmware/ht1/tools/build.py \
 Use `--profile GM` with a fresh output path to review GM boot. The first
 installation still requires exact-device authorization, a verified recovery
 image, reviewed app-only bounds and actual post-write application and protected
-region readback. For a deployment already sending Fixed500, add `--fixed500-rx`
-to the RC build to match its receive schedule at 922.4 MHz. `--prefer-rc1`
+region readback. Add `--standard-rx` to the RC review build to include the
+same LR62, MR, SR and HF receiver profiles as the common image. `--prefer-rc1`
 prefers an eligible one-hop relay within ordinary local discovery in RC.
 Start in RC with LoRa RX to check the panel and inputs, local
 PPS, fresh authenticated BLE timing, shadow PPS and LoRa RX. Exercise GM
@@ -365,52 +365,12 @@ qualification and role transitions after those checks. Test manual LoRa TX
 as separately scoped RF work. Independent timing comparison is required for
 precision qualification.
 
-### Fixed500 receive phase
+### LR receive phase
 
-Fixed500 sends the transmitter's hardware launch marker in FOLLOW. HT1
-captures the later SX1262 HeaderValid edge and confirms it with the packet CRC.
-Using the launch timestamp unchanged at the receive edge makes the fitted
-clock late by the marker gap, which includes the on-air header time.
-
-HT1 common images in both modes and RC review builds with `--fixed500-rx`
-apply **+102,932,382 ns** by default. Omit it from node configuration.
-For a device-bound calibration build, `--fixed500-rx-event-delay-ns` replaces the
-default. Use an explicit `0` to measure the uncorrected phase. This setting
-does not affect BLE, other LoRa profiles or T096.
-
-With HT1 receiving LoRa, use `lora-diag` to record authenticated `event_tick`
-and `event_ns` for new pairs. Read local PPS with the `shadow` cursor. Use
-consecutive positioned PPS edges with corroborating GNSS second labels that
-bracket each event in the same capture epoch. Interpolate reference UTC at
-the event tick and take the median of reference UTC minus event UTC. Supply
-that signed correction in nanoseconds to the existing RC build
-command with `--fixed500-rx --fixed500-rx-event-delay-ns "$ht1_delay_ns"`.
-Keep the measured value with the local receiver, emitter and PHY record.
-
-The correction advances each accepted receive sample before fitting.
-`lora-diag.event_delay_ns` reports the configured value. Collect a fresh
-PPS window after LoRa trains, and compare delivered `shadow.phase_ns` with
-`uncorrected_phase_ns`. The PPS witness remains independent of timing
-selection and the LoRa fit. Recheck the correction if the receive board, RF
-path, emitter timing or PHY changes.
-
-On HT1 Fixed500, `lora-diag.sync_rx_done_ticks` gives the optional interval
-from HeaderValid to RxDone for the SYNC identified by the adjacent accepted
-cursor. Both edges use the same 16 MHz capture timer as PPS. Zero means the
-second edge was unavailable, including when DIO1 remained high through
-packet completion. `sync_signal` gives validity, RSSI in half-dBm and SNR in
-quarter-dB for that SYNC. HeaderValid still supplies the clock sample when the
-authenticated FOLLOW arrives. Compare the two marker residuals against the
-same reference and count missing second edges before selecting a marker.
-
-The Fixed500 receive servo can use a four-pair phase and rate fit when it
-passes two earlier one-step prediction checks. Use
-`lora-diag.adaptive_hold_selected` to identify those intervals. A missing
-pair, outlier or inconsistent rate keeps the normal longer fit. Both fits
-use authenticated LoRa samples, the same phase slew and the original
-holdover expiry. PPS and BLE can witness the result independently.
-See the [December 11 Fixed500 results](../../evidence/lora/2026-12-11-fixed500/README.md)
-for the installed phase correction, edge comparison and holdover replay.
+Use [the Nordic profile guide](../t096/lora-profiles.md) to check schedule
+12, the hopping PHY and independent PPS comparison. Earlier Fixed500
+calibration values and [historical measurements](../../evidence/lora/2026-12-11-fixed500/README.md)
+apply only to the corresponding older firmware.
 
 ## Firmware update checks
 

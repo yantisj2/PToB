@@ -30,9 +30,9 @@ class CommonBuild(unittest.TestCase):
                    ['--provisioning-fit'],['--prefer-rc1']]
             if target == 'ht1':
                 bad += [['--factory-id','0000000000000001'],['--compass-offset','1','2','3'],
-                        ['--fixed500-rx-event-delay-ns','0']]
+                        ['--standard-rx']]
             else:
-                bad += [['--device-config','PRIVATE_CANARY'],['--lora-fixed500-event-delay-ns','0'],
+                bad += [['--device-config','PRIVATE_CANARY'],['--lora-standard'],
                         ['--lora-boot-tx'],['--timing-checkpoint']]
             for extra in bad:
                 with self.subTest(board=target,option=extra[0]), patch.object(sys,'argv',self.args+extra):

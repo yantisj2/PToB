@@ -18,7 +18,7 @@ sys.path[:0] = [str(ROOT/'tools'), str(ROOT/'firmware/t096/tools')]
 from firmware_resources import audit
 from nordic_budget import check_budget
 from inspect_build import inspect
-from fixed500 import event_delay_ns, RX_DEFAULTS
+from fixed500 import RX_DEFAULTS
 
 
 from usb_fixture import setup
@@ -40,7 +40,7 @@ def radio(app, deps, board):
                         '-Wno-default-const-init-var-unsafe', '-Wno-unused-function', '-Wno-unused-parameter', '-Wno-unused-variable',
                         '-DR2_LORA_DUAL_PROFILE=1', '-DR2_COMMON_IMAGE=1', '-DR2_LORA_PASSIVE_SLOW=1', '-DR2_LORA_BOOT_RX=1',
                         '-DR2_LORA_FIXED500_RX_REFINEMENT=1', '-DR2_LORA_FIXED500_EXPERIMENT=1',
-                        '-DR2_LORA_FIXED500_EVENT_DELAY_NS='+str(event_delay_ns(board)),
+                        '-DR2_LORA_FIXED500_EVENT_DELAY_NS=0', '-DR2_LORA_LR62=1',
                         '-DR2_LORA_MR_DELAY_NS='+str(RX_DEFAULTS[board]['mr']),
                         '-DR2_LORA_SR_DELAY_NS='+str(RX_DEFAULTS[board]['sr']),
                         f'-DR2_PASSIVE_SERVICE_BODY="{owner}"', f'-DR2_HW_ADMISSION_BODY="{admission}"',

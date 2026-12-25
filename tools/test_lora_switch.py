@@ -63,12 +63,17 @@ class Switching(unittest.TestCase):
         rx = Nordic(dict(boot='a', role='rx', delay_ns={'mr': 50000000}), c)
         with self.assertRaises(ValueError):
             rx.prepare('sr', False)
+        with self.assertRaises(ValueError):
+            rx.prepare('lr', False)
+        p.update(version='0.15.533', coding_rate_denominator=5)
+        rx = Nordic(dict(target='t096', boot='a', role='rx', delay_ns={'mr': 50000000}), c)
+        self.assertEqual(PROFILES['lr'], (12, 8, 30, 180))
         for name, raw, expected in [('mr', False, 'lora mr 02faf080'),
                                     ('lr', False, 'lora lr'), ('sr', True, 'lora sr')]:
             schedule, sf, beat, meta = PROFILES[name]
             rx.prepare(name, raw)
             p.update(schedule=schedule, precision_sf=sf, beat_us=beat*1000000,
-                     meta_us=meta*1000000, event_delay_ns=rx.delay)
+                     meta_us=meta*1000000, event_delay_ns=rx.delay or 0)
             rx.select(name)
             self.assertEqual(c.query.call_args_list[-2].args, (expected,))
         p.update(boot='b')

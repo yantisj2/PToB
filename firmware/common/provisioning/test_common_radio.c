@@ -17,8 +17,9 @@ int main(int argc, char **argv)
         assert(!ps_transmitter(&r2_runtime, 2, 22, 0));
         r2_lora_init(2, 22, ps_transmitter(&r2_runtime, 2, 22, test_group.id), &test_group);
         const bool tx = scenario == 2 || scenario >= 8;
-        const unsigned schedule = !tx || scenario == 10 ? 11 : scenario == 9 ? 10 : scenario == 8 ? 9 : 8;
+        const unsigned schedule = !tx || scenario == 10 ? 11 : scenario == 9 ? 10 : scenario == 8 ? 9 : 12;
         assert(LP_SCHEDULE == schedule && scan.automatic == !tx);
+        if (schedule == 12) assert(LP_SELECTOR == 8 && lp_delay_ns() == 0);
         if (schedule == 11) assert(lp_delay_ns() == R2_LORA_HF_DELAY_NS);
         if (schedule == 10) assert(lp_delay_ns() == R2_LORA_SR_DELAY_NS);
         if (schedule == 9) assert(lp_delay_ns() == R2_LORA_MR_DELAY_NS);

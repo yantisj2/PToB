@@ -2,9 +2,10 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
-For PToB 1.0 dual timing, use the [Standard LoRa candidate](../../protocol/standard-lora/contract.md)
-and [LR/MR operation guide](lora-profiles.md). Their two Fixed500 profiles
-share wire 3. Neither uses the older discovery schedule described below.
+For current Nordic LR operation use the [LR62 profile guide](lora-profiles.md).
+The older [Standard LoRa candidate](../../protocol/standard-lora/contract.md)
+describes Fixed500 LR. Both use wire 3, but the current LR profile
+requires schedule 12 and cannot follow schedule 8.
 
 This page records the broader T096 passive LoRa design. It replaces the
 wire2 persistence proposal and earlier wire3 design pages; Git preserves those

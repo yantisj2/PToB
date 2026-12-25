@@ -18,7 +18,7 @@ sys.path.insert(0, str(REPO/'registry'))
 sys.path.insert(0, str(APP/'tools'))
 from registry import load as load_registry, header as registry_header
 import ht1_inputs
-from fixed500 import event_delay_ns, profiles as radio_profiles
+from fixed500 import profiles as radio_profiles
 from ble_channels import channel_map
 import ht1_map_asset
 import pack_time_zone
@@ -104,8 +104,9 @@ def main():
     parser.add_argument('--lora-passive-fast', action='store_true', help='Default-off RAM_LAB_4_12 image; explicit per-boot console selection required')
     parser.add_argument('--lora-tx-diagnostic', action='store_true', help='Finite default-off non-timing PHY TX test; requires GM passive-fast and own exact factory')
     parser.add_argument('--lora-bw-experiment', action='store_true', help='Finite default-off SF7 bandwidth ABBA characterization; select one passive schedule')
-    parser.add_argument('--lora-fixed500-experiment', action='store_true', help='Standard LoRa LR/MR/SR at 922.4 MHz, BW500, CR4/8')
-    parser.add_argument('--lora-fixed500-event-delay-ns', type=int, help='Override board Fixed500 RX correction for calibration (0 disables)')
+    parser.add_argument('--lora-standard', dest='lora_fixed500_experiment', action='store_true',
+                        help='Standard LoRa LR62, MR, SR and HF')
+
     parser.add_argument('--lora-passive-slow', action='store_true', help='Production30/120/300 schedule; normal GM/RC boot with RX on')
     parser.add_argument('--lora-backup-transmitter-factory', help='Explicit first own-GNSS backup emitter')
     parser.add_argument('--controller-diagnostics', action='store_true', help='Opt-in normal GM/RC prepare FIFO diagnostic canary')
@@ -119,7 +120,7 @@ def main():
     parser.add_argument('--provisioning-fit', action='store_true',
                         help='Offline GM/RC link test only, no storage driver or hardware approval')
     parser.add_argument('--common-image', action='store_true',
-                        help='Fixed500 GM/RC image using runtime enrollment only')
+                        help='Standard GM/RC image using runtime enrollment only')
     parser.add_argument('--usb-minimap', action='store_true', help='HT1 offline two-bank sizing prototype')
     args = parser.parse_args()
     if args.usb_minimap and not (args.common_image and args.development and args.target == 'ht1'):
@@ -160,7 +161,7 @@ def main():
     if ht1 and not common and (not args.development or args.profile not in ('GM', 'RC') or
                 not args.lora_passive_slow or not args.lora_boot_rx or
                 args.lora_bw_experiment or (args.lora_fixed500_experiment and args.profile != 'RC')):
-        parser.error('HT1 requires a GM/RC development build with LoRa RX boot; Fixed500 requires RC')
+        parser.error('HT1 requires a GM/RC development build with LoRa RX boot; Standard LoRa requires RC')
     os.umask(0o077)
     deps, out = args.deps.resolve(), args.out.resolve()
     if out.exists() or REPO / 'artifacts' not in out.parents:
@@ -179,16 +180,7 @@ def main():
     if args.lora_bw_experiment and (not (args.lora_passive_fast or args.lora_passive_slow) or args.lora_tx_diagnostic):
         parser.error('Bandwidth experiment requires one passive schedule without diagnostic TX')
     if args.lora_fixed500_experiment and (not args.lora_passive_slow or args.lora_passive_fast or args.lora_bw_experiment or args.lora_tx_diagnostic):
-        parser.error('Fixed500 requires slow normal GM/RC without another experiment')
-    if args.lora_fixed500_experiment:
-        try:
-            args.lora_fixed500_event_delay_ns = 0 if common else event_delay_ns(args.target, args.lora_fixed500_event_delay_ns)
-        except ValueError as error:
-            parser.error(str(error))
-    elif args.lora_fixed500_event_delay_ns is None:
-        args.lora_fixed500_event_delay_ns = 0
-    if abs(args.lora_fixed500_event_delay_ns)>1000000000 or (args.lora_fixed500_event_delay_ns and not args.lora_fixed500_experiment):
-        parser.error('Event correction requires fixed500 and magnitude at most one second')
+        parser.error('Standard LoRa requires slow normal GM/RC without another experiment')
     if args.controller_diagnostics and args.profile not in ('GM','RC'):
         parser.error('Controller diagnostics require normal GM/RC')
     dc = args.profile == 'DC'
@@ -296,7 +288,7 @@ def main():
                'lora_bw_experiment':args.lora_bw_experiment,
                'lora_fixed500_experiment':args.lora_fixed500_experiment,
                'runtime_state':'RAM_ONLY','passive_wire_version':3,
-               'secondary_lora_class':'RAM_FIXED500_30_360' if args.lora_fixed500_experiment else ('RAM_BW_SWEEP_30' if args.lora_passive_slow else 'RAM_BW_AB_4_12') if args.lora_bw_experiment else 'RAM_DIAG_4_12' if args.lora_tx_diagnostic else 'RAM_30_120_300' if args.lora_passive_slow else 'RAM_LAB_4_12' if args.lora_passive_fast else 'RC8' if int(transmitter,16) else 'DISABLED',
+               'secondary_lora_class':'RAM_LR62_30_180' if args.lora_fixed500_experiment else ('RAM_BW_SWEEP_30' if args.lora_passive_slow else 'RAM_BW_AB_4_12') if args.lora_bw_experiment else 'RAM_DIAG_4_12' if args.lora_tx_diagnostic else 'RAM_30_120_300' if args.lora_passive_slow else 'RAM_LAB_4_12' if args.lora_passive_fast else 'RC8' if int(transmitter,16) else 'DISABLED',
                'lora_passive_fast':args.lora_passive_fast}
     if ht1:
         receipt.update(application='target/zephyr/zephyr.bin', board='ht1',
@@ -340,16 +332,13 @@ def main():
         receipt['passive_schedule'] = dict(id=7 if args.lora_bw_experiment else 3,precision_us=30000000,discovery_us=120000000,
                                          metadata_us=300000000,rolling_hour_cap_us=108000000)
     if args.lora_fixed500_experiment:
-        receipt['passive_schedule'].update(id=8,discovery_us=0,metadata_us=360000000,rolling_hour_cap_us=90000000)
-        receipt['lora_profiles'] = radio_profiles(args.target, common)
-        if common:
-            receipt['secondary_lora_class'] = 'RAM_LR62_30_180'
-            receipt['passive_schedule'].update(id=12, metadata_us=180000000)
+        receipt['passive_schedule'].update(id=12, discovery_us=0, metadata_us=180000000, rolling_hour_cap_us=90000000)
+        receipt['lora_profiles'] = radio_profiles(args.target, True)
         receipt['fixed500_experiment'] = dict(frequency_hz=922400000,sf=11,bandwidth_hz=500000,
             coding_rate='4/8',preamble=12,explicit_header=True,crc=True,source_hold_us=5000000,
-            rx='META_HEADER_VALID_HOPPED_PAIR' if common else 'CONTINUOUS_HEADER_VALID_CRC_CONFIRMED',event_delay_ns=args.lora_fixed500_event_delay_ns,default_on=not common)
+            rx='META_HEADER_VALID_HOPPED_PAIR',event_delay_ns=0,default_on=False)
         receipt['fixed500_runtime'] = dict(ble_return_dwell_us=30000000,rc_ble_return_dwell_us=0,deferred_fault_ms=300000,
-            precharge_lead_us=4000000,meta_launch_late_us=1000000 if common else 3000000,operator_rearm=True,
+            precharge_lead_us=4000000,meta_launch_late_us=1000000,operator_rearm=True,
             source_gap='EXACT_AUTHENTICATED_SCOPE_FUTURE_PRECISION',normal_export_authority=False)
         receipt['fixed500_runtime'].update(context_change='FRESH_TRAIN_META_AFTER_QUIESCENCE',
             unannounced_context_retry=True,train_indicator='COMPLETED_FOLLOW_CADENCE')
@@ -459,7 +448,6 @@ def main():
              '-DR2_LORA_TX_DIAGNOSTIC='+('ON' if args.lora_tx_diagnostic else 'OFF'),
              '-DR2_LORA_BW_EXPERIMENT='+('ON' if args.lora_bw_experiment else 'OFF'),
              '-DR2_LORA_FIXED500_EXPERIMENT='+('ON' if args.lora_fixed500_experiment else 'OFF'),
-             '-DR2_LORA_FIXED500_EVENT_DELAY_NS='+str(args.lora_fixed500_event_delay_ns),
              '-DR2_LORA_PASSIVE_SLOW='+('ON' if args.lora_passive_slow else 'OFF'),
              '-DR2_LORA_BACKUP_TRANSMITTER_FACTORY='+backup,
              *(['-DR2_TZ_MODE='+str(tz['mode_number']),'-DR2_TZ_MANUAL_ID='+str(tz['id']),
@@ -501,10 +489,7 @@ def main():
         if args.lora_tx_diagnostic:private_hash=hashlib.sha256((private_hash+':tx-diagnostic:1').encode()).hexdigest()
         if args.lora_bw_experiment:private_hash=hashlib.sha256((private_hash+(':bw-experiment:SWEEP_SF7_SLOW30_600S_FIXED16_48' if args.lora_passive_slow else ':bw-experiment:ABBA_SF7_240S')).encode()).hexdigest()
         if args.lora_fixed500_experiment:
-            private_hash=hashlib.sha256((private_hash+':fixed500:922400000_LR8_MR9_CR8_P30_15_M360').encode()).hexdigest()
-            private_hash=hashlib.sha256((private_hash+':event-delay-ns:'+str(args.lora_fixed500_event_delay_ns)).encode()).hexdigest()
-            if common:
-                private_hash=hashlib.sha256((private_hash+':LR62_S12_P30_M180').encode()).hexdigest()
+            private_hash=hashlib.sha256((private_hash+':LR62_S12_P30_M180').encode()).hexdigest()
         if args.controller_diagnostics:private_hash=hashlib.sha256((private_hash+':controller-diag:1').encode()).hexdigest()
         if args.lora_boot_rx:private_hash=hashlib.sha256((private_hash+':lora-boot-rx:1').encode()).hexdigest()
         if args.lora_boot_tx:private_hash=hashlib.sha256((private_hash+':lora-boot-tx:1').encode()).hexdigest()

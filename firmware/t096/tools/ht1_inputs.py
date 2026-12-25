@@ -2,11 +2,6 @@
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 
 import re
-from fixed500 import event_delay_ns
-
-
-def fixed500_delay_ns(override=None):
-    return event_delay_ns('ht1', override)
 
 BOARD = 'heltec_mesh_node_t1'
 LABEL = 'HT1-1'

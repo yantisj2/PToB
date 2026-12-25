@@ -36,7 +36,11 @@ class Replay(unittest.TestCase):
         self.assertEqual(predict(points, 6*HZ), 10**18+DELAY+6*1_000_000_075)
         self.assertIsNone(predict(points, 5*HZ+HOLD))
         self.assertIsNone(predict(points, 4*HZ))
-        self.assertIsNone(predict(points[:-1], 6*HZ))
+        self.assertEqual(predict(points[:-1], 6*HZ), 10**18+DELAY+6*1_000_000_075)
+        self.assertIsNone(predict(points[:-2], 6*HZ))
+        tick, label = points[3]
+        for delta in (-12_000, 12_000):
+            self.assertIsNone(predict(points[:3] + [(tick, label+delta)], 6*HZ))
 
     def test_live(self):
         rows = sample()

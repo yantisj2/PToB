@@ -20,9 +20,10 @@ RX_DEFAULTS = {
 }
 
 
-def profiles(target, lr62=False):
+def profiles(target, lr62=True, *, historical=False):
+    # Only archived receipts need schedule 8 or the older training fields.
     delays = RX_DEFAULTS[target]
-    return dict(wire=3, default='LR',
+    result = dict(wire=3, default='LR',
                 LR=dict(schedule=12, sf=8, cr=5, bandwidth_hz=62500, channels=64,
                         first_hz=902400000, spacing_hz=400000, pair_s=30, meta_s=180,
                         meta_hz=922400000, meta_bandwidth_hz=500000, meta_sf=11, meta_cr=8,
@@ -35,3 +36,10 @@ def profiles(target, lr62=False):
                         calibration='BOARD_ESTIMATE_UNQUALIFIED', rx_delay_ns=1763750),
                 SR=dict(schedule=10, sf=8, pair_s=5, meta_s=180, train_s=30, fit_s=50,
                         calibration='BOARD_ESTIMATE_UNQUALIFIED', rx_delay_ns=delays['sr']))
+
+    if lr62 and not historical:
+        lr = result['LR']
+        del lr['fit_s'], lr['train_s']
+        lr.update(min_pairs=4, early_prediction_limit_ns=10000, fit_pairs=5,
+                  prediction_window=8, shadow_delay_ns=102500000, export_authority=False)
+    return result

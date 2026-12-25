@@ -12,7 +12,7 @@ Release-by-release implementation and validation notes are in the
 
 For dual timing on the common image, see [LoRa LR/MR/SR, discovery, USB restart and calibration](lora-profiles.md).
 
-For PToB 1.0 Standard BLE, build one Fixed500 image with **GM** and **RC**.
+For PToB 1.0 Standard BLE, build one common image with **GM** and **RC**.
 Use the [common image and node configuration guide](../../firmware/common/provisioning/README.md#one-image-per-nordic-board).
 The common build reads enrollment at boot. See the [USB setup and first
 test procedure](../../tools/ptobctl/README.md) for offline checks and hardware gates.
@@ -203,46 +203,24 @@ defines boosted gain. Both owners reapply gain on reset and use no RX sleep cycl
 Recheck physical endpoint calibration after changing the receive front end;
 host gain checks do not qualify an earlier timing correction for that path.
 
-The separately authorized `--lora-fixed500-experiment` requires
-`--lora-passive-slow` and matched normal GM/RC images. It selects experimental
-schedule8: one922.4MHz/SF11/BW500/CR4/8 PHY, preamble12, explicit header/CRC,
-30s SYNC/FOLLOW,360s META and no DISC. It boots requested ON; RX is continuous.
-It rejects other lab modes and manual UTC jobs/cap overrides. Reservations
-use actual packet costs plus10ms each under90s/h accounting; nominal steady
-traffic reserves77.467040s/h. Normal META is due360s after the last confirmed
-announcement slot. A real
-source-context turnover drains the old transaction and starts a fresh train
-with new META after a30s restart hold; an unannounced context retries after a missed launch. Missed
-slots do not create catch-up bursts. Ordinary map refreshes, local GNSS changes
-while following another GM, and a brief return of the exact same authenticated
-source preserve the train and future precision slots. Source withdrawal,
-source/capture replacement and active-source stops impose30s without RF after
-the last event; additional events restart that hold. Routine formula refreshes
-do not impose a hold. A scheduled META may proceed without its pair if
-only META fits the remaining cap. Physical faults still inhibit the service.
-Fixed500 BLE export uses a current authenticated delivered map with original
+For a device-bound GM or RC build, `--lora-standard` requires
+`--lora-passive-slow`. Common images already contain the standard profiles.
+[LR uses schedule 12](lora-profiles.md) with 500 kHz META and 62.5 kHz
+hopping pairs. The rolling cap remains 90 s/h. Missed slots do not create
+catch-up bursts. Source replacement and active-source stops impose a
+30 s restart hold. Physical faults inhibit radio service.
+
+Standard LoRa BLE export uses a current authenticated delivered map with original
 control/capture/source expiry. It requires the existing1us acquisition-quality
 gate, delivered RMS strictly below1us, remaining commanded phase at most1us and
 no servo fault. The strict200ns BLE PLL badge is reported independently; its
 reacquisition alone does not interrupt this sparse train. Ordinary passive
 profiles still require their existing BLE lock. No RMS-to-UTC bound is implied.
 
-This is an experimental candidate, not the normal LoRa default or an RF
-authorization. All packets use HeaderValid capture confirmed by CRC/RxDone;
-META conservatively backdates its context observation lease by full airtime.
-META processing allows its787,456us full RF airtime plus the original1s worker
-budget from HeaderValid; this does not move the capture or extend that lease.
-The lab selected-BLE LoRa copy adds a fixed5s margin to original expiry;
-duplicate publications cannot renew it and upstream BLE leases are unchanged.
-Every T096 Fixed500 build defaults to **+102,931,911 ns** in both GM and RC.
-Leave the correction out of node configuration. For a device-bound calibration
-build, `--lora-fixed500-event-delay-ns INTEGER` overrides the board default.
-An explicit `0` disables it for measurement. The signed correction must be
-within one second and is recorded in the build receipt and watchdog binding. It adjusts authenticated
-FOLLOW UTC before the receiver fit and delivered map; positive values advance
-TX UTC to RX HeaderValid time. Independent PPS never trains the live clock.
-Calibration is specific to its measured endpoint/path/configuration and does
-not qualify UTC accuracy or range.
+LR62 uses raw event timestamps. Its local display and PPS witness use a
+nominal delay and do not establish export authority. Independent PPS never
+trains the receiver. Hardware and RF work need separate authorization.
+
 In RC, BLE takes over as soon as its authenticated timing is usable, with
 LoRa RX still continuous. In GM, a selected LoRa/HOLD watch requires 30
 continuous qualified BLE seconds on the same admitted scope before returning to
@@ -253,11 +231,9 @@ fault or cap. An unconfirmed META stays due on the next eligible30s slot.
 Declared faults and eligible TX no-progress request watchdog recovery after300s;
 the existing30s parent-watchdog period still bounds the subsequent physical reset.
 RX silence/source absence/cap refusal do not start that no-progress timer.
-Fixed500 builds include a separate boot-context receiver observer. It exposes
-first-pair estimated time, pair-two causal error and cached META/TZ through RF
-gaps while the original strict receiver keeps its live-grant deadlines. The
-receipt binds this display-only behavior explicitly; native inspection requires
-the compiled and linked implementation within the existing memory/stack limits.
+The local observer can show coarse time after admitted META. Keep the
+raw diagnostic history and use the independent PPS witness to assess
+phase and coverage. Build success alone does not qualify precision.
 Read the changelog and exact private deployment scope before hardware work.
 Run its actual owner/core/driver synthetic checks offline:
 

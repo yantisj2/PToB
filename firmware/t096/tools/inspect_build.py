@@ -188,7 +188,9 @@ def inspect(out,allow_development=False):
     fit = r.get('provisioning_fit', False)
     common = r.get('common_image', False)
     require(type(common) is bool and (r['profile']=='MESH') == common, 'Invalid common profile')
-    lr62=common and tuple(map(int,r['version'].split('.')))>=(0,15,524)
+    version=tuple(map(int,r['version'].split('.')))
+    standard=version >= (0,15,534) and r.get('lora_fixed500_experiment',False)
+    lr62=standard or (common and version >= (0,15,524))
     if common:
         require(not fit and gm7 and slow and
                 ((r['status']=='BUILD_COMPLETE_PHYSICAL_UNKNOWN' and r['source_dirty'] is False)
@@ -944,7 +946,7 @@ def inspect(out,allow_development=False):
     if r.get('lora_fixed500_experiment'):
         require(slow and not r.get('lora_bw_experiment') and not r.get('lora_tx_diagnostic') and 'R2_LORA_FIXED500_EXPERIMENT=1' in commands,'Fixed500 experiment binding')
         if tuple(map(int,r['version'].split('.')))>=(0,15,484):
-            expected = radio_profiles('ht1' if ht1 else 't096', lr62)
+            expected = radio_profiles('ht1' if ht1 else 't096', lr62, historical=not standard)
             version = tuple(map(int, r['version'].split('.')))
             if version < (0, 15, 510):
                 expected.pop('HF')
@@ -968,9 +970,12 @@ def inspect(out,allow_development=False):
         require(r.get('fixed500_experiment')==dict(frequency_hz=922400000,sf=11,bandwidth_hz=500000,
             coding_rate='4/8',preamble=12,explicit_header=True,crc=True,source_hold_us=5000000,
             rx='META_HEADER_VALID_HOPPED_PAIR' if lr62 else 'CONTINUOUS_HEADER_VALID_CRC_CONFIRMED',event_delay_ns=event_delay,default_on=not lr62),'Fixed500 receipt')
-        profile_binding='922400000_LR8_MR9_CR8_P30_15_M360' if tuple(map(int,r['version'].split('.')))>=(0,15,475) else '922400000_SF11_CR8_P30_M300'
-        private_sha=hashlib.sha256((private_sha+':fixed500:'+profile_binding).encode()).hexdigest()
-        private_sha=hashlib.sha256((private_sha+':event-delay-ns:'+str(event_delay)).encode()).hexdigest()
+        if standard:
+            require(event_delay==0,'LR62 requires raw event timestamps')
+        else:
+            profile_binding='922400000_LR8_MR9_CR8_P30_15_M360' if tuple(map(int,r['version'].split('.')))>=(0,15,475) else '922400000_SF11_CR8_P30_M300'
+            private_sha=hashlib.sha256((private_sha+':fixed500:'+profile_binding).encode()).hexdigest()
+            private_sha=hashlib.sha256((private_sha+':event-delay-ns:'+str(event_delay)).encode()).hexdigest()
         if lr62:
             private_sha=hashlib.sha256((private_sha+':LR62_S12_P30_M180').encode()).hexdigest()
         if tuple(map(int,r['version'].split('.')))>=(0,15,288):

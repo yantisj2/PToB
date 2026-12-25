@@ -1,4 +1,4 @@
-"""Compare raw LR62 PPS shadow with a causal five-SYNC fit, offline only.
+"""Compare raw LR62 PPS shadow with the causal four-to-five SYNC fit, offline only.
 
 Read one receiver's lora-diag and shadow JSON objects, one per line in
 capture order. Include acquisition and pass the first scored PPS second.
@@ -21,7 +21,9 @@ HOLD = 120 * HZ
 
 def predict(history, tick):
     """Extrapolate a small residual around the nominal 62.5 ns tick."""
-    if len(history) != 5:
+    # A delivered fourth-pair map must also pass the early acquisition
+    # check. Use only the previous three anchors to predict the fourth.
+    if len(history) not in (4, 5):
         return None
     t, label = history[-1]
     if not 0 <= tick - t < HOLD:
@@ -29,6 +31,8 @@ def predict(history, tick):
     # Difference integers before converting to float to preserve sub-us bits.
     x = [(i - t) / HZ for i, _ in history]
     y = [ns - label - (i - t) * 62.5 for i, ns in history]
+    if len(history) == 4 and abs(linear_regression(x[:-1], y[:-1]).intercept) >= 10_000:
+        return None
     rate, offset = linear_regression(x, y)
     if abs(rate) > 100_000 or abs(offset) > 1_000_000:
         return None
@@ -111,7 +115,10 @@ def compare(rows, tx_boot, start, seconds=600, *, live=False):
         if not points or not points[-1][0] <= r['discipline_tick'] <= r['activation_tick'] <= r['edge_tick']:
             excluded['missing_anchor'] += 1
             continue
-        ns = predict(points, r['edge_tick'])
+        # Four points from a truncated capture cannot stand in for a
+        # rolling five-anchor map. Preserve historical replay populations.
+        early = live and r['accepted'] == 4
+        ns = predict(points, r['edge_tick']) if len(points) == 5 or early else None
         if ns is None:
             excluded['fit_unavailable'] += 1
             continue

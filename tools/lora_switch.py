@@ -21,8 +21,10 @@ sys.path.insert(0, str(ROOT/'firmware/t096/tools'))
 from fixed500 import RX_DEFAULTS
 from framed_console import fields, fresh_nonce, mutation_command, status_command
 
-PROFILES = {'lr': (8, 11, 30, 360), 'mr': (9, 10, 15, 360), 'sr': (10, 8, 5, 180)}
+PROFILES = {'lr': (12, 8, 30, 180), 'mr': (9, 10, 15, 360), 'sr': (10, 8, 5, 180)}
 NORDIC = ('t096', 'ht1')
+LR62_IMAGES = {f'0.15.{n}' for n in (524, 525, 526, 528, 529, 530, 531, 532, 533, 534)}
+
 
 
 def require(test, message):
@@ -48,7 +50,7 @@ class Nordic:
         status = self.query('status')
         self.version = status['version']
         require(status['platform_ready'] and not status['dirty'] and
-                status['version'] in ('0.15.478', '0.15.479', '0.15.480', '0.15.481', '0.15.482', '0.15.483', '0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.495', '0.15.498', '0.15.499', '0.15.500', '0.15.501', '0.15.502', '0.15.504', '0.15.505', '0.15.506', '0.15.507', '0.15.508', '0.15.509'), 'Expected a clean three-profile common image')
+                (self.version in LR62_IMAGES or self.version in ('0.15.478', '0.15.479', '0.15.480', '0.15.481', '0.15.482', '0.15.483', '0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.495', '0.15.498', '0.15.499', '0.15.500', '0.15.501', '0.15.502', '0.15.504', '0.15.505', '0.15.506', '0.15.507', '0.15.508', '0.15.509')), 'Expected a supported clean Nordic image')
 
     def query(self, op):
         if op.startswith('lora '):
@@ -65,9 +67,11 @@ class Nordic:
 
     def prepare(self, name, raw):
         self.delay = None
-        if name != 'lr' and not self.tx:
+        if name == 'lr':
+            require(self.version in LR62_IMAGES, 'LR requires schedule 12 firmware')
+        elif not self.tx:
             self.delay = 0 if raw else self.device.get('delay_ns', {}).get(name)
-            if self.delay is None and self.version in ('0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.495', '0.15.498', '0.15.499', '0.15.500', '0.15.501', '0.15.502', '0.15.504', '0.15.505', '0.15.506', '0.15.507', '0.15.508', '0.15.509'):
+            if self.delay is None and (self.version in LR62_IMAGES or self.version in ('0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.495', '0.15.498', '0.15.499', '0.15.500', '0.15.501', '0.15.502', '0.15.504', '0.15.505', '0.15.506', '0.15.507', '0.15.508', '0.15.509')):
                 self.delay = RX_DEFAULTS[self.device['target']][name]
             require(type(self.delay) is int and int(not raw) <= self.delay <= 1000000000,
                     'Supply a receiver delay or explicitly select raw calibration')
@@ -86,6 +90,7 @@ class Nordic:
         wait_for(self.read, lambda p: not p['active'] and not p['requested'] and
                  (p['schedule'], p['precision_sf'], p['beat_us'], p['meta_us']) ==
                  (schedule, sf, beat*1000000, meta*1000000) and
+                 (name != 'lr' or (p['coding_rate_denominator'] == 5 and p['event_delay_ns'] == 0)) and
                  (self.delay is None or p['event_delay_ns'] == self.delay))
 
     def start(self, name):
@@ -158,6 +163,8 @@ class Esp:
 
     def prepare(self, name, raw):
         frame = self.exchange()
+        if name == 'lr':
+            require(self.device['target'] in ('hv4', 'twatch'), 'LR62 receiver required')
         require(frame['rows']['W12_V12_CONSOLE']['capture_active'] == '0',
                 'Finish the current capture before switching')
         self.read()
@@ -176,7 +183,9 @@ class Esp:
     def start(self, name):
         self.exchange('lora on')
         d = wait_for(self.read, lambda x: x['HARDWARE']['active'] == '1' and
-                     (int(x['POLICY']['schedule']), int(x['POLICY']['SF'])) == PROFILES[name][:2])
+                     (int(x['POLICY']['schedule']), int(x['POLICY']['SF'])) == PROFILES[name][:2] and
+                     (name != 'lr' or (x['POLICY']['BW_hz'], x['POLICY']['CR'],
+                                       x['POLICY']['META_BW_hz']) == ('62500', '5', '500000')))
         return d
 
 
