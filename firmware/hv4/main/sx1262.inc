@@ -364,7 +364,7 @@ W12_STACK_FRAME int receive() {
     if (LP_LR62 && !paired)
         return rearm();
     if (LP_LR62)
-        hardware.rssi_dbm = 0;
+        hardware.rssi_dbm = INT16_MIN;
 #endif
     rc = command(0x14, dummy, sizeof dummy);
     if (rc)

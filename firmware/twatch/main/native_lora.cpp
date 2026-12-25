@@ -394,7 +394,7 @@ int receive(){
 #ifdef R2_LORA_LR62
  // An unrelated packet must not replace the accepted FOLLOW's strength.
  if(LP_LR62&&!paired)return rearm();
- if(LP_LR62)hardware.rssi_dbm=0;
+ if(LP_LR62)hardware.rssi_dbm=INT16_MIN;
 #endif
  rc=command(0x14,dummy,sizeof dummy);if(rc)return rc;
  if(status_ok(rx[1])){hardware.rssi_dbm=-int16_t(rx[2])/2;hardware.snr_quarter_db=int8_t(rx[3]);}

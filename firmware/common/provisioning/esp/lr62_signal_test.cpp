@@ -32,6 +32,8 @@ int main() {
  radio.fault = true;
  assert(!ptob::lora_bars(radio, at));
  radio.fault = false;
- radio.rssi_dbm = 0;
+ radio.rssi_dbm = 0; // Saturated packet RSSI is valid, including in a close bench setup.
+ assert(ptob::lora_bars(radio, at) == 4);
+ radio.rssi_dbm = INT16_MIN;
  assert(!ptob::lora_bars(radio, at));
 }
