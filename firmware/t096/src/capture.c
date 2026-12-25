@@ -458,7 +458,12 @@ static inline uint32_t sr_sample(void){
   nrf_timer_task_trigger(NRF_TIMER3,NRF_TIMER_TASK_CAPTURE2);
   return nrf_timer_cc_get(NRF_TIMER3,NRF_TIMER_CC_CHANNEL2);
 }
+/* Keep the trim branch at the same flash line boundary across relinks.
+ * The two halfwords precede the first timer sample and do not consume
+ * the measured slot. Verify the linked loop and the CC2 histogram. */
+__attribute__((noinline,aligned(32)))
 uint32_t r2_capture_sr_align_locked(uint32_t phase){
+  __asm__ volatile("nop\n nop" ::: "memory");
   uint32_t first=sr_sample(),now=first;
   uint32_t delta=(phase-first-12u)&127u;
   for(unsigned i=0;i<64&&now-first<delta;i++)now=sr_sample();
