@@ -38,13 +38,18 @@ Tap to scroll through 30 seconds, 2, 5, 15 or 30 minutes, Never and Back.
 The dot marks the current choice. Hold to apply or choose Back to cancel.
 Both timers count from the last interaction. If Display Off expires first,
 the display goes dark directly. Never disables only the selected timer.
-The common image starts in the enrolled role. Menu and USB role changes
-last until restart. The card saves Settings choices, BLE RX, minimum hop
+The common image uses the enrolled role until you save a GM/RC choice
+from the button menu. This requires a successful switch on a switchable
+card. USB role changes last until restart. The card saves Settings choices, BLE RX, minimum hop
 and LoRa mode. Explicit LoRa enrollment settings take priority at startup.
 Let **SAVING** finish before removing power.
 **NOT SAVED** means the change is in effect for this session but could not
 be verified in flash. The previous verified record is the fallback.
-Device-specific review images can still save a front-button role.
+With GM LoRa TX enabled, open **LoRa → Profile** to select LR, MR, SR or HF
+even while waiting for a source. The selection lasts until restart. The RX
+page shows the tuned frequency in MHz, spreading factor, coding rate and
+bandwidth. In LR, META marks discovery and CH00 through CH63 identify
+precision hops. A dash indicates no current tuning snapshot.
 
 For portrait, hold the card upright with USB on the right or left for one
 second. Keep the upper short edge within about 18° of straight up. For

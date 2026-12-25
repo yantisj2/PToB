@@ -58,12 +58,26 @@ int main(int argc,char **argv){
   assert(r2_ui_analog(&m,1000));
   capture(argv[1],"clock",&m,&s);
   if(CANVAS_W==80)expect_label(10,147,role,C_DIM);
+  m.lora.rx_tuning=profile==8?64:R2_RX_FIXED;
   s.page=R2_UI_LORA_PAGE;capture(argv[1],"rx",&m,&s);
 #ifdef R2_HT1
-  expect_label(8,ht1_portrait?77:40,"EST RMS",C_DIM);
+  int x=8,y=ht1_portrait?79:38;
+  expect_label(8,ht1_portrait?93:52,profile==8?"SF8 4/5":profile==9?"SF10 4/8":profile==10?"SF8 4/8":"SF5 4/7",C_WHITE);
 #else
+  int x=4,y=100;
   expect_label(4,74,"EST RMS",C_DIM);
 #endif
+  expect_label(x,y,profile==8?"CH63 927.6":"922.4 MHz",C_CYAN);
+  if(profile==8){
+   m.lora.rx_tuning=R2_RX_META;capture(argv[1],"discovery",&m,&s);
+   expect_label(x,y,"META 922.4",C_CYAN);
+   char channel[16];const char *mod,*bw;
+   lora_radio_rows(&m.lora,true,channel,&mod,&bw);
+   assert(!strcmp(mod,"SF11 4/8")&&!strcmp(bw,"500 kHz"));
+   m.lora.rx_tuning=1;lora_radio_rows(&m.lora,true,channel,&mod,&bw);
+   assert(!strcmp(channel,"CH00 902.4")&&!strcmp(bw,"62.5 kHz"));
+   lora_radio_rows(&m.lora,false,channel,&mod,&bw);assert(!strcmp(channel,"RADIO --"));
+  }
   m.profile_rc=false;m.lora.transmitter=true;m.lora.tx_pairs=12;m.lora.tx_restart_ms=0;
   m.lora.tx_airtime_ms=7300;m.lora.state=RC8_AVAILABLE;m.lora.time_valid=true;m.lora.age_ms=1000;
   capture(argv[1],"tx",&m,&s);
@@ -92,7 +106,8 @@ int main(int argc,char **argv){
    assert(r2_ui_menu_step(&s.menu,&b,true,false,enabled,R2_UI_MENU_HOLD_MS)==(j==3?R2_MENU_BACK:R2_MENU_SET_LR+j));
    assert(!s.menu.range&&s.menu.lora&&s.menu.item==R2_LORA_RANGE);
   }
-  m.lora.active=false;assert(!(r2_ui_menu_controls(&m,&s.menu)&(1u<<R2_LORA_RANGE)));
-  m.lora.active=true;m.profile_rc=true;assert(!(r2_ui_menu_controls(&m,&s.menu)&(1u<<R2_LORA_RANGE)));
+  m.lora.active=false;assert((r2_ui_menu_controls(&m,&s.menu)&(1u<<R2_LORA_RANGE)));
+  m.lora.requested=false;assert(!(r2_ui_menu_controls(&m,&s.menu)&(1u<<R2_LORA_RANGE)));
+  m.lora.requested=true;m.lora.active=true;m.profile_rc=true;assert(!(r2_ui_menu_controls(&m,&s.menu)&(1u<<R2_LORA_RANGE)));
  }
 }

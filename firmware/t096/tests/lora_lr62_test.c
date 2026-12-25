@@ -33,6 +33,9 @@ static void tx_grid(void){
 
 static void transmit_hour(void){
  init(true);
+ /* TX is requested and closed until its first qualified source. */
+ assert(!r2_lora_select_profile(9));step();assert(LP_SELECTOR==9);
+ assert(!r2_lora_select_profile(8));step();assert(LP_LR62);
  struct rc8_export m=source();
  r2_lora_source_publish(&m);
  unsigned calls=0;
@@ -63,6 +66,7 @@ int main(int argc,char **argv){
  step();
  assert(!r2_lora_profile_request(8,0));step();r2_lora_request(true);step();
  assert(owner.listening&&tuning_phy==R2_LORA_DTS&&LP_SCHEDULE==12);
+ report(now_us);assert(published.rx_tuning==R2_RX_META);
  struct lp_packet m={.kind=LP_META,.schedule=12,.serial=1,.time_valid=true,.has_pair=true,
   .delay_10ms=622,.utc_ns=UINT64_C(1000000000000),.tz={0,INT16_MIN},
   .scope={.emitter=1,.boot=2,.root=1,.root_boot=2,.epoch=1,.stream=1,.seed=17,.kind=1}};
@@ -79,6 +83,7 @@ int main(int argc,char **argv){
   uint64_t at=17000000+i*LP_BEAT_US;
   now_us=at-3500000;step();
   assert(tuning_phy==R2_LORA_FHSS&&tuning_channel==lp_channel(r->order,2*i));
+  report(now_us);assert(published.rx_tuning==1+tuning_channel);
   struct lp_packet p={.kind=LP_SYNC,.schedule=12,.cursor=2*i};
   if(!shadow&&(i==1||i==5||i==6||i==7||i==8)){
    p.cursor+=2;packet(&p,r->context,at,at+200000);

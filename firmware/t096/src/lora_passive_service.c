@@ -547,7 +547,9 @@ int r2_lora_select_profile(unsigned schedule){
  atomic_val_t f=atomic_get(&flags);
  if(!transmitter||(f&(PROFILE_RC|REQUESTED|ALLOWED))!=(REQUESTED|ALLOWED))return -EACCES;
  if(schedule<8||schedule>11)return -EINVAL;
- if(atomic_get(&faulted)||atomic_get(&closed)||atomic_get(&mode_request))return -EBUSY;
+ /* A requested TX may be closed while waiting for its source. The
+  * worker still requires a complete drain and no outstanding pair. */
+ if(atomic_get(&faulted)||atomic_get(&mode_request))return -EBUSY;
  if(schedule==LP_SELECTOR)return 0;
  if(!atomic_cas(&mode_request,0,-(int)schedule))return -EBUSY;
  k_wakeup(&worker_thread);
@@ -1070,6 +1072,8 @@ static void __attribute__((noinline)) report(uint64_t now){
  .prediction_rms_ns=UINT32_MAX,.prediction_age_ms=UINT32_MAX};
 #ifdef R2_LORA_DUAL_PROFILE
  v.radio_schedule=LP_SELECTOR;
+ if(!transmitter&&owner.listening&&v.active)
+  v.rx_tuning=!LP_LR62?R2_RX_FIXED:owner.phy==R2_LORA_DTS?R2_RX_META:owner.channel+1;
  v.scanning=!transmitter&&scan.automatic&&!scan.candidate&&!scan.admitted;
 #endif
  if(!v.requested||!v.active)v.state=RC8_OFF;
@@ -2026,10 +2030,12 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
 #endif
   }
   if(p.kind==LP_META)r->observed_deadline_us=start+LP_LEASE_US;
+#ifdef R2_LORA_LR62
   if(LP_LR62){
    r->pending=r->hint=r->prediction=false;
    role.watch.rx.pending=false;
   }
+#endif
   /* Fixed500 retains HeaderValid through CRC/RxDone. The core includes the
    * full META airtime in its processing allowance. This observation lease
    * still backdates the original capture; processing cannot renew authority. */

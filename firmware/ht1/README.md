@@ -18,7 +18,7 @@ one second to enter portrait.
 ## Get started
 
 1. [PToB 1.0 common GM/RC](../../docs/ht1/build.md) uses [USB](../../tools/ptobctl/README.md)
-   for enrollment and names. Restart to return to the enrolled role.
+   for enrollment and names. The enrolled role is the default until you save a mode from the menu.
 2. Hold a front button for 3 seconds to open the menu. Tap to advance and hold for 1.5 seconds to select **GM**, **RC** or [settings](../../docs/ht1/operation.md#controls-and-screens).
 3. Check source and PPS on **Precision**. In RC mode, check the BLE parent on **Clock**.
 
@@ -27,7 +27,7 @@ one second to enter portrait.
 | **GM · Grandmaster** | Serves BLE time from qualified GNSS PPS. [GM7 roles and operation](../../docs/t096/gm-operations.md) |
 | **RC · Relay clock** | Follows and can relay authenticated BLE time, with USB export and passive LoRa display fallback. [RC parent selection](../../docs/ht1/operation.md#mobile-rc-selection) · [USB timing contract](../../clients/macos/usb/README.md) · [LoRa timing](../../docs/t096/lora-protocol.md) |
 
-The card remembers the mode, BLE reception and minimum hop, LoRa mode,
+USB mode changes last until restart. The card remembers the menu selection, BLE reception and minimum hop, LoRa mode,
 timezone, GNSS power, white LED timing source and both display timers across
 power cycles. Settings offers automatic local time, 119 named zones with
 seasonal rules, and fixed whole-hour offsets from UTC−12 to UTC+12. The default screensaver and panel-off delays are

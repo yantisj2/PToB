@@ -216,6 +216,26 @@ static bool ble_menu_rows(uint8_t *fb,const struct r2_ui_model *m,const struct r
  return true;
 }
 #ifdef R2_LORA_DUAL_PROFILE
+/* Use a single worker snapshot for all three lines, including while
+ * searching. META and precision windows use different modem settings. */
+static void lora_radio_rows(const struct r2_lora_view *v,bool fresh,char channel[16],
+                            const char **mod,const char **bw){
+ *mod="SF-- 4/-";*bw="-- kHz";channel[0]=0;
+ unsigned t=v->rx_tuning;
+ if(!fresh||v->fault||!v->requested||!v->active||!t||t>R2_RX_FIXED){
+  strcpy(channel,"RADIO --");return;
+ }
+ if(t<R2_RX_META){
+  unsigned ch=t-1,f=9024+4*ch;
+  snprintf(channel,16,"CH%02u %u.%u",ch,f/10,f%10);
+  *mod="SF8 4/5";*bw="62.5 kHz";
+ }else{
+  strcpy(channel,t==R2_RX_META?"META 922.4":"922.4 MHz");
+  *mod=t==R2_RX_META||v->radio_schedule==8?"SF11 4/8":
+       v->radio_schedule==9?"SF10 4/8":v->radio_schedule==10?"SF8 4/8":"SF5 4/7";
+  *bw="500 kHz";
+ }
+}
 static const char *lora_range_label(const struct r2_lora_view *v,unsigned row){
  if(row==0)return v->radio_schedule==8?"LR 30S ON":"LR 30S";
  if(row==1)return v->radio_schedule==9?"MR 15S ON":"MR 15S";
@@ -1268,7 +1288,9 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
    R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%02u:%02u:%02u",(unsigned)(sec/3600%24),(unsigned)(sec/60%60),(unsigned)(sec%60)));
   }else R2_UI_BOOL_CALL(snprintf(text,sizeof text,"--:--:--"));
   R2_UI_BOOL_CALL(row_label4(fb,58,text,C_WHITE));
+#ifndef R2_LORA_DUAL_PROFILE
   const char *source=v->kind==RC8_SELECTED_BLE?"BLE":v->kind==RC8_OWN_GM?"GM":"NONE";
+#endif
   {
    bool measured=lora_rms_current(m,now);
 #ifdef R2_LORA_DUAL_PROFILE
@@ -1290,19 +1312,23 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
    R2_UI_BOOL_CALL(row_label4(fb,86,text,C_DIM));
 #endif
   }
+#ifdef R2_LORA_DUAL_PROFILE
+  const char *mod,*bw;
+  lora_radio_rows(v,fresh,text,&mod,&bw);
+  R2_UI_BOOL_CALL(row_label4(fb,100,text,C_CYAN));
+  R2_UI_BOOL_CALL(row_label4(fb,112,mod,C_WHITE));
+  R2_UI_BOOL_CALL(row_label4(fb,124,bw,C_WHITE));
+#else
   if(v->parent_tag)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"R%04X P%04X",v->root_tag,v->parent_tag));else R2_UI_BOOL_CALL(snprintf(text,sizeof text,"R%04X P----",v->root_tag));R2_UI_BOOL_CALL(row_label4(fb,100,text,C_DIM));
   if(v->parent_quality)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%s C%uA%u",source,v->parent_class,v->parent_accuracy));
   else R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%s META %s",source,v->context_known?"OK":v->metadata_cached?"OLD":"?"));
   R2_UI_BOOL_CALL(row_label4(fb,112,text,C_WHITE));
+#endif
   {
 #if defined(R2_LORA_PASSIVE_FAST)||defined(R2_LORA_PASSIVE_SLOW)
-#ifdef R2_LORA_DUAL_PROFILE
-   if(fresh&&v->rx_age_ms!=UINT32_MAX){
-    R2_UI_BOOL_CALL(snprintf(text,sizeof text,"PAIR %us",v->rx_age_ms/1000));
-    R2_UI_BOOL_CALL(row_label4(fb,124,text,C_DIM));
-   }else
-#endif
+#ifndef R2_LORA_DUAL_PROFILE
    R2_UI_BOOL_CALL(row_label4(fb,124,"PASSIVE RX",C_DIM));
+#endif
    R2_UI_BOOL_CALL(row_label4(fb,136,"UTC UNQUAL",C_DIM));
 #else
    uint32_t tof;bool estimated=r2_ui_lora_tof_ns(m,now,&tof);

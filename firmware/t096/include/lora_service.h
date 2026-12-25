@@ -8,6 +8,8 @@ enum r2_lora_tx_wait {R2_LORA_TX_READY,R2_LORA_TX_PROFILE,R2_LORA_TX_BLOCKED,
  R2_LORA_TX_CAP,R2_LORA_TX_FAULT};
 /* Passive RX uses the wire3 lp_kind, or UNKNOWN for a CRC-valid foreign payload. */
 #define R2_LORA_ACTIVITY_UNKNOWN 5u
+/* Passive RX snapshot. Values 1..64 encode zero-based hop + 1. */
+enum {R2_RX_META=65,R2_RX_FIXED};
 struct r2_lora_view {
  /* Presentation metadata; tz_observed means original observed META lifetime,
   * with no independently bounded source-age or timing/export permission. */
@@ -26,7 +28,7 @@ struct r2_lora_view {
  uint8_t state,assurance,choice,link_samples,kind,parent_class,parent_accuracy;
  uint8_t requested:1,active:1,transmitter:1,fault:1,quality_known:1,time_valid:1,parent_quality:1,coord_follow:1;
  uint8_t display_held:1,rssi_valid:1,rtt_base_count:2,rtt_positive:1,display_acquiring:1,tz_observed:1,context_known:1;
- union {uint8_t rtt_life_8s;uint8_t tx_wait_reason;};
+ union {uint8_t rtt_life_8s;uint8_t tx_wait_reason;uint8_t rx_tuning;};
  /* Authenticated boot cache and causal pre-update error. These are human
   * observations, separate from time_valid/quality_known and live until_us. */
  /* Role-exclusive presentation only; no extra snapshot RAM or RF authority. */

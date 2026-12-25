@@ -184,7 +184,7 @@ static inline uint8_t r2_ui_menu_controls(const struct r2_ui_model *m,const stru
  if(menu->open&&menu->lora){
   unsigned mask=(1u<<R2_MENU_MODE)|(1u<<R2_MENU_EXIT)|(m->profile_rc?0u:(1u<<R2_MENU_POWER));
 #ifdef R2_LORA_DUAL_PROFILE
-  if(!m->profile_rc&&m->lora.transmitter&&m->lora.requested&&m->lora.active&&!m->lora.fault&&
+  if(!m->profile_rc&&m->lora.transmitter&&m->lora.requested&&!m->lora.fault&&
      m->lora.radio_schedule>=8&&m->lora.radio_schedule<=11)mask|=1u<<R2_LORA_RANGE;
 #endif
   if(menu->range)return (1u<<R2_MENU_EXIT)|((mask&(1u<<R2_LORA_RANGE))?15u:0u);
