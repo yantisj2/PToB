@@ -52,9 +52,13 @@ static const float sr_sd[]={230.f,100.f};
 static const float sr_initial_slope_variance=.0625f;
 #endif
 
-static inline float sr_diffusion(int16_t trend_ns){
+static inline float sr_diffusion_scale(int16_t trend_ns){
     float z=trend_ns*.01f;
-    return .1225f*(1.f+(z*z>4.f?4.f:z*z));
+    return 1.f+(z*z>4.f?4.f:z*z);
+}
+
+static inline float sr_diffusion(int16_t trend_ns){
+    return .1225f*sr_diffusion_scale(trend_ns);
 }
 
 static inline void sr_bank_clear(sr_bank *s){*s=(sr_bank){0};}
@@ -75,7 +79,18 @@ static inline bool hf_capture_model(void){
     return false;
 #endif
 }
+/* T096 SR has a five-second prediction horizon. Limit rate diffusion
+ * between pairs while allowing gradual changes in oscillator slope.
+ * Keep the board-specific HT1 model and standalone builds independent. */
+static inline bool t096_sr_model(void){
+#if defined(R2_LORA_DUAL_PROFILE) && !defined(CONFIG_BOARD_HT1) && defined(LP_SCHEDULE)
+    return LP_SCHEDULE==10;
+#else
+    return false;
+#endif
+}
 static inline float sr_rate_noise(int16_t trend_ns){
+    if(t096_sr_model())return .01f*sr_diffusion_scale(trend_ns);
     if(!hf_capture_model())return sr_diffusion(trend_ns);
     float scale=fminf(fabsf((float)trend_ns)/120.f,2.f);
     return .08f+.01f*scale*scale*scale*scale;
@@ -202,11 +217,11 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
     /* Limit the effect of one capture on the next interval. */
     float q=sr_rate_noise(s->trend_ns),decay=expf(-t/180.f),innovation=sr_sync_offset-(sync?0.f:sr_follow_shift);
     const bool hf=hf_capture_model();
-    /* Let the HF rate slope change as the oscillator warms. Without
+    /* Let the rate slope change as the oscillator warms. Without
      * process noise its variance collapses and sustained curvature is
      * eventually interpreted as a persistent phase offset. Units are
      * (ppb/s)^2 per second, injected at the end of each prediction. */
-    float slope_noise=hf?.0001f*t:0.f;
+    float slope_noise=hf ? .0001f*t : (t096_sr_model() ? .00001f*t : 0.f);
     if(hf){
         innovation=sync?0.f:-32.f;
     }

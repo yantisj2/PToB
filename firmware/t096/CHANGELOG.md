@@ -11,6 +11,11 @@
 
 ## Unreleased
 
+- Adjust T096 SR receiver tracking for the five-second pair interval.
+  Reduce sensitivity to individual capture errors while allowing the
+  oscillator drift rate to change. The HT1 model, HF timing and radio
+  schedules are unchanged. Replay checks do not establish field accuracy.
+
 - Add common GM/RC images, USB provisioning, compressed time zones and fractional phase carry. Keep relay continuity bounded by authenticated source and map expiry.
 
 - Disable both HT1 side-button wake inputs in System OFF. On HT1-1 with

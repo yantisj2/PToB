@@ -13,6 +13,7 @@ static void profile_case(unsigned mode){
   assert(lp_boot_word(11)==lp_profile_word(11,1763750u));
   init(true);change_profile(11,0);
   assert(lp_delay_ns()==0); /* Explicit USB calibration bypasses the prior. */
+  assert(!t096_sr_model()&&sr_rate_noise(0)==.08f);
   struct rc8_export map=source();r2_lora_source_publish(&map);
   assert(LP_SF==5&&LP_CR==3&&LP_BEAT_US==1000000&&LP_META_BEATS==60);
   assert(sr_grid_trim(1000,0,false,true)==123);
@@ -214,6 +215,7 @@ static void profile_case(unsigned mode){
    assert(role.rx.trained==(i>=6)&&role.rx.last_tx_ns==p.utc_ns+50000000);
   }
   assert(role.rx.fit_count==11&&role.rx.filter.bank.history==11&&!role.rx.follow_used);
+  assert(!t096_sr_model()&&sr_rate_noise(0)==sr_diffusion(0));
   change_profile(8,0);
   assert(lp_decode(&decoded,mr,sizeof mr,NULL,&test_group));
   assert(!role.rx.have_pair&&!role.watch.admitted&&replay[0].serial==2);
@@ -224,6 +226,11 @@ static void profile_case(unsigned mode){
   m.schedule=10;m.cursor=22;m.delay_10ms=500;m.serial++;m.scope.stream++;m.utc_ns+=UINT64_C(180000000000);
   step();rx(&m,180000000,180140000);
   assert(role.rx.cached&&role.watch.admitted);
+  assert(t096_sr_model()&&sr_rate_noise(0)==.01f&&sr_rate_noise(200)==sr_rate_noise(-500));
+  assert(sr_rate_noise(100)>sr_rate_noise(0)&&sr_rate_noise(200)<.051f);
+  sr_bank warm_sr={.tick=1,.ns=1,.used=1,.history=16,.a={{.p=100,.d=1}}};
+  assert(sr_update(&warm_sr,80000001,5000000001ULL,2,2,true));
+  assert(warm_sr.used&&fabsf(warm_sr.a[0].e-5.e-5f)<1.e-9f);
   assert(sr_diffusion(0)<sr_diffusion(100)&&sr_diffusion(200)==sr_diffusion(-500));
   struct sr_observer slow={.bank={.tick=1,.ns=100,.used=1,.history=2,
       .a={{.rate=5300,.p=100,.d=1,.e=.01f}}}};
