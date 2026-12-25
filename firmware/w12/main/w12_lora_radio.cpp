@@ -16,6 +16,7 @@ static unsigned next_profile;
 #include "w12_lora_board.hpp"
 #ifndef PTOB_HV4
 #include <modules/LR2021/LR2021.h>
+#include <modules/LR2021/LR2021_registers.h>
 #endif
 #include "w12_lora_config.h"
 #include "driver/spi_master.h"
@@ -175,6 +176,12 @@ static int tune_lr(unsigned target){
  if(!rc)rc=checked(radio.setBandwidth(hop?62.5f:500.f));
  if(!rc)rc=checked(radio.setSpreadingFactor(hop?8:11));
  if(!rc)rc=checked(radio.setCodingRate(hop?5:8));
+ // DS.LR20xx rev 2.2 §9.7. Only narrow hops use extended frequency
+ // tracking. Restore the ordinary setting on the discovery channel.
+ constexpr uint32_t addr=RADIOLIB_LR2021_REG_LORA_EXT_FREQ_ERR_CTRL;
+ const uint8_t tracking[]={uint8_t(addr>>16),uint8_t(addr>>8),uint8_t(addr),
+                           0,3,0,0,0,uint8_t(hop),0,0};
+ if(!rc)rc=checked(module.SPIwriteStream(RADIOLIB_LR2021_CMD_WRITE_REG_MEM_MASK_32,tracking,sizeof tracking));
  if(!rc){lr_programmed=target;esp_lr_tuned(target);}
  return rc;
 }
@@ -182,7 +189,12 @@ static int tune_lr(unsigned target){
 int rearm(){
  hardware.stage=7;int rc=checked(radio.standby());if(rc)return rc;
 #ifdef R2_LORA_LR62
- if(LP_LR62){rc=tune_lr(esp_lr_target(now()));if(rc)return rc;}
+ if(LP_LR62){
+  // A CRC or header abort bypasses readData() and its FIFO cleanup.
+  rc=checked(module.SPIwriteStream(RADIOLIB_LR2021_CMD_CLEAR_RX_FIFO,nullptr,0));
+  if(rc)return rc;
+  rc=tune_lr(esp_lr_target(now()));if(rc)return rc;
+ }
 #endif
  rc=checked(radio.clearIrqFlags(RADIOLIB_LR2021_IRQ_ALL));if(rc)return rc;
  header_pending=false;portENTER_CRITICAL(&mux);latched=false;portEXIT_CRITICAL(&mux);
@@ -225,6 +237,9 @@ W12_STACK_FRAME int receive(){
  if(!have&&!header_pending)return 0;
  if(header_pending&&now()>=header_until){inc(hardware.invalid_capture);return rearm();}
  hardware.stage=5;const uint32_t flags=radio.getIrqFlags();if(!hal.ready)return -EIO;
+#ifdef R2_LORA_LR62
+ if(flags&RADIOLIB_LR2021_IRQ_LORA_HDR_CRC_ERROR)inc(hardware.header_crc);
+#endif
  if(flags&(RADIOLIB_LR2021_IRQ_CRC_ERROR|RADIOLIB_LR2021_IRQ_LORA_HDR_CRC_ERROR)){inc(hardware.crc_bad);return rearm();}
  if(have&&header_pending){inc(hardware.invalid_capture);return rearm();}
  if((flags&RADIOLIB_LR2021_IRQ_LORA_HEADER_VALID)&&!header_pending){
@@ -266,6 +281,10 @@ W12_STACK_FRAME int receive(){
 void publish(){
  w12_lora_view view;w12_rc8_snapshot(&view,now());
  view.origin80=origin80;
+#if defined(R2_LORA_LR62) && !defined(PTOB_HV4)
+ view.header_crc=hardware.header_crc;
+ view.lr_target=lr_programmed;
+#endif
  // Worker-owned protocol state and hardware counters are merged outside the
  // short cross-core publication lock. Unknown uncertainty remains unknown.
  view.requested=false;view.active=owned.enabled;view.fault=failed;view.mode=uint8_t(policy.mode());view.transition_remaining_ms=policy.remaining_ms(now());
