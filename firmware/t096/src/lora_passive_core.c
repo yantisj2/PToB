@@ -357,6 +357,15 @@ static void withdraw(struct lp_rx *r,bool keep_display){
  pending_clear(r);r->have_pair=r->trained=r->bounded=false;r->physical_deadline_us=0;r->model_accepted=0;
  r->fit_count=0;r->meta_deadline_us=r->tz_deadline_us=0;
 }
+bool lp_rx_tracking(const struct lp_rx *r,uint64_t now,uint64_t epoch){
+ if(now<r->observed_deadline_us)return true;
+#ifdef R2_LORA_LR62
+ return LP_LR62&&r->cached&&r->have_pair&&epoch&&epoch==r->last_epoch&&
+        now>=r->last_us&&now<r->physical_deadline_us;
+#else
+ (void)epoch;return false;
+#endif
+}
 bool lp_rx_meta(struct lp_rx *r,const struct lp_packet *p,const struct r2_group_config *g,const struct lp_age *a,uint64_t event,uint64_t now){
  if(!r||!p||p->kind!=LP_META||!p->serial||event>UINT64_MAX-LP_LEASE_US||
  now<event||now-event>LP_META_PROCESS_US||p->schedule!=LP_SCHEDULE)return false;
@@ -523,20 +532,20 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
  r->rms_ns=lo==UINT32_MAX?lo:lo+1;r->rate_ppb=(int32_t)rate;r->trained=true;
 }
 #endif
-bool lp_rx_follow(struct lp_rx *r,const struct lp_packet *p,const struct lp_age *a,uint64_t epoch,uint64_t now){
- if(!r||!p||p->kind!=LP_FOLLOW||p->schedule!=LP_SCHEDULE||!r->pending||p->cursor!=r->pending_cursor||epoch!=r->pending_epoch||
- now<r->pending_us||now>=r->pending_deadline_us||!lp_rx_tracking(r,now,epoch)){if(r){++r->rejected;pending_clear(r);}return false;}
- uint64_t age;bool bounded=lp_age_admit(a,p->utc_ns,now,&age);
+/* The watch and live receiver own separate state and admission policy.
+ * Once admitted, apply the same label correction and pair accounting. */
+static bool commit_follow(struct lp_rx *r,const struct lp_packet *p,uint64_t epoch,uint64_t now,bool bounded){
  uint64_t model_ns=p->utc_ns;
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  /* Apply the independently frozen prior to the actual model input, before
   * fitting or delivered-map publication. Authentication/freshness use the
   * original packet; the correction creates no new source authority. */
- if(LP_FIXED_EVENT_DELAY_NS<0){
-  uint64_t magnitude=(uint64_t)-LP_FIXED_EVENT_DELAY_NS;
+ const int64_t delay=LP_FIXED_EVENT_DELAY_NS;
+ if(delay<0){
+  uint64_t magnitude=(uint64_t)-delay;
   if(model_ns<magnitude){++r->rejected;pending_clear(r);return false;}
   model_ns-=magnitude;
- }else if(!add(model_ns,(uint64_t)LP_FIXED_EVENT_DELAY_NS,&model_ns)){
+ }else if(!add(model_ns,(uint64_t)delay,&model_ns)){
   ++r->rejected;pending_clear(r);return false;
  }
 #endif
@@ -560,6 +569,12 @@ bool lp_rx_follow(struct lp_rx *r,const struct lp_packet *p,const struct lp_age 
 #endif
  r->pending=false;r->prediction=true;r->hint=true;r->hint_cursor=p->cursor+2;r->hint_us=r->pending_us+LP_BEAT_US;
  return true;
+}
+bool lp_rx_follow(struct lp_rx *r,const struct lp_packet *p,const struct lp_age *a,uint64_t epoch,uint64_t now){
+ if(!r||!p||p->kind!=LP_FOLLOW||p->schedule!=LP_SCHEDULE||!r->pending||p->cursor!=r->pending_cursor||epoch!=r->pending_epoch||
+ now<r->pending_us||now>=r->pending_deadline_us||!lp_rx_tracking(r,now,epoch)){if(r){++r->rejected;pending_clear(r);}return false;}
+ uint64_t age;bool bounded=lp_age_admit(a,p->utc_ns,now,&age);
+ return commit_follow(r,p,epoch,now,bounded);
 }
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
 /* This second receiver belongs only to the human watch. The live receiver
@@ -576,40 +591,7 @@ bool lp_rx_watch_follow(struct lp_rx *r,const struct lp_packet *p,uint64_t epoch
  if(!r||!p||p->kind!=LP_FOLLOW||p->schedule!=LP_SCHEDULE||!r->pending||p->cursor!=r->pending_cursor||epoch!=r->pending_epoch||
  now<r->pending_us||now>=r->pending_deadline_us){if(r){++r->rejected;pending_clear(r);}return false;}
  /* An observation cannot issue an independently bounded source grant. */
- bool bounded=false;
- uint64_t model_ns=p->utc_ns;
-#ifdef R2_LORA_FIXED500_EXPERIMENT
- /* Apply the independently frozen prior to the actual model input, before
-  * fitting or delivered-map publication. Authentication/freshness use the
-  * original packet; the correction creates no new source authority. */
- if(LP_FIXED_EVENT_DELAY_NS<0){
-  uint64_t magnitude=(uint64_t)-LP_FIXED_EVENT_DELAY_NS;
-  if(model_ns<magnitude){++r->rejected;pending_clear(r);return false;}
-  model_ns-=magnitude;
- }else if(!add(model_ns,(uint64_t)LP_FIXED_EVENT_DELAY_NS,&model_ns)){
-  ++r->rejected;pending_clear(r);return false;
- }
-#endif
- if(r->last_tick&&(p->cursor<=r->highest||model_ns<=r->last_tx_ns||
-    (epoch==r->last_epoch&&r->pending_tick<=r->last_tick))){++r->rejected;pending_clear(r);return false;}
- r->physical_deadline_us=r->pending_us+LP_HOLD_US;
- if(now>=r->physical_deadline_us){pending_clear(r);return false;}
- if(epoch!=r->last_epoch){r->fit_count=0;if(epoch!=r->display_epoch)r->display_valid=r->display_acquiring=false;}
- r->last_tick=r->pending_tick;r->last_tx_ns=model_ns;r->last_us=r->pending_us;
- r->highest=p->cursor;r->have_pair=true;r->bounded=r->bounded&&bounded;r->last_epoch=epoch;
- ++r->accepted;
-#ifdef R2_LORA_PASSIVE_SLOW
- finish_pair(r);
-#else
- fit(r,r->last_tick,r->last_tx_ns);
- if(r->trained){
-  r->display_tick=r->last_tick;r->display_ns=r->last_tx_ns;r->display_us=r->last_us;
-  r->display_epoch=r->last_epoch;r->display_rate_ppb=r->rate_ppb;
-  r->display_valid=true;r->display_acquiring=false;
- }
-#endif
- r->pending=false;r->prediction=true;r->hint=true;r->hint_cursor=p->cursor+2;r->hint_us=r->pending_us+LP_BEAT_US;
- return true;
+ return commit_follow(r,p,epoch,now,false);
 }
 #endif
 
