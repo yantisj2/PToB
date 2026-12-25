@@ -1,3 +1,8 @@
+#ifdef R2_LORA_DUAL_PROFILE
+#define R2_LORA_RMS_LABEL "EST RMS"
+#else
+#define R2_LORA_RMS_LABEL "PRED RMS"
+#endif
 #if defined(PTOB_NAME_REGISTRY)
 #include "ptob_registry.h"
 #ifdef R2_COMMON_IMAGE
@@ -557,7 +562,12 @@ static bool lora_current(const struct r2_ui_model *m,uint64_t now){
 static bool lora_observer_current(const struct r2_ui_model *m,uint64_t now){
  return !m->lora.transmitter&&m->lora.observer_available&&lora_at(m,now,m->lora.display_until_us,NULL);
 }
-static uint32_t lora_metric_ns(const struct r2_lora_view *v){return v->metadata_cached?v->prediction_rms_ns:v->link_rms_ns;}
+static uint32_t lora_metric_ns(const struct r2_lora_view *v){
+#ifndef R2_LORA_DUAL_PROFILE
+ if(v->metadata_cached)return v->prediction_rms_ns;
+#endif
+ return v->link_rms_ns;
+}
 #ifdef R2_LORA_PASSIVE_SLOW
 /* Age of the last accepted precision pair, never the frozen fit reference or
  * DISC/META traffic. Keep the UTC/TZ cache while expiring dial presentation. */
@@ -584,7 +594,7 @@ static bool lora_dial_current(const struct r2_ui_model *m,uint64_t now){
   (m->lora.context_known&&((m->lora.quality_known&&!m->lora.display_acquiring)||lora_early_face(&m->lora))&&(uint64_t)m->lora.rx_age_ms+now-m->sampled_ms<lora_gap_ms()));
 }
 static bool lora_rms_current(const struct r2_ui_model *m,uint64_t now){
- if(m->lora.metadata_cached)return m->lora.prediction_n&&m->lora.prediction_rms_ns!=UINT32_MAX&&
+ if(m->lora.metadata_cached)return m->lora.prediction_n&&lora_metric_ns(&m->lora)&&lora_metric_ns(&m->lora)!=UINT32_MAX&&
   (lora_observer_current(m,now)||lora_input_current(m,now)||lora_current(m,now));
  return !m->lora.transmitter&&lora_input_current(m,now)&&m->lora.link_samples>=4&&
 #if defined(R2_LORA_PASSIVE_FAST)||defined(R2_LORA_PASSIVE_SLOW)
@@ -1263,9 +1273,8 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
    bool measured=lora_rms_current(m,now);
 #ifdef R2_LORA_DUAL_PROFILE
    measured=measured&&v->metadata_cached;
-   R2_UI_BOOL_CALL(snprintf(text,sizeof text,"PRED RMS %u/8",v->prediction_n>8?8:v->prediction_n));
-   R2_UI_BOOL_CALL(row_label4(fb,74,text,C_DIM));
-   R2_UI_OPTIONAL_CALL(shadow_value(text,v->prediction_rms_ns,measured));
+   R2_UI_BOOL_CALL(row_label4(fb,74,"EST RMS",C_DIM));
+   R2_UI_OPTIONAL_CALL(shadow_value(text,lora_metric_ns(v),measured));
    R2_UI_BOOL_CALL(row_label4(fb,86,text,measured?C_CYAN:C_DIM));
 #else
    uint32_t metric=lora_metric_ns(v);
@@ -1355,8 +1364,8 @@ static bool render_full(uint8_t *fb,const struct r2_ui_model *m,const struct r2_
    if(m->lora.metadata_cached){
     const struct r2_lora_view *v=&m->lora;
     R2_UI_BOOL_CALL(row_label4(fb,20,v->fault?"RADIO FAULT":!live?"LORA SYNC":v->rx_age_ms>=lora_gap_ms()?"HOLD / EST":!v->context_known?"META STALE":v->quality_known?"TRACK / REL":"ACQ / EST",v->fault?C_RED:C_AMBER));
-    R2_UI_BOOL_CALL(row_label4(fb,33,"PRED RMS",C_DIM));
-    if(live&&!v->prediction_n)R2_UI_BOOL_CALL(snprintf(value,sizeof value,"NEXT PAIR"));else R2_UI_OPTIONAL_CALL(shadow_value(value,v->prediction_rms_ns,fit));
+    R2_UI_BOOL_CALL(row_label4(fb,33,R2_LORA_RMS_LABEL,C_DIM));
+    if(live&&!v->prediction_n)R2_UI_BOOL_CALL(snprintf(value,sizeof value,"NEXT PAIR"));else R2_UI_OPTIONAL_CALL(shadow_value(value,lora_metric_ns(v),fit));
     R2_UI_BOOL_CALL(row_label4(fb,47,value,fit?C_CYAN:C_AMBER));
     R2_UI_BOOL_CALL(snprintf(value,sizeof value,"N%u SPAN%us",v->link_samples>99?99:v->link_samples,lora_fit_seconds(v)));R2_UI_BOOL_CALL(row_label4(fb,61,value,C_DIM));
     R2_UI_BOOL_CALL(lora_signal_row(fb,&m->lora,s.native_rx_known));

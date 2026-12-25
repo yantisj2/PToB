@@ -31,7 +31,7 @@ static void capture(const char *dir,const char *state,const struct r2_ui_model *
 }
 int main(int argc,char **argv){
  assert(argc==3);
- for(unsigned profile=8;profile<=10;profile++){
+ for(unsigned profile=8;profile<=11;profile++){
   lp_radio_setting=lp_profile_word(profile,12000000);
   struct r2_ui_model m={.sampled_ms=1000,.platform_ready=true,.unit="TC-02",.upstream_name="TC-03",
    .profile_supported=true,.profile_rc=true,.ble_rx_supported=true,
@@ -45,7 +45,7 @@ int main(int argc,char **argv){
   capture(argv[1],"scan",&m,&s);
   assert(!strcmp(lora_role(&m,true),"RC"));
   m.lora.scanning=false;
-  const char *role=profile==8?"RC LR":profile==9?"RC MR":"RC SR";
+  const char *role=profile==8?"RC LR":profile==9?"RC MR":profile==10?"RC SR":"RC HF";
   assert(!strcmp(lora_role(&m,true),role));
   assert(lora_sync_phase(&m,1000)==UI_LORA_SYNC_META);
   capture(argv[1],"meta",&m,&s);
@@ -53,15 +53,16 @@ int main(int argc,char **argv){
   capture(argv[1],"sync",&m,&s);
   m.lora.metadata_cached=m.lora.observer_available=m.lora.display_acquiring=true;
   m.lora.display_until_us=UINT64_MAX;m.lora.state=RC8_EXPIRED;m.lora.utc_us=43200000000ULL;
-  m.lora.prediction_n=8;m.lora.prediction_rms_ns=1284;m.lora.link_samples=9;
+  m.lora.link_rms_ns=119;m.lora.prediction_n=8;m.lora.prediction_rms_ns=1284;m.lora.link_samples=9;
+  assert(lora_metric_ns(&m.lora)==119);
   assert(r2_ui_analog(&m,1000));
   capture(argv[1],"clock",&m,&s);
   if(CANVAS_W==80)expect_label(10,147,role,C_DIM);
   s.page=R2_UI_LORA_PAGE;capture(argv[1],"rx",&m,&s);
 #ifdef R2_HT1
-  expect_label(8,ht1_portrait?77:40,"PRED RMS",C_DIM);
+  expect_label(8,ht1_portrait?77:40,"EST RMS",C_DIM);
 #else
-  expect_label(4,74,"PRED RMS 8/8",C_DIM);
+  expect_label(4,74,"EST RMS",C_DIM);
 #endif
   m.profile_rc=false;m.lora.transmitter=true;m.lora.tx_pairs=12;m.lora.tx_restart_ms=0;
   m.lora.tx_airtime_ms=7300;m.lora.state=RC8_AVAILABLE;m.lora.time_valid=true;m.lora.age_ms=1000;
@@ -78,7 +79,7 @@ int main(int argc,char **argv){
   assert(r2_ui_menu_step(&s.menu,&b,false,false,enabled,R2_UI_MENU_HOLD_MS+1)==R2_MENU_NONE);
   s.menu.item=profile-8;
   capture(argv[1],"profiles",&m,&s);
-  const char *action=profile==8?"LR 30S ON":profile==9?"MR 15S ON":"SR  5S ON";
+  const char *action=profile==8?"LR 30S ON":profile==9?"MR 15S ON":profile==10?"SR  5S ON":"HF 1Hz ON";
 #ifdef R2_HT1
   expect_label(5,ht1_portrait?34+13*(profile-8):18+12*(profile-8),action,C_BG);
 #else

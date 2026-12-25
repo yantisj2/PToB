@@ -178,7 +178,7 @@ static bool ht1_watch(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
  R2_UI_BOOL_CALL(ht1_panel(fb,3,53,74,25));
  R2_UI_BOOL_CALL(bluetooth_badge_at(fb,7,56,s->ble_tx_active));
  }
- const char *metric=s->native_lora_source?(s->native_lora_observed?"PRED RMS":s->native_lora_acquiring?"SYNCING":
+ const char *metric=s->native_lora_source?(s->native_lora_observed?R2_LORA_RMS_LABEL:s->native_lora_acquiring?"SYNCING":
                     s->state==CLOCK_HOLDOVER?"REF AGE":"FIT RMS"):s->ui_role.grandmaster?"BEAT RMS":"SYNC RMS";
  if(ht1_portrait){
   int x=(80-(int)strlen(s->native_rms)*6-(s->native_pll_locked?11:0))/2;
@@ -422,7 +422,7 @@ static bool ht1_precision(uint8_t *fb,const struct r2_ui_model *m,const struct r
   R2_UI_OPTIONAL_CALL(shadow_value(value,lora_metric_ns(&m->lora),measured));
   R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"%u PAIR%s",s->native_lora_samples,s->native_lora_samples==1?"":"S"));
   R2_UI_BOOL_CALL(ht1_value(fb,88-left,40+lower,"LORA",tmp,C_DIM));
-  R2_UI_BOOL_CALL(ht1_value(fb,8,35+lift,m->lora.metadata_cached?"PRED RMS":"FIT RMS",value,measured?C_CYAN:C_DIM));
+  R2_UI_BOOL_CALL(ht1_value(fb,8,35+lift,m->lora.metadata_cached?R2_LORA_RMS_LABEL:"FIT RMS",value,measured?C_CYAN:C_DIM));
   return label(fb,88-left,66+lower,"UTC ACC --",1,C_DIM);
  }
  R2_UI_BOOL_CALL(label(fb,8,21+lift,servo,1,s->native_pll_locked||(gm&&m->gm_source_fresh)?C_GREEN:C_AMBER));
@@ -525,12 +525,12 @@ static bool ht1_lora(uint8_t *fb,const struct r2_ui_model *m,const ui_snapshot_t
   char rms[16];
 #ifdef R2_LORA_DUAL_PROFILE
   measured=measured&&v->metadata_cached;
-  R2_UI_OPTIONAL_CALL(shadow_value(rms,v->prediction_rms_ns,measured));
-  R2_UI_BOOL_CALL(ht1_value(fb,8,ht1_portrait?77:40,"PRED RMS",rms,measured?C_CYAN:C_DIM));
-  R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%u/8 PAIRS",v->prediction_n>8?8:v->prediction_n));
+  R2_UI_OPTIONAL_CALL(shadow_value(rms,lora_metric_ns(v),measured));
+  R2_UI_BOOL_CALL(ht1_value(fb,8,ht1_portrait?77:40,R2_LORA_RMS_LABEL,rms,measured?C_CYAN:C_DIM));
+  R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%u PAIRS",v->link_samples));
 #else
   R2_UI_OPTIONAL_CALL(shadow_value(rms,lora_metric_ns(v),measured));
-  R2_UI_BOOL_CALL(ht1_value(fb,8,ht1_portrait?77:40,v->metadata_cached?"PRED RMS":"LINK RMS",rms,measured?C_CYAN:C_DIM));
+  R2_UI_BOOL_CALL(ht1_value(fb,8,ht1_portrait?77:40,v->metadata_cached?R2_LORA_RMS_LABEL:"LINK RMS",rms,measured?C_CYAN:C_DIM));
   R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%u PAIRS",v->link_samples));
 #endif
   R2_UI_BOOL_CALL(ht1_value(fb,col,ht1_portrait?111:40,v->context_known?"META LIVE":v->metadata_cached?"META CACHED":"META WAIT",value,C_WHITE));

@@ -75,6 +75,37 @@ static inline bool hf_capture_model(void){
     return false;
 #endif
 }
+static inline float sr_rate_noise(int16_t trend_ns){
+    if(!hf_capture_model())return sr_diffusion(trend_ns);
+    float scale=fminf(fabsf((float)trend_ns)/120.f,2.f);
+    return .25f+scale*scale*scale*scale;
+}
+
+/* Conditional RMS of the delivered clock relative to the radio model.
+ * Project each posterior through the time since its last usable edge.
+ * The squared offset includes branch disagreement, rate rounding and any
+ * unfinished slew. Common source and propagation biases are unobservable.
+ * Presentation only. Never use this as a freshness or accuracy bound. */
+static inline uint32_t sr_clock_rms_ns(const sr_bank *s,uint64_t tick,uint64_t delivered){
+    if(s->history<2||!s->used||s->used>4||tick<s->tick||delivered<s->ns)return UINT32_MAX;
+    uint64_t dt=tick-s->tick,elapsed=delivered-s->ns;
+    if(dt>filter_cadence_us()*32||elapsed>INT64_MAX/2)return UINT32_MAX;
+    float offset=.5f*(float)((int64_t)(2*elapsed)-(int64_t)(125*dt));
+    float t=(float)dt/16000000.f,u=.5f*t*t,q=sr_rate_noise(s->trend_ns);
+    float sum=0,weight=0;
+    for(unsigned i=0;i<s->used;i++){
+        const sr_branch *a=&s->a[i];
+        float delta=a->phase+t*a->rate+u*a->slope-offset;
+        float variance=a->p+2*t*a->c+2*u*(a->d+a->l+t*a->m)+u*u*a->e+2*q*t*u/3;
+        if(!(variance>=0))return UINT32_MAX;
+        float w=expf(a->logw);
+        sum+=w*(variance+delta*delta);
+        weight+=w;
+    }
+    if(!(weight>0))return UINT32_MAX;
+    float rms=sqrtf(sum/weight);
+    return rms>0&&rms<4294967040.f?(uint32_t)ceilf(rms):UINT32_MAX;
+}
 static inline bool sr_bank_predict(const sr_bank *s,uint32_t context,uint64_t tick,float *phase,float *rate,float *slope){
     *phase=*rate=*slope=0;
     if(!context||context!=s->context||s->history<16||tick<=s->tick||tick-s->tick>filter_cadence_us()*32)return false;
@@ -118,13 +149,9 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
     float y=0.5f*(float)(2*(int64_t)(ns-s->ns)-125*(int64_t)delta);
     /* Persistent innovations raise the next interval's process noise.
      * Limit the contribution of one capture and cap the variance at 5x. */
-    float q=sr_diffusion(s->trend_ns),decay=expf(-t/180.f),innovation=sr_sync_offset-(sync?0.f:sr_follow_shift);
+    float q=sr_rate_noise(s->trend_ns),decay=expf(-t/180.f),innovation=sr_sync_offset-(sync?0.f:sr_follow_shift);
     const bool hf=hf_capture_model();
     if(hf){
-        /* At 1 Hz a persistent phase residual can outlast the SR rate prior.
-         * Raise rate variance gradually and cap the response to a run of errors. */
-        float scale=fminf(fabsf((float)s->trend_ns)/120.f,2.f);
-        q=.25f+scale*scale*scale*scale;
         innovation=sync?0.f:-32.f;
     }
     sr_branch best[4];unsigned n=0;

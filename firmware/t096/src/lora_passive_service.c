@@ -1142,7 +1142,16 @@ static void __attribute__((noinline)) report(uint64_t now){
   v.tz=description->tz;v.tz_until_us=description->observed_deadline_us;
   v.tz_observed=description->cached&&now<description->observed_deadline_us&&r2_tz_valid(description->tz);
   v.link_samples=w->rx.fit_count;
+#ifdef R2_LORA_DUAL_PROFILE
+  /* Match the map supplying the displayed clock. Keep watch predictions
+   * independent for USB diagnostics and the early acquisition gate. */
+  const struct lp_rx *clock_rx=live?r:&w->rx;
+  v.link_rms_ns=(live||observed)&&clock_rx->model_accepted==clock_rx->accepted&&
+   clock_rx->filter.bank.count==clock_rx->accepted&&clock_rx->display_epoch==at.epoch?
+   sr_clock_rms_ns(&clock_rx->filter.bank,at.tick,live?ns:observed_ns):UINT32_MAX;
+#else
   v.link_rms_ns=w->rx.trained?lp_receiver_watch_rms(w):UINT32_MAX;
+#endif
   v.fit_span_ms=w->rx.fit_count>1?(uint32_t)(lp_fit_span(&w->rx)/1000):0;
   v.rx_age_ms=lp_receiver_watch_age(now,w->rx.last_us);
   v.rssi_valid=observed&&w->rx.last_tick&&v.rx_age_ms<LP_HOLD_US/1000;
@@ -2842,11 +2851,11 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #endif
  r2_json_format(&j,
   ",\"hold_model\":[%llu,%llu,%d,%d],\"pair_prediction\":[%s,%d,%s],\"discovery_us\":%llu,"
-  RX_WATCH_JSON "\"accepted\":%u,\"rejected\":%u,\"missing\":%u,",
+  RX_WATCH_JSON "\"clock_rms_ns\":%u,\"accepted\":%u,\"rejected\":%u,\"missing\":%u,",
   (unsigned long long)d.model_tick,(unsigned long long)d.model_ns,d.rate,d.model_phase,
  r2_json_bool(!tx&&(d.pair_prediction_flags&1)),!tx&&(d.pair_prediction_flags&1)?d.pair_prediction_error_ns:0,
  r2_json_bool(!tx&&(d.pair_prediction_flags&3)==3),(unsigned long long)(LP_BEAT_US*LP_DISC_BEATS),
-  RX_WATCH_ARGS tx?0:d.accepted,tx?0:d.rejected,tx?0:d.missing);
+  RX_WATCH_ARGS (unsigned)(tx?UINT32_MAX:v.link_rms_ns),tx?0:d.accepted,tx?0:d.rejected,tx?0:d.missing);
  r2_json_fields(&j,second,sizeof second/sizeof second[0],bases,7);
  json_tx_due(&j,due);
 #ifdef SR_TX_TIMING
@@ -2976,7 +2985,7 @@ until=lab_until;
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  radio_json(&j);
 #endif
- r2_json_format(&j,RX_WATCH_JSON "\"accepted\":%u,", RX_WATCH_ARGS d.accepted);
+ r2_json_format(&j,RX_WATCH_JSON "\"clock_rms_ns\":%u,\"accepted\":%u,", RX_WATCH_ARGS (unsigned)(transmitter?UINT32_MAX:v.link_rms_ns),d.accepted);
  if(j.error)return j.error;
  size_t left=j.used<capacity?capacity-j.used:0;
  int tail=r2_console_snprintf(left?out+j.used:NULL,left,lora_counts,

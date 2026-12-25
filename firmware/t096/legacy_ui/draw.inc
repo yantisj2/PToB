@@ -1024,7 +1024,7 @@ static bool __attribute__((noinline)) front_clock(uint8_t *fb, const ui_snapshot
 #ifdef R2_DC_PROFILE
       "USB RMS"
 #else
-      s->native_lora_source?(s->native_lora_observed?"PRED RMS":s->native_lora_acquiring?"SYNCING":s->state==CLOCK_HOLDOVER?"REF AGE":"FIT RMS"):s->ui_role.grandmaster?"BEAT RMS":"SYNC RMS"
+      s->native_lora_source?(s->native_lora_observed?R2_LORA_RMS_LABEL:s->native_lora_acquiring?"SYNCING":s->state==CLOCK_HOLDOVER?"REF AGE":"FIT RMS"):s->ui_role.grandmaster?"BEAT RMS":"SYNC RMS"
 #endif
       ):s->copy_profile?"PPS PPB":s->basic_profile?"BASIC":"BEAT FRQ",1,C_DIM));
     char rate[16];

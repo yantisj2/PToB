@@ -26,6 +26,16 @@ static void profile_case(unsigned mode){
    assert(hf.filter.bank.ns==hf.last_tx_ns+(hf.follow_used?288000000ULL:0));
   }
   assert(hf.filter.bank.used==1);
+  const sr_bank *bank=&hf.filter.bank;
+  assert(sr_clock_rms_ns(bank,bank->tick,bank->ns)<350);
+  assert(sr_clock_rms_ns(bank,bank->tick-1,bank->ns)==UINT32_MAX);
+  assert(sr_clock_rms_ns(bank,bank->tick,bank->ns+1000)>1000);
+  sr_bank mix={.used=2,.history=2};
+  for(unsigned i=0;i<2;i++)mix.a[i]=(sr_branch){.logw=logf(.5f),.phase=i?30.f:-30.f,.p=1600.f,.d=100.f};
+  assert(sr_clock_rms_ns(&mix,0,0)==50);
+  assert(sr_clock_rms_ns(&mix,16000000,1000000000)>50);
+  mix.a[1].p=NAN;
+  assert(sr_clock_rms_ns(&mix,0,0)==UINT32_MAX);
   /* An isolated 3 us error should change the HF rate less than a 900 ns
    * error. Neither can erase history or block the next update. */
   sr_bank spike=hf.filter.bank,normal=spike;
