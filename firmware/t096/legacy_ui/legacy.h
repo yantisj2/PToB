@@ -70,7 +70,7 @@ typedef struct {
     const char *native_lora_role;
 #endif
     uint8_t native_lora_phase,native_lora_samples;uint16_t native_lora_fit_s;
-    bool native_lora_observed;uint32_t native_lora_pair_s,native_lora_error_s;
+    bool native_lora_observed,native_lr_fine;uint32_t native_lora_pair_s,native_lora_error_s;
     uint8_t native_rx_bars;
     bool native_rx_known;
     uint8_t native_reason; /* Functional panel reason; no precision-error inference. */

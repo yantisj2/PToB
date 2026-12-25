@@ -1044,6 +1044,7 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
    (!m->lora.display_held&&!lora_input_current(m,now))||!lora_face_current(m,now));
   s->native_lora_phase=(uint8_t)lora_sync_phase(m,now);s->native_lora_samples=m->lora.context_known||m->lora.metadata_cached?m->lora.link_samples:0;
   s->native_lora_fit_s=(uint16_t)lora_fit_seconds(&m->lora);
+  s->native_lr_fine=m->lora.lr_fine;
   s->native_lora_observed=m->lora.metadata_cached&&lora_observer_current(m,now);
   s->native_lora_pair_s=m->lora.rx_age_ms/1000;s->native_lora_error_s=m->lora.prediction_age_ms==UINT32_MAX?UINT32_MAX:m->lora.prediction_age_ms/1000;
   if(s->native_lora_acquiring)s->native_analog_eligible=false;

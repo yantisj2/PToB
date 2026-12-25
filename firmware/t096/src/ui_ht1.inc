@@ -181,7 +181,7 @@ static bool ht1_watch(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
  R2_UI_BOOL_CALL(bluetooth_badge_at(fb,7,56,s->ble_tx_active));
  }
  const char *metric=s->native_lora_source?(s->native_lora_observed?R2_LORA_RMS_LABEL:s->native_lora_acquiring?"SYNCING":
-                    s->state==CLOCK_HOLDOVER?"REF AGE":"PRED RMS"):s->ui_role.grandmaster?"BEAT RMS":"SYNC RMS";
+                    s->state==CLOCK_HOLDOVER?"REF AGE":s->native_lr_fine?"PRED RMS":"FIT RMS"):s->ui_role.grandmaster?"BEAT RMS":"SYNC RMS";
  if(ht1_portrait){
   int x=(80-(int)strlen(s->native_rms)*6-(s->native_pll_locked?11:0))/2;
   R2_UI_BOOL_CALL(label(fb,26,122,metric,1,C_DIM));
@@ -472,9 +472,8 @@ static bool ht1_shadow(uint8_t *fb,const struct r2_shadow_session_view *v,bool g
  R2_UI_OPTIONAL_CALL(shadow_mean(tmp,v,v->valid));
  R2_UI_BOOL_CALL(ht1_value(fb,8,35+lift,"MEAN",tmp,v->valid?C_CYAN:C_DIM));
  R2_UI_OPTIONAL_CALL(shadow_value(rms,v->rms_ns,v->valid));
- if(ht1_portrait)R2_UI_BOOL_CALL(ht1_compact_metric(fb,8,54+lift,rms,8,v->valid?C_CYAN:C_DIM));
- else R2_UI_BOOL_CALL(label(fb,8,54+lift,rms,1,v->valid?C_CYAN:C_DIM));
- R2_UI_BOOL_CALL(label(fb,52,54+lift,"RMS",1,C_DIM));
+ R2_UI_BOOL_CALL(ht1_compact_metric(fb,5,54+lift,rms,10,v->valid?C_CYAN:C_DIM));
+ R2_UI_BOOL_CALL(label(fb,57,54+lift,"RMS",1,C_DIM));
  if(v->state==R2_SHADOW_SETTLING)
   R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"%us W%u",v->settling_ms>=10000?0:10-v->settling_ms/1000,v->warmup));
  else R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"N%u S%u",v->samples,v->skipped));

@@ -69,7 +69,19 @@ int main(int argc,char **argv){
    assert(lora_rms_current(&a,1100)&&lora_metric_ns(&a.lora)==3840);
    capture(argv[1],"fine",&a,&s);
 #ifdef R2_HT1
+   expect_label(ht1_portrait?26:23,ht1_portrait?122:56,"PRED RMS",C_DIM);
    expect_label(ht1_portrait?16:8,ht1_portrait?133:68,"3.840 us",C_CYAN);
+#else
+   expect_label(26,122,"PRED RMS",C_DIM);
+#endif
+   struct r2_ui_status witness={.page=R2_UI_SHADOW_PAGE,.shadow={.state=R2_SHADOW_WAIT_MAP}};
+   capture(argv[1],"shadow-wait",&a,&witness);
+   witness.shadow=(struct r2_shadow_session_view){.state=R2_SHADOW_RUNNING,.active=true,
+    .valid=true,.samples=12,.rms_ns=3840,.max_ns=6000,.elapsed_ms=12000};
+   a.clock.fix_active=true;
+   capture(argv[1],"shadow-live",&a,&witness);
+#ifndef R2_HT1
+   expect_label(4,20,"MEASURING",C_GREEN);
 #endif
    a.lora.context_known=false;a.lora.tz_until_us=1000000;
    assert(r2_ui_analog(&a,1100)&&!r2_ui_analog(&a,3000));
