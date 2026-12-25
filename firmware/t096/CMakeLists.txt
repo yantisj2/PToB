@@ -22,7 +22,7 @@ endif()
 set(R2_USB_SOURCE_STREAM ON)
 set(R2_USB_SOF_PROBE ON)
 set(R2_USB_REFERENCE_PROBE ON)
-project(ptob_t096 VERSION 0.15.517)
+project(ptob_t096 VERSION 0.15.518)
 if(R2_IMAGE_PROFILE STREQUAL "MESH" AND NOT R2_COMMON_IMAGE)
  message(FATAL_ERROR "MESH requires common storage")
 endif()
@@ -473,6 +473,21 @@ if(R2_LORA_FIXED500_EXPERIMENT AND R2_IMAGE_PROFILE MATCHES "^(RC|MESH)$" AND NO
    AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
  set_property(SOURCE src/ui_service.c src/main.c src/timing_events.c src/timing_checkpoint.c
   src/ht1_timing_store.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
+endif()
+
+# Keep the four-profile owner within its linked text budget. Group related
+# counters under common base addresses without changing the radio schedule.
+if(R2_LORA_FIXED500_EXPERIMENT AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+ if(CONFIG_BOARD_HT1)
+  set_property(SOURCE src/lora_passive_service.c APPEND PROPERTY COMPILE_OPTIONS
+   -finline -fno-tree-fre -fno-tree-ccp -fno-tree-tail-merge)
+  set_property(SOURCE src/diagnostic.c src/lora_hw.c APPEND PROPERTY COMPILE_OPTIONS
+   -fno-data-sections -fsection-anchors)
+ else()
+  set_property(SOURCE src/lora_passive_service.c APPEND PROPERTY COMPILE_OPTIONS
+   -fno-tree-sra -fno-reorder-blocks -fno-schedule-insns2
+   -fno-data-sections -fsection-anchors -fno-guess-branch-probability)
+ endif()
 endif()
 
 # Share link-time sizing across Fixed500 GM and RC images. Keep audited owners

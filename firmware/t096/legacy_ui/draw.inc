@@ -68,7 +68,7 @@ static const uint8_t letters[26][5] = {
     {0x3f,0x40,0x38,0x40,0x3f},{0x63,0x14,0x08,0x14,0x63},
     {0x07,0x08,0x70,0x08,0x07},{0x61,0x51,0x49,0x45,0x43}
 };
-static const uint8_t punctuation[][5] = {
+static const uint8_t extra_glyphs[][5] = {
     {0,0,0,0,0},           /* space */
     {0,0x36,0x36,0,0},    /* : */
     {0x08,0x08,0x08,0x08,0x08}, /* - */
@@ -79,47 +79,38 @@ static const uint8_t punctuation[][5] = {
     {0x14,0x14,0x7f,0x14,0x14}, /* # */
     {0x23,0x13,0x08,0x64,0x62}, /* % */
     {0x7f,0x10,0x28,0x44,0x00}, /* k */
-    {0x44,0x64,0x54,0x4c,0x44}  /* z */
+    {0x44,0x64,0x54,0x4c,0x44}, /* z */
+    {0x20,0x54,0x54,0x54,0x78}, /* a */
+    {0x38,0x44,0x44,0x48,0x7f}, /* d */
+    {0x38,0x54,0x54,0x54,0x18}, /* e */
+    {0x08,0x7e,0x09,0x01,0x02}, /* f */
+    {0x38,0x44,0x44,0x44,0x38}, /* o */
+    {0x7c,0x04,0x78,0x04,0x78}, /* m */
+    {0x7c,0x08,0x04,0x04,0x08}, /* r */
+    {0x04,0x3f,0x44,0x40,0x20}, /* t */
+    {0,0x22,0x14,0x08,0}, /* > */
+    {0,0x08,0x14,0x22,0}, /* < */
+    {0x7f,0x08,0x04,0x04,0x78}, /* h */
+    {0x7c,0x08,0x04,0x04,0x78}, /* n */
+    {0x3c,0x40,0x40,0x20,0x7c}, /* u */
+    {0x48,0x54,0x54,0x54,0x24}, /* s */
 };
-static const uint8_t lower_a[5]={0x20,0x54,0x54,0x54,0x78};
-static const uint8_t lower_d[5]={0x38,0x44,0x44,0x48,0x7f};
-static const uint8_t lower_e[5]={0x38,0x54,0x54,0x54,0x18};
-static const uint8_t lower_f[5]={0x08,0x7e,0x09,0x01,0x02};
-static const uint8_t lower_o[5]={0x38,0x44,0x44,0x44,0x38};
-static const uint8_t lower_m[5]={0x7c,0x04,0x78,0x04,0x78};
-static const uint8_t lower_r[5]={0x7c,0x08,0x04,0x04,0x08};
-static const uint8_t lower_t[5]={0x04,0x3f,0x44,0x40,0x20};
-static const uint8_t arrow_glyph[5]={0,0x22,0x14,0x08,0};
-static const uint8_t less_glyph[5]={0,0x08,0x14,0x22,0};
-static const uint8_t lower_h[5] = {0x7f,0x08,0x04,0x04,0x78};
-static const uint8_t lower_n[5] = {0x7c,0x08,0x04,0x04,0x78};
-static const uint8_t lower_u[5]={0x3c,0x40,0x40,0x20,0x7c};
-static const uint8_t lower_s[5] = {0x48,0x54,0x54,0x54,0x24};
 
+/* Use byte indices instead of a sparse table of pointers. Unassigned
+ * characters share the blank glyph at index zero. */
 static const uint8_t *glyph(char c) {
     if (c >= '0' && c <= '9') return digits[c - '0'];
     if (c >= 'A' && c <= 'Z') return letters[c - 'A'];
-    switch (c) {
-        case 'f': return lower_f;case 'o': return lower_o;
-        case '>': return arrow_glyph;
-        case '<': return less_glyph;
-        case 'a': return lower_a;case 'd': return lower_d;case 'e': return lower_e;case 'm': return lower_m;case 'r': return lower_r;case 't': return lower_t;
-        case ':': return punctuation[1];
-        case '-': return punctuation[2];
-        case '.': return punctuation[3];
-        case '/': return punctuation[4];
-        case '+': return punctuation[5];
-        case '?': return punctuation[6];
-        case '#': return punctuation[7];
-        case '%': return punctuation[8];
-        case 'k': return punctuation[9];
-        case 'z': return punctuation[10];
-        case 'h': return lower_h;
-        case 'n': return lower_n;
-        case 's': return lower_s;
-        case 'u': return lower_u;
-        default: return punctuation[0];
-    }
+    static const uint8_t index[] = {
+        [':' - '#'] = 1,    ['-' - '#'] = 2,    ['.' - '#'] = 3,    ['/' - '#'] = 4,
+        ['+' - '#'] = 5,    ['?' - '#'] = 6,    ['#' - '#'] = 7,    ['%' - '#'] = 8,
+        ['k' - '#'] = 9,    ['z' - '#'] = 10,    ['a' - '#'] = 11,    ['d' - '#'] = 12,
+        ['e' - '#'] = 13,    ['f' - '#'] = 14,    ['o' - '#'] = 15,    ['m' - '#'] = 16,
+        ['r' - '#'] = 17,    ['t' - '#'] = 18,    ['>' - '#'] = 19,    ['<' - '#'] = 20,
+        ['h' - '#'] = 21,    ['n' - '#'] = 22,    ['u' - '#'] = 23,    ['s' - '#'] = 24,
+    };
+    unsigned offset = (unsigned char)c - '#';
+    return extra_glyphs[offset < sizeof index ? index[offset] : 0];
 }
 
 static bool pixel(uint8_t *fb, int x, int y, uint16_t c) {
