@@ -177,6 +177,14 @@ static struct
  struct lp_rx rx;
 #endif
 } role;
+#ifdef R2_LORA_LR62
+/* Only the physical receiver tunes. The parallel watch keeps its own
+ * admission and timing history without building a second permutation. */
+static uint8_t rx_order[64];
+#define RX_ORDER(r) rx_order
+#else
+#define RX_ORDER(r) ((r)->order)
+#endif
 static uint32_t map_version;
 #if defined(R2_LORA_PASSIVE_SLOW) && (defined(R2_LORA_BW_EXPERIMENT) || defined(R2_LORA_FIXED500_EXPERIMENT))
 #define LAB_SOURCE_HOLD_US UINT64_C(5000000)
@@ -1052,13 +1060,13 @@ static unsigned precision_phy(uint32_t cursor){
 static void __attribute__((noinline)) lr_shadow_fit(struct lp_rx *r){
  /* One radio owner. The existing bank restarts its history at every
   * admission, epoch discontinuity and long gap. Never mix windows. */
- static struct lp_pair history[5];
+ static struct lp_pair history[4];
  unsigned n=r->fit_count;
  if(!n)return;
- if(n>5)memmove(history,history+1,4*sizeof *history);
- history[n>5?4:n-1]=(struct lp_pair){r->last_tick,r->last_tx_ns};
  if(n==1)r->model_accepted=0;
  r->trained=lr62_fit(r,history,n);
+ if(n>4)memmove(history,history+1,3*sizeof *history);
+ history[n>4?3:n-1]=(struct lp_pair){r->last_tick,r->last_tx_ns};
 }
 #endif
 static int tune(unsigned phy,unsigned channel,bool receive){
@@ -1074,9 +1082,6 @@ static int tune(unsigned phy,unsigned channel,bool receive){
 static void __attribute__((noinline)) report(uint64_t now){
  /* Only this worker publishes sampled_us; preserve a rollback fence even
   * when local time remains later than the original accepted pair. */
-#ifdef R2_LORA_LR62
- bool raw_shadow=false;
-#endif
  bool backwards=now<published.sampled_us;
  if(backwards&&!transmitter)role.rx.display_valid=role.rx.display_acquiring=false;
  struct rf_observer_map rf={0};
@@ -1135,7 +1140,6 @@ static void __attribute__((noinline)) report(uint64_t now){
  if(!transmitter){
   struct lp_rx *r=&role.rx;struct r2_capture at;uint64_t ns;
   v.context_known=r->cached&&now<r->observed_deadline_us;
-  if(r->fit_count>1){uint64_t span=lp_fit_span(r)/1000;v.fit_span_ms=span>UINT32_MAX?UINT32_MAX:(uint32_t)span;}
   if(source_observation.rx_packet.seen){
    uint64_t packet_ms=((uint64_t)source_observation.rx_packet.at_ms_high<<32)|source_observation.rx_packet.at_ms;
    uint64_t age=now/1000>=packet_ms?now/1000-packet_ms:UINT64_MAX;
@@ -1146,11 +1150,14 @@ static void __attribute__((noinline)) report(uint64_t now){
   v.age_ms=v.rx_age_ms=age>UINT32_MAX?UINT32_MAX:(uint32_t)age;
   v.rssi_half_dbm=owner.rssi;v.snr_quarter_db=owner.snr;v.rssi_valid=r->have_pair;
   v.assurance=RC8_FRESHNESS_UNKNOWN; /* No independent source-age bound installed. */
+#if !defined(R2_LORA_PASSIVE_SLOW) || !defined(R2_LORA_FIXED500_EXPERIMENT)
+  if(r->fit_count>1){uint64_t span=lp_fit_span(r)/1000;v.fit_span_ms=span>UINT32_MAX?UINT32_MAX:(uint32_t)span;}
   /* Authenticated/replay-checked META is a coarse UI hint. The original
    * bounded tz_deadline_us and every timing/source grant remain unchanged. */
   if(r->cached&&now<r->observed_deadline_us&&r2_tz_valid(r->tz)){
    v.tz=r->tz;v.tz_until_us=r->observed_deadline_us;v.tz_observed=true;
   }
+#endif
   bool selected=!(atomic_get(&flags)&NORMAL);
   bool display_eligible=!backwards&&v.active&&v.requested&&!v.fault&&!(atomic_get(&flags)&(DISPLAY_CLEAR|GM_TIME_BLOCKED))&&r2_capture_now(&at);
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
@@ -1160,25 +1167,29 @@ static void __attribute__((noinline)) report(uint64_t now){
   /* The trial fit is shadow-only. The face gets a separate bounded
    * estimate from admitted META until a physical pair supersedes it. */
   if(LP_LR62&&!LP_FIXED_EVENT_DELAY_NS){
-   raw_shadow=display_eligible&&selected&&w->admitted&&w->admission_epoch==at.epoch&&lp_rx_estimate(r,at.tick,at.epoch,now,&ns);
+   const struct lp_profile *lr=lp_current();
    if(display_eligible&&selected&&w->admitted&&w->admission_epoch==at.epoch&&
-      lp_rx_tracking(r,now,at.epoch)&&r->last_meta_ns&&r->observed_deadline_us>=LP_LEASE_US){
+      lp_rx_tracking(r,now,at.epoch)&&r->last_meta_ns&&r->observed_deadline_us>=lr->lease){
+    bool pair=r->have_pair&&r->last_epoch==at.epoch&&now<r->physical_deadline_us;
     /* HeaderValid is about 0.1 s after launch. The stored META lease
      * was backdated by packet airtime. Recover the original edge once. */
-    uint64_t edge=r->observed_deadline_us-LP_LEASE_US+lp_duration(LP_META)-10000;
-    uint64_t base=r->last_meta_ns/1000+100000;
-    uint64_t expiry=r->observed_deadline_us;
-    if(r->have_pair&&r->last_epoch==at.epoch&&now<r->physical_deadline_us){
+    uint64_t edge,base,expiry;
+    if(pair){
      edge=r->last_us;base=r->last_tx_ns/1000+LR_SHADOW_DELAY_NS/1000;
      expiry=r->physical_deadline_us;
-    }else if(r->last_tick&&r->last_us>=edge)expiry=0;
+     v.lr_shadow=lp_rx_estimate(r,at.tick,at.epoch,now,&ns);
+    }else{
+     edge=r->observed_deadline_us-lr->lease+lp_duration(LP_META)-10000;
+     base=r->last_meta_ns/1000+100000;
+     expiry=r->last_tick&&r->last_us>=edge?0:r->observed_deadline_us;
+    }
     if(now>=edge&&now<expiry&&base<=INT64_MAX/1000-(now-edge)){
-     v.lr_pair=r->have_pair&&r->last_epoch==at.epoch&&now<r->physical_deadline_us;
-     v.lr_fine=raw_shadow&&v.lr_pair&&ns<=INT64_MAX-LR_SHADOW_DELAY_NS;
+     v.lr_pair=pair;
+     v.lr_fine=v.lr_shadow&&ns<=INT64_MAX-LR_SHADOW_DELAY_NS;
      v.utc_us=v.lr_fine?(ns+LR_SHADOW_DELAY_NS)/1000:base+(now-edge);
      v.display_until_us=expiry;
      v.state=RC8_EXPIRED;v.display_acquiring=true;
-     if(v.lr_pair&&now-r->last_us>=LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US){
+     if(pair&&now-edge>=(uint64_t)lr->beat+lr->cadence+lr->rf[6]){
       v.lr_fine=false;v.display_held=true;v.display_acquiring=false;
      }
     }
@@ -1274,9 +1285,6 @@ static void __attribute__((noinline)) report(uint64_t now){
 #endif
  k_spinlock_key_t key=k_spin_lock(&lock);
  struct lp_diagnostics *d=&diagnostics;
-#ifdef R2_LORA_LR62
- v.lr_shadow=raw_shadow;
-#endif
  if(transmitter){d->emitter=factory;d->boot=physical_boot;d->stream=role.tx.stream;d->source_epoch=role.tx.context_epoch;d->seed=role.tx.core.durable.seed;d->cursor=role.tx.core.durable.cursor;d->serial=role.tx.core.durable.serial;
   d->pending=role.tx.core.durable.pending;d->fh_disabled=role.tx.core.durable.fh_disabled;d->next_slot=role.tx.core.durable.next_slot_us;
   d->last_us=owner.last_pair_us;d->charged=charged;d->tx_root_boot=role.tx.context_root_boot;d->store_sequence=0;
@@ -2032,7 +2040,7 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
    bool follow=p.kind==LP_FOLLOW;
    if(!r->cached||!role.watch.admitted||role.watch.admission_epoch!=h->capture_epoch||
       !lp_rx_tracking(r,now,h->capture_epoch)||owner.phy!=R2_LORA_FHSS||
-      owner.channel!=lp_channel(r->order,p.cursor+follow))return 0;
+      owner.channel!=lp_channel(RX_ORDER(r),p.cursor+follow))return 0;
    if(follow){
     if(!r->pending||r->pending_cursor!=p.cursor||r->pending_epoch!=h->capture_epoch||
        now>=r->pending_deadline_us)return 0;
@@ -2073,7 +2081,15 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
    if(peer==REPLAY_PEERS){inc(&owner.bad);return 0;}
    struct lp_replay *floor=&replay[peer];
    if(!lp_replay_admit(floor,&p)){inc(&owner.bad);return 0;}
+#ifdef R2_LORA_LR62
+   bool new_seed=!r->cached||r->scope.seed!=p.scope.seed;
+#endif
    if(!lp_rx_meta(r,&p,group,NULL,event,now)){inc(&owner.bad);return 0;}
+#ifdef R2_LORA_LR62
+   if(LP_LR62&&new_seed&&lp_hop_order(rx_order,p.scope.seed)){
+    lp_rx_clear(r);lp_receiver_watch_fence(&role.watch,2);return -EIO;
+   }
+#endif
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
 #ifdef R2_LORA_DUAL_PROFILE
    if(scan.automatic){
@@ -2122,7 +2138,7 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
    if(LP_SR)r2_shadow_ble_at_header((struct r2_capture){h->tick,h->capture_epoch,R2_CAPTURE_LORA},&pending_sync_witness.ble);
 #endif
 #endif
-   owner.listening=false;return tune(precision_phy(p.cursor),lp_channel(r->order,p.cursor+1),true);
+   owner.listening=false;return tune(precision_phy(p.cursor),lp_channel(RX_ORDER(r),p.cursor+1),true);
   }
  }else if(p.kind==LP_FOLLOW){
   if(atomic_get(&flags)&GM_BLE_LOST)return 0;
@@ -2344,7 +2360,7 @@ static int receive_step(uint64_t now){
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 #ifdef R2_LORA_LR62
  if(LP_LR62){
-  if(r->pending)return owner.listening?0:tune(R2_LORA_FHSS,lp_channel(r->order,r->pending_cursor+1),true);
+  if(r->pending)return owner.listening?0:tune(R2_LORA_FHSS,lp_channel(RX_ORDER(r),r->pending_cursor+1),true);
   /* After META ages out, use the last completed pair as a rolling
    * physical anchor. Never extrapolate a cursor from an unpaired SYNC. */
   if(r->cached&&role.watch.admitted&&lp_rx_tracking(r,now,role.watch.admission_epoch)){
@@ -2358,7 +2374,7 @@ static int receive_step(uint64_t now){
       base<=UINT32_MAX-2-2*n){
     uint32_t cursor=base+2*n;
     if(!r->last_tick||cursor>r->highest){
-     unsigned ch=lp_channel(r->order,cursor);
+     unsigned ch=lp_channel(RX_ORDER(r),cursor);
      if(owner.phy==R2_LORA_FHSS&&owner.channel==ch&&owner.listening&&r->hint)return 0;
      if(now<=at+LP_RX_TUNE_LATE_US){
       r->hint=true;r->prediction=true;r->hint_us=at;r->hint_cursor=cursor;
@@ -2396,7 +2412,7 @@ static int receive_step(uint64_t now){
 #ifndef R2_LORA_PASSIVE_SLOW
   if(r->prediction)r->prediction=false;
 #endif
-  return tune(precision_phy(r->hint_cursor),lp_channel(r->order,r->hint_cursor),true);
+  return tune(precision_phy(r->hint_cursor),lp_channel(RX_ORDER(r),r->hint_cursor),true);
  }
  if(owner.phy!=R2_LORA_DTS&&!r->pending&&!r->hint)return tune(R2_LORA_DTS,0,true);
  return 0;

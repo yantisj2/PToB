@@ -6,10 +6,10 @@
 static inline bool lr62_fit(struct lp_rx *r,const struct lp_pair *pairs,unsigned count){
  if(count<4)return false;
  unsigned n=count>5?5:count;
- const struct lp_pair *last=pairs+n-1;
+ /* The current pair already lives in r. Only the prior four need storage. */
  float sx=0,sy=0,sxx=0,sxy=0,syy=0;
  for(unsigned i=0;i<n-1;i++){
-  uint64_t dt=last->tick-pairs[i].tick,ds=last->tx_ns-pairs[i].tx_ns;
+  uint64_t dt=r->last_tick-pairs[i].tick,ds=r->last_tx_ns-pairs[i].tx_ns;
   if(!dt||!ds||dt>4*LP_HOLD_US*16||ds>4*LP_HOLD_US*1000)return false;
   float x=-(float)dt/16000000.f,y=.5f*(float)((int64_t)(125*dt)-(int64_t)(2*ds));
   sx+=x;sy+=y;sxx+=x*x;sxy+=x*y;syy+=y*y;

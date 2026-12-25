@@ -189,7 +189,8 @@ static inline uint32_t lp_bw_packet_budget_us(uint32_t cursor,unsigned bytes){
 #ifndef R2_LORA_DUAL_PROFILE
 #error "LR62 requires the Nordic profile owner"
 #endif
-#define LP_LR62 (LP_SCHEDULE==12u)
+/* The zero selector is the first profile, independent of receiver role. */
+#define LP_LR62 (lp_setting()==0)
 #else
 #define LP_LR62 0
 #endif

@@ -384,7 +384,7 @@ bool lp_rx_meta(struct lp_rx *r,const struct lp_packet *p,const struct r2_group_
   false
 #endif
  );r->last_tick=r->last_tx_ns=r->last_epoch=0;r->highest=p->cursor;r->scope=p->scope;memcpy(r->context,context,16);
-#if !defined(R2_LORA_FIXED500_EXPERIMENT) || defined(R2_LORA_LR62)
+#ifndef R2_LORA_FIXED500_EXPERIMENT
   if(lp_hop_order(r->order,p->scope.seed))return false;
 #endif
  }

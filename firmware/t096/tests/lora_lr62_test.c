@@ -5,9 +5,10 @@ static void lr_fit_vectors(void){
  struct lp_rx r={0};
  struct lp_pair early[4];
  for(unsigned i=0;i<4;i++)early[i]=(struct lp_pair){1+i*UINT64_C(480000000),1+i*UINT64_C(30000000000)};
+ r.last_tick=early[3].tick;r.last_tx_ns=early[3].tx_ns;
  assert(!lr62_fit(&r,early,3)&&lr62_fit(&r,early,4));
- early[3].tx_ns+=12000;assert(!lr62_fit(&r,early,4));
- early[3].tx_ns-=24000;assert(!lr62_fit(&r,early,4));
+ r.last_tx_ns+=12000;assert(!lr62_fit(&r,early,4));
+ r.last_tx_ns-=24000;assert(!lr62_fit(&r,early,4));
  for(unsigned j=0;j<2;j++){
   int rate=j?-2100:375;
   for(unsigned i=1;i<=9;i++){
@@ -106,11 +107,11 @@ static void auto_loss(void){
   now_us=slot+5000000;step();
   /* Poll through the tune lead, stopping before the earliest launch. */
   for(unsigned j=0;j<10&&tuning_phy!=R2_LORA_FHSS;j++){now_us+=100000;step();}
-  assert(tuning_phy==R2_LORA_FHSS&&tuning_channel==lp_channel(role.rx.order,2*i));
+  assert(tuning_phy==R2_LORA_FHSS&&tuning_channel==lp_channel(rx_order,2*i));
   struct lp_packet p={.kind=LP_SYNC,.schedule=12,.cursor=2*i};
   if(i%9!=3){
    packet(&p,role.rx.context,at,at+200000);
-   assert(role.rx.pending&&tuning_channel==lp_channel(role.rx.order,2*i+1));
+   assert(role.rx.pending&&tuning_channel==lp_channel(rx_order,2*i+1));
    if(i%9!=4){
     p.kind=LP_FOLLOW;p.utc_ns=1000000000000ULL+at*1000;
     packet(&p,role.rx.context,at+2800000,at+3000000);
@@ -150,6 +151,8 @@ int main(int argc,char **argv){
  packet(&m,NULL,10000000,10700000);
  struct lp_rx *r=&role.rx;
  assert(r->cached&&role.watch.admitted);
+ uint8_t expected_order[64];
+ assert(!lp_hop_order(expected_order,m.scope.seed)&&!memcmp(expected_order,rx_order,sizeof rx_order));
  report(now_us);
  assert(published.display_acquiring&&published.utc_us==m.utc_ns/1000+100000+now_us-10000000);
  assert(!published.observer_available&&!published.time_valid&&!published.quality_known&&!published.choice);
@@ -165,7 +168,7 @@ int main(int argc,char **argv){
  for(unsigned i=0;i<(shadow?120:14);i++){
   uint64_t at=17000000+i*LP_BEAT_US;
   now_us=at-3500000;step();
-  assert(tuning_phy==R2_LORA_FHSS&&tuning_channel==lp_channel(r->order,2*i));
+  assert(tuning_phy==R2_LORA_FHSS&&tuning_channel==lp_channel(rx_order,2*i));
   report(now_us);assert(published.rx_tuning==1+tuning_channel);
   struct lp_packet p={.kind=LP_SYNC,.schedule=12,.cursor=2*i};
   if((shadow&&(i==32||i==33))||(!shadow&&(i==1||i==5||i==6||i==7||i==8))){
@@ -173,7 +176,7 @@ int main(int argc,char **argv){
    assert(!r->pending&&!role.watch.rx.pending);
   }else{
    packet(&p,r->context,at,at+200000);
-   assert(r->pending&&tuning_channel==lp_channel(r->order,2*i+1));
+   assert(r->pending&&tuning_channel==lp_channel(rx_order,2*i+1));
    if(shadow?i!=72:i!=3){
     p.kind=LP_FOLLOW;p.utc_ns=m.utc_ns+at*1000;
     packet(&p,r->context,at+2800000,at+3000000);

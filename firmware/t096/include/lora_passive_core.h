@@ -104,7 +104,10 @@ struct lp_rx {
 #else
  struct lp_pair fit[LP_FIT_CAPACITY];
 #endif
- uint8_t context[16],order[LP_ORDER_BYTES];
+ uint8_t context[16];
+#ifndef R2_LORA_LR62
+ uint8_t order[LP_ORDER_BYTES];
+#endif
  uint64_t meta_deadline_us,observed_deadline_us,tz_deadline_us,physical_deadline_us;
  uint64_t pending_tick,pending_epoch,pending_us,pending_deadline_us,last_us,last_tx_ns,last_tick;
  uint64_t hint_us,last_epoch,last_meta_ns;

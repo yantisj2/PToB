@@ -932,15 +932,16 @@ int r2_lora_hw_passive_configure(enum r2_lora_passive_phy phy,unsigned channel){
   if(!atomic_get(&running)||atomic_get(&fault))return -ECANCELED;
   if(atomic_get(&phase)!=1||atomic_get(&dma_inflight)||atomic_get(&latched))return -EBUSY;
 #ifdef R2_LORA_FIXED500_EXPERIMENT
-  /* Both logical packet types use the same frequency and modulation. The
-   * first configuration after hardware start still programs both registers. */
-  if(passive_phy&&!LP_LR62){passive_phy=(uint8_t)phy;return 0;}
+  /* One profile snapshot per tune. Only the fixed PHY can reuse both
+   * frequency and modulation across packet types. */
+  bool lr=LP_LR62,hop=lr&&phy==R2_LORA_FHSS;
+  if(passive_phy&&!lr){passive_phy=(uint8_t)phy;return 0;}
 #endif
   /* SX1262 SetRfFrequency units=32MHz/2^25; round nearest. The regional
    * 64-channel raster is902.4MHz+400kHz*i; rendezvous is915MHz. */
   uint64_t hz=
 #ifdef R2_LORA_FIXED500_EXPERIMENT
-    LP_LR62&&phy==R2_LORA_FHSS?UINT64_C(902400000)+400000*channel:UINT64_C(922400000);
+    hop?UINT64_C(902400000)+400000*channel:UINT64_C(922400000);
 #else
     phy==R2_LORA_DTS?UINT64_C(915000000):UINT64_C(902400000)+400000*channel;
 #endif
@@ -949,9 +950,9 @@ int r2_lora_hw_passive_configure(enum r2_lora_passive_phy phy,unsigned channel){
   const uint8_t mod[]={
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 #ifdef R2_LORA_DUAL_PROFILE
-    LP_LR62&&phy==R2_LORA_DTS?11:LP_SF,
-    LP_LR62&&phy==R2_LORA_FHSS?3:6,
-    LP_LR62&&phy==R2_LORA_FHSS?1:LP_CR,0};
+    lr&&phy==R2_LORA_DTS?11:LP_SF,
+    hop?3:6,
+    hop?1:LP_CR,0};
 #else
     11,6,4,0};
 #endif
