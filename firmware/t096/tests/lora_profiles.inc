@@ -30,15 +30,29 @@ static void profile_case(unsigned mode){
   assert(sr_clock_rms_ns(bank,bank->tick,bank->ns)<350);
   assert(sr_clock_rms_ns(bank,bank->tick-1,bank->ns)==UINT32_MAX);
   assert(sr_clock_rms_ns(bank,bank->tick,bank->ns+1000)>1000);
+  /* The HF shelf carries less phase information than the peak. Check
+   * both signs, the inferred FOLLOW shift and the broad fallback. */
+  float g,i,peak_info;
+  assert(hf_moments(-350,1600,true,&g,&peak_info)&&g>0);
+  assert(hf_moments(-230,1600,true,&g,&i)&&g<0);
+  assert(hf_moments(250,1600,true,&g,&i)&&i<peak_info);
+  assert(hf_moments(-415,1600,false,&g,&i)&&fabsf(i-peak_info)<1.e-8f);
+  assert(!hf_moments(-900,1600,true,&g,&i));
+  assert(!hf_moments(0,60000,true,&g,&i));
+  assert(!hf_moments(-899,1600,true,&g,&i));
+  for(int v=-600;v<900;v+=5){
+   assert(hf_moments(v,1600,true,&g,&i));
+   assert(isfinite(g)&&isfinite(i)&&1600*i<1.f&&1600*i>-.17f);
+  }
   sr_bank mix={.used=2,.history=2};
   for(unsigned i=0;i<2;i++)mix.a[i]=(sr_branch){.logw=logf(.5f),.phase=i?30.f:-30.f,.p=1600.f,.d=100.f};
   /* Keep equal and opposite errors symmetric. Profile switches must not
    * carry the LR/MR allowance into the next profile or change the bank. */
   uint32_t saved=lp_radio_setting;
 #ifdef CONFIG_BOARD_HT1
-  const unsigned expected[]={1202,379,50,50};
+  const unsigned expected[]={1202,379,50,83};
 #else
-  const unsigned expected[]={207,50,50,50};
+  const unsigned expected[]={207,50,50,83};
 #endif
   for(unsigned schedule=8;schedule<=11;schedule++){
    lp_radio_setting=lp_profile_word(schedule,0);
@@ -48,8 +62,8 @@ static void profile_case(unsigned mode){
    mix.history=2;
   }
   lp_radio_setting=saved;
-  assert(sr_clock_rms_ns(&mix,0,0)==50);
-  assert(sr_clock_rms_ns(&mix,16000000,1000000000)>50);
+  assert(sr_clock_rms_ns(&mix,0,0)==83);
+  assert(sr_clock_rms_ns(&mix,32000000,2000000000)>83);
   mix.a[1].p=NAN;
   assert(sr_clock_rms_ns(&mix,0,0)==UINT32_MAX);
   /* An isolated 3 us error should change the HF rate less than a 900 ns
@@ -60,6 +74,14 @@ static void profile_case(unsigned mode){
   assert(sr_update(&normal,next,normal.ns+1000000900,22,11,true));
   assert(spike.history==11&&fabsf(spike.a[0].rate)<fabsf(normal.a[0].rate));
   assert(sr_update(&spike,next+16000000,hf.filter.bank.ns+2000000000,24,12,true));
+  /* Repeat after warmup, relative to the predicted rate. The learned
+   * rate need not be zero even on an ideal synthetic grid. */
+  spike=normal=hf.filter.bank;
+  spike.history=normal.history=16;
+  float prior=spike.a[0].rate+spike.a[0].slope;
+  assert(sr_update(&spike,next,spike.ns+1000003000,22,11,true));
+  assert(sr_update(&normal,next,normal.ns+1000000900,22,11,true));
+  assert(fabsf(spike.a[0].rate-prior)<fabsf(normal.a[0].rate-prior));
   assert(LP_CAP_US==130000000&&lp_duration(LP_META)==32288);
   assert(lp_duration(LP_SYNC)==16608&&lp_duration(LP_FOLLOW)==17952);
   while(!owner.sent[2]&&now_us<20000000)drive_to(now_us+2000);

@@ -78,7 +78,7 @@ static inline bool hf_capture_model(void){
 static inline float sr_rate_noise(int16_t trend_ns){
     if(!hf_capture_model())return sr_diffusion(trend_ns);
     float scale=fminf(fabsf((float)trend_ns)/120.f,2.f);
-    return .25f+scale*scale*scale*scale;
+    return .05f+.04f*scale*scale*scale*scale;
 }
 
 /* Provisional excess RMS in ns, rounded from the positive part of
@@ -86,6 +86,9 @@ static inline float sr_rate_noise(int16_t trend_ns){
  * rooted. A sign-independent display allowance, never a phase correction.
  * Keep other profiles and standalone filter builds on their own model. */
 static inline float sr_excess_rms_ns(unsigned schedule){
+    /* HF replay also includes launch, RF path and reference residuals
+     * not represented by the conditional capture distribution. */
+    if(schedule==11)return 65.f;
 #ifdef CONFIG_BOARD_HT1
     if(schedule==8)return 1200.f;
     if(schedule==9)return 375.f;
@@ -149,6 +152,35 @@ static void sr_seed(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32
     for(unsigned j=0;j<2;j++)
         s->a[j]=(sr_branch){logf(sr_weights[j]),-sr_means[j],0,sr_sd[j]*sr_sd[j],0,25000000,0,0,0,sr_initial_slope_variance};
 }
+/* HF HeaderValid errors have a narrow peak and a roughly one-microsecond
+ * shelf on its early side. A single Gaussian lets the changing proportion
+ * of shelf hits move the clock. Approximate the capture likelihood by a
+ * Gaussian plus a smoothed uniform density, convolved with the phase prior.
+ * Parameters are pooled radio-path estimates, not accuracy guarantees. */
+static bool hf_moments(float z,float p,bool sync,float *gain,float *info){
+    const float width=1040.f, density=.45f/width;
+    const float r=-z-290.f-(sync?0.f:65.f);
+    if(!(p>0.f && p<60000.f && fabsf(z)<900.f))return false;
+    float peak_var=p+60.f*60.f, edge_var=p+95.f*95.f;
+    float a=1.f/sqrtf(peak_var), b=1.f/sqrtf(edge_var);
+    float x=r*a,lo=(r+width)*b,hi=r*b;
+    float peak=.55f*.39894228f*a*expf(-.5f*x*x);
+    float left=density*.39894228f*b*expf(-.5f*lo*lo);
+    float right=density*.39894228f*b*expf(-.5f*hi*hi);
+    float mass=peak+.5f*density*(erff(.70710678f*lo)-erff(.70710678f*hi));
+    if(!(mass>1.e-10f))return false;
+    /* The first and second log derivatives give the conditional mean
+     * and covariance updates. Limit variance growth between modes and
+     * keep a weak broad observation for recovery after oscillator motion. */
+    float inv=1.f/(mass+1.e-6f*expf(-.5f*r*r/4000000.f));
+    float score=(peak*x*a+right-left)*inv;
+    float curvature=score*score-(peak*(x*x-1.f)/peak_var+(right*hi-left*lo)*b)*inv;
+    float broad=.1f/(350.f*350.f+p);
+    *gain=.9f*score+broad*(-z-(sync?25.f:95.f));
+    *info=fminf(.95f/p,fmaxf(-.16f/p,.9f*curvature+broad));
+    return true;
+}
+
 static bool sr_update(sr_bank *,uint64_t,uint64_t,uint32_t,uint32_t,bool);
 /* Process each distinct accepted event once. false means initialization or
  * reset. Tick and ns discontinuities restart acquisition with this event. */
@@ -167,9 +199,8 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
     uint64_t delta=tick-s->tick;
     float t=(float)delta/16000000.0f;
     float y=0.5f*(float)(2*(int64_t)(ns-s->ns)-125*(int64_t)delta);
-    /* Persistent innovations raise the next interval's process noise.
-     * Limit the contribution of one capture and cap the variance at 5x. */
-    float q=sr_rate_noise(s->trend_ns),decay=expf(-t/180.f),innovation=sr_sync_offset-(sync?0.f:sr_follow_shift);
+    /* Limit the effect of one capture on the next interval. */
+    float q=sr_rate_noise(s->trend_ns),decay=expf(-t/(hf_capture_model()?25.f:180.f)),innovation=sr_sync_offset-(sync?0.f:sr_follow_shift);
     const bool hf=hf_capture_model();
     if(hf){
         innovation=sync?0.f:-32.f;
@@ -183,6 +214,23 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
         float p=a.p+2*t*a.c+2*u*(a.d+a.l+t*a.m)+u*u*a.e+2*q*t*u/3;
         float c=a.c+t*(a.d+a.l)+3*u*a.m+u*t*a.e+q*u;
         float l=a.l+t*a.m+u*a.e,m=a.m+t*a.e;
+        float gain,info;
+        if(hf && s->history>=16 && hf_moments(z,p,sync,&gain,&info)){
+            /* Covariance update P - info * column0 * column0^T.
+             * Apply slope decay after conditioning, as in the broad fit. */
+            float k=1-p*info;
+            sr_branch post={0,z+p*gain,a.rate+t*a.slope+c*gain,p*k,c*k,
+                a.d+2*t*a.m+t*t*a.e+q*t-c*c*info,
+                decay*(a.slope+l*gain),decay*l*k,decay*(m-c*l*info),
+                decay*decay*(a.e-l*l*info)};
+            if(!(post.d>0.f && post.e>=0.f && isfinite(post.phase) &&
+                 isfinite(post.rate) && isfinite(post.slope) && isfinite(post.d) &&
+                 isfinite(post.e) && isfinite(post.c) && isfinite(post.l) && isfinite(post.m))){
+                sr_bank_clear(s);return false;
+            }
+            best[n++]=post;
+            continue;
+        }
         for(unsigned j=0;j<(hf?1:2);j++){
             float mean=hf?(sync?0.f:32.f):sr_means[j]+(sync?0.f:sr_follow_shift);
             float R=hf?350.f*350.f:sr_sd[j]*sr_sd[j]+(sync?0.f:sr_extra_variance[j]);
