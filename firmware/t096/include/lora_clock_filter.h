@@ -78,7 +78,7 @@ static inline bool hf_capture_model(void){
 static inline float sr_rate_noise(int16_t trend_ns){
     if(!hf_capture_model())return sr_diffusion(trend_ns);
     float scale=fminf(fabsf((float)trend_ns)/120.f,2.f);
-    return .05f+.04f*scale*scale*scale*scale;
+    return .08f+.01f*scale*scale*scale*scale;
 }
 
 /* Provisional excess RMS in ns, rounded from the positive part of
@@ -158,10 +158,10 @@ static void sr_seed(sr_bank *s,uint32_t context,uint64_t tick,uint64_t ns,uint32
  * Gaussian plus a smoothed uniform density, convolved with the phase prior.
  * Parameters are pooled radio-path estimates, not accuracy guarantees. */
 static bool hf_moments(float z,float p,bool sync,float *gain,float *info){
-    const float width=1040.f, density=.45f/width;
-    const float r=-z-290.f-(sync?0.f:65.f);
+    const float width=1060.f, density=.45f/width;
+    const float r=-z-320.f-(sync?0.f:55.f);
     if(!(p>0.f && p<60000.f && fabsf(z)<900.f))return false;
-    float peak_var=p+60.f*60.f, edge_var=p+95.f*95.f;
+    float peak_var=p+65.f*65.f, edge_var=p+90.f*90.f;
     float a=1.f/sqrtf(peak_var), b=1.f/sqrtf(edge_var);
     float x=r*a,lo=(r+width)*b,hi=r*b;
     float peak=.55f*.39894228f*a*expf(-.5f*x*x);
@@ -200,8 +200,13 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
     float t=(float)delta/16000000.0f;
     float y=0.5f*(float)(2*(int64_t)(ns-s->ns)-125*(int64_t)delta);
     /* Limit the effect of one capture on the next interval. */
-    float q=sr_rate_noise(s->trend_ns),decay=expf(-t/(hf_capture_model()?25.f:180.f)),innovation=sr_sync_offset-(sync?0.f:sr_follow_shift);
+    float q=sr_rate_noise(s->trend_ns),decay=expf(-t/180.f),innovation=sr_sync_offset-(sync?0.f:sr_follow_shift);
     const bool hf=hf_capture_model();
+    /* Let the HF rate slope change as the oscillator warms. Without
+     * process noise its variance collapses and sustained curvature is
+     * eventually interpreted as a persistent phase offset. Units are
+     * (ppb/s)^2 per second, injected at the end of each prediction. */
+    float slope_noise=hf?.0001f*t:0.f;
     if(hf){
         innovation=sync?0.f:-32.f;
     }
@@ -222,7 +227,7 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
             sr_branch post={0,z+p*gain,a.rate+t*a.slope+c*gain,p*k,c*k,
                 a.d+2*t*a.m+t*t*a.e+q*t-c*c*info,
                 decay*(a.slope+l*gain),decay*l*k,decay*(m-c*l*info),
-                decay*decay*(a.e-l*l*info)};
+                decay*decay*(a.e-l*l*info)+slope_noise};
             if(!(post.d>0.f && post.e>=0.f && isfinite(post.phase) &&
                  isfinite(post.rate) && isfinite(post.slope) && isfinite(post.d) &&
                  isfinite(post.e) && isfinite(post.c) && isfinite(post.l) && isfinite(post.m))){
@@ -259,7 +264,7 @@ static bool __attribute__((noinline)) sr_update(sr_bank *s,uint64_t tick,uint64_
             float dpost=g*g*(a.p+R)+w*w*a.d+f*f*a.e-2*g*w*a.c-2*g*f*a.l+
                         2*w*f*a.m+q*t*(w+g*g*t*t/3);
             sr_branch b={logw,-mean-R*v/S,a.rate+t*a.slope+g*v,p*R/S,c*R/S,dpost,
-                         decay*(a.slope+l*v/S),decay*l*R/S,decay*(m-c*l/S),decay*decay*(a.e-l*l/S)};
+                         decay*(a.slope+l*v/S),decay*l*R/S,decay*(m-c*l/S),decay*decay*(a.e-l*l/S)+slope_noise};
             if(!isfinite(b.slope)||!isfinite(b.m)||!isfinite(b.l)||!(b.e>=0)||
                !isfinite(logw)||!isfinite(b.phase)||!isfinite(b.rate)||!(dpost>0)||!isfinite(dpost)){
                 sr_bank_clear(s);return false;

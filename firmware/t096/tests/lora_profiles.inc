@@ -36,7 +36,7 @@ static void profile_case(unsigned mode){
   assert(hf_moments(-350,1600,true,&g,&peak_info)&&g>0);
   assert(hf_moments(-230,1600,true,&g,&i)&&g<0);
   assert(hf_moments(250,1600,true,&g,&i)&&i<peak_info);
-  assert(hf_moments(-415,1600,false,&g,&i)&&fabsf(i-peak_info)<1.e-8f);
+  assert(hf_moments(-405,1600,false,&g,&i)&&fabsf(i-peak_info)<1.e-8f);
   assert(!hf_moments(-900,1600,true,&g,&i));
   assert(!hf_moments(0,60000,true,&g,&i));
   assert(!hf_moments(-899,1600,true,&g,&i));
@@ -44,6 +44,11 @@ static void profile_case(unsigned mode){
    assert(hf_moments(v,1600,true,&g,&i));
    assert(isfinite(g)&&isfinite(i)&&1600*i<1.f&&1600*i>-.17f);
   }
+  sr_bank warm=hf.filter.bank;
+  warm.history=16;
+  warm.a[0].e=warm.a[0].l=warm.a[0].m=0;
+  assert(sr_update(&warm,warm.tick+16000000,warm.ns+1000000320,22,11,true));
+  assert(fabsf(warm.a[0].e-.0001f)<1.e-8f);
   sr_bank mix={.used=2,.history=2};
   for(unsigned i=0;i<2;i++)mix.a[i]=(sr_branch){.logw=logf(.5f),.phase=i?30.f:-30.f,.p=1600.f,.d=100.f};
   /* Keep equal and opposite errors symmetric. Profile switches must not
