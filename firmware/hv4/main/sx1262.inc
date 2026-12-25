@@ -375,9 +375,9 @@ W12_STACK_FRAME int receive() {
     }
     rc = rearm();
 #ifdef LP_HF
-    // Publish an accepted HF pair with its new map in the same worker
+    // Publish an accepted HF or LR62 pair with its new map in the same worker
     // pass. Never label the pre-decode tick as the activation instant.
-    if (!rc && paired && LP_HF && !cancelled() && gen == core_generation) {
+    if (!rc && paired && (LP_HF || LP_LR62) && !cancelled() && gen == core_generation) {
         uint64_t activation;
         if (!local(activation) || activation < tick || activation > UINT64_MAX / 4)
             return -EIO;
