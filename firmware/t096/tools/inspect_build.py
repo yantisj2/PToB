@@ -943,10 +943,14 @@ def inspect(out,allow_development=False):
         require(slow and not r.get('lora_bw_experiment') and not r.get('lora_tx_diagnostic') and 'R2_LORA_FIXED500_EXPERIMENT=1' in commands,'Fixed500 experiment binding')
         if tuple(map(int,r['version'].split('.')))>=(0,15,484):
             expected = radio_profiles('ht1' if ht1 else 't096')
-            if tuple(map(int,r['version'].split('.'))) < (0,15,510):
+            version = tuple(map(int, r['version'].split('.')))
+            if version < (0, 15, 510):
                 expected.pop('HF')
+            elif version < (0, 15, 513):
+                # Original HF receivers shipped with the symbol-derived prior.
+                expected['HF'].update(calibration='SYMBOL_PRIOR_UNQUALIFIED', rx_delay_ns=1680000)
             require('R2_LORA_DUAL_PROFILE=1' in commands and r.get('lora_profiles') == expected,
-                    'Standard LoRa LR/MR/SR profiles')
+                    'Standard LoRa profiles for this firmware version')
             for name in ('MR', 'SR'):
                 macro = 'R2_LORA_'+name+'_DELAY_NS'
                 require(set(re.findall(macro+r'=(\d+)(?!\d)', commands)) ==
