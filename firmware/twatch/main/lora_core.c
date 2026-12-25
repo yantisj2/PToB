@@ -18,6 +18,9 @@ struct esp_lora_scan esp_scan;
 static watch_lora_shadow_observer watch_lora_shadow_event;
 void watch_lora_shadow_set_observer(watch_lora_shadow_observer fn){watch_lora_shadow_event=fn;}
 static struct lp_rx receiver;
+#ifdef R2_LORA_LR62
+#include "lr62_rx.h"
+#endif
 // Non-evicting boot-local replay floors. Radio OFF/ON fences time state,
 // never the ordering already observed from any authenticated field emitter.
 enum { ReplayPeers=16 };
@@ -122,6 +125,16 @@ static bool discipline(uint64_t tick,uint64_t epoch,uint64_t now){
  if(!lp_rx_estimate(&receiver,tick,epoch,now,&original))return false;
  if(hold_state==1&&now<hold_until)return model.valid;
  if(model.valid&&history[0].physical==receiver.last_tick)return true;
+#ifdef R2_LORA_LR62
+ if(LP_LR62){
+  // Use the causal radio fit directly. Do not add a second thermal
+  // training window or reapply the slew already included in the map.
+  model=(struct delivered){.tick=receiver.display_tick,.ns=receiver.display_ns,.epoch=epoch,
+   .physical=receiver.last_tick,.physical_us=receiver.last_us,.rate=(int64_t)receiver.display_rate_ppb*1000,
+   .phase=receiver.display_phase_ns,.valid=true};
+  memmove(history+1,history,3*sizeof history[0]);history[0]=model;return true;
+ }
+#endif
  if(qualified_points<4||receiver.last_tick<qualified_first_tick||receiver.last_tick-qualified_first_tick<LP_TRAIN_US*16||thermal.tick!=receiver.last_tick||!gm_predict(&thermal,tick,&target))return false;
  int32_t slew=0;
  if(project(&model,tick,epoch,&previous)){
@@ -167,6 +180,9 @@ uint32_t n30_rc8_switch(bool on){
 #endif
 #ifdef R2_LORA_DUAL_PROFILE
  esp_scan=(struct esp_lora_scan){0};
+#ifdef R2_LORA_LR62
+ lr_epoch=lr_applied=0;
+#endif
  memset(&watch_description,0,sizeof watch_description);
  memset(&watch_forecast,0,sizeof watch_forecast);
  memset(&watch,0,sizeof watch);
@@ -191,6 +207,9 @@ bool n30_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
  esp_scan_hint(wire,size,epoch,local);
 #endif
  if(lp_decode(&packet,wire,size,receiver.cached?receiver.context:NULL,&group)||packet.kind==LP_DISC){inc(&rejected);return false;}
+#ifdef R2_LORA_LR62
+ if(LP_LR62&&!lr_admit(&packet,local,epoch)){inc(&rejected);return false;}
+#endif
  if(packet.kind==LP_META){
   if(packet.scope.emitter==factory_id){inc(&rejected);return false;}
   unsigned peer=0;
@@ -202,7 +221,10 @@ bool n30_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
   uint8_t old_context[16];memcpy(old_context,receiver.context,16);
   if(!lp_rx_meta(&receiver,&packet,&group,NULL,local,now)){inc(&rejected);return false;}
 #ifdef R2_LORA_DUAL_PROFILE
-  if(!esp_scan.admitted)esp_scan_admit(local);
+#ifdef R2_LORA_LR62
+  if(LP_LR62){lr_epoch=epoch;receiver.pending=receiver.hint=receiver.prediction=false;}
+#endif
+  if(!esp_scan.admitted||(LP_LR62&&!receiver.last_tick))esp_scan_admit(local);
 #endif
   if(memcmp(old_context,receiver.context,16)||!packet.time_valid){clear_context();if(hold_state==3&&hold_abort==1)hold_abort=packet.time_valid?2:3;}
   if(first_history_meta_us==UINT64_MAX)first_history_meta_us=now; // Complete, authenticated, replay-admitted META.
@@ -251,11 +273,11 @@ void n30_rc8_snapshot_sample(struct n30_lora_view* out,uint64_t sampled,uint64_t
  out->sampled_us=sampled;out->generation=generation;out->state=enabled?1:0;
  out->emitter=r->scope.emitter;out->emitter_boot=r->scope.boot;out->root=r->scope.root;out->root_boot=r->scope.root_boot;out->parent=r->scope.parent;out->parent_boot=r->scope.parent_boot;out->stream=r->scope.stream;out->source_epoch=r->scope.epoch;out->kind=r->scope.kind;out->scale=1;
  memcpy(out->context,r->context,16);out->sequence=r->highest;out->corrected_sequence=r->highest;out->accepted=r->accepted;out->rejected=rejected;out->replayed=replayed;out->unmatched=r->missing;out->metadata=metadata;
- out->metadata_known=r->cached&&now<r->observed_deadline_us;out->time_valid=time_valid&&out->metadata_known;
+ out->metadata_known=r->cached&&now<r->observed_deadline_us;out->time_valid=time_valid&&r->cached&&lp_tracking(r,now,current_epoch);
  out->metadata_us=meta_us;out->diagnostic_sequence=r->serial;out->snapshot_age_ms=meta_us&&now>=meta_us?(uint32_t)((now-meta_us)/1000):UINT32_MAX;
  out->parent_bound_ns=out->residual_ns=out->correction_age_ms=out->map_life_ms=UINT32_MAX;
  out->age_ms=UINT32_MAX;out->link_rms_ns=UINT32_MAX;
- out->raw_trained=r->trained;out->trained=r->trained&&gm_ready(&thermal);out->slow_fit=r->hold_selected;
+ out->raw_trained=r->trained;out->trained=r->trained&&(LP_LR62||gm_ready(&thermal));out->slow_fit=r->hold_selected;
  out->model_valid=model.valid&&r->display_valid&&!r->display_acquiring&&r->model_accepted==r->accepted;
  out->model_kind=1;out->model_tick16=model.tick;out->model_ns=model.ns;out->model_epoch=model.epoch;
  out->model_rate_milli_ppb=model.rate;out->model_accel_micro_ppb_s=(int64_t)model.accel+model.fast_accel;out->model_fast_accel_micro_ppb_s=model.fast_accel;out->model_slow_accel_micro_ppb_s=model.accel;
@@ -275,7 +297,7 @@ void n30_rc8_snapshot_sample(struct n30_lora_view* out,uint64_t sampled,uint64_t
   uint64_t ns;
   uint64_t guard;
   if(enabled&&sampled<=now&&now-sampled<=250000&&current_us==sampled&&lp_rx_estimate(r,current_tick,current_epoch,now,&guard)&&project(&model,current_tick,current_epoch,&ns)){
-   out->state=2;out->utc_us=ns/1000;out->until_us=r->physical_deadline_us<r->observed_deadline_us?r->physical_deadline_us:r->observed_deadline_us;
+   out->state=2;out->utc_us=ns/1000;out->until_us=LP_LR62||r->physical_deadline_us<r->observed_deadline_us?r->physical_deadline_us:r->observed_deadline_us;
    // lp_rx_sync admitted physical_us only with space for LP_HOLD_US.
    if(out->until_us>model.physical_us+LP_HOLD_US)out->until_us=model.physical_us+LP_HOLD_US;
    if(out->hold_active&&out->until_us>hold_grant)out->until_us=hold_grant;

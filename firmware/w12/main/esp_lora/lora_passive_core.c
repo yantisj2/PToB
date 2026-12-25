@@ -59,7 +59,7 @@ bool lp_rx_meta(struct lp_rx *r,const struct lp_packet *p,const struct r2_group_
   false
 #endif
  );r->last_tick=r->last_tx_ns=r->last_epoch=0;r->highest=p->cursor;r->scope=p->scope;memcpy(r->context,context,16);
-#ifndef R2_LORA_FIXED500_EXPERIMENT
+#if !defined(R2_LORA_FIXED500_EXPERIMENT) || defined(R2_LORA_LR62)
   if(lp_hop_order(r->order,p->scope.seed))return false;
 #endif
  }
@@ -93,7 +93,7 @@ bool lp_rx_sync(struct lp_rx *r,uint32_t cursor,uint64_t tick,uint64_t epoch,uin
   * Authentication precedes this call; the existing META lease is not renewed. */
  if(!r||!r->cached||!epoch||event>UINT64_MAX-LP_HOLD_US||cursor<r->highest||
     ((uint64_t)cursor-r->highest>32&&(cursor<r->meta_cursor||(uint64_t)cursor-r->meta_cursor>32))||
-    now<event||now-event>LP_SYNC_PROCESS_US||now>=r->observed_deadline_us){
+    now<event||now-event>LP_SYNC_PROCESS_US||!lp_tracking(r,now,epoch)){
   if(r)pending_clear(r);
   return false;
  }
@@ -253,10 +253,16 @@ static void hold_recent_select(struct lp_rx *r){
 }
 #endif
 #endif
+#ifdef R2_LORA_LR62
+#include "lr62_fit.h"
+#endif
 static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
  /* Spacing of 20 s (LR) or 10 s (MR) bounds the fit to 16 points. Every
   * physical pair is still counted; discarding a fit candidate never renews it. */
  unsigned n=r->fit_count;
+ if(LP_LR62&&n&&tick-r->fit[n-1].tick>=LP_HOLD_US*16){
+  n=r->fit_count=r->model_accepted=0;
+ }
  if(n&&(tick<=r->fit[n-1].tick||ns<=r->fit[n-1].tx_ns)){r->fit_count=0;n=0;}
  uint64_t window=LP_WINDOW_US;
 #ifdef R2_T096_TIMING_TRIAL
@@ -286,6 +292,13 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
  r->fit[n++]=(struct lp_pair){tick,ns};r->fit_count=(uint8_t)n;r->trained=r->hold_selected=false;
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  r->adaptive_hold_selected=false;
+#endif
+#ifdef R2_LORA_LR62
+ if(LP_LR62){
+  r->trained=lr62_fit(r,r->fit+(n>5?n-5:0),n);
+  if(r->trained)r->baseline_rate_ppb=r->rate_ppb;
+  return;
+ }
 #endif
  if(n<4||tick-r->fit[0].tick<LP_TRAIN_US*16)return;
  double sx=0,sy=0,sxx=0,sxy=0;
@@ -329,7 +342,7 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
 }
 bool lp_rx_follow(struct lp_rx *r,const struct lp_packet *p,const struct lp_age *a,uint64_t epoch,uint64_t now){
  if(!r||!p||p->kind!=LP_FOLLOW||p->schedule!=LP_SCHEDULE||!r->pending||p->cursor!=r->pending_cursor||epoch!=r->pending_epoch||
- now<r->pending_us||now>=r->pending_deadline_us||now>=r->observed_deadline_us){if(r){++r->rejected;pending_clear(r);}return false;}
+ now<r->pending_us||now>=r->pending_deadline_us||!lp_tracking(r,now,epoch)){if(r){++r->rejected;pending_clear(r);}return false;}
  uint64_t age;bool bounded=lp_age_admit(a,p->utc_ns,now,&age);
  uint64_t model_ns=p->utc_ns;
 #ifdef R2_LORA_FIXED500_EXPERIMENT
@@ -457,7 +470,7 @@ void lp_rx_expire(struct lp_rx *r,uint64_t now){
  r->fit_count=0;
 #endif
  }
- if(r->cached&&now>=r->observed_deadline_us)withdraw(r,
+ if(r->cached&&!lp_tracking(r,now,r->last_epoch))withdraw(r,
 #ifdef R2_LORA_PASSIVE_SLOW
  true /* META loss expires authority, not the explicitly stale human watch. */
 #else
@@ -468,7 +481,7 @@ void lp_rx_expire(struct lp_rx *r,uint64_t now){
 }
 bool lp_rx_estimate(const struct lp_rx *r,uint64_t tick,uint64_t epoch,uint64_t now,uint64_t *ns){
  if(!r||!ns||!r->have_pair||!r->trained||epoch!=r->last_epoch||now>=r->physical_deadline_us||
- now>=r->observed_deadline_us||tick<r->last_tick||tick-r->last_tick>LP_HOLD_US*16)return false;
+ !lp_tracking(r,now,epoch)||tick<r->last_tick||tick-r->last_tick>LP_HOLD_US*16)return false;
 #ifdef R2_LORA_PASSIVE_SLOW
  return r->display_valid&&!r->display_acquiring&&r->display_epoch==epoch&&r->model_accepted==r->accepted&&
   r2_hold_lora_project(tick,r->display_tick,r->display_ns,r->display_rate_ppb,r->display_phase_ns,ns);

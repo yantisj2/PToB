@@ -143,12 +143,19 @@ int resources_start() {
     portEXIT_CRITICAL(&mux);
     return 0;
 }
+#ifdef R2_LORA_LR62
+#include "lr62_sx1262.inc"
+#endif
 int rearm() {
     hardware.stage = 7;
     const uint8_t standby[] = {0}, packet[] = {0, 12, 0, 128, 1, 0},
                   mask[] = {2, 0x72, 2, 0x72, 0, 0, 0, 0}, clear[] = {0xff, 0xff},
                   continuous[] = {0xff, 0xff, 0xff};
     int rc = command(0x80, standby, sizeof standby);
+
+#ifdef R2_LORA_LR62
+    if(!rc&&LP_LR62)rc=lr_program(esp_lr_target(now()));
+#endif
     if (!rc)
         rc = command(0x8c, packet, sizeof packet);
     if (!rc)
@@ -185,7 +192,7 @@ W12_STACK_FRAME int start() {
                   regulator[] = {1}, type[] = {1}, switching[] = {1}, bases[] = {0, 0},
                   freq[] = {0x39, 0xa6, 0x66, 0x66}, mod[]={
 #ifdef R2_LORA_DUAL_PROFILE
- uint8_t(LP_SF),6,uint8_t(LP_CR),
+ uint8_t(LP_LR62?11:LP_SF),6,uint8_t(LP_CR),
 #else
  11,6,4,
 #endif
@@ -260,8 +267,12 @@ W12_STACK_FRAME int receive() {
         inc(hardware.invalid_capture);
         return rearm();
     }
-    if (!have)
+    if (!have) {
+#ifdef R2_LORA_LR62
+        if(LP_LR62&&!header_pending&&esp_lr_target(now())!=lr_programmed)return rearm();
+#endif
         return 0;
+    }
     hardware.stage = 5;
     const uint8_t dummy[] = {0, 0, 0};
     int rc = command(0x12, dummy, sizeof dummy);

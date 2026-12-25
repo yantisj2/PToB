@@ -22,6 +22,12 @@ void n30_lora_diagnostics(v12::ConsoleFrame& f){
  if(l.sr)calibration="SX1262_BLE_FIT_UNQUALIFIED";
 #endif
  if(l.hf)calibration="SYMBOL_PRIOR_UNQUALIFIED";
+#ifdef R2_LORA_LR62
+ if(!l.hf&&!l.sr&&!l.mr){
+  f.format("N30_LORA_POLICY mode=%s state=%u sampled_us=%" PRIu64 " UTC_us=%" PRIu64 " wire=3 schedule=12 frequency_hz=HOP SF=8 BW_hz=62500 CR=5 preamble=12 META_hz=922400000 META_BW_hz=500000 RX_ONLY=1 source_freshness=UNKNOWN uncertainty=UNKNOWN model_delay_ns=102500000 calibration=HEADER_PRIOR_UNQUALIFIED\n",l.mode==1?"KEEP_ON":l.mode==2?"KEEP_OFF":"AUTO",unsigned(l.state),l.sampled_us,l.utc_us);
+  return;
+ }
+#endif
  f.format("N30_LORA_POLICY mode=%s remaining_ms=%" PRIu32 " ble_locked=%u acquire_us=0 recover_us=0 state=%u sampled_us=%" PRIu64 " UTC_us=%" PRIu64 " wire=3 schedule=%u frequency_hz=922400000 SF=%u BW_hz=500000 CR=%u preamble=12 RX_ONLY=1 GPS=ABSENT source_freshness=UNKNOWN uncertainty=UNKNOWN model_delay_ns=%u calibration=%s\n",l.mode==1?"KEEP_ON":l.mode==2?"KEEP_OFF":"AUTO",l.transition_remaining_ms,unsigned(l.ble_locked),unsigned(l.state),l.sampled_us,l.utc_us,l.hf?11u:l.sr?10u:l.mr?9u:8u,l.hf?5u:l.sr?8u:l.mr?10u:11u,l.hf?7u:8u,l.hf?LP_HF_DELAY_NS:l.sr?SX1262_SR_DELAY_NS:l.mr?SX1262_MR_DELAY_NS:SX1262_LR_DELAY_NS,calibration);
 #else
  f.format("N30_LORA_POLICY mode=%s remaining_ms=%" PRIu32 " ble_locked=%u acquire_us=0 recover_us=0 state=%u sampled_us=%" PRIu64 " UTC_us=%" PRIu64 " wire=3 schedule=8 frequency_hz=922400000 SF=11 BW_hz=500000 CR=8 preamble=12 RX_ONLY=1 GPS=ABSENT source_freshness=UNKNOWN uncertainty=UNKNOWN model_delay_ns=99328000 calibration=ENGINEERING_UNVERIFIED\n",l.mode==1?"KEEP_ON":l.mode==2?"KEEP_OFF":"AUTO",l.transition_remaining_ms,unsigned(l.ble_locked),unsigned(l.state),l.sampled_us,l.utc_us);

@@ -14,14 +14,18 @@ struct esp_lora_scan {
 extern "C" {
 #endif
 extern struct esp_lora_scan esp_scan;
+#ifdef R2_LORA_LR62
+unsigned esp_lr_target(uint64_t now);
+void esp_lr_tuned(unsigned target);
+#endif
 #ifdef __cplusplus
 }
 #endif
 
 static inline unsigned esp_scan_next(uint64_t now){
- if(!esp_scan.until)esp_scan.until=now+LP_CADENCE_BOUND_US+LP_PENDING_US;
+ if(!esp_scan.until)esp_scan.until=now+(LP_LR62?LP_BEAT_US*LP_META_BEATS:LP_CADENCE_BOUND_US)+LP_PENDING_US;
  if(now<esp_scan.until&&(!esp_scan.meta_limit||now<esp_scan.meta_limit))return 0;
- return esp_scan.admitted||LP_SCHEDULE==8?11:LP_SCHEDULE-1;
+ return esp_scan.admitted||LP_SELECTOR==8?11:LP_SELECTOR-1;
 }
 
 #ifndef __cplusplus
@@ -30,7 +34,7 @@ static inline unsigned esp_scan_next(uint64_t now){
  * without a key context can only prolong this dwell. Never populate the
  * decoder, display, replay ledger or clock from these bytes. */
 static inline void esp_scan_hint(const uint8_t *wire,size_t size,uint64_t epoch,uint64_t event){
- if(esp_scan.admitted||!event||!epoch||size<8||wire[0]!='L'||
+ if(LP_LR62||esp_scan.admitted||!event||!epoch||size<8||wire[0]!='L'||
     wire[1]!=LP_VERSION||wire[3]!=LP_SCHEDULE)return;
  const uint32_t cursor=(uint32_t)r2_group_get(wire+4,4);
  if(cursor>UINT32_MAX-2)return;

@@ -37,7 +37,11 @@
 #define SX1262_HF_DELAY_NS LP_HF_DELAY_NS
 #define SX1262_HF_CALIBRATION "SYMBOL_PRIOR_UNQUALIFIED"
 #endif
+#ifdef R2_LORA_LR62
+#define SX1262_LR_DELAY_NS 102500000u
+#else
 #define SX1262_LR_DELAY_NS 99328000u
+#endif
 #define SX1262_GAP_MS ((uint32_t)((LP_BEAT_US+LP_CADENCE_BOUND_US+LP_PENDING_US)/1000))
 
 /* Called once before opening the radio, or with a drained OFF owner.

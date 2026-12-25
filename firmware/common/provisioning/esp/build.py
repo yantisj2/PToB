@@ -240,10 +240,14 @@ def main():
                    listening_percent=100, status='FAILED')
     if profiles:
         sr_fit = {'w12': 12580356, 'twatch': 12810398}.get(board)
-        receipt.update(lora_schedules=[8, 9, 10, 11], lora_profiles=dict(
+        lr62 = board in ('twatch', 'hv4')
+        receipt.update(lora_schedules=[12 if lr62 else 8, 9, 10, 11], lora_profiles=dict(
                            wire=3, default='configured' if args.mr_observer else 'AUTO',
                            scan=[] if args.mr_observer else ['HF', 'SR', 'MR', 'LR'],
-                           LR=dict(schedule=8, sf=11, pair_s=30, meta_s=360),
+                           LR=(dict(schedule=12, sf=8, cr=5, bw_hz=62500, pair_s=30, meta_s=180,
+                                    meta_bw_hz=500000, meta_sf=11, meta_cr=8, rx_delay_ns=102500000,
+                                    calibration='HEADER_PRIOR_UNQUALIFIED') if lr62 else
+                               dict(schedule=8, sf=11, pair_s=30, meta_s=360)),
                            MR=dict(schedule=9, sf=10, pair_s=15, meta_s=360),
                            HF=dict(schedule=11, sf=5, cr=7, pair_s=1, meta_s=60,
                                    rx_delay_ns=1763830 if board=='hv4' else 1680000,
@@ -297,6 +301,9 @@ def main():
                     delays = [f for f in flags if f.startswith(prefix)]
                     if delays != ([prefix+str(value)] if value else []):
                         raise ValueError(f'Incorrect HTV4 {name} delay for '+unit)
+                if ('-DR2_LORA_LR62=1' in flags) != lr62 or (lr62 and
+                        '-DR2_LORA_FIXED500_EVENT_DELAY_NS=102500000' not in flags):
+                    raise ValueError('Incorrect LR receiver profile for '+unit)
                 if ('-DR2_LORA_DUAL_PROFILE=1' not in flags or '-DPTOB_ESP_LORA_PROFILES=1' not in flags
                         or ('-DPTOB_MR_OBSERVER=1' in flags) != args.mr_observer):
                     raise ValueError('Incorrect LoRa profile configuration for '+unit)

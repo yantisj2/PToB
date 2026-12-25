@@ -15,6 +15,9 @@ static struct sr_observer hf_observer;
 #endif
 #include <string.h>
 static struct lp_rx receiver;
+#ifdef R2_LORA_LR62
+#include "lr62_rx.h"
+#endif
 // Per-emitter ordering survives RX OFF/ON; full tables never evict history.
 enum { ReplayPeers=4 };
 static struct {uint64_t emitter;struct lp_replay floor;} replay[ReplayPeers];
@@ -38,6 +41,9 @@ bool w12_rc8_init(uint64_t factory,uint64_t source,uint64_t id,uint32_t epoch,co
 uint32_t w12_rc8_switch(bool on){
 #ifdef R2_LORA_DUAL_PROFILE
  esp_scan=(struct esp_lora_scan){0};
+#ifdef R2_LORA_LR62
+ lr_epoch=lr_applied=0;
+#endif
 #endif
  if(generation==UINT32_MAX){enabled=false;return 0;}
 #ifdef R2_LORA_DUAL_PROFILE
@@ -67,6 +73,9 @@ bool w12_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
  esp_scan_hint(wire,size,epoch,local);
 #endif
  if(lp_decode(&packet,wire,size,receiver.cached?receiver.context:NULL,&group)||packet.kind==LP_DISC){inc(&rejected);return false;}
+#ifdef R2_LORA_LR62
+ if(LP_LR62&&!lr_admit(&packet,local,epoch)){inc(&rejected);return false;}
+#endif
  if(packet.kind==LP_META){
   if(packet.scope.emitter==factory_id){inc(&rejected);return false;}
   unsigned peer=0;
@@ -77,7 +86,10 @@ bool w12_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
   // Authenticated observation leases are not calibrated age/accuracy bounds.
   if(!lp_rx_meta(&receiver,&packet,&group,NULL,local,now)){inc(&rejected);return false;}
 #ifdef R2_LORA_DUAL_PROFILE
-  if(!esp_scan.admitted)esp_scan_admit(local);
+#ifdef R2_LORA_LR62
+  if(LP_LR62){lr_epoch=epoch;receiver.pending=receiver.hint=receiver.prediction=false;}
+#endif
+  if(!esp_scan.admitted||(LP_LR62&&!receiver.last_tick))esp_scan_admit(local);
   if(!lp_receiver_watch_meta(&observer,&packet,&group,epoch,local,now))lp_receiver_watch_fence(&observer,2);
 #endif
   replay[peer].emitter=packet.scope.emitter;lp_replay_commit(&replay[peer].floor,&packet);time_valid=packet.time_valid;meta_us=local;inc(&metadata);return false;
@@ -117,7 +129,7 @@ void w12_rc8_snapshot(struct w12_lora_view* out,uint64_t now){
  out->sampled_us=now;out->generation=generation;out->state=enabled?1:0;
  out->emitter=r->scope.emitter;out->emitter_boot=r->scope.boot;out->root=r->scope.root;out->root_boot=r->scope.root_boot;out->parent=r->scope.parent;out->parent_boot=r->scope.parent_boot;out->stream=r->scope.stream;out->source_epoch=r->scope.epoch;out->kind=r->scope.kind;out->scale=1;
  memcpy(out->context,r->context,16);out->sequence=r->highest;out->corrected_sequence=r->highest;out->accepted=r->accepted;out->rejected=rejected;out->replayed=replayed;out->unmatched=r->missing;out->metadata=metadata;
- out->metadata_known=r->cached&&now<r->observed_deadline_us;out->time_valid=time_valid&&out->metadata_known;
+ out->metadata_known=r->cached&&now<r->observed_deadline_us;out->time_valid=time_valid&&r->cached&&lp_tracking(r,now,current_epoch);
  out->meta_seed=r->scope.seed;out->meta_cursor=r->meta_cursor;out->meta_utc_ns=r->last_meta_ns;
  out->metadata_us=meta_us;out->diagnostic_sequence=r->serial;out->snapshot_age_ms=meta_us&&now>=meta_us?(uint32_t)((now-meta_us)/1000):UINT32_MAX;
  out->parent_bound_ns=out->residual_ns=out->correction_age_ms=out->map_life_ms=UINT32_MAX;
@@ -135,7 +147,7 @@ void w12_rc8_snapshot(struct w12_lora_view* out,uint64_t now){
   if(enabled&&now>=current_us&&now-current_us<250000&&lp_rx_estimate(r,current_tick,current_epoch,now,&ns)){
    // The estimate belongs to the actual preceding clock observation. A later
    // publication cannot relabel that old tick as now or renew either lease.
-   out->state=2;out->sampled_us=current_us;out->utc_us=ns/1000;out->until_us=r->physical_deadline_us<r->observed_deadline_us?r->physical_deadline_us:r->observed_deadline_us;
+   out->state=2;out->sampled_us=current_us;out->utc_us=ns/1000;out->until_us=LP_LR62||r->physical_deadline_us<r->observed_deadline_us?r->physical_deadline_us:r->observed_deadline_us;
    out->model_tick16=r->display_tick;out->model_ns=r->display_ns;
   }else if(!r->have_pair)out->state=3;
  }

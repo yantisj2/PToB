@@ -51,6 +51,10 @@ struct lp_rx {
  bool adaptive_hold_selected;
 #endif
 };
+static inline bool lp_tracking(const struct lp_rx *r,uint64_t now,uint64_t epoch){
+ return now<r->observed_deadline_us||(LP_LR62&&r->cached&&r->have_pair&&epoch&&epoch==r->last_epoch&&
+        now>=r->last_us&&now<r->physical_deadline_us);
+}
 void lp_rx_clear(struct lp_rx *);
 bool lp_age_admit(const struct lp_age *,uint64_t event_ns,uint64_t now_us,uint64_t *maximum_age_us);
 /* Packet arguments must have passed lp_decode with their current context.

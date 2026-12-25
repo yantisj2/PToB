@@ -89,7 +89,12 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_TZ_WIRE=1)
 
 # Passive fixed500 namespace; the N30 pipeline has no measured bias prior.
 # Engineering symbol model: (12 + 4.25 + 8) * 2^11 / 500k = 99.328ms.
-target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_PASSIVE_SLOW=1 R2_LORA_FIXED500_EXPERIMENT=1 R2_LORA_FIXED500_EVENT_DELAY_NS=99328000)
+if(PTOB_ESP_P1)
+  set(lr_header_ns 102500000) # LR62 prior, no UTC accuracy guarantee
+else()
+  set(lr_header_ns 99328000)
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE R2_LORA_PASSIVE_SLOW=1 R2_LORA_FIXED500_EXPERIMENT=1 R2_LORA_FIXED500_EVENT_DELAY_NS=${lr_header_ns})
 
 # N30-only receiver build: preserve all shared G1 source behavior and guards.
 set_source_files_properties("${w12}/main/native_g1.cpp" PROPERTIES COMPILE_OPTIONS "-Os")
@@ -98,5 +103,5 @@ configure_file("${PTOB_DUAL_CLOCK_HEADER}" "${CMAKE_CURRENT_BINARY_DIR}/twatch_d
 
 if(PTOB_ESP_P1)
   include("${CMAKE_CURRENT_LIST_DIR}/../../common/provisioning/esp/common.cmake")
-  target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_TWATCH=1 R2_LORA_DUAL_PROFILE=1 PTOB_ESP_LORA_PROFILES=1 PTOB_SR_BLE_FIT_NS=12810398)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE PTOB_TWATCH=1 R2_LORA_LR62=1 R2_LORA_DUAL_PROFILE=1 PTOB_ESP_LORA_PROFILES=1 PTOB_SR_BLE_FIT_NS=12810398)
 endif()

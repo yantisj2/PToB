@@ -1,0 +1,67 @@
+/* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
+#include "lora_core.h"
+#include "lora_passive.h"
+#include "lora_discovery.h"
+#include <assert.h>
+#include <stdio.h>
+#ifdef PTOB_HV4
+#define rx(name) w12_rc8_##name
+static struct w12_lora_view view;
+#else
+#define rx(name) n30_rc8_##name
+static struct n30_lora_view view;
+#endif
+static struct r2_group_config key={.id=11,.epoch=1,.psk={1,2,3}};
+static uint32_t gen;
+static const uint64_t base=UINT64_C(1700000000000000000);
+static uint8_t ctx[16],wire[112],order[64];
+static void sample(uint64_t at){
+ rx(clock)(at*16,7,at);rx(snapshot)(&view,at);
+ assert(!view.authority&&!view.assurance);
+}
+static void send(struct lp_packet *p,uint64_t at,bool corrupt){
+ assert(!lp_encode(wire,sizeof wire,p,ctx,&key));
+ size_t size=p->kind==LP_META?112:p->kind==LP_SYNC?24:32;
+ if(corrupt)wire[size-1]^=1;
+ rx(receive)(wire,size,at*16,7,at,at+200000,gen);
+ sample(at+200000);
+}
+int main(void){
+ sx1262_select(8);
+ assert(LP_SCHEDULE==12&&LP_FIXED_EVENT_DELAY_NS==102500000);
+ assert(rx(init)(99,0,key.id,key.epoch,key.psk));
+ gen=rx(switch)(true);
+ const uint64_t start=10000000;
+ struct lp_packet m={.kind=LP_META,.schedule=12,.serial=1,.time_valid=true,.has_pair=true,
+  .delay_10ms=622,.utc_ns=base,.tz={1,0},
+  .scope={.emitter=1,.boot=2,.root=1,.root_boot=2,.epoch=1,.stream=1,.seed=17,.kind=1}};
+ assert(!lp_context(ctx,&m.scope,12,&key)&&!lp_hop_order(order,m.scope.seed));
+ assert(!esp_scan_next(start)&&esp_scan.until>start+180000000);
+ send(&m,start-1000000,true);assert(!view.metadata);
+ send(&m,start,false);assert(view.metadata==1);
+ unsigned expected=0;
+ for(unsigned i=0;i<120;i++){
+  const uint64_t at=start+7000000+i*LP_BEAT_US;
+  sample(at-2000000);
+  unsigned ch=esp_lr_target(at-2000000);
+  assert(ch==lp_channel(order,2*i)+1);
+  esp_lr_tuned(ch);
+  struct lp_packet p={.kind=LP_SYNC,.schedule=12,.cursor=2*i};
+  send(&p,at,i==42);
+  if(i!=42){
+   ch=esp_lr_target(at+200000);
+   assert(ch==lp_channel(order,2*i+1)+1);
+   esp_lr_tuned(ch);
+   p.kind=LP_FOLLOW;p.utc_ns=base+at*1000-102500000;
+   send(&p,at+2800000,i==60);
+   if(i!=60)expected++;
+  }
+  sample(at+8000000);
+  assert(!esp_lr_target(at+8000000)&&view.accepted==expected);
+  assert(view.trained==(i>=3));
+  if(i>=3)assert(view.state==2&&view.utc_us==base/1000+at+8000000);
+ }
+ sample(start+7000000+119*LP_BEAT_US+LP_HOLD_US);
+ assert(!view.trained&&view.state!=2&&!esp_lr_target(start+7000000+124*LP_BEAT_US));
+ puts("PASS authenticated LR62, pair four, single META, CRC loss, hop recovery, expiry");
+}

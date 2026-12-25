@@ -248,9 +248,16 @@ int resources_start(){
  if(spi_bus_add_device(SPI2_HOST,&device,&spi)!=ESP_OK)return -EIO;
  portENTER_CRITICAL(&mux);resources=true;portEXIT_CRITICAL(&mux);return 0;
 }
+#ifdef R2_LORA_LR62
+#include "lr62_sx1262.inc"
+#endif
 int rearm(){
  hardware.stage=7;const uint8_t standby[]={0},packet[]={0,12,0,128,1,0},mask[]={2,0x72,2,0x72,0,0,0,0},clear[]={0xff,0xff},continuous[]={0xff,0xff,0xff};
- int rc=command(0x80,standby,sizeof standby);if(!rc)rc=command(0x8c,packet,sizeof packet);if(!rc)rc=command(0x08,mask,sizeof mask);if(!rc)rc=command(0x02,clear,sizeof clear);
+ int rc=command(0x80,standby,sizeof standby);
+#ifdef R2_LORA_LR62
+    if(!rc&&LP_LR62)rc=lr_program(esp_lr_target(now()));
+#endif
+if(!rc)rc=command(0x8c,packet,sizeof packet);if(!rc)rc=command(0x08,mask,sizeof mask);if(!rc)rc=command(0x02,clear,sizeof clear);
  if(rc)return rc;
  header_pending=false;portENTER_CRITICAL(&mux);latched=false;portEXIT_CRITICAL(&mux);
  if(gpio_get_level(Irq))return -EIO;
@@ -265,7 +272,7 @@ int start(){
  // Passive Fixed500 PHY. RX-only, V3 TCXO1.8V/RF switch.
  const uint8_t standby[]={0},tcxo[]={2,0,1,64},cal[]={0x7f},image[]={0xe1,0xe9},regulator[]={1},type[]={1},switching[]={1},bases[]={0,0},freq[]={0x39,0xa6,0x66,0x66},mod[]={
 #ifdef R2_LORA_DUAL_PROFILE
- uint8_t(LP_SF),6,uint8_t(LP_CR),
+ uint8_t(LP_LR62?11:LP_SF),6,uint8_t(LP_CR),
 #else
  11,6,4,
 #endif
@@ -333,6 +340,10 @@ int schedule_radio(){
  uint64_t tick=0;
  const bool mapped=local(tick)&&qualified_map.available&&tick>=qualified_map.available&&tick-qualified_map.available<=10000000;
  if(shadow.v.tracking&&!mapped)shadow.lose(10);
+#ifdef R2_LORA_LR62
+ // Never let the fixed-channel sleep predictor skip an LR62 hop.
+ if(LP_LR62)return !irq_pending()&&esp_lr_target(at)!=lr_programmed?rearm():0;
+#endif
  if(radio_sleeping&&irq_pending())shadow.lose(9);
  if(radio_sleeping)return shadow.receive_due(at)?wake_radio():0;
  return !shadow.receive_due(at)&&!irq_pending()?sleep_radio():0;
