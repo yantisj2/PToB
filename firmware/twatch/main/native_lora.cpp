@@ -255,9 +255,11 @@ int rearm(){
  hardware.stage=7;const uint8_t standby[]={0},packet[]={0,12,0,128,1,0},mask[]={2,0x72,2,0x72,0,0,0,0},clear[]={0xff,0xff},continuous[]={0xff,0xff,0xff};
  int rc=command(0x80,standby,sizeof standby);
 #ifdef R2_LORA_LR62
-    if(!rc&&LP_LR62)rc=lr_program(esp_lr_target(now()));
+ if(!rc&&LP_LR62)rc=lr_program(esp_lr_target(now()));
 #endif
-if(!rc)rc=command(0x8c,packet,sizeof packet);if(!rc)rc=command(0x08,mask,sizeof mask);if(!rc)rc=command(0x02,clear,sizeof clear);
+ if(!rc)rc=command(0x8c,packet,sizeof packet);
+ if(!rc)rc=command(0x08,mask,sizeof mask);
+ if(!rc)rc=command(0x02,clear,sizeof clear);
  if(rc)return rc;
  header_pending=false;portENTER_CRITICAL(&mux);latched=false;portEXIT_CRITICAL(&mux);
  if(gpio_get_level(Irq))return -EIO;
