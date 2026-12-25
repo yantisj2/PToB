@@ -382,14 +382,20 @@ int receive(){
  const auto edge=readable&&header_pending?mapping.convert(header_capture,tick):ptob_gnss::CounterMap::Edge{};
  uint64_t native_now=0,native_edge=0;
  const bool native_valid=edge.valid&&native_local(native_now)&&native_clock.event(capture_epoch,header_capture,native_edge);
+ [[maybe_unused]] bool paired=false;
  gen=header_generation;serial=header_serial;
  if(!edge.valid||!native_valid||gen!=core_generation||serial!=active_serial||tick<edge.tick||tick-edge.tick>UINT64_C(8000000)*20||after<before){inc(hardware.invalid_capture);}
  else{
   const uint64_t age=(tick-edge.tick+19)/20,mid=before+(after-before)/2;
   if(age>mid||edge.tick>UINT64_MAX/4)inc(hardware.invalid_capture);
   else{hardware.capture_bound_ns=edge.bracket_ns+uint32_t(std::min<uint64_t>((after-before)*1000,UINT32_MAX-edge.bracket_ns));
-   (void)n30_rc8_receive(wire,size,native_edge,capture_epoch,mid-age,after,gen);}
+   paired=n30_rc8_receive(wire,size,native_edge,capture_epoch,mid-age,after,gen);}
  }
+#ifdef R2_LORA_LR62
+ // An unrelated packet must not replace the accepted FOLLOW's strength.
+ if(LP_LR62&&!paired)return rearm();
+ if(LP_LR62)hardware.rssi_dbm=0;
+#endif
  rc=command(0x14,dummy,sizeof dummy);if(rc)return rc;
  if(status_ok(rx[1])){hardware.rssi_dbm=-int16_t(rx[2])/2;hardware.snr_quarter_db=int8_t(rx[3]);}
  return rearm();

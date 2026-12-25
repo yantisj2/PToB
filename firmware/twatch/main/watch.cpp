@@ -545,7 +545,14 @@ void render(uint16_t* pixels,const Model& m,const View& v,uint64_t now,RenderCac
  c.frame(32,393,346,39,8,Rule);c.text(46,399,"BLE P99 <1us HOLD",20,Muted);
  if(readout.hold_ms)hold_text(b,sizeof b,uint64_t(readout.hold_ms)*1000);else std::snprintf(b,sizeof b,"--");c.text(250,395,b,26,Ink);
  c.text(66,450,m.lora_on?"LOR":"LOR OFF",20,m.lora_on?Muted:Amber);
- if(m.lora_on){for(int i=0;i<3;++i)c.rect(104+i*6,466-i*4,3,4+i*4,m.lora_receiving?Green:Rule);}
+ if(m.lora_on){
+#ifdef R2_LORA_LR62
+  const int bars=m.lora_bars;
+#else
+  const int bars=m.lora_receiving?3:0;
+#endif
+  for(int i=0;i<3;++i)c.rect(104+i*6,466-i*4,3,4+i*4,i<bars?Green:Rule);
+ }
 
  // A printed MODE key belongs to the watch, not a web-style Apps link.
  c.frame(160,442,90,34,5,Amber);c.text(181,446,"MODE",20,Amber);

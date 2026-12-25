@@ -13,6 +13,9 @@ static ptob::QualificationTime ble_gate;
 #include "native_lora.hpp"
 #ifdef PTOB_W12_LORA_RX
 #include "w12_lora.hpp"
+#if defined(PTOB_HV4) && defined(R2_LORA_LR62)
+#include "lora_signal.hpp"
+#endif
 #include "dual_timing.hpp"
 #include "w12_lora_config.h"
 #endif
@@ -760,6 +763,11 @@ void pps(const gnss_pps::Observation& edge){
 #endif
   }
   if(state.precision_lora&&lv.age_ms>=lv.gap_ms)state.role="HOLD";
+#if defined(PTOB_HV4) && defined(R2_LORA_LR62)
+  // During training show RF reception even before a usable clock fit.
+  if(state.precision_lora||!state.signal_bars)
+   state.signal_bars=ptob::lora_bars(lv,lora_now);
+#endif
 #endif
 #ifdef PTOB_RC9
   const auto rc9_clock=v12::r2_rc9_status();uint64_t rc9_utc=0;

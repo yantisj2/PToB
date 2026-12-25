@@ -273,7 +273,10 @@ void n30_rc8_snapshot_sample(struct n30_lora_view* out,uint64_t sampled,uint64_t
  out->sampled_us=sampled;out->generation=generation;out->state=enabled?1:0;
  out->emitter=r->scope.emitter;out->emitter_boot=r->scope.boot;out->root=r->scope.root;out->root_boot=r->scope.root_boot;out->parent=r->scope.parent;out->parent_boot=r->scope.parent_boot;out->stream=r->scope.stream;out->source_epoch=r->scope.epoch;out->kind=r->scope.kind;out->scale=1;
  memcpy(out->context,r->context,16);out->sequence=r->highest;out->corrected_sequence=r->highest;out->accepted=r->accepted;out->rejected=rejected;out->replayed=replayed;out->unmatched=r->missing;out->metadata=metadata;
- out->metadata_known=r->cached&&now<r->observed_deadline_us;out->time_valid=time_valid&&r->cached&&lp_tracking(r,now,current_epoch);
+ // Live LR pairs retain the admitted context. The original META timestamp
+ // remains unchanged, so neither metadata age nor authority is refreshed.
+ out->metadata_known=r->cached&&lp_tracking(r,now,current_epoch);
+ out->time_valid=time_valid&&out->metadata_known;
  out->metadata_us=meta_us;out->diagnostic_sequence=r->serial;out->snapshot_age_ms=meta_us&&now>=meta_us?(uint32_t)((now-meta_us)/1000):UINT32_MAX;
  out->parent_bound_ns=out->residual_ns=out->correction_age_ms=out->map_life_ms=UINT32_MAX;
  out->age_ms=UINT32_MAX;out->link_rms_ns=UINT32_MAX;

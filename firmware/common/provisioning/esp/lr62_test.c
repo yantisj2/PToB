@@ -27,6 +27,10 @@ static void send(struct lp_packet *p,uint64_t at,bool corrupt){
  sample(at+200000);
 }
 int main(void){
+ for(unsigned fixed=9;fixed<=11;fixed++){
+  sx1262_select(fixed);
+  assert(!LP_LR62&&LP_SCHEDULE==fixed);
+ }
  sx1262_select(8);
  assert(LP_SCHEDULE==12&&LP_FIXED_EVENT_DELAY_NS==102500000);
  assert(rx(init)(99,0,key.id,key.epoch,key.psk));
@@ -45,8 +49,13 @@ int main(void){
   sample(at-2000000);
   unsigned ch=esp_lr_target(at-2000000);
   assert(ch==lp_channel(order,2*i)+1);
-  esp_lr_tuned(ch);
   struct lp_packet p={.kind=LP_SYNC,.schedule=12,.cursor=2*i};
+  if(!i){
+   esp_lr_tuned(ch==1?2:1);
+   send(&p,at-500000,false);
+   assert(esp_lr_target(at-250000)==ch);
+  }
+  esp_lr_tuned(ch);
   send(&p,at,i==42);
   if(i!=42){
    ch=esp_lr_target(at+200000);
@@ -59,9 +68,13 @@ int main(void){
   sample(at+8000000);
   assert(!esp_lr_target(at+8000000)&&view.accepted==expected);
   assert(view.trained==(i>=3));
-  if(i>=3)assert(view.state==2&&view.utc_us==base/1000+at+8000000);
+  if(i>=3){
+   assert(view.metadata_known&&view.time_valid&&view.model_valid&&view.metadata_us==start);
+   assert(view.state==2&&view.utc_us==base/1000+at+8000000);
+  }
  }
  sample(start+7000000+119*LP_BEAT_US+LP_HOLD_US);
+ assert(!view.metadata_known&&!view.time_valid);
  assert(!view.trained&&view.state!=2&&!esp_lr_target(start+7000000+124*LP_BEAT_US));
- puts("PASS authenticated LR62, pair four, single META, CRC loss, hop recovery, expiry");
+ puts("PASS authenticated LR62, pair four, single META, wrong hop, corrupt data, hop recovery, expiry");
 }

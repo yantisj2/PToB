@@ -1,0 +1,37 @@
+// Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
+#include "lora_signal.hpp"
+#include "lora_view.h"
+#include <cassert>
+
+int main() {
+#ifdef PTOB_HV4
+ w12_lora_view radio{};
+#else
+ n30_lora_view radio{};
+#endif
+ constexpr uint64_t at = 1000000;
+ radio.sampled_us = at;
+ radio.active = radio.requested = true;
+ radio.gap_ms = 69510;
+ radio.edge_tick = 1;
+ radio.rssi_dbm = -111;
+ assert(!ptob::lora_bars(radio, at));
+ radio.accepted = 1;
+ assert(ptob::lora_bars(radio, at) == 1);
+ radio.rssi_dbm = -110;
+ assert(ptob::lora_bars(radio, at) == 2);
+ radio.rssi_dbm = -95;
+ assert(ptob::lora_bars(radio, at) == 3);
+ radio.rssi_dbm = -80;
+ assert(ptob::lora_bars(radio, at) == 4);
+ assert(!ptob::lora_bars(radio, at - 1));
+ assert(!ptob::lora_bars(radio, at + 250000));
+ radio.age_ms = radio.gap_ms - 1;
+ assert(ptob::lora_bars(radio, at + 999) == 4);
+ assert(!ptob::lora_bars(radio, at + 1000));
+ radio.fault = true;
+ assert(!ptob::lora_bars(radio, at));
+ radio.fault = false;
+ radio.rssi_dbm = 0;
+ assert(!ptob::lora_bars(radio, at));
+}

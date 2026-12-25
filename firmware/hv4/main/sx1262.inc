@@ -359,6 +359,13 @@ W12_STACK_FRAME int receive() {
             paired = w12_rc8_receive(wire, size, edge * 4 / 5, capture_epoch, mid - age, after, gen);
         }
     }
+#ifdef R2_LORA_LR62
+    // Keep the displayed LR reading tied to the accepted FOLLOW.
+    if (LP_LR62 && !paired)
+        return rearm();
+    if (LP_LR62)
+        hardware.rssi_dbm = 0;
+#endif
     rc = command(0x14, dummy, sizeof dummy);
     if (rc)
         return rc;
