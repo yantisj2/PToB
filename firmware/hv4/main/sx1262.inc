@@ -1,7 +1,12 @@
 // Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 // Adapted from firmware/n30/main/native_lora.cpp, SX1262 SPI and fixed500 RX.
 // HV4 uses the W12 group 1 fine capture and leaves group 0 to physical PPS.
-static_assert(R2_LORA_FIXED500_EVENT_DELAY_NS == 99328000 && w12::lora_board::IrqGpio == 14);
+#ifdef R2_LORA_DUAL_PROFILE
+static_assert(R2_LORA_FIXED500_EVENT_DELAY_NS == SX1262_LR_DELAY_NS);
+#else
+static_assert(R2_LORA_FIXED500_EVENT_DELAY_NS == 99328000);
+#endif
+static_assert(w12::lora_board::IrqGpio == 14);
 constexpr uint16_t RxGainReg = 0x08ac;
 constexpr uint8_t RxGainBoosted = 0x96;
 bool status_ok(uint8_t value) {
