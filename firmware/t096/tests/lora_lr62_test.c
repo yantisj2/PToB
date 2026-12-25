@@ -190,7 +190,7 @@ int main(int argc,char **argv){
   if(shadow&&i<5){
    report(now_us);
    assert(r2_lora_shadow_ready(&published)==(i>=3));
-   assert(published.rssi_valid&&published.rssi_half_dbm==-175&&published.rx_age_ms==8000);
+   assert(published.rssi_valid&&published.rssi_half_dbm==-175&&published.rx_age_ms==(now_us-at)/1000);
    last_sync_witness.signal_valid=false;report(now_us);assert(!published.rssi_valid);
    last_sync_witness.signal_valid=true;
    assert(published.lr_pair&&published.lr_fine==(i>=3)&&!published.choice&&!rf_observer.valid);
