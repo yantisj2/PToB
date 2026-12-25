@@ -37,7 +37,13 @@ static const struct gpio_dt_spec pps=GPIO_DT_SPEC_GET(DT_NODELABEL(pps),gpios);
 #include "uc6580_setup.h"
 static struct uc6580_setup setup;
 static struct uc6580_dynamic dynamic;
-static int64_t motion_poll_at,setup_tx_at;
+static int64_t motion_poll_at,setup_tx_at,last_local_fix;
+/* Motion alone cannot establish a position. Keep acquisition portable
+ * until local navigation succeeds. Bridge brief gaps in the model choice
+ * only, never in PPS eligibility, time validity or receiver admission. */
+static bool recent_position(int64_t now){
+  return last_local_fix>0&&now>=last_local_fix&&now-last_local_fix<120000000;
+}
 static bool setup_tx;
 #endif
 static struct gpio_callback edge_callback;
@@ -89,6 +95,7 @@ static int aid_format(uint64_t utc){
 void r2_gnss_aid(uint64_t utc,uint64_t at,bool valid,bool local_fix){
  int64_t now=r2_time_now_us();
 #ifdef R2_HT1
+ if(local_fix&&!RX_PAUSED&&setup.step==UC6580_DONE)last_local_fix=now;
  if(setup.step!=UC6580_DONE||dynamic.phase)return;
 #endif
 #ifdef R2_DC_PROFILE
@@ -199,7 +206,7 @@ static void setup_poll(int64_t now)
     motion_poll_at=now+50000;
     struct ht1_motion v=ht1_motion_snapshot();
     bool stationary=ht1_motion_fresh(&v,(uint32_t)k_uptime_get())&&
-                    v.activity==HT1_STILL&&v.quiet_s>=90;
+                    v.activity==HT1_STILL&&v.quiet_s>=90&&recent_position(now);
     size=uc6580_dynamic_next(&dynamic,now,stationary,(char *)aid_tx,sizeof aid_tx);
     if(size){sample_kind=UC6580_SAMPLE_NONE;sample_ready=false;aid_reply_len=0;}
   }else size=uc6580_setup_next(&setup,now,(char *)aid_tx,sizeof aid_tx);
@@ -427,6 +434,7 @@ void r2_gnss_poll(int64_t now)
 #ifdef CONFIG_BOARD_HT1
   if(!atomic_get(&stop_requested)&&!atomic_get(&initializing)){
     if(ht1_runtime()&HT1_RUNTIME_GPS_OFF){
+      last_local_fix=0;
       atomic_set(&parked,1);
       powering=false;
       atomic_clear(&rx_recovering);

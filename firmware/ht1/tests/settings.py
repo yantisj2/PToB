@@ -47,7 +47,15 @@ int main(void){
   prefs=0;r2_gnss_poll(++now);now+=10000;r2_gnss_poll(now);
   if(!i)pending_worker(NULL,NULL,NULL);
   assert(levels[1]&&init_calls==1&&enable_calls==i+1&&!disabled);
+  assert(!recent_position(now));
+  setup.step=UC6580_DONE;
+  r2_gnss_aid(0,0,false,false);
+  assert(!recent_position(now));
+  r2_gnss_aid(0,0,false,true);
+  assert(!recent_position(now-1)&&recent_position(now)&&recent_position(now+119999999));
+  assert(!recent_position(now+120000000)&&!aid_status.attempts);
   prefs=HT1_RUNTIME_GPS_OFF;r2_gnss_poll(++now);
+  assert(!recent_position(now));
   assert(disable_calls==i+1&&levels[1]);
   event(UART_RX_RDY,rx[0],0,1);assert(!received_bytes);
   event(UART_RX_DISABLED,NULL,0,0);r2_gnss_poll(++now);assert(levels[1]);
