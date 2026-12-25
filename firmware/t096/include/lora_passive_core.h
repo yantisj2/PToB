@@ -126,6 +126,18 @@ struct lp_rx {
 #ifdef R2_LORA_PASSIVE_SLOW
 void lp_rx_update(struct lp_rx *);
 #endif
+/* LR62 data may carry an already admitted stream past META expiry.
+ * Never renew observed_deadline_us, source grants or timezone validity.
+ * A hint, pending SYNC or expired physical pair cannot bridge a gap. */
+static inline bool lp_rx_tracking(const struct lp_rx *r,uint64_t now,uint64_t epoch){
+ if(now<r->observed_deadline_us)return true;
+#ifdef R2_LORA_LR62
+ return LP_LR62&&r->cached&&r->have_pair&&epoch&&epoch==r->last_epoch&&
+        now>=r->last_us&&now<r->physical_deadline_us;
+#else
+ (void)epoch;return false;
+#endif
+}
 static inline uint64_t lp_fit_span(const struct lp_rx *r){
  if(r->fit_count<2)return 0;
 #ifdef R2_LORA_PASSIVE_SLOW

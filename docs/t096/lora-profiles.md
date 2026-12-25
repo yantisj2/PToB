@@ -25,8 +25,8 @@ including 10 ms per packet. The rolling engineering cap remains 90 s/h.
 
 Automatic search listens for LR META for 187 s. Every sixth slot normally
 carries META. The receiver predicts the hop from the last authenticated
-META capture and elapsed slots, even when an entire pair is lost. A missed
-pair cannot extend the 120 s physical or 420 s context limit. Automatic
+META capture and elapsed slots, even when an entire pair is lost. The physical pair timeout is 120 s. Through 0.15.526 the receiver
+also requires META within 420 s, even with continuous pairs. Automatic
 search resumes after four misses. A profile change needs fresh admission.
 
 For an authorized bench comparison, verify schedule 12, SF8, coding
@@ -70,6 +70,28 @@ The replay uses each pulse's already active map generation. It omits
 the on-device one-second slew and integer rate rounding. Compare its
 paired sample count with expected and positioned pulses. A live
 candidate run is required to measure the delivered shadow phase.
+
+For 0.15.526 and later corrected shadow captures, add `--live`.
+`live_shadow` measures delivered phase relative to the positioned PPS.
+`live_minus_replay` compares the device projection with the five-anchor
+calculation at those same ticks. The latter includes implementation
+differences such as slew. Neither test establishes absolute UTC.
+
+### Continuing after META loss
+
+From 0.15.527 an admitted LR receiver can follow the same stream beyond
+420 s without another META. Once META expires, it predicts the hop from
+the last complete pair's captured SYNC and cursor. Only another
+authenticated pair in the same capture epoch can advance that anchor.
+A lone SYNC, a failed FOLLOW or a predicted channel buys no extra time.
+The original `meta_until_us` remains visible for diagnosing META loss.
+Timezone observations and source grants still expire independently.
+
+If both META and the 120 s physical deadline have expired, the receiver
+needs fresh authenticated META. Automatic search resumes after four
+missed pairs. A new context also requires fresh admission. A data gap
+can restart clock training while the coarse display continues within
+its original physical deadline.
 
 ## Fixed500 reference
 

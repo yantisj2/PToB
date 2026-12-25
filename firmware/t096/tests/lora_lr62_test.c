@@ -76,7 +76,53 @@ static void transmit_hour(void){
  puts("PASS LR62 one simulated hour, 20 META and 120 complete pairs");
 }
 
+static void auto_loss(void){
+ init(false);step();step();
+ for(unsigned i=0;i<3;i++){
+  assert(LP_SCHEDULE==11-i);
+  now_us=scan.until;for(int j=0;j<10;j++)step();
+ }
+ assert(LP_SCHEDULE==12&&tuning_phy==R2_LORA_DTS&&scan.automatic&&scan.until>now_us+180000000);
+ uint64_t base=now_us+179000000;
+ struct lp_packet m={.kind=LP_META,.schedule=12,.serial=1,.time_valid=true,.has_pair=true,
+  .delay_10ms=622,.utc_ns=UINT64_C(1000000000000),.tz={0,INT16_MIN},
+  .scope={.emitter=1,.boot=2,.root=1,.root_boot=2,.epoch=1,.stream=1,.seed=17,.kind=1}};
+ unsigned expected=0,meta=0;
+ for(unsigned i=0;i<120;i++){
+  uint64_t slot=base+i*LP_BEAT_US;
+  uint64_t late=i%12==0?1200000:0;
+  assert(tuning_phy==R2_LORA_DTS);
+  if(i==0){
+   m.serial=i/6+1;m.utc_ns=1000000000000ULL+slot*1000;m.cursor=2*i;
+   packet(&m,NULL,slot+late,slot+late+700000);meta++;
+   assert(scan.admitted&&role.rx.serial==m.serial);
+  }
+  uint64_t at=slot+7000000+late+((i%3==0)?1200000:0);
+  now_us=slot+5000000;step();
+  /* Poll through the tune lead, stopping before the earliest launch. */
+  for(unsigned j=0;j<10&&tuning_phy!=R2_LORA_FHSS;j++){now_us+=100000;step();}
+  assert(tuning_phy==R2_LORA_FHSS&&tuning_channel==lp_channel(role.rx.order,2*i));
+  struct lp_packet p={.kind=LP_SYNC,.schedule=12,.cursor=2*i};
+  if(i%9!=3){
+   packet(&p,role.rx.context,at,at+200000);
+   assert(role.rx.pending&&tuning_channel==lp_channel(role.rx.order,2*i+1));
+   if(i%9!=4){
+    p.kind=LP_FOLLOW;p.utc_ns=1000000000000ULL+at*1000;
+    packet(&p,role.rx.context,at+2800000,at+3000000);
+    expected++;
+   }
+  }
+  now_us=slot+18000000;step();
+  assert(tuning_phy==R2_LORA_DTS&&role.rx.accepted==expected&&scan.admitted);
+ }
+ assert(expected==94&&meta==1);
+ printf("PASS LR62 automatic discovery, %u/20 META received, %u/120 complete pairs with injected losses and launch jitter\n",meta,expected);
+ now_us=scan.until;for(int j=0;j<10;j++)step();
+ assert(LP_SCHEDULE==11&&published.scanning&&!role.rx.cached&&!role.watch.admitted);
+}
+
 int main(int argc,char **argv){
+ if(argc>1&&argv[1][0]=='a'){auto_loss();return 0;}
  if(argc>1&&argv[1][0]=='t'){transmit_hour();return 0;}
  bool shadow=argc>1;
  assert(LP_LR62&&LP_SELECTOR==8&&LP_SF==8&&!LP_FAST_PAIR);
@@ -111,19 +157,19 @@ int main(int argc,char **argv){
  atomic_or(&flags,NORMAL);report(now_us);assert(!published.utc_us);
  atomic_and(&flags,~NORMAL);
  uint64_t lease=r->observed_deadline_us,physical=0;
- for(unsigned i=0;i<(shadow?10:14);i++){
+ for(unsigned i=0;i<(shadow?120:14);i++){
   uint64_t at=17000000+i*LP_BEAT_US;
   now_us=at-3500000;step();
   assert(tuning_phy==R2_LORA_FHSS&&tuning_channel==lp_channel(r->order,2*i));
   report(now_us);assert(published.rx_tuning==1+tuning_channel);
   struct lp_packet p={.kind=LP_SYNC,.schedule=12,.cursor=2*i};
-  if(!shadow&&(i==1||i==5||i==6||i==7||i==8)){
+  if((shadow&&(i==32||i==33))||(!shadow&&(i==1||i==5||i==6||i==7||i==8))){
    p.cursor+=2;packet(&p,r->context,at,at+200000);
    assert(!r->pending&&!role.watch.rx.pending);
   }else{
    packet(&p,r->context,at,at+200000);
    assert(r->pending&&tuning_channel==lp_channel(r->order,2*i+1));
-   if(shadow||i!=3){
+   if(shadow?i!=72:i!=3){
     p.kind=LP_FOLLOW;p.utc_ns=m.utc_ns+at*1000;
     packet(&p,r->context,at+2800000,at+3000000);
     assert(!r->pending&&r->last_us==at&&r->highest==2*i);
@@ -133,10 +179,20 @@ int main(int argc,char **argv){
   now_us=at+8000000;step();
   assert(tuning_phy==R2_LORA_DTS&&r->observed_deadline_us==lease);
   assert(r->physical_deadline_us==physical);
+  if(shadow&&now_us>=lease){
+   assert(r->have_pair&&!r->bounded&&!r->tz_deadline_us&&!r->meta_deadline_us);
+   assert(!lp_rx_tracking(r,now_us,r->last_epoch+1));
+   /* Data gaps can restart the filter. META loss alone must not. */
+   if(i<34||(i>=41&&i<73)||i>=80)assert(r->trained);
+   report(now_us);
+   assert(!published.tz_observed&&!published.time_valid&&published.utc_us);
+   assert(published.display_until_us==physical);
+  }
   if(!shadow&&i==8)assert(!r->have_pair&&!r->trained);
  }
  if(shadow){
   report(now_us);
+  assert(r->accepted==117&&r->serial==1);
   assert(r->trained&&!published.time_valid&&published.utc_us&&!published.observer_available);
   assert(published.display_until_us==physical&&!published.choice&&!rf_observer.valid);
   witness_enabled=true;r2_lora_shadow_publish();
@@ -144,11 +200,14 @@ int main(int argc,char **argv){
   assert(witness.normal_until<=physical*16);
   now_us=physical;step();r2_lora_shadow_publish();
   assert(witness_withdrawn&&!r->have_pair&&!published.utc_us);
-  puts("PASS LR62 shadow with separate coarse face, withdrawn on expiry");
+  assert(!lp_rx_tracking(r,now_us,r->last_epoch));
+  now_us+=LP_BEAT_US;step();assert(tuning_phy==R2_LORA_DTS&&!r->hint);
+  puts("PASS LR62 single META, 117/120 pairs, coarse and shadow withdrawn on data expiry");
   return 0;
  }
  assert(r->accepted==8);
- now_us=lease;step();assert(!r->have_pair&&!r->trained);
+ now_us=lease;step();assert(r->have_pair&&r->observed_deadline_us==lease);
+ now_us=physical;step();assert(!r->have_pair&&!r->trained);
  now_us+=LP_BEAT_US;step();assert(tuning_phy==R2_LORA_DTS);
  puts("PASS LR62 grid, cancellations, missed SYNC/FOLLOW/META, recovery and expiry");
 }

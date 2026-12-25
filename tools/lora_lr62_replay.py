@@ -43,7 +43,7 @@ def metrics(values):
     return summary
 
 
-def compare(rows, tx_boot, start, seconds=600):
+def compare(rows, tx_boot, start, seconds=600, *, live=False):
     if start <= 0 or seconds <= 0:
         raise ValueError('Expected a positive start second and duration')
     scope = unit = None
@@ -52,7 +52,7 @@ def compare(rows, tx_boot, start, seconds=600):
     fits = {}
     excluded = Counter()
     seen = set()
-    raw, candidate = [], []
+    raw, candidate, measured, residual = [], [], [], []
     for r in rows:
         if not (r.get('diag') or r.get('found')):
             continue
@@ -101,7 +101,8 @@ def compare(rows, tx_boot, start, seconds=600):
             raise ValueError('Duplicate positioned PPS second')
         seen.add(sec)
         if (not scope or not r['map_valid'] or r['input'] != 'LORA' or r['reason']
-                or r['applied_lora_delay_ns'] or r['applied_phase_correction_ns']
+                or r['applied_lora_delay_ns'] != (DELAY if live else 0)
+                or r['applied_phase_correction_ns']
                 or (r['parent'], r['parent_boot'], r['root_epoch'], r['edge_epoch'])
                 != (*scope[:3], scope[-1])):
             excluded['invalid_map'] += 1
@@ -114,12 +115,25 @@ def compare(rows, tx_boot, start, seconds=600):
         if ns is None:
             excluded['fit_unavailable'] += 1
             continue
-        raw.append(r['phase_ns'])
+        if live:
+            if (phase(r['uncorrected_phase_ns'] + DELAY, True) != r['phase_ns']
+                    or phase(r['utc_ns'], True) != r['phase_ns']):
+                raise ValueError('Inconsistent LR62 shadow correction')
+            measured.append(r['phase_ns'])
+            residual.append(r['utc_ns'] - ns)
+        raw.append(r['uncorrected_phase_ns'] if live else r['phase_ns'])
         candidate.append(phase(ns - sec * 1_000_000_000, True))
-    return dict(expected=seconds, positioned=len(seen), missing_or_invalid=seconds-len(seen),
+    report = dict(expected=seconds, positioned=len(seen), missing_or_invalid=seconds-len(seen),
                 excluded_observations=dict(excluded), paired=len(raw), raw=metrics(raw),
                 fixed_delay=metrics([phase(v + DELAY, True) for v in raw]),
                 five_sync=metrics(candidate))
+    if live:
+        # Same delivered map with its fixed correction removed is not a
+        # counterfactual for the older discipline. Report it separately.
+        report['live_shadow'] = metrics(measured)
+        report['live_minus_replay'] = metrics(residual)
+        del report['fixed_delay']
+    return report
 
 
 if __name__ == '__main__':
@@ -128,6 +142,8 @@ if __name__ == '__main__':
     parser.add_argument('--tx-boot', required=True)
     parser.add_argument('--start', type=int, required=True)
     parser.add_argument('--seconds', type=int, default=600)
+    parser.add_argument('--live', action='store_true',
+                        help='score a corrected LR62 shadow against PPS and causal replay')
     args = parser.parse_args()
     with args.input.open() as lines:
-        print(json.dumps(compare(map(json.loads, lines), args.tx_boot, args.start, args.seconds), indent=2))
+        print(json.dumps(compare(map(json.loads, lines), args.tx_boot, args.start, args.seconds, live=args.live), indent=2))

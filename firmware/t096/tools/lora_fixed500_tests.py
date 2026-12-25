@@ -43,7 +43,7 @@ def main():
  subprocess.run([*lr_flags,'-DR2_T096_TIMING_TRIAL=1','-DR2_PASSIVE_SERVICE_BODY="'+str(owner)+'"',
                  '-DR2_HW_ADMISSION_BODY="'+str(admission)+'"',str(APP/'tests/lora_lr62_test.c'),
                  *map(str,sources[1:]),'-o',str(lr)],check=True)
- for args in ([],['tx'],['shadow']):subprocess.run([str(lr),*args],check=True)
+ for args in ([],['tx'],['shadow'],['auto']):subprocess.run([str(lr),*args],check=True)
  for board,defs in [('t096',[]),('ht1',['-DR2_HT1=1'])]:
   radio=a.out.resolve()/('lr62-'+board)
   subprocess.run([*lr_flags,*defs,'-DR2_LORA_OWNER_BODY="'+str(body)+'"',str(APP/'tests/lora_lr62_driver.c'),

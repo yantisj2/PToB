@@ -418,7 +418,7 @@ bool lp_rx_sync(struct lp_rx *r,uint32_t cursor,uint64_t tick,uint64_t epoch,uin
   * Authentication precedes this call; the existing META lease is not renewed. */
  if(!r||!r->cached||!epoch||event>UINT64_MAX-LP_HOLD_US||cursor<r->highest||
     ((uint64_t)cursor-r->highest>32&&(cursor<r->meta_cursor||(uint64_t)cursor-r->meta_cursor>32))||
-    now<event||now-event>LP_SYNC_PROCESS_US||now>=r->observed_deadline_us){
+    now<event||now-event>LP_SYNC_PROCESS_US||!lp_rx_tracking(r,now,epoch)){
   if(r)pending_clear(r);
   return false;
  }
@@ -525,7 +525,7 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
 #endif
 bool lp_rx_follow(struct lp_rx *r,const struct lp_packet *p,const struct lp_age *a,uint64_t epoch,uint64_t now){
  if(!r||!p||p->kind!=LP_FOLLOW||p->schedule!=LP_SCHEDULE||!r->pending||p->cursor!=r->pending_cursor||epoch!=r->pending_epoch||
- now<r->pending_us||now>=r->pending_deadline_us||now>=r->observed_deadline_us){if(r){++r->rejected;pending_clear(r);}return false;}
+ now<r->pending_us||now>=r->pending_deadline_us||!lp_rx_tracking(r,now,epoch)){if(r){++r->rejected;pending_clear(r);}return false;}
  uint64_t age;bool bounded=lp_age_admit(a,p->utc_ns,now,&age);
  uint64_t model_ns=p->utc_ns;
 #ifdef R2_LORA_FIXED500_EXPERIMENT
@@ -641,7 +641,7 @@ void lp_rx_expire(struct lp_rx *r,uint64_t now){
  r->fit_count=0;
 #endif
  }
- if(r->cached&&now>=r->observed_deadline_us)withdraw(r,
+ if(r->cached&&!lp_rx_tracking(r,now,r->last_epoch))withdraw(r,
 #ifdef R2_LORA_PASSIVE_SLOW
  true /* META loss expires authority, not the explicitly stale human watch. */
 #else
@@ -652,7 +652,7 @@ void lp_rx_expire(struct lp_rx *r,uint64_t now){
 }
 bool lp_rx_estimate(const struct lp_rx *r,uint64_t tick,uint64_t epoch,uint64_t now,uint64_t *ns){
  if(!r||!ns||!r->have_pair||!r->trained||epoch!=r->last_epoch||now>=r->physical_deadline_us||
- now>=r->observed_deadline_us||tick<r->last_tick||tick-r->last_tick>LP_HOLD_US*16)return false;
+ !lp_rx_tracking(r,now,epoch)||tick<r->last_tick||tick-r->last_tick>LP_HOLD_US*16)return false;
 #ifdef R2_LORA_PASSIVE_SLOW
  return r->display_valid&&!r->display_acquiring&&r->display_epoch==epoch&&r->model_accepted==r->accepted&&
   r2_hold_lora_project(tick,r->display_tick,r->display_ns,r->display_rate_ppb,r->display_phase_ns,ns);

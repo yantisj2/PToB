@@ -38,6 +38,20 @@ class Replay(unittest.TestCase):
         self.assertIsNone(predict(points, 4*HZ))
         self.assertIsNone(predict(points[:-1], 6*HZ))
 
+    def test_live(self):
+        rows = sample()
+        edge = rows[-1]
+        edge.update(phase_ns=3000, uncorrected_phase_ns=3000-DELAY,
+                    utc_ns=1_790_000_124*10**9+3000, applied_lora_delay_ns=DELAY)
+        self.assertEqual(compare(rows, 'tx', 1_790_000_124)['paired'], 0)
+        r = compare(rows, 'tx', 1_790_000_124, live=True)
+        self.assertEqual(r['live_shadow']['rms_ns'], 3000)
+        self.assertEqual(r['live_minus_replay']['mean_ns'], 3000)
+        self.assertNotIn('fixed_delay', r)
+        edge['uncorrected_phase_ns'] += 1
+        with self.assertRaises(ValueError):
+            compare(rows, 'tx', 1_790_000_124, live=True)
+
     def test_invalid(self):
         for key, value in [('reference_fix', False), ('reference_hold', True),
                            ('parent_boot', 'old'), ('accepted', 4), ('edge_epoch', 3),
