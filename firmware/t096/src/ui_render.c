@@ -572,7 +572,13 @@ static bool lora_current(const struct r2_ui_model *m,uint64_t now){
  #ifdef R2_LORA_PASSIVE_SLOW
  /* Explicit same-boot display cache; native freshness remains expired. */
  return v->choice==RC8_SELECT_NONE&&v->state==RC8_EXPIRED&&(v->display_held||v->display_acquiring)&&
-  !v->time_valid&&!v->quality_known&&v->display_until_us==UINT64_MAX&&lora_at(m,now,v->display_until_us,NULL);
+  !v->time_valid&&!v->quality_known&&
+  (v->display_until_us==UINT64_MAX
+#ifdef R2_LORA_DUAL_PROFILE
+   ||(v->radio_schedule==8&&v->display_acquiring&&v->context_known&&v->metadata_cached&&
+      !v->observer_available&&v->display_until_us<=v->tz_until_us)
+#endif
+  )&&lora_at(m,now,v->display_until_us,NULL);
 #else
  return v->choice==RC8_SELECT_NONE&&v->state==RC8_EXPIRED&&v->display_held&&
   v->until_us<=UINT64_MAX-(R2_LORA_DISPLAY_HOLD_US-RC8_HOLD_US)&&
@@ -1042,6 +1048,8 @@ static bool __attribute__((noinline)) render_snapshot(ui_snapshot_t *s,
   if(s->native_lora_acquiring)s->native_analog_eligible=false;
   s->native_rms_valid=lora_rms_current(m,now);
   if(!critical)R2_UI_OPTIONAL_CALL(r2_precision_format(s->native_rms,sizeof s->native_rms,lora_metric_ns(&m->lora),s->native_rms_valid));
+  if(s->utc_valid&&m->lora.display_acquiring&&!m->lora.observer_available&&m->lora.metadata_cached)
+   R2_UI_BOOL_CALL(snprintf(s->native_rms,sizeof s->native_rms,"COARSE"));
   if(s->native_lora_observed&&!m->lora.prediction_n)R2_UI_BOOL_CALL(snprintf(s->native_rms,sizeof s->native_rms,"NEXT PAIR"));
 #ifndef R2_HT1
   bool signal=model_fresh&&m->lora.requested&&m->lora.active&&!m->lora.fault&&m->lora.rssi_valid&&
@@ -1133,6 +1141,7 @@ static const char *lora_rx_status(const struct r2_ui_model *m,uint64_t now,bool 
  if(!fresh)return "STATUS STALE";
  if(!v->active&&!v->fault&&v->requested)return "INHIBITED";
  unsigned phase=lora_sync_phase(m,now);
+ if(v->display_acquiring&&!v->observer_available&&lora_current(m,now))return "COARSE";
  if(phase==UI_LORA_SYNC_GAP&&v->observer_available)return "HOLD / EST";
  if(phase!=UI_LORA_SYNC_TRAIN)return lora_sync_text(phase);
  return v->quality_known&&v->time_valid?"MATCHED TIME":v->observer_available?"ACQ / EST":"TRAINING";

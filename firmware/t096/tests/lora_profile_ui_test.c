@@ -51,6 +51,19 @@ int main(int argc,char **argv){
   capture(argv[1],"meta",&m,&s);
   m.lora.kind=RC8_OWN_GM;m.lora.context_known=true;m.lora.link_samples=1;m.lora.rx_age_ms=500;
   capture(argv[1],"sync",&m,&s);
+  if(profile==8){
+   struct r2_ui_model a=m;
+   a.lora.state=RC8_EXPIRED;a.lora.metadata_cached=a.lora.display_acquiring=true;
+   a.lora.utc_us=43200000000ULL;a.lora.link_samples=0;
+   a.lora.display_until_us=a.lora.tz_until_us=3000000;
+   int64_t time;bool coarse;
+   assert(r2_ui_display_time(&a,1100,&time,&coarse)&&coarse&&time==43200100000LL);
+   assert(!r2_ui_analog(&a,1100)&&!r2_ui_face_locked(&a,1100)&&!r2_ui_saver_allowed(&a,1100));
+   assert(!r2_ui_display_time(&a,3000,&time,&coarse));
+   capture(argv[1],"coarse",&a,&s);
+   a.lora.fault=true;assert(!r2_ui_display_time(&a,1100,&time,&coarse));
+   capture(argv[1],"fault",&a,&s);
+  }
   m.lora.metadata_cached=m.lora.observer_available=m.lora.display_acquiring=true;
   m.lora.display_until_us=UINT64_MAX;m.lora.state=RC8_EXPIRED;m.lora.utc_us=43200000000ULL;
   m.lora.link_rms_ns=119;m.lora.prediction_n=8;m.lora.prediction_rms_ns=1284;m.lora.link_samples=9;

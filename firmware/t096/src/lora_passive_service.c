@@ -1048,6 +1048,39 @@ static unsigned precision_phy(uint32_t cursor){
  (void)cursor;return R2_LORA_FHSS;
 #endif
 }
+#ifdef R2_LORA_LR62
+/* Relative PPS trial only. Keep the physical label, authenticated scope,
+ * activation gates and deadlines unchanged. No PPS enters this fit. */
+#define LR_SHADOW_DELAY_NS 102500000
+static void __attribute__((noinline)) lr_shadow_fit(struct lp_rx *r){
+ /* One radio owner. The existing bank restarts its history at every
+  * admission, epoch discontinuity and long gap. Never mix windows. */
+ static struct lp_pair history[5];
+ unsigned n=r->fit_count;
+ if(!n)return;
+ if(n>5)memmove(history,history+1,4*sizeof *history);
+ history[n>5?4:n-1]=(struct lp_pair){r->last_tick,r->last_tx_ns};
+ if(!r->trained)return;
+ r->trained=false;
+ if(n<5)return;
+ /* Difference timestamps in integer half-ns before converting to float.
+  * Fit residual ns against seconds relative to the newest radio edge. */
+ float sx=0,sy=0,sxx=0,sxy=0;
+ for(unsigned i=0;i<4;i++){
+  uint64_t dt=r->last_tick-history[i].tick,ds=r->last_tx_ns-history[i].tx_ns;
+  if(!dt||!ds||dt>4*LP_HOLD_US*16||ds>4*LP_HOLD_US*1000)return;
+  float x=-(float)dt/16000000.f,y=.5f*(float)((int64_t)(125*dt)-(int64_t)(2*ds));
+  sx+=x;sy+=y;sxx+=x*x;sxy+=x*y;
+ }
+ float denom=5*sxx-sx*sx;
+ if(!(denom>0))return;
+ float rate=(5*sxy-sx*sy)/denom,offset=(sy-rate*sx)/5;
+ if(!(rate>=-100000.f&&rate<=100000.f&&offset>=-1000000.f&&offset<=1000000.f))return;
+ r->rate_ppb=(int32_t)(rate+(rate<0?-.5f:.5f));
+ r->phase_offset_ns=(int32_t)(offset+(offset<0?-.5f:.5f));
+ r->trained=true;
+}
+#endif
 static int tune(unsigned phy,unsigned channel,bool receive){
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  if(!LP_LR62){phy=R2_LORA_FHSS;channel=50;}
@@ -1144,10 +1177,26 @@ static void __attribute__((noinline)) report(uint64_t now){
   struct lp_receiver_watch *w=&role.watch;
 #ifdef R2_LORA_DUAL_PROFILE
 #ifdef R2_LORA_LR62
-  /* An uncorrected HeaderValid edge must never supply the watch. Only
-   * shadow comparison may consume the trained, unexpired raw projection. */
+  /* The trial fit is shadow-only. The face gets a separate bounded
+   * estimate from admitted META until a physical pair supersedes it. */
   if(LP_LR62&&!LP_FIXED_EVENT_DELAY_NS){
    raw_shadow=display_eligible&&selected&&lp_rx_estimate(r,at.tick,at.epoch,now,&ns);
+   if(display_eligible&&selected&&w->admitted&&w->admission_epoch==at.epoch&&
+      v.context_known&&r->last_meta_ns&&r->observed_deadline_us>=LP_LEASE_US){
+    /* HeaderValid is about 0.1 s after launch. The stored META lease
+     * was backdated by packet airtime. Recover the original edge once. */
+    uint64_t edge=r->observed_deadline_us-LP_LEASE_US+lp_duration(LP_META)-10000;
+    uint64_t base=r->last_meta_ns/1000+100000;
+    uint64_t expiry=r->observed_deadline_us;
+    if(r->have_pair&&r->last_epoch==at.epoch&&now<r->physical_deadline_us){
+     edge=r->last_us;base=r->last_tx_ns/1000+LR_SHADOW_DELAY_NS/1000;
+     if(r->physical_deadline_us<expiry)expiry=r->physical_deadline_us;
+    }else if(r->last_tick&&r->last_us>=edge)expiry=0;
+    if(now>=edge&&now<expiry&&base<=INT64_MAX/1000-(now-edge)){
+     v.utc_us=base+(now-edge);v.display_until_us=expiry;
+     v.state=RC8_EXPIRED;v.display_acquiring=true;
+    }
+   }
    display_eligible=false;
   }
 #endif
@@ -1407,7 +1456,16 @@ void __attribute__((noinline)) r2_lora_shadow_publish(void){
 #endif
   .map={.effective=d->model_tick,.generation=d->accepted,.phase_ns=d->model_phase},.lo=at.tick,.epoch=at.epoch,.parent=d->emitter,.parent_boot=d->boot,
   .root=d->emitter,.root_boot=d->root_boot,.root_epoch=d->source_epoch,.accepted=d->accepted,.issued=d->last_ns};until=d->physical_until;
-  if(LP_LR62&&until>d->meta_until)until=d->meta_until;
+#ifdef R2_LORA_LR62
+  if(LP_LR62){
+   if(until>d->meta_until)until=d->meta_until;
+   if(d->model_ns>INT64_MAX-LR_SHADOW_DELAY_NS)valid=false;
+   else{
+    m.normal_map.anchor+=LR_SHADOW_DELAY_NS;
+    m.lora_delay_ns=LR_SHADOW_DELAY_NS;
+   }
+  }
+#endif
  }
  k_spin_unlock(&lock,key);
  if(!valid||until<=now)goto withdraw;
@@ -1863,6 +1921,16 @@ static int __attribute__((noinline)) transmit(uint64_t now){
   * still stages and rechecks its original physical/source grant normally. */
  if(!r->control){owner.stage=1;return 0;}
  if(owner.prepared_kind!=r->control){
+#ifdef R2_LORA_LR62
+  /* FIFO preparation can precede the LR slot by four seconds. Label
+   * nominal launch for the coarse face. The launch grant is rechecked
+   * below and FOLLOW still uses the physical capture independently. */
+  if(LP_LR62&&r->slot_us>phase_at_us){
+   uint64_t lead=r->slot_us-phase_at_us;
+   if(lead>PRECHARGE_LEAD_US+1000000||phase_ns>INT64_MAX-lead*1000)return -ERANGE;
+   phase_ns+=lead*1000;
+  }
+#endif
   bool prepared=false;uint64_t prepare_start=mono();int rc=launch_control(mono(),phase_ns,source_epoch,root_boot,limit,&prepared);
 #ifdef R2_LORA_BW_EXPERIMENT
   uint64_t prepare_elapsed=mono()-prepare_start;
@@ -2575,6 +2643,9 @@ static void __attribute__((noinline)) service_step(void){
   if(r->update_due&&r->have_pair){
    uint64_t begin=mono();
    lp_rx_update(r);
+#ifdef R2_LORA_LR62
+   if(LP_LR62)lr_shadow_fit(r);
+#endif
    r->filter.result.cost_us=(uint32_t)(mono()-begin);
    struct r2_capture at;
    if(r->trained&&r2_capture_now(&at))lp_rx_discipline(r,at.tick,at.epoch,mono());

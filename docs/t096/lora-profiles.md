@@ -33,9 +33,43 @@ For an authorized bench comparison, verify schedule 12, SF8, coding
 denominator 5 and zero event delay in `lora-diag`. Use the independent
 positioned PPS witness after at least 180 s of training, with normal timing
 withdrawn on the test receiver. Preserve signed raw bias, missing pulses,
-invalid references and map gaps. Raw LR62 cannot set the watch. The old
+invalid references and map gaps. The 0.15.524 and 0.15.525 trial maps cannot set the watch. The old
 Fixed500 receive delay and accuracy estimates do not apply. Range, phase
 and hardware reliability remain unqualified.
+
+### Receiver display and shadow comparison
+
+From 0.15.525, the Nordic RX page shows the current frequency in MHz,
+spreading factor, coding rate and bandwidth. LR alternates between META
+and CH00 through CH63. The transmitter profile menu remains available
+while a GM with TX enabled waits for its source.
+
+The 0.15.526 candidate labels scheduled META launch instead of FIFO
+preparation, which can precede launch by four seconds. Use matching
+transmitter and receiver builds. After fresh authenticated META, the
+digital display can advance an approximate time during acquisition.
+Launch jitter and the nominal header delay limit accuracy. A complete
+pair replaces this estimate and its expiry cannot be extended by a
+missed pair. Orange indicates acquisition. A fault remains red.
+
+The candidate fits rate and phase to five accepted SYNC anchors after
+the existing training gate. The PPS shadow projection adds 102.5 ms
+for HeaderValid. The raw event delay remains zero. Neither PPS nor the
+coarse face contributes measurements to the estimator. The candidate
+does not authorize time export or establish absolute UTC accuracy.
+
+To compare a zero-delay 0.15.525 recording offline, supply one receiver's
+interleaved `lora-diag` and `shadow` JSON lines including acquisition.
+Choose the scoring window before examining the errors.
+
+```sh
+python3 tools/lora_lr62_replay.py receiver.jsonl --tx-boot "$TX_BOOT" --start "$FIRST_PPS_SECOND" --seconds 600
+```
+
+The replay uses each pulse's already active map generation. It omits
+the on-device one-second slew and integer rate rounding. Compare its
+paired sample count with expected and positioned pulses. A live
+candidate run is required to measure the delivered shadow phase.
 
 ## Fixed500 reference
 

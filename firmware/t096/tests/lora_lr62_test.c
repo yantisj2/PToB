@@ -1,6 +1,22 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
 #include "lora_ram_fixture.h"
 
+static void lr_fit_vectors(void){
+ struct lp_rx r={0};
+ for(unsigned j=0;j<2;j++){
+  int rate=j?-2100:375;
+  for(unsigned i=1;i<=9;i++){
+   r.fit_count=i;r.trained=i>=7;
+   r.last_tick=UINT64_C(9000000000)+i*UINT64_C(480000000);
+   r.last_tx_ns=UINT64_C(1798233462000000000)+i*(INT64_C(30000000000)+30*rate);
+   lr_shadow_fit(&r);
+   assert(r.trained==(i>=7));
+   if(r.trained)assert(r.rate_ppb==rate&&r.phase_offset_ns==0);
+  }
+ }
+ r.last_tick+=UINT64_C(480000000);r.last_tx_ns+=UINT64_C(30050000000);
+ lr_shadow_fit(&r);assert(!r.trained);
+}
 static void tx_grid(void){
  struct lp_tx t;
  struct lp_reservation a;
@@ -45,7 +61,12 @@ static void transmit_hour(void){
    ++calls;
    assert(sent[3]==12&&calls==txs);
    uint32_t cursor=role.tx.reservation.cursor;
-   if(sent_len==112)assert(tuning_phy==R2_LORA_DTS);
+   if(sent_len==112){
+    assert(tuning_phy==R2_LORA_DTS);
+    struct lp_packet meta;
+    assert(!lp_decode(&meta,sent,112,NULL,&test_group));
+    assert(meta.utc_ns==m.anchor_ns+role.tx.reservation.slot_us*1000);
+   }
    else assert(tuning_phy==R2_LORA_FHSS&&
      tuning_channel==lp_channel(role.tx.core.order,cursor+(sent_len==32)));
    done(sent_at_us,owner.tx_kind);
@@ -60,7 +81,7 @@ int main(int argc,char **argv){
  bool shadow=argc>1;
  assert(LP_LR62&&LP_SELECTOR==8&&LP_SF==8&&!LP_FAST_PAIR);
  assert(lp_duration(LP_SYNC)==252688&&lp_duration(LP_FOLLOW)==293648&&lp_duration(LP_META)==797456);
- tx_grid();
+ lr_fit_vectors();tx_grid();
  init(false);
  r2_lora_request(false);
  step();
@@ -78,6 +99,17 @@ int main(int argc,char **argv){
  packet(&m,NULL,10000000,10700000);
  struct lp_rx *r=&role.rx;
  assert(r->cached&&role.watch.admitted);
+ report(now_us);
+ assert(published.display_acquiring&&published.utc_us==m.utc_ns/1000+100000+now_us-10000000);
+ assert(!published.observer_available&&!published.time_valid&&!published.quality_known&&!published.choice);
+ assert(published.display_until_us==r->observed_deadline_us&&!rf_observer.valid);
+ struct r2_lora_view expired=published;
+ view_advance(&expired,r->observed_deadline_us);
+ assert(!expired.utc_us&&!expired.display_acquiring);
+ role.watch.admission_epoch++;report(now_us);assert(!published.utc_us);
+ role.watch.admission_epoch--;
+ atomic_or(&flags,NORMAL);report(now_us);assert(!published.utc_us);
+ atomic_and(&flags,~NORMAL);
  uint64_t lease=r->observed_deadline_us,physical=0;
  for(unsigned i=0;i<(shadow?10:14);i++){
   uint64_t at=17000000+i*LP_BEAT_US;
@@ -105,13 +137,14 @@ int main(int argc,char **argv){
  }
  if(shadow){
   report(now_us);
-  assert(r->trained&&!published.time_valid&&!published.utc_us&&!published.observer_available);
+  assert(r->trained&&!published.time_valid&&published.utc_us&&!published.observer_available);
+  assert(published.display_until_us==physical&&!published.choice&&!rf_observer.valid);
   witness_enabled=true;r2_lora_shadow_publish();
-  assert(witness_published==1&&witness.lora&&!witness.lora_delay_ns);
+  assert(witness_published==1&&witness.lora&&witness.lora_delay_ns==LR_SHADOW_DELAY_NS);
   assert(witness.normal_until<=physical*16);
   now_us=physical;step();r2_lora_shadow_publish();
-  assert(witness_withdrawn&&!r->have_pair);
-  puts("PASS raw PPS shadow without watch selection, withdrawn on expiry");
+  assert(witness_withdrawn&&!r->have_pair&&!published.utc_us);
+  puts("PASS LR62 shadow with separate coarse face, withdrawn on expiry");
   return 0;
  }
  assert(r->accepted==8);

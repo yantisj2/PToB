@@ -111,14 +111,16 @@ static bool ht1_watch_dial(uint8_t *fb,const ui_snapshot_t *s,int x,bool saver,b
  if(s->native_analog_eligible&&s->native_served_time&&s->utc_valid)
   return analog_clock_at(fb,s,x+37,dy+(saver?42:ht1_portrait?45:46));
 
- const char *heading=s->native_lora_source?"LORA SYNC":native_clock_reason(s);
- unsigned color=s->state==CLOCK_NO_TIME?C_RED:C_AMBER;
+ bool fault=s->native_lora_phase==UI_LORA_SYNC_FAULT;
+ const char *heading=!s->native_lora_source?native_clock_reason(s):fault?"RADIO FAULT":
+  s->utc_valid&&s->native_lora_acquiring&&!s->native_lora_observed?"LORA COARSE":"LORA SYNC";
+ unsigned color=(s->native_lora_source?fault:s->state==CLOCK_NO_TIME)?C_RED:C_AMBER;
  R2_UI_BOOL_CALL(ht1_center(fb,x,74,dy+24,heading,color));
  if(urgent)return true;
  if(s->native_lora_source){
   char progress[24];
   R2_UI_BOOL_CALL(snprintf(progress,sizeof progress,"%u PAIR%s",s->native_lora_samples,s->native_lora_samples==1?"":"S"));
-  R2_UI_BOOL_CALL(ht1_center(fb,x,74,dy+42,lora_sync_text(s->native_lora_phase),C_WHITE));
+  R2_UI_BOOL_CALL(ht1_center(fb,x,74,dy+42,fault?"CHECK RADIO":lora_sync_text(s->native_lora_phase),C_WHITE));
   return ht1_center(fb,x,74,dy+57,progress,C_DIM);
  }
  return ht1_center(fb,x,74,dy+57,!s->pps_seen?"PPS WAIT":s->pps_age_ms>=1500?"PPS STALE":fix?"PPS LOCK":"PPS EDGE",C_DIM);
