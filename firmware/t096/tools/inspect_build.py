@@ -286,7 +286,7 @@ def inspect(out,allow_development=False):
         require(payload[:len(binary)]==binary and all(x==0 for x in payload[len(binary):]),'UF2/BIN mismatch')
     flash_end=0;ram_end=0;allocations={};ui_mutable_bytes=0;linked_names=set();holdover_mutable_bytes=0;audit_mutable_bytes=0
     lora_display_mutable={name:0 for name in (('main.c','ui_service.c','lora_passive_service.c','lora_hw.c') if passive else ('main.c','ui_service.c','lora_service.c','lora_hw.c'))}
-    manual_role_objects={};lab_audit_bytes=0;rf_objects={};rf_ui_model_bytes=0;rc_check_allocation=None
+    power_objects={};manual_role_objects={};lab_audit_bytes=0;rf_objects={};rf_ui_model_bytes=0;rc_check_allocation=None
     # Compare only the linked allocations changed by the RX reserve, phase
     # retry and per-channel diagnostics. The absolute RAM floor still applies.
     rx_memory_layout={
@@ -322,6 +322,10 @@ def inspect(out,allow_development=False):
                     section=elf.get_section(index)
                     require(key not in rx_memory,'Duplicate linked RX allocation: '+symbol.name)
                     rx_memory[key]=(int(symbol['st_size']),section.name,section['sh_type'])
+                if symbol_owner=='lora_passive_service.c' and symbol.name in ('power','power_view'):
+                    require(symbol.name not in power_objects and elf.get_section(index)['sh_type']=='SHT_NOBITS',
+                            'Invalid standby diagnostic allocation')
+                    power_objects[symbol.name]=int(symbol['st_size'])
                 if symbol_owner=='lora_passive_service.c' and symbol.name in ('role','mode_request','replay','replay_emitters'):manual_role_objects[symbol.name]=int(symbol['st_size'])
                 if (symbol_owner,symbol.name) in (('lora_passive_service.c','rf_observer'),('rc_dynamic_service.c','rf_rc')):
                     rf_objects[symbol_owner+':'+symbol.name]=int(symbol['st_size'])
@@ -520,14 +524,21 @@ def inspect(out,allow_development=False):
         require(manual_role_objects.get('replay')==96*peers and manual_role_objects.get('replay_emitters')==8*peers,'Emitter replay allocation changed')
         manual_role_added=(manual_role_objects.get('role',0)-1280 if slow and r.get('lora_fixed500_experiment') else 0)+4+manual_role_objects.get('replay',0)-96+manual_role_objects.get('replay_emitters',0)
         require(0<manual_role_added<=1792,'Separate RX/TX role storage and emitter replay exceed1792B')
+    # The RX standby observer and its published snapshot are independent
+    # of the sparse clock servo. Charge only their exact linked objects.
+    power_enabled=standard and tuple(map(int,r['version'].split('.'))) >= (0,15,536)
+    require(power_objects==({'power':80,'power_view':80} if power_enabled else {}),
+            'Unexpected standby shadow memory layout')
+    require(('r2_lora_power_json' in linked_names)==power_enabled,'Standby diagnostic membership')
+    power_bytes=sum(power_objects.values())
     lora_stage2_total=max(0,sum(lora_display_mutable.values())-23795)
-    lora_stage2_added=max(0,sum(lora_display_mutable.values())-23795-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added-minimap_bytes-proximity_bytes)
+    lora_stage2_added=max(0,sum(lora_display_mutable.values())-23795-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added-minimap_bytes-proximity_bytes-power_bytes)
     lora_enhanced_added=max(0,lora_stage2_added-1510-lab_audit_added) if lora_enhanced_allowance else 0
     require(lora_enhanced_added<=lora_enhanced_allowance,'Sparse LoRa servo exceeds128B added native state')
     if lora_stage2_allowance:
         require(lora_stage2_added<=lora_stage2_allowance+lora_enhanced_allowance+lab_audit_allowance,'LoRa runtime exceeds its bounded mutable state allocation: '+str(lora_display_mutable))
         require((({'lp_decode','lp_tx_reserve_control','lp_rx_follow','lp_tx_start','r2_lora_hw_passive_configure','r2_lora_shadow_publish'}| (set() if r.get('lora_tx_diagnostic') else {'lp_encode'})) if passive else {'rc8_probe_encode','rc8_probe_decode','r2_lora_hw_idle','r2_lora_tz_publish'})<=linked_names,'Missing selected LoRa integration')
-    lora_display_added=max(0,sum(lora_display_mutable.values())-23606-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added-minimap_bytes-proximity_bytes)
+    lora_display_added=max(0,sum(lora_display_mutable.values())-23606-rf_group_added-ui_label_cache_added-ui_partial['composite_bytes']-manual_role_added-minimap_bytes-proximity_bytes-power_bytes)
     if lora_display_allowance:
         require(({'r2_lora_name_publish','lp_context'} if passive else {'r2_lora_name_publish','rc8_name_encode','rc8_name_decode'})<=linked_names,'Missing authenticated LoRa metadata')
         require(all(lora_display_mutable.values()),'Missing linked LoRa display allocation accounting')
@@ -1052,6 +1063,7 @@ def inspect(out,allow_development=False):
                                   automatic_erase=False,owner='provision.c') if common else None,
             'timing_checkpoint':timing_checkpoint,'rx_recovery_added_bytes':rx_recovery_added,
             'ht1_proximity_mutable_bytes':proximity_bytes,
+            'lora_standby_shadow_bytes':power_bytes,'lora_standby_shadow_allocations':power_objects,
             'lora_manual_role_added_bytes':manual_role_added,'lora_manual_role_allocations':manual_role_objects,'ui_partial':ui_partial,'ui_partial_build_definition':('R2_UI_PARTIAL_JOBS=1' if ui_partial_enabled else None),'ui_label_cache_mutable_bytes':ui_label_cache_added,'ui_label_cache_allocation':ui_label_cache_allocation,'ui_label_cache_budget_bytes':24 if ui_label_cache_added else 0,'fault_durable_NV_boundary':boot_fault_store,'boot_fault_store':boot_fault_store,'fault_only_retention':fault_retention,'rf_presentation_mutable_bytes':rf_added,'rf_presentation_mutable_budget_bytes':192 if rf_enabled else 0,'rf_presentation_owner_allocations':rf_objects,'rf_presentation_UI_copy_bytes':rf_ui_added,'rf_presentation_UI_model_bytes':rf_ui_model_bytes,'lora_stage2_total_including_rf_bytes':lora_stage2_total,'ble_causal_mutable_bytes':causal_mutable_bytes,'ble_causal_added_mutable_bytes':causal_added,'ble_causal_budget_bytes':1024 if causal_expected else 0,'lab_audit_mutable_bytes':lab_audit_bytes,'lab_audit_added_mutable_bytes':lab_audit_added,'lab_audit_increment_budget_bytes':lab_audit_allowance,'lora_enhanced_added_mutable_bytes':lora_enhanced_added,'lora_enhanced_mutable_budget_bytes':lora_enhanced_allowance,'audit_mutable_bytes':audit_mutable_bytes,'audit_mutable_budget_bytes':1108,'holdover_mutable_bytes':holdover_mutable_bytes,'holdover_mutable_budget_bytes':1280,'status':'PASS','flash_load_end':flash_end,'ram_allocated_end':ram_end,'static_unallocated_bytes':0x20040000-ram_end,'crash_diagnostic_static_allowance_bytes':crash_allowance,'rc8_incremental_static_budget_bytes':4096,'hot_diagnostic_static_budget_bytes':hot_allowance,'tz_static_budget_bytes':tz_allowance,'auto_tz_static_budget_bytes':auto_tz_allowance,'menu_static_budget_bytes':menu_allowance,'ui_mutable_symbol_bytes':ui_mutable_bytes,'lora_stage2_static_budget_bytes':lora_stage2_allowance,'lora_stage2_added_mutable_bytes':lora_stage2_added,'lora_display_static_budget_bytes':lora_display_allowance,'lora_display_added_mutable_bytes':lora_display_added,'lora_display_mutable_by_unit':lora_display_mutable,'lora_passive_fast':r.get('lora_passive_fast',False),'lora_passive_slow':slow,'executable_end_exclusive':executable_end,'hardware':'NOT_TESTED','deployment_authorized':False}
 
 def main():

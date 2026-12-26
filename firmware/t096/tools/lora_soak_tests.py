@@ -23,21 +23,22 @@ def sample(s):
 
 class Checks(unittest.TestCase):
     def test_fixed500(self):
-        for period, schedule, sf in [(15,9,10),(30,8,11)]:
+        for period, schedule, sf in [(15,9,10),(30,12,8)]:
+            meta=180 if schedule==12 else 360
             g=Gate(10000,5)
-            for s in range(721):
+            for s in range(2*meta+1):
                 p=sample(s)
                 event=s//period*period
-                p.update(profile=f'RAM_FIXED500_{period}_360',schedule=schedule,precision_sf=sf,
-                         event_delay_ns=50000000,beat_us=period*1000000,meta_us=360000000,
+                p.update(profile='RAM_LR62_30_180' if schedule==12 else 'RAM_FIXED500_15_360',schedule=schedule,precision_sf=sf,
+                         event_delay_ns=0 if schedule==12 else 50000000,beat_us=period*1000000,meta_us=meta*1000000,
                          discovery_us=0,hold_us=120000000,lease_us=420000000,
-                         cadence_bound_us=period*1000000+5410000,serial=s//360+1,
+                         cadence_bound_us=period*1000000+(2510000 if schedule==12 else 5410000),serial=s//meta+1,
                          event_mono_us=(event+10)*1000000,event_tick=(event+10)*16000000,
                          event_ns=(100000+event)*1000000000,cursor=s//period*2,accepted=s//period+1,
-                         physical_until_us=(event+130)*1000000,meta_until_us=(s//360*360+430)*1000000)
+                         physical_until_us=(event+130)*1000000,meta_until_us=(s//meta*meta+430)*1000000)
                 g.observe(p,(s+1)*1000000000)
-                self.assertEqual(g.qualified,s==720)
-            p['schedule']=99
+                self.assertEqual(g.qualified,s==2*meta)
+            p['schedule']=8
             with self.assertRaises(ValueError):
                 g.observe(p,722000000000)
 

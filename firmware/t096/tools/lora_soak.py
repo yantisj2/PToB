@@ -95,6 +95,7 @@ class Gate:
             if ((p.get('schedule'),p.get('precision_sf'),p.get('beat_us'))!=fixed or
                 (p.get('meta_us'),p.get('discovery_us'),hold,lease,cadence)!=timing or
                 (fixed[0] in (9,10) and not p.get('event_delay_ns')) or
+                (fixed[0]==12 and p.get('event_delay_ns')!=0) or
                 (transmitter and transmitter.get('profile')!=p['profile'])):
                 raise ValueError('incoherent or uncalibrated Fixed500 timing')
         self.samples+=1
@@ -160,7 +161,7 @@ class Gate:
             self.rms_count+=1
             self.rms_sum2+=rms*rms
             self.rms_max=max(self.rms_max,rms)
-        cycles=360 if sr else 720 if fixed else 600
+        cycles=2*(p["meta_us"]//1000000) if fixed else 600
         if (self.started is not None and stamp-self.started>=cycles and self.metas>=3 and p['trained'] and
             p['meta_until_us']-lease-self.meta_origin>=cycles*1000000 and
             p['event_ns']-self.event_origin>=cycles*1000000000 and p['event_tick']-self.tick_origin>=cycles*16000000):
