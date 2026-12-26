@@ -226,10 +226,6 @@ W12_STACK_FRAME int start(){
  constexpr uint8_t sf=11;
 #endif
  int rc=checked(radio.begin(922.4f,500.0f,sf,sf==5?7:8,0x12,10,12,0.0f));
-#ifdef R2_LORA_LR62
- // RadioLib retains this LF gain across startReceive() calls.
- if(!rc)rc=checked(radio.setRxBoostedGainMode(7));
-#endif
  // RadioLib's table convenience API discards status. Check every DIO command.
  for(const uint8_t dio:w12::lora_board::SwitchDios){
   const uint8_t function[]={dio,uint8_t(RADIOLIB_LR2021_DIO_FUNCTION_RF_SWITCH|(dio==5?RADIOLIB_LR2021_DIO_SLEEP_PULL_UP:RADIOLIB_LR2021_DIO_SLEEP_PULL_AUTO))};
