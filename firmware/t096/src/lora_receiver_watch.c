@@ -113,3 +113,123 @@ uint32_t lp_receiver_watch_total_rms(const struct lp_receiver_watch *w){
  return w&&w->total_predictions?w->total_rms:UINT32_MAX;
 }
 #endif
+
+#if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
+#include "lora_service.h"
+
+#ifdef R2_LORA_LR62
+bool lp_receiver_lr_fit(struct lp_rx *r,struct lp_pair *history,unsigned n){
+ return lr62_fit(r,history,n);
+}
+#endif
+
+/* Keep clock selection and projection in one place. The worker supplies the
+ * capture and previous observation. No driver or console access here. */
+void lp_receiver_present(struct lp_receiver_watch *w,struct lp_rx *r,struct r2_lora_view *v,
+ struct rf_observer_map *rf,const struct rf_observer_map *previous,
+ uint64_t now,uint64_t tick,uint64_t epoch,bool backwards,bool selected,bool display_eligible){
+ uint64_t ns=0;
+#ifdef R2_LORA_DUAL_PROFILE
+#ifdef R2_LORA_LR62
+  /* The trial fit is shadow-only. The face gets a separate bounded
+   * estimate from admitted META until a physical pair supersedes it. */
+  if(LP_LR62&&!LP_FIXED_EVENT_DELAY_NS){
+   const struct lp_profile *lr=lp_current();
+   if(display_eligible&&selected&&w->admitted&&w->admission_epoch==epoch&&
+      lp_rx_tracking(r,now,epoch)&&r->last_meta_ns&&r->observed_deadline_us>=lr->lease){
+    bool pair=r->have_pair&&r->last_epoch==epoch&&now<r->physical_deadline_us;
+    /* HeaderValid is about 0.1 s after launch. The stored META lease
+     * was backdated by packet airtime. Recover the original edge once. */
+    uint64_t edge,base,expiry;
+    if(pair){
+     edge=r->last_us;base=r->last_tx_ns/1000+LR_SHADOW_DELAY_NS/1000;
+     expiry=r->physical_deadline_us;
+     v->lr_shadow=lp_rx_estimate(r,tick,epoch,now,&ns);
+    }else{
+     edge=r->observed_deadline_us-lr->lease+lp_duration(LP_META)-10000;
+     base=r->last_meta_ns/1000+100000;
+     expiry=r->last_tick&&r->last_us>=edge?0:r->observed_deadline_us;
+    }
+    if(now>=edge&&now<expiry&&base<=INT64_MAX/1000-(now-edge)){
+     v->lr_pair=pair;
+     v->lr_fine=v->lr_shadow&&ns<=INT64_MAX-LR_SHADOW_DELAY_NS;
+     v->utc_us=v->lr_fine?(ns+LR_SHADOW_DELAY_NS)/1000:base+(now-edge);
+     v->display_until_us=expiry;
+     v->state=RC8_EXPIRED;v->display_acquiring=true;
+     if(pair&&now-edge>=(uint64_t)lr->beat+lr->cadence+lr->rf[6]){
+      v->lr_fine=false;v->display_held=true;v->display_acquiring=false;
+     }
+    }
+   }
+   display_eligible=false;
+  }
+#endif
+  /* Raw MR and SR captures are diagnostic inputs only until calibrated. */
+  if(lp_setting()&&!LP_FIXED_EVENT_DELAY_NS)display_eligible=false;
+#endif
+  if(backwards)lp_receiver_watch_fence(w,4);
+  uint64_t observed_ns=0;
+  bool observed=display_eligible&&lp_receiver_watch_time(w,tick,epoch,now,&observed_ns);
+  bool live=display_eligible&&lp_rx_estimate(r,tick,epoch,now,&ns);
+  const struct lp_rx *description=w->rx.cached&&(!r->cached||!memcmp(w->rx.context,r->context,16))?&w->rx:r;
+  v->metadata_cached=description->cached;v->observer_available=observed;
+  v->kind=description->scope.kind;v->parent_tag=(uint16_t)description->scope.parent;
+  v->root_tag=(uint16_t)description->scope.root;v->emitter_tag=(uint16_t)description->scope.emitter;
+  v->tz=description->tz;v->tz_until_us=description->observed_deadline_us;
+  v->tz_observed=description->cached&&now<description->observed_deadline_us&&r2_tz_valid(description->tz);
+  v->link_samples=w->rx.fit_count;
+#ifdef R2_LORA_DUAL_PROFILE
+  /* Match the map supplying the displayed clock. Keep watch predictions
+   * independent for USB diagnostics and the early acquisition gate. */
+  const struct lp_rx *clock_rx=live?r:&w->rx;
+  v->link_rms_ns=(live||observed)&&clock_rx->model_accepted==clock_rx->accepted&&
+   clock_rx->filter.bank.count==clock_rx->accepted&&clock_rx->display_epoch==epoch?
+   sr_clock_rms_ns(&clock_rx->filter.bank,tick,live?ns:observed_ns):UINT32_MAX;
+#else
+  v->link_rms_ns=w->rx.trained?lp_receiver_watch_rms(w):UINT32_MAX;
+#endif
+  v->fit_span_ms=w->rx.fit_count>1?(uint32_t)(lp_fit_span(&w->rx)/1000):0;
+  v->rx_age_ms=lp_receiver_watch_age(now,w->rx.last_us);
+  v->rssi_valid=observed&&w->rx.last_tick&&v->rx_age_ms<LP_HOLD_US/1000;
+  v->fit_age_ms=v->rx_age_ms;v->prediction_n=w->predictions;
+  v->prediction_rms_ns=lp_receiver_watch_rms(w);v->prediction_age_ms=lp_receiver_watch_age(now,w->error_us);
+  v->time_valid=live;v->quality_known=live&&r->trained;
+#ifdef R2_LORA_LR62
+  if(LP_LR62){
+   /* UI progress counts accepted pairs, not the capped fit history. */
+   v->link_samples=r->accepted>255?255:r->accepted;
+   if(v->lr_fine)v->link_rms_ns=r->rms_ns;
+  }
+#endif
+  if(observed&&w->admitted&&w->rx.cached&&w->rx.display_valid&&w->rx.display_epoch==epoch){
+   const struct lp_rx *o=&w->rx;
+   uint64_t window=LP_ESTIMATE_INTERVAL(35000000);
+   uint64_t until=o->display_us<=UINT64_MAX-window?o->display_us+window:UINT64_MAX;
+   if(o->physical_deadline_us<until)until=o->physical_deadline_us;
+   if(o->observed_deadline_us<until)until=o->observed_deadline_us;
+   bool same_delivered=previous->valid&&previous->tick==o->display_tick&&previous->ns==o->display_ns&&
+    previous->epoch==o->display_epoch&&previous->rate==o->display_rate_ppb&&previous->phase==o->display_phase_ns&&
+    previous->root==o->scope.root&&previous->boot==o->scope.root_boot&&
+    previous->source_epoch==o->scope.epoch&&previous->train==o->scope.stream;
+   bool rate_known=o->model_accepted==o->accepted?o->fit_count>=2:same_delivered&&previous->rate_valid;
+   *rf=(struct rf_observer_map){.tick=o->display_tick,.ns=o->display_ns,.epoch=o->display_epoch,
+    .fresh_until_us=until,.root=o->scope.root,.boot=o->scope.root_boot,
+    .rate=o->display_rate_ppb,.phase=o->display_phase_ns,.source_epoch=o->scope.epoch,.train=o->scope.stream,
+    .valid=true,.rate_valid=rate_known,
+    .provisional=!o->trained||o->model_accepted!=o->accepted};
+  }
+
+  if(live){
+   v->utc_us=ns/1000;v->until_us=r->physical_deadline_us;v->display_until_us=observed?UINT64_MAX:v->until_us;
+   v->choice=selected?RC8_SELECT_LORA:RC8_SELECT_NONE;v->state=RC8_AVAILABLE;
+   v->display_held=selected&&v->rx_age_ms>=R2_LORA_GAP_MS;
+  }else if(observed){
+   v->utc_us=observed_ns/1000;v->until_us=0;v->display_until_us=UINT64_MAX;v->state=RC8_EXPIRED;
+   /* Independent RF clocks remain usable while BLE is primary. Only the
+    * explicit selected flags may change the main watch's source. */
+   v->display_acquiring=selected&&v->rx_age_ms<R2_LORA_GAP_MS;
+   v->display_held=selected&&!v->display_acquiring;
+   v->age_ms=lp_receiver_watch_age(now,w->rx.display_us);
+  }
+}
+#endif

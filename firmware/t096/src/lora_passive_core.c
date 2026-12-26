@@ -657,3 +657,31 @@ bool lp_rx_envelope_current(const struct lp_rx *r,const struct lp_age *a,uint64_
  return r&&a&&r->bounded&&r->trained&&r->have_pair&&now<r->physical_deadline_us&&
  now<r->meta_deadline_us&&now<a->valid_until_us;
 }
+
+#include "lora_service.h"
+void r2_lora_age(struct r2_lora_view *v,uint64_t now,bool source,bool allowed){
+ uint64_t elapsed_ms=now>=v->sampled_us?(now-v->sampled_us)/1000:UINT64_MAX;
+ v->activity_age_ms=elapsed_ms>UINT32_MAX-v->activity_age_ms?UINT32_MAX:v->activity_age_ms+(uint32_t)elapsed_ms;
+ if(v->transmitter){
+  uint64_t elapsed=now>=v->sampled_us?now-v->sampled_us:UINT64_MAX;
+
+  if(now<v->sampled_us||now>=v->until_us||!source)v->time_valid=false;
+  uint64_t age=(uint64_t)v->age_ms+elapsed/1000;
+  v->age_ms=age>UINT32_MAX?UINT32_MAX:(uint32_t)age;
+  if(!v->time_valid||v->age_ms>=LP_CADENCE_BOUND_US/1000||
+     !allowed)v->state=v->requested?RC8_ACQUIRING:RC8_OFF;
+  v->tx_restart_ms=elapsed_ms>=v->tx_restart_ms?0:v->tx_restart_ms-(uint32_t)elapsed_ms;
+  v->sampled_us=now;return;
+ }
+ #define ADVANCE_AGE(field) v->field=elapsed_ms>UINT32_MAX-v->field?UINT32_MAX:v->field+(uint32_t)elapsed_ms
+ ADVANCE_AGE(age_ms);ADVANCE_AGE(rx_age_ms);ADVANCE_AGE(fit_age_ms);ADVANCE_AGE(prediction_age_ms);
+ #undef ADVANCE_AGE
+}
+
+#ifdef R2_LORA_LR62
+#include "lora_power.h"
+void lp_power_receive(struct lp_power *p,unsigned kind,uint32_t now,uint32_t end,
+ uint32_t airtime,int known,int trained){
+ power_packet(p,lp_current(),kind,now,end,airtime,known,trained);
+}
+#endif

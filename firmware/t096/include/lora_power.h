@@ -68,3 +68,4 @@ static inline void power_packet(struct lp_power *p,const struct lp_profile *q,
  p->wake=target-pad-250;
  p->deadline=target+(control?q->control_pad_us:q->rf[1])/1000+1000;
 }
+void lp_power_receive(struct lp_power *,unsigned,uint32_t,uint32_t,uint32_t,int,int);

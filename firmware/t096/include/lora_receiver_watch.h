@@ -21,3 +21,13 @@ bool lp_receiver_watch_time(struct lp_receiver_watch *,uint64_t tick,uint64_t ep
 uint32_t lp_receiver_watch_rms(const struct lp_receiver_watch *);
 uint32_t lp_receiver_watch_total_rms(const struct lp_receiver_watch *);
 uint32_t lp_receiver_watch_age(uint64_t now,uint64_t event);
+
+struct r2_lora_view;
+struct rf_observer_map;
+#ifdef R2_LORA_LR62
+#define LR_SHADOW_DELAY_NS 102500000
+bool lp_receiver_lr_fit(struct lp_rx *,struct lp_pair *,unsigned);
+#endif
+void lp_receiver_present(struct lp_receiver_watch *w,struct lp_rx *r,struct r2_lora_view *v,
+ struct rf_observer_map *rf,const struct rf_observer_map *previous,
+ uint64_t now,uint64_t tick,uint64_t epoch,bool backwards,bool selected,bool display_eligible);

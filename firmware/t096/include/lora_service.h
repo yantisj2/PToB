@@ -10,6 +10,15 @@ enum r2_lora_tx_wait {R2_LORA_TX_READY,R2_LORA_TX_PROFILE,R2_LORA_TX_BLOCKED,
 #define R2_LORA_ACTIVITY_UNKNOWN 5u
 /* Passive RX snapshot. Values 1..64 encode zero-based hop + 1. */
 enum {R2_RX_META=65,R2_RX_FIXED};
+/* Descriptive observer publication only. No history/model/export is copied.
+ * Updated alongside published under lock, projected after copying/unlocking. */
+struct rf_observer_map {
+ uint64_t tick,ns,epoch,fresh_until_us,root,boot;
+ int32_t rate,phase;
+ uint32_t source_epoch,train;
+ bool valid,rate_valid,provisional;
+};
+
 struct r2_lora_view {
  /* Presentation metadata; tz_observed means original observed META lifetime,
   * with no independently bounded source-age or timing/export permission. */
@@ -147,4 +156,8 @@ int r2_lora_restart(void);
 #define R2_LORA_RX_BYPASS 256u
 int r2_lora_rx_gain_request(unsigned gain);
 #endif
+#endif
+
+#if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
+void r2_lora_age(struct r2_lora_view *v,uint64_t now,bool source,bool allowed);
 #endif
