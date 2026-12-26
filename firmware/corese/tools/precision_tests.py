@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from live_build import APP, REPO, RECEIVER, RECEIVER_REF, archive_shared, freeze_shared, module
+from live_build import APP, REPO, P1_TIMING_REF, RECEIVER, RECEIVER_REF, archive_shared, freeze_shared, module
 
 
 def main():
@@ -16,12 +16,13 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--sdk', type=Path, required=True)
     parser.add_argument('--address-sanitizer', action='store_true')
+    parser.add_argument('--p1-timing', action='store_true')
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True)
     os.environ['IDF_PATH'] = str(args.sdk.resolve())
     root = out / 'source'
-    freeze_shared(root)
+    freeze_shared(root, p1_timing=args.p1_timing)
     archive_shared(root, RECEIVER_REF, [
         'firmware/w12/tests', 'firmware/w12/tools/rc7_permission_e2e.py',
         'firmware/twatch/tests/standby_native.inc',
@@ -149,8 +150,16 @@ int main(int argc,char** argv){
              'watch-standby-healthy-direct','watch-standby-multiple-relays','watch-standby-old-drain')
     for case in cases:
         run([out/'native', case], case)
+    if args.p1_timing:
+        archive_shared(root, P1_TIMING_REF, ['firmware/w12/tests/rc7_permission_test.cpp'])
+        for source in (w12/'tests/rc7_permission_test.cpp', APP/'tests/p1_parent.cpp'):
+            name = source.stem
+            run([cxx, '-std=c++20', *flags, '-DPTOB_CORESE=1','-DPTOB_N30=1',
+                 source, *objects, '-o', out/name], name+'-compile')
+            run([out/name], name)
+            cases += (name,)
     (out/'receipt.json').write_text(json.dumps({'status':'PASS','receiver':RECEIVER_REF,
-                                               'receiver_sources':RECEIVER,
+                                               'receiver_sources':RECEIVER,'p1_timing':P1_TIMING_REF if args.p1_timing else None,
                                                'cases':cases,'hardware_access':False}, indent=2)+'\n')
     print(f'PASS {len(cases)} CoreSE mesh and standby receiver cases')
 

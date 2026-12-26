@@ -8,7 +8,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 
 
-def precision(root):
+def precision(root, *, p1_timing=False):
     root = Path(root)
     manifest = json.loads((APP / 'tools/precision_sources.json').read_text())
     # Apply only the reviewed codec delta to the historical receiver.
@@ -178,4 +178,23 @@ void corese_pair(uint64_t local,uint64_t remote,uint64_t available,uint8_t chann
   auto& h=result.corese_holdover;
   h.witness_age_us=elapsed<=UINT64_MAX-h.witness_age_us?h.witness_age_us+elapsed:UINT64_MAX;
   if(!result.requested||result.fault||h.witness_age_us>=5000000){h.ready=false;h.p95_ns=h.p99_ns=h.max_ns=UINT64_MAX;}''')
+
+    if p1_timing:
+        # Keep the functional anchor separate from the qualified publication.
+        edit('native_g1.cpp', 'snap.g1_corrected_until_us=corrected_clock.until();',
+             'snap.g1_corrected_until_us=corrected_clock.qualified_until(rc_client);')
+        edit('native_g1.cpp', 'bool selection_protected(uint64_t now){',
+             '''bool selection_protected(uint64_t now){
+  if(parent_selection.protected_parent(now))return true;''')
+        edit('native_g1.cpp', 'bool admission_due(uint64_t now,bool renewal_map){',
+             '''bool admission_due(uint64_t now,bool renewal_map){
+  if(parent_selection.protected_parent(now)&&rc_bound())return now>=rc_client.renew_at;''')
+        edit('native_g1.cpp', 'now=micros();parent_selection.locked(lock_protected(now),now);',
+             '''now=micros();
+  if(current_parent_time(now)){
+    auto until=std::min(corrected_clock.qualified_until(rc_client),anchor.deadline());
+    if(rc_bound())until=std::min(until,rc_client.lease_until);
+    if(until>now)parent_selection.correction(joined_peer,until);
+  }
+  parent_selection.locked(lock_protected(now),now);''')
     return manifest
