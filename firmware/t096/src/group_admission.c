@@ -18,7 +18,7 @@ extern bool r2_rc7_fixture_gm_hot(void);
 /* Common images enter this owner only through the two GM7 wrappers below.
  * The RC client has its own dynamic transport. Keep the general admission
  * owner for fixtures and builds that also call tick/receive directly. */
-#if defined(R2_COMMON_IMAGE) && defined(R2_GM7_NATIVE)
+#if R2_GM7_JOIN_SERVER_ONLY
 static const bool gm7_server_only = true;
 #else
 static bool gm7_server_only;
@@ -649,7 +649,7 @@ void r2_group_admission_receive(struct r2_network *n,
 }
 
 void r2_group_admission_reset(void){
-#if !defined(R2_COMMON_IMAGE) || !defined(R2_GM7_NATIVE)
+#if !R2_GM7_JOIN_SERVER_ONLY
  gm7_server_only=false;
 #endif
  gm7_source=(struct r2_gm7_admission_source){0};
@@ -669,7 +669,7 @@ static void gm7_facade(struct r2_network *n,const struct r2_gm7_admission_source
  *n=(struct r2_network){.group=*s->group,.identity=s->identity,.boot=s->boot,.capabilities=3,.count=1,.choice=0,.now=now,.map_bound_us=s->map_bound_us,.local_gm=s->serving};
  if(s->name){size_t length=0;while(length<sizeof n->name-1&&s->name[length])++length;memcpy(n->name,s->name,length);n->name[length]=0;}
  gm7_source=*s;
-#if !defined(R2_COMMON_IMAGE) || !defined(R2_GM7_NATIVE)
+#if !R2_GM7_JOIN_SERVER_ONLY
  gm7_server_only=true;
 #endif
 }

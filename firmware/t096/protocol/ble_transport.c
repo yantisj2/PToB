@@ -193,7 +193,7 @@ static bool control_ready(void){
  return true;
 }
 static bool desired(unsigned peer){
- if(gm7_server)return false;
+ if(R2_GM7_JOIN_SERVER_ONLY || gm7_server)return false;
  if(gm5_mode){if(peer<CONTROL_PEERS)return peer!=self&&peers[peer].identity&&peers[peer].identity==gm5_selected;
   /* A started transient keeps its original owner through STATUS/promotion;
    * provisional expiry/release still bound it. Poll cadence gates new work. */
@@ -737,7 +737,7 @@ static void scan_report(const bt_addr_le_t *address,int8_t rssi,uint8_t type,str
 #endif
   /* GM7 locators are consumed only by the connectionless capture owner.
    * Normal RC clients still discover this GM through its G1 JOIN locator. */
-  if(gm7_server)return;
+  if(R2_GM7_JOIN_SERVER_ONLY || gm7_server)return;
   /* Discovery creates no authority. Main owner alone initiates connections. */
   if(type!=BT_GAP_ADV_TYPE_ADV_IND)return;
   uint64_t candidate=0;bool passive_hint=false;
@@ -1266,7 +1266,9 @@ uint64_t r2_ble_admission_deadline(void){
 }
 void r2_ble_admission_release(void){if(!field_profile)peers[admission_peer].release=true;r2_ble_disconnect(admission_peer);}
 
-void r2_ble_group_client(bool value){group_client=value;}
+void r2_ble_group_client(bool value){
+ group_client=!R2_GM7_JOIN_SERVER_ONLY && value;
+}
 void r2_ble_group_relay(bool value){relay_server=value;}
 void r2_ble_client_bootstrap(bool needed,bool urgent){bootstrap_needed=needed;bootstrap_urgent=urgent;}
 

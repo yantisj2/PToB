@@ -5,6 +5,16 @@
 #include <stddef.h>
 #include "authority_codec.h"
 #include "group_control.h"
+
+/* In common images gm7_service owns this transport solely for incoming
+ * JOINs. RC initiates through rc_dynamic_transport.inc. This says nothing
+ * about current source availability or permission to advertise. */
+#if defined(R2_COMMON_IMAGE) && defined(R2_GM7_NATIVE)
+#define R2_GM7_JOIN_SERVER_ONLY 1
+#else
+#define R2_GM7_JOIN_SERVER_ONLY 0
+#endif
+
 struct r2_ble_event {uint64_t at;uint32_t incarnation;uint8_t peer;uint16_t length;uint8_t data[R2_GROUP_CONTROL_MAX];};
 /* Explicit enrolled static random addresses; all operations use public APIs.
  * One explicitly bound serialized workqueue owner calls poll/send during normal service.
