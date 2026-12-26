@@ -1,6 +1,8 @@
 # LoRa LR, MR, SR and HF on T096 and HT1
 
-## LR62 trial
+<a id="lr62-trial"></a>
+
+## Standard LR62
 
 LR selects schedule 12 in T096 and HT1 common images from 0.15.524
 and in standard device-bound builds from 0.15.534. MR, SR and HF retain
@@ -111,6 +113,68 @@ authenticated SYNC label, before incorporating that pair. The dial
 uses up to eight recent errors and shows `--` until the first
 prediction is measured. Withdrawing the map resets this window.
 PPS remains an independent check.
+
+## Standby shadow on Nordic receivers
+
+Starting with 0.15.536, T096 and HT1 standard receivers evaluate standby
+opportunities while following their normal receive and retune schedule.
+The observer never issues radio commands. Transmitters do not run it.
+Use the exact-device R2 console operation **`lora-power`**. Pair the
+reply with `lora-diag` and the BLE setting for the same boot. Keep separate
+runs for BLE off and BLE on.
+
+| Field | Interpretation |
+| --- | --- |
+| `generation`, `schedule` | One hardware start and its current on-air schedule. Read before a stop or retune. |
+| `elapsed_ms` | Time since receiver start, including acquisition. |
+| `tracking_ms` | Time under a forecast, including guards and awake intervals. |
+| `standby_ms` | Potential standby within that tracking time. |
+| `seen`, `missed` | Arrays in META, SYNC, FOLLOW order. Seen counts admitted controls, accepted SYNC and completed FOLLOW. Missed counts observed preambles estimated to arrive during proposed standby or its 50 ms wake. |
+| `unknown` | Received packets lacking a usable second capture. Included in seen. Exclude from any claim of full coverage. |
+| `losses` | Exits from forecast due to uncertainty, timeout, forecast miss or unexpected packet sequence. |
+| `next` | 0 for no forecast, 2 for META, 3 for SYNC, 4 for FOLLOW. |
+
+Use `100 × standby_ms / tracking_ms` for tracking duty and
+`100 × standby_ms / elapsed_ms` for session duty. A zero tracking
+denominator means no tracking sample. HF stays awake throughout.
+Store one decoded JSON reply per line from one receiver and generation.
+Before a counter wraps, start a new capture with a fresh session.
+
+```sh
+python3 -B tools/lora_power.py samples.jsonl
+python3 -B tools/lora_power.py --delta samples.jsonl
+```
+
+The default summarizes the last cumulative snapshot. The second command
+subtracts the first snapshot. Select comparable cycle boundaries. The
+reader flags short samples where a new published packet changes a
+previously projected interval. Use whole intervals for energy estimates.
+A packet lost over RF cannot appear in either array. Compare transmitter
+sent counts, receiver accepted counts, rejection counters, errors and
+restarts over the same period.
+
+### What is being tested
+
+A valid META anchors its next renewal independently of the SYNC grid.
+The control beat uses META completion plus the SYNC offset. Later beats
+use the original grid or the previous SYNC. The observer estimates preamble
+time from the captured RX completion and packet airtime rounded up to
+milliseconds. It assumes 10 ms after packet processing, a 250 ms wake
+guard and extra SYNC lead of 100 ms on SR, 1 s on MR and 1.25 s on LR.
+For META it reserves the full control pad plus the guard. On MR it tests
+a separate gap ending 1.75 s after SYNC completion. On LR it charges
+350 ms for advance tuning and stays awake through FOLLOW. These are
+candidate timing assumptions. Validate oscillator start, retune and
+actual RX readiness separately before considering physical standby.
+
+The observer waits for training and at least four completed pairs.
+When a forecast fails it stops scheduling new gaps until it sees fresh
+control and rebuilds confidence. The ordinary receiver continues with
+its own discovery, loss, replay, expiry and training rules. A stream
+restart during a proposed sleep can reveal a missed first META.
+After such a miss the always-on receiver still has information a sleeping
+receiver might have lost. The counters cannot establish recovery latency
+for a radio that actually slept.
 
 ## Fixed500 reference
 

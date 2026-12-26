@@ -23,7 +23,7 @@ from framed_console import fields, fresh_nonce, mutation_command, status_command
 
 PROFILES = {'lr': (12, 8, 30, 180), 'mr': (9, 10, 15, 360), 'sr': (10, 8, 5, 180)}
 NORDIC = ('t096', 'ht1')
-LR62_IMAGES = {f'0.15.{n}' for n in (524, 525, 526, 528, 529, 530, 531, 532, 533, 534)}
+LR62_IMAGES = {f'0.15.{n}' for n in (524, 525, 526, 528, 529, 530, 531, 532, 533, 534, 535, 536)}
 
 
 
