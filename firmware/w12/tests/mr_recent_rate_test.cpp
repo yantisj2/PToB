@@ -20,6 +20,11 @@ int main(){
   assert(w12_mr_rate(p,&rate,&phase)&&rate==121&&phase==(i==5?-d:0));
   p[i].tx_ns-=d;
  }
+ // A real rate reversal can look like a partial chip. A 93 ppb
+ // change in interval slope must not inject a full timestamp shift.
+ p[5].tx_ns+=1395;
+ assert(w12_mr_rate(p,&rate,&phase)&&phase==0);
+ p[5].tx_ns-=1395;
  p[2].tx_ns-=2000;
  p[5].tx_ns+=2000;
  assert(w12_mr_rate(p,&rate,&phase)&&rate==121&&phase==-2000);

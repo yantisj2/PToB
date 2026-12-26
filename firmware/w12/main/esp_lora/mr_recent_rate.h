@@ -7,16 +7,17 @@
  * Score changes in acceleration to distinguish a short capture impulse
  * from a real ramp. At 500 kHz one chip spans 2000 ns. Evaluate no shift
  * first, then up to two isolated one-chip shifts in either direction.
- * Each costs the equivalent of a 70 ppb change in the per-beat slope.
+ * A shift must save at least (0.75 chip / 15 s)^2 = (100 ppb)^2.
+ * This penalty limits false corrections during oscillator reversals.
  * No PPS, absolute time reference or additional persistent state. */
-enum { W12_MR_POINTS=6 };
+enum { W12_MR_POINTS=6, W12_CHIP_COST=10000, W12_MR_LIMIT=45600 };
 struct w12_mr_fit {
  double span[5],rate[5],chip[5],best,forecast;
  int32_t phase;
 };
 
 static inline void w12_mr_score(struct w12_mr_fit *f,int i,int di,int j,int dj){
- double cost=(di!=0?4900:0)+(dj!=0?4900:0);
+ double cost=W12_CHIP_COST*((di!=0)+(dj!=0));
  if(cost>=f->best)return;
  double v=0,a=0,prior=0;
  for(int k=0;k<5;k++){
@@ -53,15 +54,15 @@ static inline bool w12_mr_rate(const struct lp_pair *p,int32_t *rate,int32_t *ph
  }
  /* Above this cost the long fit remains authoritative. At most 73
   * hypotheses, with no additional search if the unshifted fit is good. */
- f.best=25600;
+ f.best=W12_MR_LIMIT;
  w12_mr_score(&f,0,0,0,0);
- for(int i=0;i<6&&f.best>4900;i++)
+ for(int i=0;i<6&&f.best>W12_CHIP_COST;i++)
   for(int di=-1;di<=1;di+=2)w12_mr_score(&f,i,di,0,0);
- for(int i=0;i<5&&f.best>9800;i++)
+ for(int i=0;i<5&&f.best>2*W12_CHIP_COST;i++)
   for(int j=i+1;j<6;j++)
    for(int di=-1;di<=1;di+=2)
     for(int dj=-1;dj<=1;dj+=2)w12_mr_score(&f,i,di,j,dj);
- if(f.best>=25600)return false;
+ if(f.best>=W12_MR_LIMIT)return false;
  *rate=(int32_t)(f.forecast+(f.forecast<0?-0.5:0.5));
  *phase=f.phase;
  return true;
