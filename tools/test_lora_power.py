@@ -18,6 +18,17 @@ class Standby(unittest.TestCase):
         self.assertEqual(summary['packets']['FOLLOW'],dict(seen=2,missed=1))
         self.assertEqual(summarize([self.cold,self.hot],delta=True)['session_pct'],84)
 
+    def test_physical_timeout_without_a_received_meta(self):
+        start = dict(self.cold, entries=0, late=0, parked=0)
+        end = dict(self.hot, entries=2, late=1, parked=0, missed=[1,0,0])
+        result = summarize([start, end], delta=True)
+        self.assertEqual(result['mode'], 'standby')
+        self.assertEqual(result['packets']['META'], dict(seen=0, missed=1))
+        self.assertEqual((result['entries'], result['late']), (2,1))
+        for bad in (self.hot, dict(end, losses=0), dict(end, late=3)):
+            with self.assertRaises(ValueError):
+                summarize([start, bad])
+
     def test_projection_overlap(self):
         later=dict(self.hot,elapsed_ms=12100,tracking_ms=10100,standby_ms=8513)
         self.assertEqual(summarize([self.hot,later])['overlapping_samples'],1)

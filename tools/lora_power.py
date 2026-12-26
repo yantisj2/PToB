@@ -14,7 +14,8 @@ def summarize(rows, *, delta=False):
     first = last = key = None
     overlaps = 0
     for row in rows:
-        identity = (row['boot'], row['source'], row['generation'], row['schedule'])
+        physical = 'entries' in row
+        identity = (row['boot'], row['source'], row['generation'], row['schedule'], 'standby' if physical else 'shadow')
         if (row['result'] != 0 or not all(identity) or row['schedule'] not in PROFILES
                 or key is not None and identity != key):
             raise ValueError('Expected one successful boot, source, generation and schedule')
@@ -24,10 +25,19 @@ def summarize(rows, *, delta=False):
         if (len(row['seen']) != 3 or len(row['missed']) != 3 or
                 any(type(n) is not int or not 0 <= n < 2**32 for n in counts)):
             raise ValueError('Malformed counters')
+        if physical:
+            extra = (row['entries'], row['late'])
+            if (any(type(n) is not int or not 0 <= n < 2**32 for n in extra)
+                    or row['parked'] not in (0, 1)
+                    or row['entries'] < row['late'] + row['parked']
+                    or sum(row['missed']) != row['losses']):
+                raise ValueError('Inconsistent standby counters')
+            counts += extra
         diff = [a-b for a,b in zip(counts, last or [0]*len(counts))]
         if (min(diff) < 0 or not counts[0] >= counts[1] >= counts[2]
-                or any(m > n for n,m in zip(diff[5:8], diff[8:]))
-                or diff[4]+sum(diff[8:]) > sum(diff[5:8])):
+                or diff[4] > sum(diff[5:8])
+                or not physical and (any(m > n for n,m in zip(diff[5:8], diff[8:]))
+                                     or diff[4]+sum(diff[8:]) > sum(diff[5:8]))):
             raise ValueError('Inconsistent or wrapped counters')
         # A USB read can project a previously published window while the
         # worker is finishing a packet. Preserve these intervals explicitly.
@@ -43,7 +53,9 @@ def summarize(rows, *, delta=False):
         raise ValueError('Overlapping window endpoints')
     if not elapsed:
         raise ValueError('No elapsed RX time')
-    return dict(profile=PROFILES[key[3]], elapsed_ms=elapsed, tracking_ms=tracking,
+    extra = dict(entries=last[11], late=last[12]) if physical else {}
+    return dict(mode='standby' if physical else 'shadow', **extra,
+                profile=PROFILES[key[3]], elapsed_ms=elapsed, tracking_ms=tracking,
                 standby_ms=standby, session_pct=100*standby/elapsed,
                 tracking_pct=100*standby/tracking if tracking else None,
                 losses=losses, unknown=unknown, overlapping_samples=overlaps,

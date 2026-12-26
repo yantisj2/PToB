@@ -114,11 +114,19 @@ uses up to eight recent errors and shows `--` until the first
 prediction is measured. Withdrawing the map resets this window.
 PPS remains an independent check.
 
-## Standby shadow on Nordic receivers
+## Nordic receiver standby
 
-Starting with 0.15.536, T096 and HT1 standard receivers evaluate standby
-opportunities while following their normal receive and retune schedule.
-The observer never issues radio commands. Transmitters do not run it.
+T096 and HT1 standard images from 0.15.537 use SX1262 standby between
+expected packets on SR, MR and LR62. HF, acquisition and recovery keep
+receiving. Standby requires authenticated META, at least four completed
+pairs and a trained clock. Training can take longer than four pairs.
+
+When an expected META, SYNC or FOLLOW does not arrive, the receiver
+stops scheduling gaps. Fresh authenticated META, four new pairs and a
+valid fit reopen standby. A still-valid clock alone cannot reopen it.
+This power policy does not change clock validity, replay checks or the
+ordinary LR62 hop and discovery rules.
+
 Use the exact-device R2 console operation **`lora-power`**. Pair the
 reply with `lora-diag` and the BLE setting for the same boot. Keep separate
 runs for BLE off and BLE on.
@@ -127,11 +135,13 @@ runs for BLE off and BLE on.
 | --- | --- |
 | `generation`, `schedule` | One hardware start and its current on-air schedule. Read before a stop or retune. |
 | `elapsed_ms` | Time since receiver start, including acquisition. |
-| `tracking_ms` | Time under a forecast, including guards and awake intervals. |
-| `standby_ms` | Potential standby within that tracking time. |
-| `seen`, `missed` | Arrays in META, SYNC, FOLLOW order. Seen counts admitted controls, accepted SYNC and completed FOLLOW. Missed counts observed preambles estimated to arrive during proposed standby or its 50 ms wake. |
+| `tracking_ms` | Time tracking expected packets, including guards and awake intervals. |
+| `standby_ms` | Time parked in the radio driver, including any current gap. This excludes the wake and retune work. |
+| `seen`, `missed` | Arrays in META, SYNC, FOLLOW order. Seen counts admitted controls, accepted SYNC and completed FOLLOW. Missed counts expected events abandoned on timeout, sequence change or loss of confidence. A transmitter restart can replace a predicted SYNC with META. |
 | `unknown` | Received packets lacking a usable second capture. Included in seen. Exclude from any claim of full coverage. |
-| `losses` | Exits from forecast due to uncertainty, timeout, forecast miss or unexpected packet sequence. |
+| `losses` | Exits from tracking. Equals the sum of missed expectations. |
+| `entries`, `parked` | Successful standby entries and the sampled driver state (1 while parked). |
+| `late` | Wake attempts started more than 50 ms past the scheduled wake. Does not measure RF readiness. |
 | `next` | 0 for no forecast, 2 for META, 3 for SYNC, 4 for FOLLOW. |
 
 Use `100 × standby_ms / tracking_ms` for tracking duty and
@@ -149,32 +159,39 @@ The default summarizes the last cumulative snapshot. The second command
 subtracts the first snapshot. Select comparable cycle boundaries. The
 reader flags short samples where a new published packet changes a
 previously projected interval. Use whole intervals for energy estimates.
-A packet lost over RF cannot appear in either array. Compare transmitter
-sent counts, receiver accepted counts, rejection counters, errors and
-restarts over the same period.
+Compare transmitter sent and receiver accepted counts, rejection counters,
+errors and stream changes against a simultaneous continuous receiver.
+A sleeping radio cannot observe an unexpected preamble. A missed
+expectation alone does not establish that a packet was transmitted.
 
-### What is being tested
+The reader also accepts 0.15.536 shadow logs. Those have no `entries`
+field. Their standby time is hypothetical and their missed counts describe
+received packets whose estimated preambles overlap a proposed gap.
+Never mix the two formats in one capture.
 
-A valid META anchors its next renewal independently of the SYNC grid.
+### Wake schedule and recovery
+
+A valid META anchors its renewal independently of the SYNC grid.
 The control beat uses META completion plus the SYNC offset. Later beats
-use the original grid or the previous SYNC. The observer estimates preamble
-time from the captured RX completion and packet airtime rounded up to
-milliseconds. It assumes 10 ms after packet processing, a 250 ms wake
-guard and extra SYNC lead of 100 ms on SR, 1 s on MR and 1.25 s on LR.
-For META it reserves the full control pad plus the guard. On MR it tests
-a separate gap ending 1.75 s after SYNC completion. On LR it charges
-350 ms for advance tuning and stays awake through FOLLOW. These are
-candidate timing assumptions. Validate oscillator start, retune and
-actual RX readiness separately before considering physical standby.
+use the original grid or the previous SYNC. The receiver estimates the
+preamble from RX completion and rounded packet airtime. It wakes a
+control pad plus 250 ms before META, and 350 ms (SR), 1.25 s (MR)
+or 1.5 s (LR62) before the predicted SYNC. MR can park again until
+1.75 s after SYNC completion. SR and LR62 stay awake through FOLLOW.
 
-The observer waits for training and at least four completed pairs.
-When a forecast fails it stops scheduling new gaps until it sees fresh
-control and rebuilds confidence. The ordinary receiver continues with
-its own discovery, loss, replay, expiry and training rules. A stream
-restart during a proposed sleep can reveal a missed first META.
-After such a miss the always-on receiver still has information a sleeping
-receiver might have lost. The counters cannot establish recovery latency
-for a radio that actually slept.
+The worker parks only after a completed single receive. It leaves the
+radio in its configured RC standby fallback, isolates DIO and disables
+the T096 receive amplifier. The driver rearms with the normal capture,
+gain and frequency setup. The MCU, GNSS and Bluetooth have separate
+power policies. Duty counters alone cannot establish battery current.
+
+For a planned `lora restart` on a matching transmitter, the next control
+replaces the expected META or SYNC. When replacing a hopped LR62 SYNC,
+the transmitter waits for the old receive window to retire and allows
+another 500 ms to return to the control frequency. This may increase
+command-to-META latency. A cold boot or older transmitter can start
+off-grid. An early META during standby may then be lost, and acquisition
+can take until a later renewal. Test both paths separately.
 
 ## Fixed500 reference
 
