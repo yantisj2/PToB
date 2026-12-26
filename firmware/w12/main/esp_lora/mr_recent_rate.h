@@ -10,7 +10,8 @@
  * A shift must save at least (0.75 chip / 15 s)^2 = (100 ppb)^2.
  * This penalty limits false corrections during oscillator reversals.
  * No PPS, absolute time reference or additional persistent state. */
-enum { W12_MR_POINTS=6, W12_CHIP_COST=10000, W12_MR_LIMIT=45600 };
+enum { W12_MR_POINTS=6 };
+static const double W12_CHIP_COST=10000.0,W12_MR_LIMIT=45600.0;
 struct w12_mr_fit {
  double span[5],rate[5],chip[5],best,forecast;
  int32_t phase;
