@@ -56,6 +56,11 @@ int main(int argc,char **argv){
  if(mode==45){init(true);assert(r2_lora_utc_request(1,0,true)==-ENOTSUP);char out[1024];assert(r2_lora_utc_json(out,sizeof out,0)>0&&strstr(out,"\"supported\":false"));puts("{\"fast_unsupported\":true}");return 0;}
 #ifdef R2_LORA_PASSIVE_SLOW
  if(mode==9){core_cases();return 0;}warm();
+ /* These cases need an extra-job window, including retry or a 10s delay.
+  * Leave a frame of room after the retry. Mode 8 exercises
+  * coalescing on the unmodified grid. */
+ if(mode==5)role.tx.core.durable.next_slot_us+=LP_FRAME_END_US;
+ if(mode==38||mode==40||mode==44)role.tx.core.durable.next_slot_us+=LP_BEAT_US;
  uint64_t periodic=role.tx.core.durable.next_slot_us;uint32_t slot=role.tx.core.durable.slot;
  if(mode==1||mode==4||mode==5||mode==6||mode==7){
   if(mode==4){r2_lora_request(false);while(!atomic_get(&closed))run_step();r2_lora_request(true);struct rc8_export m=source();++m.scope.source_epoch;r2_lora_source_publish(&m);assert(owner.revision!=(uint32_t)atomic_get(&source_revision));}
@@ -83,9 +88,18 @@ int main(int argc,char **argv){
   if(mode!=8){role.tx.core.durable.owed=LP_OWED_PAIR|LP_OWED_META;retry_at_us=now_us-10000;}
   assert(!r2_lora_utc_request(1,0,true));unsigned first=trace_n;finish();
   assert(!role.tx.core.manual&&!role.tx.core.durable.owed&&!retry_at_us&&utc_job.manual_serial);
-  uint64_t next=role.tx.core.durable.next_slot_us,count=txs;assert(next>now_us+50000000);until(next-200000);assert(txs==count);
+  uint64_t next=role.tx.core.durable.next_slot_us,count=txs;
+  /* Coalescing starts exactly one current-profile beat from the actual slot. */
+  assert(next==role.tx.core.slot_us+LP_BEAT_US&&next>now_us+LP_BEAT_US-LP_FRAME_END_US);
+  unsigned index=role.tx.core.durable.slot;
+  until(next-200000);assert(txs==count);
   if(mode==2){until(next+LP_FRAME_END_US);assert(txs==count&&owner.refused);struct lp_reservation r;assert(!lp_tx_reserve(&role.tx.core,now_us,&r));}
-  else {until(next+LP_FRAME_END_US);assert(txs==count+3);replay_frames(mode==3?first:0);}
+  else {
+   bool control=index%LP_META_BEATS==0||index%LP_DISC_BEATS==LP_DISC_PHASE;
+   until(next+LP_FRAME_END_US);assert(txs==count+2+control);
+   assert(trace[trace_n-2].kind==LP_SYNC&&trace[trace_n-1].kind==LP_FOLLOW);
+   replay_frames(mode==3?first:0);
+  }
  }else if(mode>=10&&mode<38){
   unsigned target=(mode-10)%7,action=(mode-10)/7;assert(!r2_lora_utc_request(1,target?0:1000,false));uint64_t end=now_us+LP_FRAME_END_US+PRECHARGE_LEAD_US+2000000;bool applied=false;
   while(now_us<end){
