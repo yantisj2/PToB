@@ -474,8 +474,10 @@ static bool ht1_shadow(uint8_t *fb,const struct r2_shadow_session_view *v,bool g
  R2_UI_OPTIONAL_CALL(shadow_value(rms,v->rms_ns,v->valid));
  R2_UI_BOOL_CALL(ht1_compact_metric(fb,5,54+lift,rms,10,v->valid?C_CYAN:C_DIM));
  R2_UI_BOOL_CALL(label(fb,57,54+lift,"RMS",1,C_DIM));
- if(v->state==R2_SHADOW_SETTLING)
-  R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"%us W%u",v->settling_ms>=10000?0:10-v->settling_ms/1000,v->warmup));
+ if(v->state==R2_SHADOW_SETTLING&&v->settling_ms>=10000)
+  R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"WAIT PAIRS"));
+ else if(v->state==R2_SHADOW_SETTLING)
+  R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"%us W%u",10-v->settling_ms/1000,v->warmup));
  else R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"N%u S%u",v->samples,v->skipped));
  R2_UI_BOOL_CALL(label(fb,8,67+lift,tmp,1,C_DIM));
  const uint32_t values[]={v->p95_ns,v->p99_ns,v->max_ns};

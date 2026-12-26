@@ -98,7 +98,36 @@ int main(void){
    assert(!r2_shadow_settle_observe(&changed,&r,true)&&changed.resets==settle.resets+1);
    rc_shadow_population_set(&population,&r.map);settle=changed;
   }
-  assert(sizeof(struct r2_shadow_settle)==104&&sizeof(struct rc_shadow_population)==56);
+  assert(sizeof(struct rc_shadow_population)==56);
+#ifdef R2_HT1
+  /* Ten seconds alone still qualify BLE. Only new LoRa pairs after
+   * that boundary qualify HT1, including multiple accepts per PPS. */
+  for(unsigned mode=0;mode<5;mode++){
+   r2_shadow_settle_begin(&settle,&st);
+   r=(struct rc_shadow_record){.edge={.epoch=1},.map={.lora=mode!=0}};
+   for(unsigned i=1;i<=11;i++){
+    r.sequence=i;r.edge.tick+=16000000;r.map.accepted=i+50;
+    assert(r2_shadow_settle_observe(&settle,&r,true)==(!mode&&i==11));
+   }
+   if(!mode)continue;
+   for(unsigned i=0;i<15;i++){
+    r.sequence++;r.edge.tick+=16000000;
+    assert(!r2_shadow_settle_observe(&settle,&r,true));
+   }
+   if(mode==2)r.map.accepted=0;
+   else if(mode==3)r.map.root_boot++;
+   else if(mode==4)r.map.accepted++;
+   r.sequence++;r.edge.tick+=16000000;r.map.accepted++;
+   assert(r2_shadow_settle_observe(&settle,&r,true)==(mode==4));
+   if(mode==4)continue;
+   r.sequence++;r.edge.tick+=16000000;r.map.accepted++;
+   assert(r2_shadow_settle_observe(&settle,&r,true)==(mode==1));
+   r.sequence++;r.edge.tick+=16000000;r.map.accepted++;
+   assert(r2_shadow_settle_observe(&settle,&r,true)==(mode!=3));
+  }
+#else
+  assert(sizeof(struct r2_shadow_settle)==104);
+#endif
  /* One-pass ranks must match the retained four-rank implementation at every
   * small-N/interpolation and histogram-tail boundary, without losing signs. */
  memset(&s,0,sizeof s);s.entered=true;assert(r2_shadow_session_begin(&s,1,1,1,0));

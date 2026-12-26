@@ -66,7 +66,7 @@ Movement alone leaves the panel asleep. System OFF ends monitoring.
 | Clock | Local time and source, analog dial and beat badge, local PPS lamp, RMS, PLL lock, and reception bars. The bars prefer recent selected-parent BLE delivery and fall back to fresh LoRa RSSI. |
 | BLE / System | Packet and system lights, each input’s UTC, their same-tick offset in ns, and drift in ppb. Amber `HOLD` retains the last readings briefly. Expired comparisons show dashes. |
 | Precision | Source, servo, RMS, GNSS fix dimension, satellites used, physical PPS or qualified hold, and ACTIVE or HOT time. Active GM shows `HOT PEER` with `SELECTED` or `NONE`. Local GNSS and PPS stay visible during LoRa fallback. |
-| Shadow PPS | Local GNSS PPS compared with the received BLE clock. The screen reports session state, elapsed time, signed mean, RMS, P95, P99, maximum, and sample counts. |
+| Shadow PPS | Local GNSS PPS compared with the received BLE or LoRa clock. The screen reports session state, elapsed time, signed mean, RMS, P95, P99, maximum, and sample counts. |
 | LoRa | RX timing and inferred quality, or TX permission, status, and airtime. |
 | Stability | Current timing, the last primary timing loss with its age and duration, and loss counters for this boot. |
 | BLE Proximity / Minimap | View your current GM, relay depth, or receive-only role. In RC, see the BLE timing path and nearby devices. In LoRa, see position relative to the configured TX site, signal or last RX age, and RMS. [Set up a minimap](minimap.md) |
@@ -150,6 +150,11 @@ After qualification, `PPS HOLD` can retain the established mapping while the PPS
 stream remains continuous. The GNSS field reports the fix independently. A
 missing edge, capture restart, or phase step withdraws hold. BLE and LoRa can
 supply the display while local GNSS acquires.
+
+For LoRa, Shadow PPS waits for ten seconds of continuous usable PPS and
+then shows `WAIT PAIRS` until the clock accepts two more SYNC/FOLLOW pairs.
+The PPS confirming the second pair ends warmup. Statistics start on the
+next eligible PPS. Warmup does not change the clock or raw PPS records.
 
 In RC mode, a running BLE Shadow PPS window can span up to three seconds
 between eligible PPS samples when the same authenticated timing stream resumes.

@@ -9,7 +9,8 @@ static void record_filter(struct rc_shadow_record *);
 static unsigned population_change;
 #ifdef R2_HT1
 static uint32_t gap_first,gap_last;
-static bool pps_lost;
+unsigned ht1_runtime(void){return 0;}
+static bool pps_lost,lora_pairs;
 static uint32_t shadow_hint;
 #endif
 
@@ -141,6 +142,11 @@ void ht1_timing_diag_snapshot(struct ht1_timing_diag *out){*out=(struct ht1_timi
 static void record_filter(struct rc_shadow_record *r){
  r->map.normal=true;
 #ifdef R2_HT1
+ if(lora_pairs){
+  r->map.lora=true;r->map.accepted=20+(r->sequence>=18)+(r->sequence>=33);
+  if(r->sequence<=33)r->phase_ns=20000;
+  return;
+ }
  r->map.local_hold=true;
  r->map.map.effective=r->edge.tick-1;
  if(r->sequence>=gap_first&&r->sequence<=gap_last){
@@ -188,6 +194,14 @@ int main(void){
  saver_outage();
 #endif
 #ifdef R2_HT1
+ begin();lora_pairs=true;shadow_hint=R2_UI_HINT_KNOWN;
+ for(uint64_t now=1000;now<=33750;now+=250)tick(now);
+ assert(!shadow_session.active&&status.shadow.state==R2_SHADOW_SETTLING&&!status.shadow.samples);
+ tick(34000);
+ assert(shadow_session.active&&shadow_session.cursor==33&&!status.shadow.samples);
+ tick(35000);
+ assert(status.shadow.samples==1&&status.shadow.rms_ns==37&&status.shadow.p95_ns==37);
+ lora_pairs=false;
  begin();gap_first=16;gap_last=17;shadow_hint=R2_UI_HINT_KNOWN|R2_UI_HINT_BLE_VALID;
  for(uint64_t now=1000;now<=16000;now+=250)tick(now);
  assert(shadow_session.active&&status.shadow.session==1);

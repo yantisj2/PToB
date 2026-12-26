@@ -40,7 +40,8 @@ def main():
  for extra,name in [([], 'witness'),(['-DR2_T096_TIMING_TRIAL=1'], 'witness-t096')]:
   witness=a.out/name;subprocess.run([*flags,*extra,'-I'+str(a.out.resolve()),str(APP/'tests/shadow_worker_test.c'),str(APP/'src/radio_precision.c'),str(APP/'src/rc_boundary.c'),*map(str,common),'-o',str(witness)],check=True);subprocess.run([str(witness)],check=True)
  witness_slow=a.out/'witness-slow';subprocess.run([*flags,'-DR2_LORA_PASSIVE_SLOW=1','-I'+str(a.out.resolve()),str(APP/'tests/shadow_worker_test.c'),str(APP/'src/radio_precision.c'),str(APP/'src/rc_boundary.c'),*map(str,common),'-o',str(witness_slow)],check=True);subprocess.run([str(witness_slow)],check=True)
- session=a.out/'witness-session';subprocess.run([*flags,str(APP/'tests/shadow_session_test.c'),'-o',str(session)],check=True);subprocess.run([str(session)],check=True)
+ for extra,name in [([], 'witness-session'),(['-DR2_HT1=1'], 'witness-session-ht1')]:
+  session=a.out/name;subprocess.run([*flags,*extra,str(APP/'tests/shadow_session_test.c'),'-o',str(session)],check=True);subprocess.run([str(session)],check=True)
  uiworker=a.out/'uiworker';subprocess.run([*flags,'-DR2_LORA=1','-I'+str(a.out.resolve()),str(APP/'tests/lora_ui_worker_test.c'),str(APP/'src/ui_render.c'),str(APP/'src/precision.c'),*map(str,common),'-o',str(uiworker)],check=True)
  for mode in range(42,52):subprocess.run([str(uiworker),str(mode)],check=True)
  clockworker=a.out/'clockworker';subprocess.run([*flags,'-DR2_LORA=1','-I'+str(a.out.resolve()),str(APP/'tests/lora_ui_clock_worker_test.c'),str(APP/'src/ui_render.c'),str(APP/'src/precision.c'),*map(str,common),'-o',str(clockworker)],check=True)

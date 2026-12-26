@@ -12,6 +12,9 @@ struct r2_shadow_settle {
  uint64_t boundary,epoch,first,last,root,root_boot,parent,parent_boot;
  uint32_t cursor,root_epoch,parent_epoch,train,seen,skipped,missing,resets;
  bool collecting,tracking,lora;uint8_t input;int32_t lora_delay_ns;
+#ifdef R2_HT1
+ uint32_t pair_base;
+#endif
 };
 static inline void r2_shadow_settle_add(uint32_t *n,uint32_t add){*n=add>UINT32_MAX-*n?UINT32_MAX:*n+add;}
 static inline void r2_shadow_settle_reset(struct r2_shadow_settle *s){
@@ -38,6 +41,16 @@ static inline bool r2_shadow_settle_observe(struct r2_shadow_settle *s,const str
   s->root_epoch=r->map.root_epoch;s->parent=r->map.parent;s->parent_boot=r->map.parent_boot;
    s->parent_epoch=r->map.parent_epoch;s->train=r->map.train;s->lora=r->map.lora;
    s->input=rc_shadow_input_kind(&r->map);s->lora_delay_ns=r->map.lora_delay_ns;}
+#ifdef R2_HT1
+ /* Anchor on the first eligible PPS at the end of the timed wait. Only
+  * subsequent accepted LoRa pairs count, even across repeated PPS maps. */
+ if(s->lora){
+  if(s->last<s->first||s->last-s->first<R2_SHADOW_SETTLE_TICKS||r->map.accepted<s->pair_base)
+   s->pair_base=r->map.accepted;
+  s->last=r->edge.tick;
+  return s->last-s->first>=R2_SHADOW_SETTLE_TICKS&&r->map.accepted-s->pair_base>=2;
+ }
+#endif
  s->last=r->edge.tick;
  return s->last-s->first>=R2_SHADOW_SETTLE_TICKS;
 }
