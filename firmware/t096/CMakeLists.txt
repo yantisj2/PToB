@@ -402,13 +402,23 @@ set_property(SOURCE src/rc_dynamic_service.c APPEND PROPERTY COMPILE_OPTIONS
 # Keep the radio menus within the existing app partition.
 # Preserve renderer helper calls; radio/interrupt compilation is unchanged.
 set_source_files_properties(src/ui_render.c PROPERTIES
- COMPILE_OPTIONS "-Oz;-fno-inline;-fno-tree-dominator-opts;-fno-schedule-insns2;-fno-if-conversion;-fno-if-conversion2")
+ COMPILE_OPTIONS "-Oz;-fno-inline;-fno-tree-dominator-opts;-fno-schedule-insns2;-fno-if-conversion")
 set_source_files_properties(src/ui_service.c PROPERTIES
  COMPILE_OPTIONS "-fno-inline;-fno-tree-dominator-opts;-fno-tree-vrp;-fno-thread-jumps")
 # Keep USB observation capture within the same application boundary by limiting
 # display code duplication/layout expansion. Radio and IRQ options are unchanged.
 set_property(SOURCE src/ui_render.c APPEND PROPERTY COMPILE_OPTIONS
- -fno-reorder-blocks -fno-expensive-optimizations -fno-tree-tail-merge)
+ -fno-reorder-blocks -fno-tree-tail-merge)
+if(R2_USB_MINIMAP AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+ # With both loaded and empty map pages, keep GCC's -Oz conditional
+ # execution and use priority allocation in this renderer only. Leave
+ # the UI worker, checkpoint policy and radio/controller flags alone.
+ set_property(SOURCE src/ui_render.c APPEND PROPERTY COMPILE_OPTIONS
+  -fira-algorithm=priority -fno-tree-loop-im -fno-tree-vrp)
+else()
+ set_property(SOURCE src/ui_render.c APPEND PROPERTY COMPILE_OPTIONS
+  -fno-if-conversion2 -fno-expensive-optimizations)
+endif()
 set_property(SOURCE src/ui_service.c APPEND PROPERTY COMPILE_OPTIONS
  -fno-reorder-blocks -fno-tree-tail-merge)
 if(CONFIG_BOARD_HT1 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
