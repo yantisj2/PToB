@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """W12 real RC8 codec/HMAC, fallback policy and owner boundary checks; no USB."""
-import os
+import os,sys
 import argparse,hashlib,json,subprocess
 from pathlib import Path
 APP=Path(__file__).resolve().parents[1]
@@ -30,11 +30,21 @@ for i,src in enumerate([*sources,APP/'main/lora_core.c',APP.parent/'w12/main/esp
  obj=out/f'dual-{i}.o'
  compile_source(src,dual,obj)
  dual_objects.append(obj)
-for name,extra in [('owner-dual',[]),('owner-observer',['-DPTOB_MR_OBSERVER=1'])]:
+for name,extra in [('owner-dual',[]),('owner-observer',['-DPTOB_MR_OBSERVER=1']),
+                  ('owner-shadow-scan',['-DPTOB_MR_OBSERVER=1','-DPTOB_W12_SHADOW_SCAN=1'])]:
  subprocess.run([cxx,'-std=c++20',*dual,*extra,'-DPTOB_W12_TEST_REAL_PASSIVE=1','-Wno-misleading-indentation','-I'+str(APP/'tests/lora_fakes'),APP/'tests/lora_owner_test.cpp',*dual_objects,'-o',out/name],check=True)
  for case in ('wire8','wire9','wire10','off9'):subprocess.run([out/name,case],check=True)
 subprocess.run([cxx,'-std=c++20',*flags,APP/'tests/dual_clock_test.cpp','-o',out/'dual-clock'],check=True);subprocess.run([out/'dual-clock'],check=True)
+subprocess.run([cxx, '-std=c++20', *flags, '-DPTOB_W12_MR_DELAY_NS=50000000',
+                APP/'tests/mr_recent_rate_test.cpp', '-o', out/'mr-recent-rate'], check=True)
+subprocess.run([out/'mr-recent-rate'], check=True)
+subprocess.run([cxx, '-std=c++20', *flags, '-DPTOB_W12_HF_DELAY_NS=1700000',
+                APP/'tests/mr_recent_rate_test.cpp', '-o', out/'hf-direct-rate'], check=True)
+subprocess.run([out/'hf-direct-rate'], check=True)
+subprocess.run([sys.executable, '-B', APP/'tools/test_mr_shadow.py'], check=True)
 native=(APP/'main/native_main.cpp').read_text();ui=native[native.index('[[gnu::noinline]] void ui()'):native.index('void stop_all()')];watch=native[native.index('[[gnu::noinline]] void clock_fault_progress()'):native.index('[[gnu::noinline]] bool r2_authority_update_needed()')]
 assert 'dual_timing_update(' not in ui and 'dual_timing_update(' in watch and 'dual_timing_segment(' in ui
 paths=[*sources,APP.parent/'w12/main/esp_lora/lora_receiver_watch.c',APP.parent/'common/provisioning/esp/sx1262_profile.h',APP/'main/dual_clock.hpp',APP/'main/dual_timing.cpp',APP/'tests/dual_clock_test.cpp',APP/'main/w12_fine_clock.hpp',APP/'main/lora_owner_gate.hpp',APP/'tests/lora_fakes/freertos/FreeRTOS.h',APP/'main/lora_clock_selection.hpp',APP/'tests/lora_clock_selection_test.cpp',APP/'main/w12_lora_radio.cpp',APP/'main/lora_policy.hpp',APP/'main/lora_core.c',APP/'tests/lora_owner_test.cpp',APP/'tests/lora_core_test.c',APP/'tests/lora_dynamic_test.c',APP/'tests/lora_policy_test.cpp',Path(__file__)]
+paths += [APP/'main/esp_lora/mr_recent_rate.h', APP/'tests/mr_recent_rate_test.cpp',
+          APP/'tools/mr_shadow.py', APP/'tools/test_mr_shadow.py']
 (out/'receipt.json').write_text(json.dumps({'status':'PASS','hardware_access':False,'scope':'REAL_PASSIVE_SCHEDULE8_9_10_HMAC_HEADER_VALID_CONTINUOUS_RX_ORIGINAL_EXPIRY_OWNER_DMA_CANCEL_TX_BAN_ASAN_UBSAN','sources':{str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}},indent=2)+'\n')

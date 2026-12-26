@@ -8,7 +8,11 @@
 #define HV4_FAULT_JOURNAL 1
 #define HV4_OFFLINE 0
 #else
+#if defined(PTOB_MR_OBSERVER) && W12_GNSS_VERIFIED_INPUTS
+#define PTOB_GNSS_INDICATORS 1
+#else
 #define PTOB_GNSS_INDICATORS 0
+#endif
 #ifdef PTOB_HV4
 #define HV4_BATTERY 0
 #define HV4_FAULT_JOURNAL 0

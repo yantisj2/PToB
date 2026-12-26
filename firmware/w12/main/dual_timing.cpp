@@ -18,7 +18,7 @@ DualClock clock;
 struct LoRaModel {
  uint64_t tick=0,ns=0,origin=0,id=0,epoch=0,emitter=0,root=0,lo=0,active=0,until=0;
  int32_t rate=0,phase=0,correction=0;
- uint64_t at(uint64_t common)const{
+ uint64_t at(uint64_t common,bool target=false)const{
   if(!id||common<fine::Counter::Base20||common>=until)return 0;
   const auto raw=(common-fine::Counter::Base20)*4;
   if(raw<origin)return 0;
@@ -26,9 +26,14 @@ struct LoRaModel {
   // is rounded at 50 ns, so translation has up to 100 ns grid enclosure.
   const auto radio=(fine::Counter::Base20+(raw-origin)/4)*4/5;
   uint64_t projection=0;
-  if(radio<id||!w12_lora_project(radio,tick,ns,rate,phase,&projection)||
+  if(radio<id||!w12_lora_project(radio,tick,ns,rate,target?0:phase,&projection)||
      projection>uint64_t(INT64_MAX)-INT32_MAX||projection<=uint64_t(INT32_MAX))return 0;
-  return uint64_t(int64_t(projection)+correction);
+  // The common actuator slews independently. Feed it the target at
+  // adoption, leaving shadow observations on the delivered radio slew.
+  const int64_t adjusted=int64_t(projection)+correction;
+  if(!target)return uint64_t(adjusted);
+  if(adjusted<=INT32_MAX||adjusted>INT64_MAX-INT32_MAX)return 0;
+  return uint64_t(adjusted+phase);
  }
 };
 #if W12_GNSS_VERIFIED_INPUTS
@@ -115,7 +120,19 @@ void dual_timing_update(const v12::R2Status& b,const w12_lora_view& l,uint64_t b
   }
 #endif
  }
- clock.update(tick,ble,{latest.at(tick),latest.until,latest.id,latest.epoch,latest.rate},hold_scope,hold_until);
+ ClockInput radio{0,latest.until,latest.id,latest.epoch,latest.rate};
+ bool target=false;
+#if defined(PTOB_W12_MR_DELAY_NS) || defined(PTOB_W12_HF_DELAY_NS)
+#ifdef PTOB_W12_MR_DELAY_NS
+ target=l.mr&&!l.sr&&!l.hf;
+#endif
+#ifdef PTOB_W12_HF_DELAY_NS
+ if(l.hf)target=true;
+#endif
+ radio.direct_rate=target;
+#endif
+ radio.utc=latest.at(tick,target);
+ clock.update(tick,ble,radio,hold_scope,hold_until);
 #if defined(PTOB_W12_PORTRAIT) && !defined(PTOB_HV4)
  if(ble.live(tick)&&clock.segment(tick).mode_at(tick)==ClockMode::Ble)
   previous_link=link;
