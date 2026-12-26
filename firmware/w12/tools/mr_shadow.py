@@ -11,6 +11,7 @@ import json
 import math
 import statistics
 import zlib
+from collections import Counter
 from pathlib import Path
 
 from framed_console import COUNTERS, fields, require
@@ -29,6 +30,7 @@ def stats(samples):
     return dict(n=len(samples), mean_ns=statistics.mean(samples),
                 median_ns=statistics.median(samples),
                 rms_ns=math.sqrt(statistics.mean(x*x for x in samples)),
+                abs_p95_ns=ordered[math.ceil(.95*len(samples))-1],
                 abs_p99_ns=ordered[math.ceil(.99*len(samples))-1], worst_ns=ordered[-1])
 
 
@@ -76,10 +78,45 @@ def bracket(a, b, tick, origin, event, delay):
     return wrap(round((tick-lo)*SECOND/(hi-lo)) - (event-delay))
 
 
-def score(paths):
+def window(edges, pairs, start, seconds=1800):
+    """Use RMC labels only to align the preselected interval, never to recenter."""
+    require(start > 0 and seconds > 0, 'Positive window required')
+    by_second = {}
+    for edge in edges:
+        label = edge['rmc']
+        if start <= label < start + seconds:
+            require(label not in by_second, 'Ambiguous PPS second')
+            by_second[label] = edge
+    reason = Counter()
+    radio, common = [], []
+    for second in range(start, start + seconds):
+        e = by_second.get(second)
+        if e is None:
+            reason['missing_or_unlabelled'] += 1
+        elif not e['ref'] or not e['epoch']:
+            reason['unpositioned'] += 1
+        elif not e['map'] or not e['tick'] or e['enc'] >= 2**32-1:
+            reason['unmapped'] += 1
+        elif e['race']:
+            reason['model_transition'] += 1
+        elif not e['lora']:
+            reason['no_lora_clock'] += 1
+        elif e['pair'] not in pairs:
+            reason['unobserved_pair'] += 1
+        else:
+            radio.append(wrap(e['lora']))
+            if e['mode'] == 2 and e['utc']:
+                common.append(wrap(e['utc']))
+    return dict(start_utc_s=start, expected=seconds, excluded=dict(reason),
+                lora=stats(radio), common=stats(common),
+                no_common_lora=len(radio)-len(common))
+
+
+def score(paths, start=None, expected_delay=None):
     identities, contexts, delays, epochs = set(), set(), set(), set()
     pairs, edges, loss = {}, {}, {}
     previous = -1
+    last_edge = -1
     for path in paths:
         raw = Path(path).read_bytes()
         captures = set()
@@ -87,12 +124,19 @@ def score(paths):
             identities.add(tuple(begin[k] for k in ('factory','source','build','session')))
             require(int(begin['request_us']) > previous, 'Duplicate or reversed frames')
             previous = int(begin['request_us'])
-            if int(end['capture_id'],16):
+            require(end['counter_exhausted'] == '0', 'Counter exhausted')
+            if int(end['capture_id'], 16):
                 captures.add(end['capture_id'])
-                loss[end['capture_id']] = {k:int(end[k])-int(end[b]) for k,b in COUNTERS.items()}
+                delta = {k: int(end[k])-int(end[b]) for k, b in COUNTERS.items()}
+                last = loss.get(end['capture_id'], {})
+                require(all(value >= last.get(key, 0) for key, value in delta.items()),
+                        'Capture counters regressed')
+                loss[end['capture_id']] = delta
             if 'W12_LORA_POLICY' not in rows:
                 continue
             policy = rows['W12_LORA_POLICY']
+            require(rows['W12_R2_STATUS']['fault'] == '0' and
+                    rows['W12_R2_STATUS']['wd_mask'] == '0', 'Receiver fault')
             require(policy['schedule'] == '9' and policy['RX_ONLY'] == '1' and
                     rows['W12_LORA_HARDWARE']['fault'] == '0', 'Require healthy MR RX')
             delays.add(int(policy['model_delay_ns']))
@@ -108,21 +152,25 @@ def score(paths):
             require(pairs.get(tick, entry)[:3] == entry, 'Inconsistent event')
             # Origin is published with a live model. Early samples share the
             # same capture epoch but may precede the first trained map.
-            pairs[tick] = (*entry, origin or pairs.get(tick, (0,0,0,0))[3])
+            old_origin = pairs[tick][3] if tick in pairs else 0
+            require(not old_origin or not origin or old_origin == origin, 'Radio origin changed')
+            pairs[tick] = (*entry, origin or old_origin)
         for line in raw.splitlines():
             if not line.startswith(b'W12_V12_LOG ') or b' record=W12_DUAL_PPS ' not in line:
                 continue
             prefix, body = line.decode().split(' record=', 1)
             require(fields(prefix)['capture_id'] in captures, 'Unbound capture')
             e = {k:int(v,16 if k in ('br','root','emitter') else 10) for k,v in fields(body).items()}
-            require(e['n'] not in edges, 'Duplicate edge')
+            require(e['n'] > last_edge, 'Duplicate or reversed edge')
+            last_edge = e['n']
             if e['ref']:
                 epochs.add(e['epoch'])
             edges[e['n']] = e
     require(len(identities) == len(delays) == 1 and len(contexts) <= 1 and len(epochs) <= 1,
             'Separate boots, paths, delays and GNSS epochs')
     delay, = delays
-    seq = sorted(edges.values(),key=lambda e:e['n'])
+    require(expected_delay is None or expected_delay == delay, 'Unexpected MR delay')
+    seq = list(edges.values())
     placed = [e for e in seq if e['map'] and e['tick']]
     caps = {v[1] for v in pairs.values()}
     origins = {v[3] for v in pairs.values() if v[3]}
@@ -131,7 +179,7 @@ def score(paths):
     if origins:
         origin, = origins
         mapped = [radio_tick(e['tick'], origin) for e in placed]
-        require(all(x<y for x,y in zip(mapped,mapped[1:])), 'Counter reversal')
+        require(all(x < y for x, y in zip(mapped, mapped[1:])), 'Counter reversal')
         for t,(ns,cap,cursor,_) in sorted(pairs.items()):
             i = bisect.bisect_right(mapped,t)
             if 0 < i < len(mapped):
@@ -139,7 +187,8 @@ def score(paths):
                 if value is not None:
                     values.append(value)
     for e in seq:
-        if e['ref'] and e['map'] and e['lora'] and not e['race'] and e['pair'] in pairs:
+        if (e['ref'] and e['epoch'] and e['map'] and e['tick'] and e['enc'] < 2**32-1
+                and e['lora'] and not e['race'] and e['pair'] in pairs):
             ctx, = contexts
             require(e['cap'] in caps and e['bias'] == 0 and
                     (e['emitter'],e['root']) == (int(ctx[0],16),int(ctx[2],16)), 'Path changed')
@@ -150,15 +199,24 @@ def score(paths):
                   edges=len(edges), missing_between_edges=max(edges,default=0)-min(edges,default=1)+1-len(edges),
                   positioned=sum(e['ref'] for e in seq), radio_pairs=len(pairs), bracketed=len(values),
                   control_loss=list(loss.values()), lora=stats(projection), common=stats(clock))
-    if len(values)>=40:
-        candidate=round(statistics.median(values[:20]))
+    report['event_minus_configured'] = stats([wrap(v-delay) for v in values])
+    if start is not None:
+        require(expected_delay is not None, 'Fixed window requires a preselected delay')
+        report['window'] = window(seq, pairs, start)
+        report['five_minute_blocks'] = [window(seq, pairs, start+i, 300)
+                                        for i in range(0, 1800, 300)]
+    elif len(values) >= 40:
+        candidate = round(statistics.median(values[:20]))
         report.update(training=stats(values[:20]), held_out=stats([wrap(v-candidate) for v in values[20:]]))
-        if 0<candidate<SECOND:
-            report['provisional_delay_ns']=candidate
+        if 0 < candidate < SECOND // 2:
+            report['provisional_delay_ns'] = candidate
     return report
 
 
 if __name__ == '__main__':
-    cli=argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('captures',nargs='+',type=Path)
-    print(json.dumps(score(cli.parse_args().captures),indent=2))
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('captures', nargs='+', type=Path)
+    cli.add_argument('--start-utc-s', type=int, help='First RMC label of a fixed 1800 s window')
+    cli.add_argument('--expected-delay-ns', type=int, help='Required for fixed-window scoring')
+    args = cli.parse_args()
+    print(json.dumps(score(args.captures, args.start_utc_s, args.expected_delay_ns), indent=2))

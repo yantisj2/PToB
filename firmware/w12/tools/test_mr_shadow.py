@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 import unittest
-from mr_shadow import bracket, radio_tick, stats, wrap
+from mr_shadow import bracket, radio_tick, stats, wrap, window, frames
 
 
 class Shadow(unittest.TestCase):
@@ -25,6 +25,25 @@ class Shadow(unittest.TestCase):
                                       self.start, self.origin, 100_000_000_000, 0))
         for tick in (self.start-1, self.start+16_000_000):
             self.assertIsNone(bracket(self.a, self.b, tick, self.origin, 100_000_000_000, 0))
+
+    def test_delivery(self):
+        row = dict(self.a, lora=999_999_998, utc=1_000_000_004, mode=2, race=0, pair=12)
+        edges = [row, dict(row, rmc=101, mode=3), dict(row, rmc=102, ref=0),
+                 dict(row, rmc=103, race=1), dict(row, rmc=104, pair=9),
+                 dict(row, rmc=105, map=0), dict(row, rmc=106, lora=0)]
+        w = window(edges, {12}, 100)
+        self.assertEqual(w['lora']['mean_ns'], -2)
+        self.assertEqual(w['common']['mean_ns'], 4)
+        self.assertEqual(w['no_common_lora'], 1)
+        self.assertEqual(w['excluded']['missing_or_unlabelled'], 1793)
+        self.assertEqual(sum(w['excluded'].values()) + w['lora']['n'], 1800)
+        self.assertEqual(window(edges, {12}, 101, 1)['common'], {'n': 0})
+        with self.assertRaises(RuntimeError):
+            window([row, row], {12}, 100)
+
+    def test_incomplete_frame(self):
+        with self.assertRaises(RuntimeError):
+            list(frames(b'W12_V12_BEGIN version=3\n'))
 
     def test_statistics(self):
         self.assertEqual(stats([]), {'n':0})
