@@ -9,7 +9,8 @@
 #include "lora_discovery.h"
 static bool profile_pinned;
 static unsigned next_profile;
-static bool scan_lr_first;
+static bool retry_fixed;
+static bool prefer_selected;
 #endif
 #include "lora_owner_gate.hpp"
 #include "ptob_gnss_reference.hpp"
@@ -403,20 +404,20 @@ void worker_step(bool configured){
   if(want!=owner.requested&&!owner.request(want)){failed=true;hardware.error=-EOVERFLOW;want=false;}
   generation=(want||owned.enabled||capture_active||inflight)?owner.begin():owner.generation;active_serial=serial;portEXIT_CRITICAL(&mux);
 #ifdef R2_LORA_DUAL_PROFILE
-  if(!want)next_profile=0;
+  if(!want){next_profile=0;retry_fixed=false;}
   // Close before processing another frame at the deadline. The normal
   // retirement path fences capture, clock, pending pair and publication.
   // Recheck OFF and ownership on the next pass before opening the new PHY.
   if(want&&owned.enabled&&!profile_pinned){
-   next_profile=esp_scan_next(begin);
+   next_profile=esp_scan_step(begin,&retry_fixed);
    if(next_profile)want=false;
   }
 #endif
   if(want&&!owned.enabled){
 #ifdef R2_LORA_DUAL_PROFILE
-   // A scan starting on LR consumes its initial preference once.
-   if(!profile_pinned)sx1262_select(next_profile?next_profile:scan_lr_first?8:11);
-   scan_lr_first=false;
+   // A manual selection affects the first dwell only.
+   if(!profile_pinned&&!prefer_selected)sx1262_select(next_profile?next_profile:11);
+   prefer_selected=false;
    next_profile=0;
 #endif
    const auto next=n30_rc8_switch(true);portENTER_CRITICAL(&mux);core_generation=next;portEXIT_CRITICAL(&mux);const int rc=next?start():-EOVERFLOW;
@@ -463,11 +464,14 @@ bool n30_lora_profile(unsigned schedule,bool scan){
  if(scan)return false;
 #endif
  if(scan&&schedule!=8)return false;
+#if defined(PTOB_ESP_P1) && !defined(PTOB_MR_OBSERVER)
+ scan=true;
+#endif
  if(schedule<8||schedule>11)return false;
  portENTER_CRITICAL(&mux);
  const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&owner.drained()&&
    !core_generation&&!emergency&&!basic.failed&&published.off_acknowledged&&!published.active;
- if(ok){profile_pinned=!scan;scan_lr_first=scan;sx1262_select(schedule);}
+ if(ok){profile_pinned=!scan;prefer_selected=scan;sx1262_select(schedule);}
  portEXIT_CRITICAL(&mux);
  return ok;
 }

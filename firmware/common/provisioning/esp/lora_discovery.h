@@ -28,6 +28,22 @@ static inline unsigned esp_scan_next(uint64_t now){
  return esp_scan.admitted||LP_SELECTOR==8?11:LP_SELECTOR-1;
 }
 
+/* A fast source can expire while the transmitter is still starting up.
+ * Retry the fixed profiles once after an empty sweep, before committing
+ * to a complete LR62 META interval. Only the worker owns this one bit
+ * across radio drains. No packet or clock state survives the retune. */
+static inline unsigned esp_scan_step(uint64_t now,bool *retry_fixed){
+ const unsigned next=esp_scan_next(now);
+ if(!next)return 0;
+ if(esp_scan.admitted)*retry_fixed=LP_SELECTOR==11||LP_SELECTOR==10;
+ else if(esp_scan.meta_limit)*retry_fixed=false;
+ else if(next==8&&*retry_fixed){
+  *retry_fixed=false;
+  return 11;
+ }
+ return next;
+}
+
 #ifndef __cplusplus
 #include "lora_passive.h"
 /* Owners already checked hardware CRC, capture and generation. A pair

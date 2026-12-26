@@ -10,6 +10,7 @@
 #include "lora_discovery.h"
 static bool profile_pinned;
 static unsigned next_profile;
+static bool retry_fixed;
 static bool prefer_selected;
 #endif
 #include "lora_owner_gate.hpp"
@@ -370,12 +371,12 @@ W12_STACK_FRAME void worker_step(bool configured){
   if(want!=owner.requested&&!owner.request(want)){failed=true;hardware.error=-EOVERFLOW;want=false;}
   generation=(want||owned.enabled||capture_active||inflight)?owner.begin():owner.generation;active_serial=serial;portEXIT_CRITICAL(&mux);
 #ifdef R2_LORA_DUAL_PROFILE
-  if(!want)next_profile=0;
+  if(!want){next_profile=0;retry_fixed=false;}
   // Close before processing another frame at the deadline. The normal
   // retirement path fences capture, clock, pending pair and publication.
   // Recheck OFF and ownership on the next pass before opening the new PHY.
   if(want&&owned.enabled&&!profile_pinned){
-   next_profile=esp_scan_next(begin);
+   next_profile=esp_scan_step(begin,&retry_fixed);
    if(next_profile)want=false;
   }
 #endif
@@ -448,7 +449,7 @@ bool w12_lora_profile(unsigned schedule,bool scan){
  if(scan)return false;
 #endif
  if(scan&&schedule!=8)return false;
-#if defined(PTOB_HV4) && !defined(PTOB_MR_OBSERVER)
+#if (defined(PTOB_HV4) || defined(PTOB_ESP_P1)) && !defined(PTOB_MR_OBSERVER)
  // Even a legacy USB profile choice must recover after source loss.
  scan=true;
 #endif

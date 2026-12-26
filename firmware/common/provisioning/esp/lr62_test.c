@@ -26,7 +26,43 @@ static void send(struct lp_packet *p,uint64_t at,bool corrupt){
  rx(receive)(wire,size,at*16,7,at,at+200000,gen);
  sample(at+200000);
 }
+static void rescan(unsigned lost,bool heard_hint){
+ bool retry=false;
+ uint64_t now=10000000;
+ sx1262_select(lost);
+ esp_scan_admit(now);
+ assert(esp_scan_step(esp_scan.until-1,&retry)==0&&!retry);
+ now=esp_scan.until;
+ unsigned next=esp_scan_step(now,&retry);
+ assert(next==11);
+ const unsigned passes=lost>=10&&!heard_hint?2:1;
+ for(unsigned pass=0;pass<passes;pass++){
+  for(unsigned profile=11;profile>=9;profile--){
+   assert(next==profile);
+   sx1262_select(next);
+   esp_scan=(struct esp_lora_scan){0}; // a complete radio drain
+   now+=100000;
+   assert(!esp_scan_step(now,&retry));
+   if(heard_hint&&profile==10)esp_scan.meta_limit=esp_scan.until+1;
+   assert(!esp_scan_step(esp_scan.until-1,&retry));
+   now=esp_scan.until;
+   next=esp_scan_step(now,&retry);
+  }
+ }
+ assert(next==8&&!retry);
+ sx1262_select(next);
+ esp_scan=(struct esp_lora_scan){0};
+ assert(!esp_scan_step(now,&retry));
+ assert(!esp_scan_step(now+180000000,&retry));
+ assert(esp_scan_step(esp_scan.until,&retry)==11);
+ esp_scan=(struct esp_lora_scan){0};
+}
 int main(void){
+ for(unsigned lost=8;lost<=11;lost++){
+  rescan(lost,false);
+  rescan(lost,true);
+ }
+ puts("PASS bounded fast-source recovery, hint cancellation and full LR62 dwell");
  for(unsigned fixed=9;fixed<=11;fixed++){
   sx1262_select(fixed);
   assert(!LP_LR62&&LP_SCHEDULE==fixed);

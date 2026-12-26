@@ -27,6 +27,12 @@ int main(){
   // Losing a previously admitted source always restarts the HF-first search.
   esp_scan.admitted=true;
   advance_profile(11,5);
+  advance_profile(10,8);advance_profile(9,10);
+  if(selected>=10){
+   advance_profile(11,5);advance_profile(10,8);advance_profile(9,10);
+  }
+  advance_profile(8,11);
+  assert(!retry_fixed);
  }
  ptob_node.lora=3;ptob_node.lora_profile=10;
  cold();step(true);
