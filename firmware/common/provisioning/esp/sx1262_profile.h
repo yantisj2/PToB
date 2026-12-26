@@ -3,11 +3,19 @@
 #include <stdbool.h>
 #include "lora_passive_schedule.h"
 
-/* Explicit header, preamble 12 and 8 header symbols. Engineering prior
- * only, before board-specific calibration. No Nordic radio residual. */
+/* Relative LR2021 fits. A normal P1 build may only select the frozen
+ * board values. No GNSS input or additional timing authority is implied. */
+#if defined(PTOB_W12_MR_DELAY_NS) || defined(PTOB_W12_HF_DELAY_NS)
+#if !defined(PTOB_ESP_P1) || !defined(PTOB_W12_LORA_RX) || defined(PTOB_HV4) || defined(PTOB_HV4_MR_DELAY_NS) || (W12_COPY_BOARD_PROFILE != 2 && W12_COPY_BOARD_PROFILE != 12)
+#error "W12 fits require a P1 LR2021 receiver"
+#endif
+#if defined(PTOB_MR_OBSERVER) && W12_COPY_BOARD_PROFILE == 12 && W12_GNSS_VERIFIED_INPUTS
+#define PTOB_W12_OBSERVER_FIT 1
+#endif
+#endif
 #ifdef PTOB_W12_MR_DELAY_NS
-#if !defined(PTOB_MR_OBSERVER) || !defined(PTOB_ESP_P1) || defined(PTOB_HV4) || defined(PTOB_HV4_MR_DELAY_NS) || W12_COPY_BOARD_PROFILE != 12 || !W12_GNSS_VERIFIED_INPUTS || PTOB_W12_MR_DELAY_NS < 1 || PTOB_W12_MR_DELAY_NS >= 500000000
-#error "W12 MR calibration requires the isolated LR2021 L76K observer"
+#if PTOB_W12_MR_DELAY_NS < 1 || PTOB_W12_MR_DELAY_NS >= 500000000 || (PTOB_W12_MR_DELAY_NS != 50424581 && !defined(PTOB_W12_OBSERVER_FIT))
+#error "Only the L76K observer can replace the W12 MR delay"
 #endif
 #define SX1262_MR_DELAY_NS ((unsigned)PTOB_W12_MR_DELAY_NS)
 #elif defined(PTOB_HV4_MR_DELAY_NS)
@@ -36,8 +44,8 @@
 /* HF HeaderValid delay from local PPS comparisons. The fit includes
  * capture and reference-path offsets and does not qualify absolute time. */
 #ifdef PTOB_W12_HF_DELAY_NS
-#if !defined(PTOB_W12_SHADOW_SCAN) || !defined(PTOB_MR_OBSERVER) || !defined(PTOB_ESP_P1) || defined(PTOB_HV4) || W12_COPY_BOARD_PROFILE != 12 || !W12_GNSS_VERIFIED_INPUTS || PTOB_W12_HF_DELAY_NS < 1 || PTOB_W12_HF_DELAY_NS >= 500000000
-#error "W12 HF calibration requires the auto-scanning L76K observer"
+#if PTOB_W12_HF_DELAY_NS < 1 || PTOB_W12_HF_DELAY_NS >= 500000000 || (PTOB_W12_HF_DELAY_NS != 1704274 && (!defined(PTOB_W12_OBSERVER_FIT) || !defined(PTOB_W12_SHADOW_SCAN)))
+#error "Only the auto-scanning L76K observer can replace the W12 HF delay"
 #endif
 #define SX1262_HF_DELAY_NS ((unsigned)PTOB_W12_HF_DELAY_NS)
 #define SX1262_HF_CALIBRATION "LR2021_PPS_FIT_UNQUALIFIED"

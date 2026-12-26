@@ -1,4 +1,4 @@
-"""Score a W12 MR or HF receiver against its own positioned PPS. Offline only.
+"""Score a W12 MR, SR or HF receiver against its own positioned PPS. Offline only.
 
 Consume raw V3 console captures from one boot, including periodic lora diag
 frames. The event timestamp already includes the configured HeaderValid delay.
@@ -142,9 +142,13 @@ def timer(edges, interval):
                 adjacent_intervals=len(changes), max_step_ppb=max(changes, default=None))
 
 
+# Fixed-frequency schedules only. SF, coding-rate denominator and pair spacing.
+PROFILES = {9: ('10', '8', 15), 10: ('8', '8', 5), 11: ('5', '7', 1)}
+
+
 def score(paths, start=None, expected_delay=None, schedule=9):
-    require(schedule in (9, 11), 'Select MR or HF')
-    sf, cr = ('5', '7') if schedule == 11 else ('10', '8')
+    require(schedule in PROFILES, 'Select MR, SR or HF')
+    sf, cr, spacing = PROFILES[schedule]
     identities, contexts, delays, epochs = set(), set(), set(), set()
     pairs, edges, loss = {}, {}, {}
     previous = -1
@@ -238,7 +242,7 @@ def score(paths, start=None, expected_delay=None, schedule=9):
                   positioned=sum(e['ref'] for e in seq), radio_pairs=len(pairs), bracketed=len(values),
                   control_loss=list(loss.values()), lora=stats(projection), common=stats(clock))
     report['schedule'] = schedule
-    report['fine_timer_vs_pps'] = timer(seq, 1 if schedule == 11 else 15)
+    report['fine_timer_vs_pps'] = timer(seq, spacing)
     report['capture_enclosure'] = stats([e['enc'] for e in seq if e['ref'] and e['map']])
     report['event_minus_configured'] = stats([wrap(v-delay) for v in values])
     if start is not None:
@@ -257,7 +261,7 @@ def score(paths, start=None, expected_delay=None, schedule=9):
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('captures', nargs='+', type=Path)
-    cli.add_argument('--schedule', choices=(9, 11), type=int, default=9, help='MR 9 or HF 11')
+    cli.add_argument('--schedule', choices=PROFILES, type=int, default=9, help='MR 9, SR 10 or HF 11')
     cli.add_argument('--start-utc-s', type=int, help='First RMC label of a fixed 1800 s window')
     cli.add_argument('--expected-delay-ns', type=int, help='Required for fixed-window scoring')
     args = cli.parse_args()

@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 import unittest
-from mr_shadow import bracket, radio_tick, stats, wrap, window, frames, timer
+from mr_shadow import bracket, radio_tick, stats, wrap, window, frames, timer, PROFILES
 
 
 class Shadow(unittest.TestCase):
@@ -49,6 +49,8 @@ class Shadow(unittest.TestCase):
         edges = [dict(self.a, n=i, tick=1_000_000+i*20_000_002, rmc=i+10)
                  for i in range(31)]
         self.assertEqual(timer(edges, 15)['intervals'], 2)
+        self.assertEqual(PROFILES[10], ('8', '8', 5))
+        self.assertEqual(timer(edges, PROFILES[10][2])['intervals'], 6)
         self.assertEqual(timer(edges, 1)['median_ppb'], 100)
         del edges[10]
         report = timer(edges, 1)

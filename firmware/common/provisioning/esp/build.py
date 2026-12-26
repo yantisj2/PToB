@@ -247,6 +247,10 @@ def main():
         options.update(PTOB_W12_HF_DELAY_NS=hf_delay)
     if w12_delay:
         options.update(PTOB_W12_MR_DELAY_NS=w12_delay)
+    # Independently check the CMake defaults against every profile unit.
+    if board == 'w12' and profiles:
+        w12_delay = w12_delay or 50424581
+        hf_delay = hf_delay or 1704274
     project = ROOT/'firmware'/board
     if board == 'corese':
         project = out/'source/firmware/corese'
@@ -288,7 +292,10 @@ def main():
                        ble_parked_at_boot=args.mr_observer, mr_delay_ns=delay or w12_delay or 49664000,
                        mr_calibration='PPS_FIT_UNQUALIFIED' if delay or w12_delay else 'ENGINEERING_UNVERIFIED')
         if w12_delay:
-            receipt.update(mr_estimator='W12_MR_CHIP_TRIAL')
+            receipt.update(mr_estimator='W12_MR_CHIP_TRIAL',
+                           direct_rate_schedules=[9, 11])
+            receipt['lora_profiles']['MR'].update(rx_delay_ns=w12_delay,
+                                                  calibration='LR2021_PPS_FIT_UNQUALIFIED')
     if dual:
         receipt.update(artifact_class='PTOB_HV4_GM', profile='GM', runtime_modes=['GM', 'RC'],
                        boot_mode='P1_ENROLLMENT', rc9=False, gm7_serving=True, gm_tx_residual_ns=4090,
@@ -323,6 +330,10 @@ def main():
                 if len(selected) != 1:
                     raise ValueError('Missing LoRa profile source '+unit)
                 flags = selected[0]['command'].split()
+                if board == 'w12' and not args.w12_l76k and not all(f in flags for f in (
+                        '-DW12_GNSS_VERIFIED_INPUTS=0', '-DW12_COPY_BOARD_PROFILE=2',
+                        '-DPTOB_RC9=1', '-DV12_R2_RC7_TX_ESTIMATE_LAB=1')):
+                    raise ValueError('Unexpected W12 base hardware or service configuration for '+unit)
                 if args.w12_l76k and not all(f in flags for f in (
                         '-DW12_GNSS_VERIFIED_INPUTS=1', '-DW12_GNSS_RX_PIN=39',
                         '-DW12_GNSS_PPS_PIN=41', '-DW12_COPY_BOARD_PROFILE=12')):

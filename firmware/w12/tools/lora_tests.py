@@ -25,6 +25,27 @@ subprocess.run([cc,'-std=c11',*flags,'-c',APP/'main/lora_core.c','-o',out/'core-
 subprocess.run([cxx,'-std=c++20',*flags,'-DPTOB_W12_TEST_REAL_PASSIVE=1','-Wno-misleading-indentation','-I'+str(APP/'tests/lora_fakes'),APP/'tests/lora_owner_test.cpp',*objects,out/'core-wrapper.o','-o',out/'owner-real'],check=True)
 for case in ('wire8','wire8-revoke'):subprocess.run([out/'owner-real',case],check=True)
 dual=[*flags,'-DR2_LORA_DUAL_PROFILE=1','-I'+str(APP.parent/'common/provisioning/esp')]
+# The base image uses the same fits with GNSS disabled. A foreign board
+# or a non-observer delay override must fail before any radio code runs.
+base = [*dual, '-DPTOB_ESP_P1=1', '-DPTOB_W12_LORA_RX=1',
+        '-DW12_COPY_BOARD_PROFILE=2', '-DW12_GNSS_VERIFIED_INPUTS=0',
+        '-DPTOB_W12_MR_DELAY_NS=50424581', '-DPTOB_W12_HF_DELAY_NS=1704274',
+        '-DPTOB_SR_BLE_FIT_NS=12580356']
+verify = '''#include "sx1262_profile.h"
+_Static_assert(SX1262_MR_DELAY_NS == 50424581, "MR");
+_Static_assert(SX1262_HF_DELAY_NS == 1704274, "HF");
+_Static_assert(SX1262_SR_DELAY_NS == 12580356, "SR");
+'''
+def check_profile(options, source):
+ return subprocess.run([cc, '-std=c11', *options, '-x', 'c', '-fsyntax-only', '-'],
+                       input=source, text=True, capture_output=True)
+test = check_profile(base, verify)
+assert test.returncode == 0, test.stderr
+for change, error in [(['-DPTOB_HV4=1'], 'P1 LR2021 receiver'),
+                      (['-UPTOB_W12_MR_DELAY_NS', '-DPTOB_W12_MR_DELAY_NS=1'], 'replace the W12 MR'),
+                      (['-UPTOB_W12_HF_DELAY_NS', '-DPTOB_W12_HF_DELAY_NS=1'], 'replace the W12 HF')]:
+ test = check_profile([*base, *change], '#include "sx1262_profile.h"\n')
+ assert test.returncode and error in test.stderr, test.stderr
 dual_objects=[]
 for i,src in enumerate([*sources,APP/'main/lora_core.c',APP.parent/'w12/main/esp_lora/lora_receiver_watch.c']):
  obj=out/f'dual-{i}.o'

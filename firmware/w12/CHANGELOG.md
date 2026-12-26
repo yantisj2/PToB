@@ -1,5 +1,14 @@
 # W12 changelog
 
+## 0.2.85 — P1 LoRa receiver timing candidate
+
+- Use separate LR2021 receive delays for MR and HF. Apply the six-pair
+  MR rate forecast and feed calibrated MR and HF targets to the common
+  clock within its existing slew limits. The fits remain unqualified.
+- Retain automatic discovery, BLE, RC9 and the ordinary hardware profile.
+  Keep GNSS shadow measurements and delay overrides on the separate
+  [L76K observer](../../docs/w12/lr2021.md#mr-sr-and-hf-bench-comparisons-with-an-l76k).
+
 ## 0.2.75 — Standard LoRa SR candidate
 
 - Add passive SF8 reception, a five-second cadence and the ticketed USB
