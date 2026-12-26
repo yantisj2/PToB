@@ -1740,9 +1740,10 @@ The health writer now advances its existing60s detail deadline and reported
 counter/error snapshot only after `r2_console_note` accepts the note. A busy reply
 queue/producer no longer consumes that detail opportunity. The existing1s entry
 gate and alternate watchdog opportunity still bound retries; no new timer or
-buffer is added. DTRfalse still suppresses formatting. Maximum scalar fields and
-all64 retained words fit in1186 of the1536-byte buffer in the actual formatter
-fixture. Successful admission is not USB delivery: a queued note can expire or
+buffer is added. DTRfalse still suppresses formatting. With maximum-width scalar fields and
+all 64 retained words, the formatter fixture uses 1,186 bytes of its 1,280-byte
+scratch buffer. Watchdog reports reuse this buffer on a separate turn.
+The USB note limit remains 1,536 bytes. Successful admission is not USB delivery: a queued note can expire or
 be lost on disconnect. Missing HEALTH alone does not prove the retained capsule
 is absent, nor that diagnostic scheduling caused a controller fatal.
 

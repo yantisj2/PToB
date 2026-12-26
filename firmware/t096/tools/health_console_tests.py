@@ -45,7 +45,8 @@ pre=r'''
 #include <string.h>
 #include <errno.h>
 #include <stdlib.h>
-#define R2_HEALTH_LANES 2
+#define CONFIG_ARM 1
+#include "health.h"
 #define FAULT_WORDS 64
 #define FAULT_MAGIC 0x52324631u
 #define R2_SOURCE_SHA "72bc42db26e0ff0d0ca75d18eed1d7f947d7f18d478b1bde245f8727be9ae1a9"
@@ -155,7 +156,7 @@ static void maximum_formatter(const char *path){
  for(unsigned i=0;i<9;i++)latency[i]=UINT32_MAX;
  for(unsigned i=0;i<2;i++)operations[i]=(struct operation){UINT32_MAX,INT32_MIN,UINT32_MAX};
  for(unsigned i=0;i<64;i++)previous[i]=UINT32_MAX;previous[0]=FAULT_MAGIC;
- r2_health_console();assert(accepted==1&&count==1&&last_length<sizeof line&&last_length<=1536);
+ r2_health_console();assert(accepted==1&&count==1&&last_length<sizeof line&&last_length+5<=sizeof line);
  assert(tx[0].length==last_length&&!memcmp(tx[0].data,line,last_length));
  FILE *f=fopen(path,"wb");assert(f&&fwrite(line,1,last_length,f)==last_length&&!fclose(f));
  printf("maximum_word_formatter bytes=%zu capacity=%zu remaining=%zu PASS\n",last_length,sizeof line,sizeof line-last_length);
@@ -183,12 +184,12 @@ results=[]
 for candidate in [False,True]:
  for wd in [False,True]:
   name=('candidate'if candidate else'original')+('-watchdog'if wd else'-no-watchdog')
-  cmd=[os.environ.get('CC') or ('/opt/homebrew/opt/llvm/bin/clang' if Path('/opt/homebrew/opt/llvm/bin/clang').is_file() else shutil.which('clang')),'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-unused-function','-Wno-unused-variable','-fsanitize=address,undefined','-fno-sanitize-recover=all',*(['-DCANDIDATE=1']if candidate else[]),*(['-DR2_WATCHDOG=1']if wd else[]),str(O/'test.c'),'-o',str(O/name)]
+  cmd=[os.environ.get('CC') or ('/opt/homebrew/opt/llvm/bin/clang' if Path('/opt/homebrew/opt/llvm/bin/clang').is_file() else shutil.which('clang')),'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-unused-function','-Wno-unused-variable','-fsanitize=address,undefined','-fno-sanitize-recover=all',*(['-DCANDIDATE=1']if candidate else[]),*(['-DR2_WATCHDOG=1']if wd else[]),'-I'+str(APP/'include'),str(O/'test.c'),'-o',str(O/name)]
   with (O/(name+'.log')).open('x')as log:
    subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
    subprocess.run([str(O/name),str(O/(name+'-max.txt'))],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=10)
   text=(O/(name+'-max.txt')).read_text();payload=json.loads(text.removeprefix('R2_HEALTH '));assert len(payload['previous_fault'])==64 and payload['flash'][1]==-(1<<31)
   results.append({'name':name,'passed':True,'max_bytes':len(text.encode()),'command':cmd})
 assert len({(O/(x['name']+'-max.txt')).read_bytes() for x in results})==1
-(O/'receipt.json').write_text(json.dumps({'hardware':False,'firmware_edits':False,'source':'ACTUAL_CHECKED_OUT_HEALTH_AND_CONSOLE_BODIES','results':results,'inputs':{str(p):sha(p)for p in[H,C,A]},'production_bodies':['r2_health_console','r2_console_note','r2_console_snapshot'],'candidate':'Only commit existing detail_due/reported fields after note admission succeeds','limitations':['Fake time/locks/queue drain/WD function boundaries','Original console admission body is executed, but no USB delivery or physical concurrent scheduling','Repeated collision is assigned by harness, not established as field cause','Successful admission is not delivery acknowledgement; accepted notes may later expire','Maximum-word synthetic capsule stresses scalar bounds, not semantic validity of a real retained capsule']},indent=2)+'\n')
-print('PASS original loss + candidate retry; actual note admission; unchanged60s success boundary; maximumword formatter fits1536')
+(O/'receipt.json').write_text(json.dumps({'hardware':False,'firmware_edits':False,'source':'ACTUAL_CHECKED_OUT_HEALTH_AND_CONSOLE_BODIES','results':results,'inputs':{str(p):sha(p)for p in[H,C,A,APP/'include/health.h']},'production_bodies':['r2_health_console','r2_console_note','r2_console_snapshot'],'candidate':'Only commit existing detail_due/reported fields after note admission succeeds','limitations':['Fake time/locks/queue drain/WD function boundaries','Original console admission body is executed, but no USB delivery or physical concurrent scheduling','Repeated collision is assigned by harness, not established as field cause','Successful admission is not delivery acknowledgement; accepted notes may later expire','Maximum-word synthetic capsule stresses scalar bounds, not semantic validity of a real retained capsule']},indent=2)+'\n')
+print('PASS original loss + candidate retry; actual note admission; unchanged60s success boundary; maximum-width formatter fits shared line')
