@@ -224,7 +224,7 @@ async function run() {
             name: n.name,
             role: n.role,
             lora: ['default', 'rx', 'tx', 'off'].indexOf(radioDefault(m, n)),
-            loraProfile: projection.loraProfile,
+            loraProfile: radioDefault(m, n) === 'tx' ? projection.loraProfile : 'lr',
             runtime_modes: n.role === 'GM' ? ['GM', 'RC'] : ['RC'],
             group: PUBLIC.group,
             epoch: PUBLIC.epoch,
