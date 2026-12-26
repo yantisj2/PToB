@@ -344,15 +344,12 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
 #ifdef PTOB_W12_MR_DELAY_NS
  /* Keep the original training gate and long-fit RMS diagnostic. The
   * delivered phase still slews in lp_rx_discipline. */
- if(LP_SCHEDULE==9){
-  const struct lp_pair *a=r->fit+n-3,*b=a+1,*c=b+1;
-  if(w12_mr_rate(b->tick-a->tick,b->tx_ns-a->tx_ns,c->tick-b->tick,c->tx_ns-b->tx_ns,&r->rate_ppb)){
-   r->phase_offset_ns=0;
-   r->hold_selected=false;
+ if(LP_SCHEDULE==9&&n>=W12_MR_POINTS&&
+    w12_mr_rate(r->fit+n-W12_MR_POINTS,&r->rate_ppb,&r->phase_offset_ns)){
+  r->hold_selected=false;
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
-   r->adaptive_hold_selected=false;
+  r->adaptive_hold_selected=false;
 #endif
-  }
  }
 #endif
 #endif
