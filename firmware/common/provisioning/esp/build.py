@@ -127,7 +127,11 @@ def main():
                         help='Frozen HTV4 TX-to-HeaderValid delay for an isolated MR observer')
     parser.add_argument('--hv4-sr-delay-ns', type=int,
                         help='Measured SR delay for the isolated HTV4 observer')
+    parser.add_argument('--w12-l76k', action='store_true',
+                        help='W12 MR observer only, verified L76K RX39 and PPS41')
     args = parser.parse_args()
+    if args.w12_l76k and (args.board != 'w12' or not args.mr_observer):
+        parser.error('--w12-l76k requires a W12 MR observer')
     sr_delay = args.hv4_sr_delay_ns
     if sr_delay is not None and (not args.hv4_gm_v43 or not args.mr_observer or not 1 <= sr_delay <= 1000000000):
         parser.error('--hv4-sr-delay-ns requires --hv4-gm-v43 --mr-observer and 1..1000000000 ns')
@@ -220,6 +224,8 @@ def main():
     else:
         options.update(PTOB_W12_FINE_CLOCK='ON', PTOB_W12_LORA_RX='ON', PTOB_RC9='ON',
                        PTOB_RADIOLIB=args.radiolib.resolve())
+    if args.w12_l76k:
+        options.update(PTOB_W12_GNSS_INDICATORS='ON', PTOB_RC9='OFF')
     project = ROOT/'firmware'/board
     if board == 'corese':
         project = out/'source/firmware/corese'
@@ -238,6 +244,8 @@ def main():
                    public_commit=revision, source_sha256=source, estimated_relay=not standard,
                    fine_clock=True, rc9=not standard, lora_rx=not standard, standard_ble=standard,
                    listening_percent=100, status='FAILED')
+    if args.w12_l76k:
+        receipt.update(gnss_rx=39, gnss_pps=41, rc9=False)
     if profiles:
         sr_fit = {'w12': 12580356, 'twatch': 12810398}.get(board)
         receipt.update(lora_schedules=[12, 9, 10, 11], lora_profiles=dict(
@@ -291,6 +299,10 @@ def main():
                 if len(selected) != 1:
                     raise ValueError('Missing LoRa profile source '+unit)
                 flags = selected[0]['command'].split()
+                if args.w12_l76k and not all(f in flags for f in (
+                        '-DW12_GNSS_VERIFIED_INPUTS=1', '-DW12_GNSS_RX_PIN=39',
+                        '-DW12_GNSS_PPS_PIN=41', '-DW12_COPY_BOARD_PROFILE=12')):
+                    raise ValueError('Missing W12 L76K route for '+unit)
                 actual_fit = [flag for flag in flags if flag.startswith('-DPTOB_SR_BLE_FIT_NS=')]
                 if actual_fit != ([f'-DPTOB_SR_BLE_FIT_NS={sr_fit}'] if sr_fit else []):
                     raise ValueError('Incorrect SR receiver fit for '+unit)
