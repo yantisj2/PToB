@@ -10,6 +10,7 @@
 #include "lora_discovery.h"
 static bool profile_pinned;
 static unsigned next_profile;
+static bool scan_lr_first;
 #endif
 #include "lora_owner_gate.hpp"
 #include "w12_fine_clock.hpp"
@@ -380,7 +381,9 @@ W12_STACK_FRAME void worker_step(bool configured){
 #endif
   if(want&&!owned.enabled){
 #ifdef R2_LORA_DUAL_PROFILE
-   if(!profile_pinned)sx1262_select(next_profile?next_profile:11);
+   // A scan starting on LR consumes its initial preference once.
+   if(!profile_pinned)sx1262_select(next_profile?next_profile:scan_lr_first?8:11);
+   scan_lr_first=false;
    next_profile=0;
 #endif
    const auto next=w12_rc8_switch(true);portENTER_CRITICAL(&mux);core_generation=next;portEXIT_CRITICAL(&mux);const int rc=next?start():-EOVERFLOW;
@@ -440,12 +443,16 @@ W12_STACK_FRAME bool queue_mode(w12::LoRaMode mode,bool cycle){
 }
 bool w12_lora_mode(w12::LoRaMode mode){return queue_mode(mode,false);}
 #ifdef R2_LORA_DUAL_PROFILE
-bool w12_lora_profile(unsigned schedule){
+bool w12_lora_profile(unsigned schedule,bool scan){
+#ifdef PTOB_MR_OBSERVER
+ if(scan)return false;
+#endif
+ if(scan&&schedule!=8)return false;
  if(schedule<8||schedule>11)return false;
  portENTER_CRITICAL(&mux);
  const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&owner.drained()&&
    !core_generation&&!emergency&&!basic.failed&&published.off_acknowledged&&!published.active;
- if(ok){profile_pinned=true;sx1262_select(schedule);}
+ if(ok){profile_pinned=!scan;scan_lr_first=scan;sx1262_select(schedule);}
  portEXIT_CRITICAL(&mux);
  return ok;
 }

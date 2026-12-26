@@ -966,6 +966,14 @@ physical pairs. A model without an eligible fit has unknown residual quality.
 Physical pair age, committed clock-reference age and META age describe
 different events. LoRa UTC digits clear when the receiver withdraws its time.
 
+For an automatic search starting on LR, send `lora off` and confirm
+`active=0` and `off_ack=1` in `lora diag`. Send `lora scan lr` followed by
+`lora on` with fresh tickets. This clears the temporary profile pin and
+starts one LR discovery interval. If no source is admitted, the receiver
+continues through HF, SR and MR. A valid MR pair can extend the search
+until authenticated META arrives. The ordinary `lora lr` command pins LR
+for calibration. The `lora auto` power policy alone does not clear a pin.
+
 Fresh ticket-bound commands `lora auto`, `lora on` and `lora off` select the
 receive policy. The console retains page IDs 0 (Clock), 15 (Precision), 9
 (LoRa) and 14 (GPS on its configured profile), used with `ui page <id>`.

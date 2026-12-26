@@ -76,5 +76,40 @@ int main(void){
  sample(start+7000000+119*LP_BEAT_US+LP_HOLD_US);
  assert(!view.metadata_known&&!view.time_valid);
  assert(!view.trained&&view.state!=2&&!esp_lr_target(start+7000000+124*LP_BEAT_US));
+ // A lost LR source must release the scanner without resetting the receiver
+ // or its replay floors. Simulate each radio drain between automatic retunes.
+ uint64_t now=esp_scan.until;
+ for(unsigned expected_profile=11;expected_profile>=9;--expected_profile){
+  assert(!esp_scan_next(now-1));
+  unsigned next=esp_scan_next(now);
+  assert(next==expected_profile);
+  assert(rx(switch)(false));
+  sx1262_select(next);
+  gen=rx(switch)(true);
+  now+=100000;
+  assert(gen&&!esp_scan_next(now));
+  sample(now);
+  assert(!view.trained&&!view.metadata_known&&!view.time_valid);
+  if(next!=9)now=esp_scan.until;
+ }
+ assert(LP_SCHEDULE==9);
+ m.schedule=9;m.cursor=240;m.delay_10ms=600;m.utc_ns=base+now*1000;
+ assert(!lp_context(ctx,&m.scope,9,&key));
+ send(&m,now,false);
+ assert(!view.metadata_known&&!esp_scan.admitted); // reused serial
+ ++m.serial;m.utc_ns+=1000000000;
+ send(&m,now+1000000,false);
+ assert(view.metadata_known&&esp_scan.admitted);
+ for(unsigned i=0;i<10;i++){
+  uint64_t at=now+7000000+i*LP_BEAT_US;
+  struct lp_packet p={.kind=LP_SYNC,.schedule=9,.cursor=240+2*i};
+  assert(!esp_scan_next(at));
+  send(&p,at,false);
+  p.kind=LP_FOLLOW;p.utc_ns=base+at*1000-LP_FIXED_EVENT_DELAY_NS;
+  send(&p,at+2800000,false);
+  assert(view.accepted==i+1);
+ }
+ assert(view.trained&&view.time_valid&&view.model_valid);
+ puts("PASS same-boot LR loss, HF/SR search, MR replay fence and reacquisition");
  puts("PASS authenticated LR62, pair four, single META, wrong hop, corrupt data, hop recovery, expiry");
 }

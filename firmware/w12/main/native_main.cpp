@@ -982,6 +982,10 @@ void stop_all(){
 #endif
 #ifdef PTOB_W12_LORA_RX
 #ifdef R2_LORA_DUAL_PROFILE
+  else if(!std::strcmp(action,"lora scan lr")){
+    const bool ok=w12_lora_profile(8,true);
+    last_command={nonce,admitted,ok,"LORA_PROFILE",ok?"VOLATILE_RX_ONLY":"DRAIN_RX_OFF_FIRST"};
+  }
   else if(!std::strcmp(action,"lora lr")||!std::strcmp(action,"lora mr")||!std::strcmp(action,"lora sr")||!std::strcmp(action,"lora hf")){
     const unsigned schedule=action[5]=='h'?11:action[5]=='s'?10:!std::strcmp(action,"lora mr")?9:8;
     const bool ok=w12_lora_profile(schedule);

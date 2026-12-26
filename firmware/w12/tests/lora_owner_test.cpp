@@ -69,7 +69,14 @@ int main(int argc,char** argv){
   assert(!w12_lora_profile(7)&&!w12_lora_profile(12)&&LP_SCHEDULE==9);
   assert(w12_lora_profile(11)&&LP_SCHEDULE==11);
   assert(w12_lora_profile(8)&&LP_SCHEDULE==8);
+  assert(!w12_lora_profile(9,true));
+#ifdef PTOB_MR_OBSERVER
+  assert(!w12_lora_profile(8,true)&&profile_pinned);
+#else
+  assert(w12_lora_profile(8,true)&&!profile_pinned);
+#endif
   assert(w12_lora_mode(w12::LoRaMode::KeepOn)&&!w12_lora_profile(10));step(false);
+  assert(!scan_lr_first&&!w12_lora_profile(8,true));
   assert(owned.enabled&&test_sf==11);return 0;
  }
 #ifndef PTOB_MR_OBSERVER

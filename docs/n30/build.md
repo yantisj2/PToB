@@ -435,6 +435,14 @@ ticket and nonce for each framed action. Check the acknowledgements and
 verify the new `schedule`, `SF` and `RX_ONLY=1`. Reboot restores the
 boot policy.
 
+For an automatic search starting on LR, send `lora off` and confirm
+`active=0` and `off_ack=1` in `lora diag`. Send `lora scan lr` followed by
+`lora on` with fresh tickets. This clears the temporary profile pin and
+starts one LR discovery interval. If no source is admitted, the receiver
+continues through HF, SR and MR. A valid MR pair can extend the search
+until authenticated META arrives. The ordinary `lora lr` command pins LR
+for calibration. The `lora auto` power policy alone does not clear a pin.
+
 For a private test replace `--public-review` with `--mr-observer`.
 This parks BLE at boot and selects MR when enrollment leaves LoRa
 unspecified. The unverified MR delay is 49,664,000 ns. N30 has no GNSS

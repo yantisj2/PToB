@@ -10,6 +10,7 @@
 #include "lora_discovery.h"
 static bool profile_pinned;
 static unsigned next_profile;
+static bool scan_lr_first;
 #endif
 #include "lora_shadow.hpp"
 #include "lora_shadow_input.h"
@@ -513,7 +514,9 @@ void worker_step(bool configured){
 #endif
   if(want&&!owned.enabled){
 #ifdef R2_LORA_DUAL_PROFILE
-   if(!profile_pinned)sx1262_select(next_profile?next_profile:11);
+   // A scan starting on LR consumes its initial preference once.
+   if(!profile_pinned)sx1262_select(next_profile?next_profile:scan_lr_first?8:11);
+   scan_lr_first=false;
    next_profile=0;
    shadow.profile(LP_BEAT_US,LP_BEAT_US*LP_META_BEATS);
 #endif
@@ -568,14 +571,18 @@ void n30_lora_control(bool locked,uint64_t sampled,bool permit,bool parked){
  if(permit_changed&&task)xTaskNotifyGive(task);
 }
 #ifdef R2_LORA_DUAL_PROFILE
-bool n30_lora_profile(unsigned schedule){
+bool n30_lora_profile(unsigned schedule,bool scan){
+#ifdef PTOB_MR_OBSERVER
+ if(scan)return false;
+#endif
+ if(scan&&schedule!=8)return false;
  if(schedule<8||schedule>11)return false;
  portENTER_CRITICAL(&mux);
  const bool ok=allowed&&off_intent&&!mode_pending&&!cycle_pending&&!recover_pending&&owner.drained()&&
   !core_generation&&!emergency&&!basic.failed&&!published_cleanup_fault&&published.off_acknowledged&&
   published.request_generation==owner.generation&&published.off_ack_generation==owner.off_ack&&
   !published.active&&published.spi_retired&&published.capture_released&&published.reset_asserted;
- if(ok){profile_pinned=true;sx1262_select(schedule);}
+ if(ok){profile_pinned=!scan;scan_lr_first=scan;sx1262_select(schedule);}
  portEXIT_CRITICAL(&mux);
  return ok;
 }

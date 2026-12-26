@@ -344,6 +344,14 @@ action. Request `lora off`, then poll `lora diag` until `active=0` and
 or `lora auto`. Check the action acknowledgements and confirm `schedule`,
 `SF` and `RX_ONLY=1` in the diagnostics. A reboot restores the boot policy.
 
+For an automatic search starting on LR, send `lora off` and confirm
+`active=0` and `off_ack=1` in `lora diag`. Send `lora scan lr` followed by
+`lora on` with fresh tickets. This clears the temporary profile pin and
+starts one LR discovery interval. If no source is admitted, the receiver
+continues through HF, SR and MR. A valid MR pair can extend the search
+until authenticated META arrives. The ordinary `lora lr` command pins LR
+for calibration. The `lora auto` power policy alone does not clear a pin.
+
 Reception starts without cached metadata. Allow a full metadata cycle
 plus a pair for fresh admission. The hardware can count good packets
 before accepting a pair. Check CRC, invalid capture and SPI errors

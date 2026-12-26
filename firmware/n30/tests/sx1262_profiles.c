@@ -13,7 +13,7 @@
 #endif
 
 static void hints(uint64_t at,uint32_t gen){
- const unsigned next=LP_SCHEDULE==8?10:LP_SCHEDULE-1;
+ const unsigned next=LP_SCHEDULE==8?11:LP_SCHEDULE-1;
  const uint64_t dwell=at+LP_CADENCE_BOUND_US+LP_PENDING_US;
  assert(!esp_scan_next(at)&&esp_scan.until==dwell);
  assert(!esp_scan_next(dwell-1)&&esp_scan_next(dwell)==next);
@@ -96,7 +96,7 @@ int main(void){
    assert(!lp_encode(wire,112,&packet,context,&group));
    const uint64_t now=at+LP_FOLLOW_OFFSET_US;
    assert(CORE(receive)(wire,32,now*16,run+1,now,now,gen));
-   assert(esp_scan.until==at+four&&!esp_scan_next(at+four-1)&&esp_scan_next(at+four)==10);
+   assert(esp_scan.until==at+four&&!esp_scan_next(at+four-1)&&esp_scan_next(at+four)==11);
    CORE(clock)(now*16,run+1,now);CORE(snapshot)(&view,now);
    assert(view.sr==sr&&view.mr==mr&&view.metadata_known&&view.event_ns==base+at*1000);
    assert(view.trained==(i>=6)&&!view.authority&&!view.assurance);
