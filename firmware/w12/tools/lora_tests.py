@@ -82,7 +82,7 @@ subprocess.run([sys.executable, '-B', APP/'tools/test_mr_shadow.py'], check=True
 native=(APP/'main/native_main.cpp').read_text();ui=native[native.index('[[gnu::noinline]] void ui()'):native.index('void stop_all()')];watch=native[native.index('[[gnu::noinline]] void clock_fault_progress()'):native.index('[[gnu::noinline]] bool r2_authority_update_needed()')]
 assert 'dual_timing_update(' not in ui and 'dual_timing_update(' in watch and 'dual_timing_segment(' in ui
 paths=[*sources,APP.parent/'w12/main/esp_lora/lora_receiver_watch.c',APP.parent/'common/provisioning/esp/sx1262_profile.h',APP/'main/dual_clock.hpp',APP/'main/dual_timing.cpp',APP/'tests/dual_clock_test.cpp',APP/'main/w12_fine_clock.hpp',APP/'main/lora_owner_gate.hpp',APP/'tests/lora_fakes/freertos/FreeRTOS.h',APP/'main/lora_clock_selection.hpp',APP/'tests/lora_clock_selection_test.cpp',APP/'main/w12_lora_radio.cpp',APP/'main/lora_policy.hpp',APP/'main/lora_core.c',APP/'tests/lora_owner_test.cpp',APP/'tests/lora_core_test.c',APP/'tests/lora_dynamic_test.c',APP/'tests/lora_policy_test.cpp',Path(__file__)]
-paths += [APP/'main/w12_lora_board.hpp', APP/'tests/lora_policy_test.cpp',
+paths += [APP/'main/esp_lora/lr_recent_rate.h', APP/'main/w12_lora_board.hpp', APP/'tests/lora_policy_test.cpp',
           APP/'main/esp_lora/mr_recent_rate.h', APP/'main/esp_lora/sr_recent_rate.h', APP/'tests/mr_recent_rate_test.cpp',
           APP/'tools/mr_shadow.py', APP/'tools/test_mr_shadow.py']
 (out/'receipt.json').write_text(json.dumps({'status':'PASS','hardware_access':False,'scope':'REAL_PASSIVE_SCHEDULE8_9_10_HMAC_HEADER_VALID_CONTINUOUS_RX_ORIGINAL_EXPIRY_OWNER_DMA_CANCEL_TX_BAN_ASAN_UBSAN','sources':{str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}},indent=2)+'\n')

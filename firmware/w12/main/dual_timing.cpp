@@ -132,6 +132,9 @@ void dual_timing_update(const v12::R2Status& b,const w12_lora_view& l,uint64_t b
 #ifdef PTOB_W12_SR_DELAY_NS
  if(l.sr)target=true;
 #endif
+#ifdef PTOB_W12_LR_TRIM_HZ
+ if(!l.mr&&!l.sr&&!l.hf)target=true;
+#endif
  radio.direct_rate=target;
 #endif
  radio.utc=latest.at(tick,target);

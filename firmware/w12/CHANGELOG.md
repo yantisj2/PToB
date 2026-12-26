@@ -1,5 +1,14 @@
 # W12 changelog
 
+## 0.2.88 — LR62 clock forecast
+
+- Test six consecutive W12 timing pairs for an isolated 16 µs capture
+  shift. Blend a five-point line with a six-point quadratic forecast.
+  Keep the original fit on gaps or inconsistent histories. The stored
+  timestamps and initial training gate stay unchanged.
+- Use the LR62 phase and rate target directly within the existing
+  common-clock slew limits.
+
 ## 0.2.87 — P1 LR62 receiver candidate
 
 - Raise the W12 LR2021 receive center by 20 kHz on SYNC and FOLLOW.
