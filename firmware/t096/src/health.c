@@ -73,7 +73,7 @@ static int reported_flash_error,reported_pa_error;
 #if defined(R2_WATCHDOG)
 static bool watchdog_report_due;
 #endif
-static char line[1536]; /* console worker is the sole formatter */
+static char line[R2_HEALTH_LINE_BYTES]; /* console worker is the sole formatter */
 static uint32_t crc(const volatile uint32_t *words)
 {
  uint32_t value=UINT32_MAX;

@@ -15,7 +15,14 @@
 #if defined(R2_RC_DYNAMIC_FIXTURE)
 extern bool r2_rc7_fixture_gm_hot(void);
 #endif
+/* Common images enter this owner only through the two GM7 wrappers below.
+ * The RC client has its own dynamic transport. Keep the general admission
+ * owner for fixtures and builds that also call tick/receive directly. */
+#if R2_GM7_JOIN_SERVER_ONLY
+static const bool gm7_server_only = true;
+#else
 static bool gm7_server_only;
+#endif
 static struct r2_gm7_admission_source gm7_source;
 static struct r2_join_exchange exchange;
 static struct r2_group_client client;
@@ -642,7 +649,10 @@ void r2_group_admission_receive(struct r2_network *n,
 }
 
 void r2_group_admission_reset(void){
- gm7_server_only=false;gm7_source=(struct r2_gm7_admission_source){0};
+#if !R2_GM7_JOIN_SERVER_ONLY
+ gm7_server_only=false;
+#endif
+ gm7_source=(struct r2_gm7_admission_source){0};
  relay_allowed=true;relay_ready=false;
  exchange=(struct r2_join_exchange){0};client=(struct r2_group_client){0};pending=(struct r2_join_record){0};
  gm5_phase=0;gm5_send=gm5_done=false;
@@ -658,7 +668,10 @@ void r2_group_admission_reset(void){
 static void gm7_facade(struct r2_network *n,const struct r2_gm7_admission_source *s,uint64_t now){
  *n=(struct r2_network){.group=*s->group,.identity=s->identity,.boot=s->boot,.capabilities=3,.count=1,.choice=0,.now=now,.map_bound_us=s->map_bound_us,.local_gm=s->serving};
  if(s->name){size_t length=0;while(length<sizeof n->name-1&&s->name[length])++length;memcpy(n->name,s->name,length);n->name[length]=0;}
- gm7_source=*s;gm7_server_only=true;
+ gm7_source=*s;
+#if !R2_GM7_JOIN_SERVER_ONLY
+ gm7_server_only=true;
+#endif
 }
 static bool gm7_client_service(const struct r2_gm7_admission_source *s,uint64_t now){
  bool live=r2_gm7_admission_live(s,now);

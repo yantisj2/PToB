@@ -657,7 +657,7 @@ static void __attribute__((noinline)) reply_body(const struct r2_request *r,uint
   struct r2_json writer={.out=json,.capacity=sizeof json,.used=(size_t)n};
   r2_json_text(&writer,"\"shadow_ui\":{");
   r2_json_fields(&writer,shadow_fields,sizeof shadow_fields/sizeof shadow_fields[0],shadow_bases,1);
-  r2_json_format(&writer,"},\"io\":[%u,%u,%u,%u,%u,%u,%u,%u,%u],\"rejected\":%u,\"last_request\":%u,\"trace_lost\":%u,\"trace_count\":%u,\"trace_page\":%u,"
+  r2_json_packed(&writer,status_io,"},\"io\":[%u,%u,%u,%u,%u,%u,%u,%u,%u],\"rejected\":%u,\"last_request\":%u,\"trace_lost\":%u,\"trace_count\":%u,\"trace_page\":%u,"
     "\"rf\":\"%s\",\"time_service\":\"GNSS_CLOCK_V1\",\"precision\":\"UNKNOWN\",\"trace\":[",
     io.rx_bytes,io.tx_bytes,io.rx_overflow,io.command_drops,io.tx_drops,io.tx_expired,io.fifo_errors,io.usb_events,io.dtr_changes,
     (unsigned)rejected,(unsigned)last_request,trace_lost,trace_count,r->trace_page,rf);
@@ -706,7 +706,7 @@ static void gnss_sample_reply(const struct r2_request *r,uint64_t arrival)
   bool available=platform_ready&&maintenance.phase==R2_IDLE&&r2_switch_rc_active();
   uint32_t received=0;
   const char *line=available?r2_gnss_sample((unsigned)r->nonce,&received):NULL;
-  int n=snprintf(json,sizeof json,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"rx_ms\":%u,\"nmea\":\"%s\"}",
+  int n=r2_console_snprintf(json,sizeof json,gnss_sample,"{\"source\":\"%s\",\"boot\":\"%016llx\",\"result\":%d,\"rx_ms\":%u,\"nmea\":\"%s\"}",
      R2_SOURCE_SHA,(unsigned long long)identity.boot,available?0:-EACCES,received,line?line:"");
   if(n<0||(size_t)n>=sizeof json||reply_sequence==UINT32_MAX)return;
   send_reply(r,arrival);

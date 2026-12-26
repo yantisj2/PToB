@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
+/* Sole console worker scratch. Maximum-width HEALTH with all 64 fault words
+ * fits in 1186 bytes. WATCHDOG uses the same space on a separate turn.
+ * Keep the note admission limit and retained capsule sizes independent. */
+#define R2_HEALTH_LINE_BYTES 1280u
 /* Native ARM observer only; host fixtures cannot establish ARM fault behavior. */
 enum r2_health_lane { R2_HEALTH_FLASH, R2_HEALTH_PA, R2_HEALTH_LANES };
 enum r2_health_op { R2_HEALTH_ERASE=1, R2_HEALTH_WRITE, R2_HEALTH_COMMIT, R2_HEALTH_STORAGE_CHECK,

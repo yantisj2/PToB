@@ -3,7 +3,7 @@
 
 static bool ht1_system_right(uint8_t *fb,int y,const char *text,uint16_t ink)
 {
- return label(fb,(ht1_portrait?75:153)-(int)strlen(text)*6,y,text,1,ink);
+ return ht1_label(fb,(ht1_portrait?75:153)-(int)strlen(text)*6,y,text,ink);
 }
 
 static const char *ht1_gap_stage(uint32_t flags)
@@ -48,9 +48,9 @@ static bool ht1_system(uint8_t *fb,const struct r2_ui_model *m,
   R2_UI_BOOL_CALL(ht1_compact_metric(fb,p?7:86,p?48:21,"UTC",3,C_DIM));
   R2_UI_BOOL_CALL(ht1_panel_time(fb,p?26:105,p?48:21,&utc,held||estimate));
  }else if(p){
-  R2_UI_BOOL_CALL(label(fb,20,36,"TIMING",1,C_WHITE));
+  R2_UI_BOOL_CALL(ht1_label(fb,20,36,"TIMING",C_WHITE));
   R2_UI_BOOL_CALL(ht1_center(fb,0,80,48,lost?"LOST":"WAITING",ink));
- }else R2_UI_BOOL_CALL(label(fb,24,21,lost?"TIMING LOST":"WAITING FOR TIME",1,C_WHITE));
+ }else R2_UI_BOOL_CALL(ht1_label(fb,24,21,lost?"TIMING LOST":"WAITING FOR TIME",C_WHITE));
 
  if(diag.losses){
   static const char *const causes[]={
@@ -68,9 +68,9 @@ static bool ht1_system(uint8_t *fb,const struct r2_ui_model *m,
   else if(recent>=3600){recent/=3600;unit="h";}
   else if(recent>=60){recent/=60;unit="m";}
   R2_UI_BOOL_CALL(snprintf(age,sizeof age,"%u%s AGO",recent,unit));
-  R2_UI_BOOL_CALL(label(fb,p?5:8,p?64:36,"LAST LOSS",1,C_DIM));
+  R2_UI_BOOL_CALL(ht1_label(fb,p?5:8,p?64:36,"LAST LOSS",C_DIM));
   if(diag.last_roam_ms&&diag.last_cause!=HT1_TIMING_ROAM)
-   R2_UI_BOOL_CALL(label(fb,p?5:65,p?74:36,"ROAM",1,C_AMBER));
+   R2_UI_BOOL_CALL(ht1_label(fb,p?5:65,p?74:36,"ROAM",C_AMBER));
   R2_UI_BOOL_CALL(ht1_system_right(fb,p?74:36,age,C_WHITE));
   const char *cause=diag.last_cause==HT1_TIMING_CORRECTIONS?ht1_gap_stage(diag.last_gap_flags):
    diag.last_cause<sizeof causes/sizeof causes[0]?causes[diag.last_cause]:NULL;
@@ -83,8 +83,8 @@ static bool ht1_system(uint8_t *fb,const struct r2_ui_model *m,
     cause=split+1;
    }
    if(strlen(cause)>11)R2_UI_BOOL_CALL(ht1_compact_metric(fb,5,94,cause,14,cause_ink));
-   else R2_UI_BOOL_CALL(label(fb,5,94,cause,1,cause_ink));
-  }else R2_UI_BOOL_CALL(label(fb,8,46,cause,1,cause_ink));
+   else R2_UI_BOOL_CALL(ht1_label(fb,5,94,cause,cause_ink));
+  }else R2_UI_BOOL_CALL(row_label8(fb,46,cause,cause_ink));
   if(lost)R2_UI_BOOL_CALL(ht1_system_right(fb,p?104:46,"ONGOING",cause_ink));
   else if(diag.last_duration_ms){
    unsigned length=diag.last_duration_ms;
@@ -94,7 +94,7 @@ static bool ht1_system(uint8_t *fb,const struct r2_ui_model *m,
    R2_UI_BOOL_CALL(snprintf(duration,sizeof duration,"%u%s",length,units));
    R2_UI_BOOL_CALL(ht1_system_right(fb,p?104:46,duration,C_WHITE));
   }
- }else R2_UI_BOOL_CALL(label(fb,p?2:8,p?83:41,diag.last_roam_ms?"PARENT ROAM":"NO LOSSES YET",1,C_DIM));
+ }else R2_UI_BOOL_CALL(ht1_label(fb,p?2:8,p?83:41,diag.last_roam_ms?"PARENT ROAM":"NO LOSSES YET",C_DIM));
 
  R2_UI_BOOL_CALL(fill(fb,6,p?114:56,p?68:148,1,C_BEZEL));
  static const char *const keys[]={"LOSSES","INPUT","DEVICE","UNKNOWN"};

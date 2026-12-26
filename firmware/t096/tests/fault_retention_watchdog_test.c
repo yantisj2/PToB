@@ -4,6 +4,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wreturn-type"
 #include "watchdog_test.c"
+#include "health.h"
 #pragma clang diagnostic pop
 #undef main
 static void seed(unsigned reason)
@@ -36,7 +37,7 @@ int main(void)
   assert(!intent&&!restart_request&&!restart_error&&!retries&&!report_generation&&!report_rc);
   /* Function statics survive the host reset simulation; move the fake console
    * cadence forward and require an actual new publication. */
-  fake_ms=UINT64_C(100000)*(i+1);char line[1536];unsigned reports=console_reports;
+  fake_ms=UINT64_C(100000)*(i+1);char line[R2_HEALTH_LINE_BYTES];unsigned reports=console_reports;
   r2_watchdog_console(line,sizeof line);assert(console_reports==reports+1);
   assert(strstr(sent,"\"boot\":\"00000000000004d3\"")&&strstr(sent,"\"previous_boot\":\"00000000000004d2\""));
   assert(strstr(sent,previous_reason_name()));
@@ -63,13 +64,13 @@ int main(void)
  seed(WD_CORE_STALL);reboot(RESET_WATCHDOG,1234);assert(!previous[0]);
  seed(WD_CORE_STALL);memset((void *)r2_watchdog_capsule,0xa5,sizeof r2_watchdog_capsule);
  reboot(RESET_WATCHDOG,1235);assert(!previous[0]&&r2_watchdog_reset_kind()==R2_UI_RESET_WATCHDOG);
- /* Maximum-width raw integers still fit the existing1536B health line. */
+ /* Maximum-width raw integers still fit the shared health line. */
  for(unsigned i=0;i<WD_WORDS;i++)previous[i]=UINT32_MAX;
  previous[0]=WD_MAGIC;physical_boot=UINT64_MAX;
  intent=report_rc=report_useful=retries=reset_reason=refusal_flags=observations=
   useful_observations=future_observations=stale_observations=(atomic_t)UINT32_MAX;
  silent_since=0;reset_flags=reset_kind=UINT32_MAX;fake_ms=UINT32_MAX;
- unsigned reports=console_reports;char line[1536];r2_watchdog_console(line,sizeof line);
+ unsigned reports=console_reports;char line[R2_HEALTH_LINE_BYTES];r2_watchdog_console(line,sizeof line);
  assert(console_reports==reports+1&&strlen(sent)<sizeof line&&
   !strcmp(sent+strlen(sent)-3,"]}\n")&&strstr(sent,"\"previous_cause\":\"UNKNOWN\""));
 

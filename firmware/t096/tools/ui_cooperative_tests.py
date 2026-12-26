@@ -12,7 +12,10 @@ files+=[APP/x for x in ['src/time_zone_database.c','include/time_zone_config.h',
  'include/time_zone_selector.h','protocol/time_zone.h','data/time_zone_packed.h','legacy_ui/legacy.h']]
 before={str(p.relative_to(APP)):sha(p)for p in files}
 old=(a.baseline_app/'src/ui_render.c').read_text()+'\n'+(a.baseline_app/'legacy_ui/draw.inc').read_text()+'\n'+(a.baseline_app/'src/time_zone_database.c').read_text()
-names=sorted(set(re.findall(r'(?m)^(?!static\b)[^#\n;{}]*\b((?:r2_|ui_)\w+)\([^;{}]*\)\s*\{',old)))
+# The renderer also exports the LoRa clock helpers from a shared include.
+clock=a.baseline_app/'include/ui_lora_clock.inc'
+if clock.is_file():old+='\n'+clock.read_text()
+names=sorted(set(re.findall(r'(?m)^(?!static\b)[^#\n;{}]*\b((?:r2_|ui_|lora_)\w+)\([^;{}]*\)\s*\{',old)))
 assert 'r2_ui_render'in names
 (o/'rename.h').write_text(''.join('#define '+n+' baseline_'+n+'\n'for n in names))
 llvm=Path('/opt/homebrew/opt/llvm/bin/clang')

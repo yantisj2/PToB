@@ -189,7 +189,7 @@ static bool menu_row(uint8_t *fb,int y,int height,const char *name,unsigned styl
 #ifdef R2_HT1
  R2_UI_BOOL_CALL(label(fb,5,y+(height-7)/2,name,1,ink));
 #else
- R2_UI_BOOL_CALL(label(fb,8,y+(height-7)/2,name,1,ink));
+ R2_UI_BOOL_CALL(row_label8(fb,y+(height-7)/2,name,ink));
 #endif
  if(style&MENU_CURRENT)
   R2_UI_BOOL_CALL(fill(fb,MENU_WIDTH-4,y+(height-3)/2,3,3,ink==C_WHITE?C_GREEN:ink));

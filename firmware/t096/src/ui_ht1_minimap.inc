@@ -207,7 +207,7 @@ static bool ht1_map_radio(uint8_t *fb,const struct r2_lora_view *v,uint64_t elap
 {
  const int dx=ht1_portrait?14:0,dy=ht1_portrait?38:0;
  if(bars){
-  R2_UI_BOOL_CALL(label(fb,4+dx,69+dy,"LoRa",1,C_WHITE));
+  R2_UI_BOOL_CALL(ht1_label(fb,4+dx,69+dy,"LoRa",C_WHITE));
   for(unsigned i=0;i<4;i++)
    R2_UI_BOOL_CALL(fill(fb,29+dx+(int)i*3,73+dy-(int)i,2,3+(int)i,i<bars?C_CYAN:C_BEZEL));
   return true;
@@ -299,8 +299,8 @@ static bool ht1_minimap(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,uns
   R2_UI_BOOL_CALL(ht1_panel(fb,3,101,74,56));
   R2_UI_BOOL_CALL(ht1_map_radio(fb,v,elapsed,bars));
   R2_UI_BOOL_CALL(fill(fb,8,119,64,1,C_BEZEL));
-  R2_UI_BOOL_CALL(label(fb,8,126,"TX",1,tx_ink));
-  R2_UI_BOOL_CALL(label(fb,72-6*(int)strlen(range),126,range,1,range[0]=='-'?C_DIM:C_WHITE));
+  R2_UI_BOOL_CALL(ht1_label(fb,8,126,"TX",tx_ink));
+  R2_UI_BOOL_CALL(ht1_label(fb,72-6*(int)strlen(range),126,range,range[0]=='-'?C_DIM:C_WHITE));
   return ht1_center(fb,0,80,143,rms,measured?C_WHITE:C_DIM);
  }
  R2_UI_BOOL_CALL(fill(fb,0,HT1_MAP_H,R2_UI_WIDTH,R2_UI_HEIGHT-HT1_MAP_H,C_BG));
@@ -308,7 +308,7 @@ static bool ht1_minimap(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,uns
  R2_UI_BOOL_CALL(fill(fb,44,68,1,9,R2_UI_COLOR_MAP_DIVIDER));
  R2_UI_BOOL_CALL(fill(fb,100,68,1,9,R2_UI_COLOR_MAP_DIVIDER));
  R2_UI_BOOL_CALL(ht1_map_radio(fb,v,elapsed,bars));
- R2_UI_BOOL_CALL(label(fb,48,69,"TX",1,tx_ink));
- R2_UI_BOOL_CALL(label(fb,97-6*(int)strlen(range),69,range,1,range[0]=='-'?C_DIM:C_WHITE));
+ R2_UI_BOOL_CALL(ht1_label(fb,48,69,"TX",tx_ink));
+ R2_UI_BOOL_CALL(ht1_label(fb,97-6*(int)strlen(range),69,range,range[0]=='-'?C_DIM:C_WHITE));
  return ht1_center(fb,101,59,69,rms,measured?C_WHITE:C_DIM);
 }

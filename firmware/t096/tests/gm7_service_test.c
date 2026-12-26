@@ -1669,6 +1669,68 @@ static void transient_clock_bracket(void){
   puts("PASS GM7 skips missed brackets without renewing authority, resumes in-domain, and drains on explicit stop or real capture loss");
 }
 #endif
+/* STATUS is best effort. A controller abort and an expired window without
+ * a callback both retire once, after drain. Neither grants timing authority. */
+static void status_retirement(bool callback) {
+  setup(false);
+  status_cycle = diag_frame = primary_frame = UINT64_MAX;
+  healthy_input();
+  input.view.fix_active = input.view.pps_present = false;
+  struct status_trace before = status_tx;
+  cycle(&service_work);
+  const unsigned slot = GM7_STANDBY;
+  struct gm7_job first = scheduler.job[slot];
+  assert(fake_native_live[slot] && first.kind == GM7_STATUS);
+  assert(status_tx.queued == before.queued + 1);
+  if (callback) {
+    /* A skipped one-shot returns its ticket without either RF timestamp. */
+    tick_to(first.window.nominal);
+    fake_native_live[slot] = false;
+    fake_result[fake_result_count++] = (struct r2_gm7_tx){
+        .ticket = first.ticket,
+        .generation = first.generation,
+        .buffer_version = first.buffer_version,
+        .epoch = fake_clock_epoch,
+        .slot = slot};
+  } else {
+    tick_to(first.window.latest_end + 1);
+    cycle(&service_work);
+    assert(fake_native_live[slot] && status_tx.failed == before.failed);
+    fake_native_live[slot] = false;
+  }
+  cycle(&service_work);
+  assert(scheduler.job[slot].state == GM7_JOB_EMPTY);
+  assert(diagnostic.status.failed == before.failed + 1);
+  assert(diagnostic.status.completed == before.completed);
+  assert(diagnostic.status.sequence == before.sequence);
+  assert(diagnostic.status.flags == before.flags);
+  assert(!owner.armed && !owner.serving && !owner.reserved);
+
+  /* A later cycle can complete with a fresh ticket. Repeated polls must
+   * neither double-count the lost opportunity nor retry in its old window. */
+  cycle(&service_work);
+  assert(status_tx.queued == before.queued + 1);
+  const uint64_t limit = first.window.nominal + 9 * GM7_FRAME_US;
+  while (!fake_native_live[slot] && fake_hf < limit) {
+    tick_to(fake_hf + 1000);
+    if (fake_native_live[GM7_SECONDARY] &&
+        fake_hf >= scheduler.job[GM7_SECONDARY].window.nominal + 1500)
+      finish(GM7_SECONDARY, true, false);
+    cycle(&service_work);
+  }
+  struct gm7_job next = scheduler.job[slot];
+  assert(fake_native_live[slot] && next.kind == GM7_STATUS);
+  assert(next.ticket != first.ticket && next.window.nominal > first.window.latest_end);
+  finish(slot, true, true);
+  cycle(&service_work);
+  assert(diagnostic.status.queued == before.queued + 2);
+  assert(diagnostic.status.failed == before.failed + 1);
+  assert(diagnostic.status.completed == before.completed + 1);
+  assert(diagnostic.status.sequence == (uint32_t)next.sequence);
+  assert(!(diagnostic.status.flags & GM7_HOT));
+  assert(!owner.armed && !owner.serving && !owner.reserved);
+}
+
 int main(int argc, char **argv) {
   (void)argc;
   (void)argv;
@@ -1696,5 +1758,8 @@ int main(int argc, char **argv) {
   diagnostics_and_remap();
   heard_only_peer();
   durable_control_cases();
+  status_retirement(false);
+  status_retirement(true);
+  puts("PASS STATUS abort and expiry retire once and the next cycle recovers");
   return 0;
 }

@@ -147,8 +147,25 @@ int main(int argc,char **argv){
  join_round(true,false);join_round(true,false);follower_rejected(true);join_round(true,true);service_poll();join_round(true,false);
  r2_ble_stop();assert(r2_ble_closed());
  expiry_release_stop();duplicate_and_restart();
- /* Existing production client path and GM/RC transport restart regression. */
+#ifdef R2_COMMON_IMAGE
+ /* An old roster locator must never claim the only incoming slot, even
+  * between transport startup and enablement of the live source policy. */
+ r2_ble_gm7_server(false);
+ assert(!r2_ble_group_start(123,test_group.id,test_group.epoch,server_address));
+ r2_ble_group_client(true);
+ r2_ble_gm5_policy(true,999,true);
+ bt_addr_le_t address={.type=1,.a={{9,8,7,6,5,0xc0}}};
+ uint8_t wire[25]={24,BT_DATA_MANUFACTURER_DATA,'G','1',1};
+ r2_group_put(wire+5,test_group.id,8);
+ r2_group_put(wire+13,test_group.epoch,4);
+ r2_group_put(wire+17,999,8);
+ struct net_buf_simple ad={.data=wire,.len=sizeof wire};
+ scan_report(&address,-40,BT_GAP_ADV_TYPE_ADV_IND,&ad);
+ assert(!group_client&&!gm5_mode&&!peers[0].identity&&!desired(0)&&!creates);
+ r2_ble_stop();assert(r2_ble_closed());
+#else
  client_bootstrap();
+#endif
  assert(argc==1||argc==3);
  if(argc==3){
   struct gm7_join_fixture f;FILE *in=fopen(argv[1],"rb");assert(in&&fread(&f,sizeof f,1,in)==1&&fgetc(in)==EOF&&!fclose(in)&&f.version==1);
@@ -162,6 +179,6 @@ int main(int argc,char **argv){
    r2_ble_stop();assert(r2_ble_closed());
   }
  }
- puts("PASS actual service fixture -> shared transport/JOIN: ACTIVE anchor, follower advertising/connection rejection with scan retained, midexchange withdrawal cancels without ACCEPT, recovery, original expiry and ordinaryRC client regression; fakehost edges only");
+ puts("PASS actual service fixture -> shared transport/JOIN: ACTIVE anchor, follower advertising/connection rejection with scan retained, midexchange withdrawal cancels without ACCEPT, recovery, original expiry; fakehost edges only");
  return 0;
 }

@@ -14,11 +14,11 @@ CONVERSIONS = (b'%s', b'%u', b'%d', b'%llu', b'%lld', b'%016llx', b'%ld', b'%02x
 
 def read_formats(source):
     calls = re.findall(
-        r'\br2_console_snprintf\(\s*[^,\n]+,\s*[^,\n]+,\s*(\w+)\s*,\s*'
+        r'\b(?:r2_console_snprintf\(\s*[^,\n]+,|r2_json_packed\()\s*[^,\n]+,\s*(\w+)\s*,\s*'
         r'((?:"(?:[^"\\\n]|\\.)*"\s*)+)\s*,',
         source,
     )
-    if not calls or len(calls) != source.count('r2_console_snprintf('):
+    if not calls or len(calls) != source.count('r2_console_snprintf(') + source.count('r2_json_packed('):
         raise ValueError('Expected an identifier and string literals for each compact console format')
     formats = {name: ast.literal_eval('(' + literal + ')').encode('ascii') for name, literal in calls}
     if len(formats) != len(calls) or any(b'\0' in value for value in formats.values()):

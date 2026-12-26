@@ -29,7 +29,10 @@ run('region-build',flags+['-DR2_DISPLAY_REGION_FIXTURE=1','-I'+str(O),
  '-include',A/'tests/display_fake.h',A/'tests/display_region_test.c','-o',O/'region'])
 run('region',[O/'region'])
 old=(B/'src/ui_render.c').read_text()+'\n'+(B/'legacy_ui/draw.inc').read_text()
-names=sorted(set(re.findall(r'(?m)^(?!static\b)[^#\n;{}]*\b((?:r2_|ui_)\w+)\([^;{}]*\)\s*\{',old)))
+# The renderer also exports the LoRa clock helpers from a shared include.
+clock=B/'include/ui_lora_clock.inc'
+if clock.is_file():old+='\n'+clock.read_text()
+names=sorted(set(re.findall(r'(?m)^(?!static\b)[^#\n;{}]*\b((?:r2_|ui_|lora_)\w+)\([^;{}]*\)\s*\{',old)))
 (O/'rename.h').write_text(''.join('#define '+n+' baseline_'+n+'\n'for n in names))
 extra=['-DR2_LORA=1']
 run('baseline-build',flags+extra+['-I'+str(B/'include'),'-I'+str(B/'protocol'),

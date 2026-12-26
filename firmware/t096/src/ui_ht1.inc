@@ -2,13 +2,20 @@
  * HT1 presentation of the common nRF52 UI snapshots. */
 #include "ui_ht1_layout.h"
 
+/* The normal HT1 font uses unit scale. Share that argument at one
+ * call site while retaining the raster's clipping and cancellation. */
+static bool __attribute__((noinline)) ht1_label(uint8_t *fb,int x,int y,const char *text,uint16_t ink)
+{
+ return label(fb,x,y,text,1,ink);
+}
+
 static bool ht1_panel(uint8_t *fb,int x,int y,int w,int h)
 {
  return round_panel(fb,x,y,w,h,C_PANEL,C_BEZEL);
 }
 static bool ht1_center(uint8_t *fb,int x,int w,int y,const char *text,uint16_t ink)
 {
- return label(fb,x+(w-(int)strlen(text)*6+1)/2,y,text,1,ink);
+ return ht1_label(fb,x+(w-(int)strlen(text)*6+1)/2,y,text,ink);
 }
 static bool ht1_compact_metric(uint8_t *fb,int x,int y,const char *value,unsigned width,uint16_t ink);
 
@@ -72,7 +79,7 @@ static bool ht1_mast_labels(uint8_t *fb,const char *title,const char *right,uint
  else R2_UI_BOOL_CALL(ht1_header_text(fb,start,right,ink));
  return ht1_battery(fb,battery);
 }
-static bool ht1_mast(uint8_t *fb,const char *title,const char *right,uint16_t ink,unsigned battery)
+static bool __attribute__((noinline)) ht1_mast(uint8_t *fb,const char *title,const char *right,uint16_t ink,unsigned battery)
 {
  return ht1_mast_labels(fb,title,right,ink,battery,0);
 }
@@ -133,10 +140,10 @@ static bool ht1_watch(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
   int x=ht1_saver_x(st->screensaver_position),dy=ht1_saver_offset(st->screensaver_position);
   R2_UI_BOOL_CALL(fill(fb,0,0,HT1_WIDTH,HT1_HEIGHT,UI_COLOR(BLACK)));
   R2_UI_BOOL_CALL(ht1_panel(fb,x,dy+1,74,13));
-  R2_UI_BOOL_CALL(label(fb,x+4,dy+4,zone?zone:"UTC",1,C_DIM));
+  R2_UI_BOOL_CALL(ht1_label(fb,x+4,dy+4,zone?zone:"UTC",C_DIM));
   const char *source=s->native_lora_source?(s->native_lora_acquiring?"ACQ":s->state==CLOCK_HOLDOVER?"HOLD":"LOR"):
                      s->native_ble_time?ble_source_label(s->native_time_relay_hops):"PPS";
-  R2_UI_BOOL_CALL(label(fb,x+26,dy+4,source,1,s->state==CLOCK_LOCKED?C_GREEN:C_AMBER));
+  R2_UI_BOOL_CALL(ht1_label(fb,x+26,dy+4,source,s->state==CLOCK_LOCKED?C_GREEN:C_AMBER));
   R2_UI_BOOL_CALL(draw_pulse_at(fb,s->pulse_indicator,ht1_pulse_x(true,st->screensaver_position),dy+HT1_SAVER_PULSE_Y));
   R2_UI_BOOL_CALL(ht1_watch_dial(fb,s,x,true,false,fix,st->screensaver_position));
   R2_UI_BOOL_CALL(ht1_watch_reception(fb,m,s,now,x,dy+HT1_SAVER_BARS_BOTTOM));
@@ -165,7 +172,7 @@ static bool ht1_watch(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
   R2_UI_BOOL_CALL(bluetooth_badge(fb,s->ble_tx_active));
   R2_UI_BOOL_CALL(fill(fb,22,122,1,9,C_BEZEL));
   R2_UI_BOOL_CALL(fill(fb,8,143,64,1,C_BEZEL));
-  R2_UI_BOOL_CALL(label(fb,10,147,mode,1,mode_ink));
+  R2_UI_BOOL_CALL(ht1_label(fb,10,147,mode,mode_ink));
   R2_UI_BOOL_CALL(fill(fb,41,147,1,7,C_BEZEL));
   R2_UI_BOOL_CALL(ht1_battery_at(fb,st->battery_level,52,147));
  }else{
@@ -173,7 +180,7 @@ static bool ht1_watch(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
  if(s->ui_role.marker_depth){
   char hop[2]={(char)('0'+s->ui_role.marker_depth),0};
   R2_UI_BOOL_CALL(inset_badge(fb,95,3,9,9,s->ui_role.marker_solid?C_CYAN:C_LCD));
-  R2_UI_BOOL_CALL(label(fb,97,4,hop,1,s->ui_role.marker_solid?C_BG:C_CYAN));
+  R2_UI_BOOL_CALL(ht1_label(fb,97,4,hop,s->ui_role.marker_solid?C_BG:C_CYAN));
  }
  R2_UI_BOOL_CALL(front_clock_time(fb,s,zone));
  R2_UI_BOOL_CALL(ht1_watch_dial(fb,s,83,false,false,fix,0));
@@ -184,25 +191,25 @@ static bool ht1_watch(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui
                     s->state==CLOCK_HOLDOVER?"REF AGE":s->native_lr_fine?"PRED RMS":"FIT RMS"):s->ui_role.grandmaster?"BEAT RMS":"SYNC RMS";
  if(ht1_portrait){
   int x=(80-(int)strlen(s->native_rms)*6-(s->native_pll_locked?11:0))/2;
-  R2_UI_BOOL_CALL(label(fb,26,122,metric,1,C_DIM));
+  R2_UI_BOOL_CALL(ht1_label(fb,26,122,metric,C_DIM));
   if(s->ui_role.grandmaster&&!s->native_pll_locked&&s->die_temperature_valid){
    char temp[8];
    R2_UI_BOOL_CALL(snprintf(temp,sizeof temp,"%dC",s->die_temperature_c));
-   R2_UI_BOOL_CALL(label(fb,73-(int)strlen(temp)*6,133,temp,1,C_DIM));
+   R2_UI_BOOL_CALL(ht1_label(fb,73-(int)strlen(temp)*6,133,temp,C_DIM));
    x=8;
   }
   if(s->native_pll_locked){R2_UI_BOOL_CALL(pair_lock(fb,x,132,C_GREEN));x+=11;}
-  return label(fb,x,133,s->native_rms,1,s->native_rms_valid?C_CYAN:s->native_lora_acquiring?C_AMBER:C_DIM);
+  return ht1_label(fb,x,133,s->native_rms,s->native_rms_valid?C_CYAN:s->native_lora_acquiring?C_AMBER:C_DIM);
  }
- R2_UI_BOOL_CALL(label(fb,23,56,metric,1,C_DIM));
- R2_UI_BOOL_CALL(label(fb,8,68,s->native_rms,1,s->native_rms_valid?C_CYAN:s->native_lora_acquiring?C_AMBER:C_DIM));
+ R2_UI_BOOL_CALL(ht1_label(fb,23,56,metric,C_DIM));
+ R2_UI_BOOL_CALL(row_label8(fb,68,s->native_rms,s->native_rms_valid?C_CYAN:s->native_lora_acquiring?C_AMBER:C_DIM));
  if(s->native_pll_locked){
   R2_UI_BOOL_CALL(pair_lock(fb,65,67,C_GREEN));
  }
  else if(s->ui_role.grandmaster&&s->die_temperature_valid){
   char temp[8];
   R2_UI_BOOL_CALL(snprintf(temp,sizeof temp,"%dC",s->die_temperature_c));
-  R2_UI_BOOL_CALL(label(fb,74-(int)strlen(temp)*6,68,temp,1,C_DIM));
+  R2_UI_BOOL_CALL(ht1_label(fb,74-(int)strlen(temp)*6,68,temp,C_DIM));
  }
  return ht1_watch_reception(fb,m,s,now,83,HT1_WATCH_BARS_BOTTOM);
 }
@@ -229,7 +236,7 @@ static bool ht1_panel_time(uint8_t *fb,int x,int y,const ui_rf_source_t *source,
   unsigned sod=source->second%86400u;
   R2_UI_BOOL_CALL(snprintf(time,sizeof time,"%02u:%02u:%02u",sod/3600,sod/60%60,sod%60));
  }
- return label(fb,x,y,time,1,held?C_AMBER:source->available?C_WHITE:C_DIM);
+ return ht1_label(fb,x,y,time,held?C_AMBER:source->available?C_WHITE:C_DIM);
 }
 /* Presentation only. A missing refresh never advances the saved deadline. */
 struct r2_ht1_rf_value {uint64_t until_ms;int64_t value;};
@@ -246,7 +253,7 @@ void r2_ui_ht1_rf_scope(uint32_t context,uint32_t control)
   ht1_rf_hold=(struct r2_ht1_rf_hold){.context=context,.control=control,.enabled=true};
 }
 
-static bool ht1_hold_value(struct r2_ht1_rf_value *cache,bool live,int64_t *value,uint64_t now)
+static bool __attribute__((noinline)) ht1_hold_value(struct r2_ht1_rf_value *cache,bool live,int64_t *value,uint64_t now)
 {
  if(live){*cache=(struct r2_ht1_rf_value){now+3000,*value};return false;}
  if(now>=cache->until_ms)return false;
@@ -354,35 +361,35 @@ static bool ht1_led_panel(uint8_t *fb,const struct r2_ui_model *m,const ui_snaps
    for(int i=0;i<4;i++)R2_UI_BOOL_CALL(ht1_center(fb,0,80,120+10*i,names[i],inks[i]));
    return true;
   }
-  R2_UI_BOOL_CALL(label(fb,7,61,"BLUE RX / GREEN TX",1,C_WHITE));
-  return label(fb,7,71,"WHITE STATE / RED FAULT",1,C_DIM);
+  R2_UI_BOOL_CALL(row_label7(fb,61,"BLUE RX / GREEN TX",C_WHITE));
+  return row_label7(fb,71,"WHITE STATE / RED FAULT",C_DIM);
  }
  const int dy=ht1_portrait?60:0;
- R2_UI_BOOL_CALL(label(fb,5,61+dy,"BLE",1,C_BLUE));
+ R2_UI_BOOL_CALL(ht1_label(fb,5,61+dy,"BLE",C_BLUE));
  R2_UI_BOOL_CALL(ht1_panel_time(fb,28,61+dy,&rf.ble,ble_held));
- R2_UI_BOOL_CALL(label(fb,5,72+dy,"LOR",1,C_DIM));
+ R2_UI_BOOL_CALL(ht1_label(fb,5,72+dy,"LOR",C_DIM));
  if(s->lora_tx_mode||s->lora_fault)
-  R2_UI_BOOL_CALL(label(fb,28,72+dy,s->lora_fault?"FAULT":s->lora_locked?"TX ON":"TX WAIT",1,s->lora_fault?C_RED:C_AMBER));
+  R2_UI_BOOL_CALL(ht1_label(fb,28,72+dy,s->lora_fault?"FAULT":s->lora_locked?"TX ON":"TX WAIT",s->lora_fault?C_RED:C_AMBER));
  else R2_UI_BOOL_CALL(ht1_panel_time(fb,28,72+dy,&rf.lora,lora_held));
  if(!ht1_portrait)R2_UI_BOOL_CALL(fill(fb,79,60,1,19,C_BEZEL));
  const int dx=ht1_portrait?-80:0,lower=ht1_portrait?80:0;
  char delta[16],rate[16];
  R2_UI_OPTIONAL_CALL(rf_signed(delta,rf.delta_ns));
  R2_UI_OPTIONAL_CALL(rf_signed(rate,rf.drift_ppb));
- R2_UI_BOOL_CALL(label(fb,84+dx,61+lower,estimated?"EST":"D  ",1,C_DIM));
+ R2_UI_BOOL_CALL(ht1_label(fb,84+dx,61+lower,estimated?"EST":"D  ",C_DIM));
  R2_UI_BOOL_CALL(ht1_compact_metric(fb,104+dx,61+lower,rf.delta_valid||delta_held?delta:"--",7,estimated||delta_held?C_AMBER:C_CYAN));
- R2_UI_BOOL_CALL(label(fb,143+dx,61+lower,"ns",1,C_DIM));
- R2_UI_BOOL_CALL(label(fb,84+dx,72+lower,"DRF",1,C_DIM));
+ R2_UI_BOOL_CALL(ht1_label(fb,143+dx,61+lower,"ns",C_DIM));
+ R2_UI_BOOL_CALL(ht1_label(fb,84+dx,72+lower,"DRF",C_DIM));
  R2_UI_BOOL_CALL(ht1_compact_metric(fb,107+dx,72+lower,rf.drift_valid||rate_held?rate:"--",7,estimated||rate_held?C_AMBER:C_CYAN));
  /* The legacy font has no lowercase p or b. */
  if(ht1_portrait)return ht1_compact_metric(fb,63,152,"PPB",3,C_DIM);
- return label(fb,142,72,"ppb",1,C_DIM);
+ return ht1_label(fb,142,72,"ppb",C_DIM);
 }
 
 static bool ht1_value(uint8_t *fb,int x,int y,const char *key,const char *value,uint16_t ink)
 {
- R2_UI_BOOL_CALL(label(fb,x,y,key,1,C_DIM));
- return label(fb,x,y+9,value,1,ink);
+ R2_UI_BOOL_CALL(ht1_label(fb,x,y,key,C_DIM));
+ return ht1_label(fb,x,y+9,value,ink);
 }
 static bool ht1_gnss_precision(uint8_t *fb,const struct r2_ui_model *m,bool fresh,bool fix)
 {
@@ -396,6 +403,12 @@ static bool ht1_gnss_precision(uint8_t *fb,const struct r2_ui_model *m,bool fres
   state=nav;
  }
  return ht1_value(fb,8,57+lift,"GNSS",state,fix?C_GREEN:m->clock.input_error?C_RED:C_AMBER);
+}
+static bool __attribute__((noinline)) ht1_metric_panels(uint8_t *fb)
+{
+ const bool portrait=ht1_portrait;
+ R2_UI_BOOL_CALL(ht1_panel(fb,3,portrait?30:16,74,62));
+ return ht1_panel(fb,portrait?3:83,portrait?96:16,74,62);
 }
 static bool ht1_precision(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *st,
                           const ui_snapshot_t *s,uint64_t now,bool fresh)
@@ -411,8 +424,7 @@ static bool ht1_precision(uint8_t *fb,const struct r2_ui_model *m,const struct r
  const char *servo=gm?(m->gm_source_fresh&&m->pps_precision.rate_valid?"PPS TRACK":"SOURCE WAIT"):ble_servo_state(m,now);
  R2_UI_BOOL_CALL(ht1_mast(fb,"PRECISION",m->profile_rc?"RC":hot?"HOT":"GM",hot?C_GREEN:C_DIM,st->battery_level));
  const int lift=ht1_portrait?14:0,left=ht1_portrait?80:0,lower=lift+(ht1_portrait?66:0);
- R2_UI_BOOL_CALL(ht1_panel(fb,3,16+lift,74,62));
- R2_UI_BOOL_CALL(ht1_panel(fb,83-left,16+lower,74,62));
+ R2_UI_BOOL_CALL(ht1_metric_panels(fb));
  char tmp[24],value[16];
  R2_UI_BOOL_CALL(ht1_gnss_precision(fb,m,fresh,gps));
  R2_UI_OPTIONAL_CALL(hold_text(tmp,"",st->holds.pps_since,now));
@@ -420,14 +432,14 @@ static bool ht1_precision(uint8_t *fb,const struct r2_ui_model *m,const struct r
     pps?(st->holds.pps_since?tmp+1:"STARTING"):edge?"WAIT FIX":"WAIT EDGE",pps?C_GREEN:edge?C_WHITE:C_DIM));
  if(m->profile_rc&&s->native_lora_source){
   bool measured=lora_rms_current(m,now);
-  R2_UI_BOOL_CALL(label(fb,8,21+lift,s->native_lora_acquiring?"LORA ACQ":s->state==CLOCK_HOLDOVER?"LORA HOLD":"LORA RX",1,C_AMBER));
+  R2_UI_BOOL_CALL(row_label8(fb,21+lift,s->native_lora_acquiring?"LORA ACQ":s->state==CLOCK_HOLDOVER?"LORA HOLD":"LORA RX",C_AMBER));
   R2_UI_OPTIONAL_CALL(shadow_value(value,lora_metric_ns(&m->lora),measured));
   R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"%u PAIR%s",s->native_lora_samples,s->native_lora_samples==1?"":"S"));
   R2_UI_BOOL_CALL(ht1_value(fb,88-left,40+lower,"LORA",tmp,C_DIM));
   R2_UI_BOOL_CALL(ht1_value(fb,8,35+lift,m->lora.metadata_cached?R2_LORA_RMS_LABEL:"FIT RMS",value,measured?C_CYAN:C_DIM));
-  return label(fb,88-left,66+lower,"UTC ACC --",1,C_DIM);
+  return ht1_label(fb,88-left,66+lower,"UTC ACC --",C_DIM);
  }
- R2_UI_BOOL_CALL(label(fb,8,21+lift,servo,1,s->native_pll_locked||(gm&&m->gm_source_fresh)?C_GREEN:C_AMBER));
+ R2_UI_BOOL_CALL(row_label8(fb,21+lift,servo,s->native_pll_locked||(gm&&m->gm_source_fresh)?C_GREEN:C_AMBER));
  if(s->native_pll_locked)R2_UI_BOOL_CALL(pair_lock(fb,65,20+lift,C_GREEN));
  R2_UI_OPTIONAL_CALL(shadow_value(value,m->precision.rms_ns,rms));
  R2_UI_BOOL_CALL(ht1_value(fb,8,35+lift,gm?"BEAT RMS":"BLE RMS",value,rms?C_CYAN:C_DIM));
@@ -435,9 +447,9 @@ static bool ht1_precision(uint8_t *fb,const struct r2_ui_model *m,const struct r
   const struct r2_shadow_session_view *v=&st->shadow;
   bool valid=pps&&m->precision.map_valid&&v->active&&v->valid;
   R2_UI_BOOL_CALL(ht1_value(fb,88-left,40+lower,"HOT PEER","GM ONLY",C_DIM));
-  if(!valid)return label(fb,88-left,64+lower,!pps?"SHD WAIT":!m->precision.map_valid?"WAIT MAP":"SETTLING",1,C_AMBER);
+  if(!valid)return ht1_label(fb,88-left,64+lower,!pps?"SHD WAIT":!m->precision.map_valid?"WAIT MAP":"SETTLING",C_AMBER);
   R2_UI_OPTIONAL_CALL(shadow_mean(tmp,v,true));
-  R2_UI_BOOL_CALL(label(fb,88-left,64+lower,"SHD",1,C_DIM));
+  R2_UI_BOOL_CALL(ht1_label(fb,88-left,64+lower,"SHD",C_DIM));
   return ht1_compact_metric(fb,111-left,64+lower,tmp,9,C_CYAN);
  }
  const char *role=active?"ACTIVE GM":hot?"HOT STANDBY":hot_title(m,fresh,false);
@@ -452,7 +464,7 @@ static bool ht1_precision(uint8_t *fb,const struct r2_ui_model *m,const struct r
   R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"DWELL %us",(m->admission_ms+999u)/1000u));
   reason=tmp;
  }
- return label(fb,88-left,66+lower,reason,1,active||hot?C_DIM:C_AMBER);
+ return ht1_label(fb,88-left,66+lower,reason,active||hot?C_DIM:C_AMBER);
 }
 
 static bool ht1_shadow(uint8_t *fb,const struct r2_shadow_session_view *v,bool gnss_fix,bool hold,unsigned battery)
@@ -463,23 +475,22 @@ static bool ht1_shadow(uint8_t *fb,const struct r2_shadow_session_view *v,bool g
   v->state==R2_SHADOW_FULL?"SESSION FULL":"READY";
  R2_UI_BOOL_CALL(ht1_mast(fb,"SHADOW PPS",state,v->active&&gnss_fix?C_GREEN:C_AMBER,battery));
  const int lift=ht1_portrait?14:0,left=ht1_portrait?80:0,lower=lift+(ht1_portrait?66:0);
- R2_UI_BOOL_CALL(ht1_panel(fb,3,16+lift,74,62));
- R2_UI_BOOL_CALL(ht1_panel(fb,83-left,16+lower,74,62));
+ R2_UI_BOOL_CALL(ht1_metric_panels(fb));
  char tmp[24],rms[16];
  uint64_t seconds=v->elapsed_ms/1000;
  R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"TIME %02u:%02u",(unsigned)((seconds/60)%100),(unsigned)(seconds%60)));
- R2_UI_BOOL_CALL(label(fb,8,21+lift,seconds<6000?tmp:"TIME >99M",1,C_DIM));
+ R2_UI_BOOL_CALL(row_label8(fb,21+lift,seconds<6000?tmp:"TIME >99M",C_DIM));
  R2_UI_OPTIONAL_CALL(shadow_mean(tmp,v,v->valid));
  R2_UI_BOOL_CALL(ht1_value(fb,8,35+lift,"MEAN",tmp,v->valid?C_CYAN:C_DIM));
  R2_UI_OPTIONAL_CALL(shadow_value(rms,v->rms_ns,v->valid));
  R2_UI_BOOL_CALL(ht1_compact_metric(fb,5,54+lift,rms,10,v->valid?C_CYAN:C_DIM));
- R2_UI_BOOL_CALL(label(fb,57,54+lift,"RMS",1,C_DIM));
+ R2_UI_BOOL_CALL(ht1_label(fb,57,54+lift,"RMS",C_DIM));
  if(v->state==R2_SHADOW_SETTLING&&v->settling_ms>=10000)
   R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"WAIT PAIRS"));
  else if(v->state==R2_SHADOW_SETTLING)
   R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"%us W%u",10-v->settling_ms/1000,v->warmup));
  else R2_UI_BOOL_CALL(snprintf(tmp,sizeof tmp,"N%u S%u",v->samples,v->skipped));
- R2_UI_BOOL_CALL(label(fb,8,67+lift,tmp,1,C_DIM));
+ R2_UI_BOOL_CALL(row_label8(fb,67+lift,tmp,C_DIM));
  const uint32_t values[]={v->p95_ns,v->p99_ns,v->max_ns};
  const char *const names[]={v->approximate?"P95 APX":"P95 ABS",v->approximate?"P99 APX":"P99 ABS","MAX ABS"};
  for(unsigned i=0;i<3;i++){
@@ -514,7 +525,7 @@ static bool ht1_lora(uint8_t *fb,const struct r2_ui_model *m,const ui_snapshot_t
   R2_UI_BOOL_CALL(fill(fb,8,102,64,1,C_BEZEL));
  }else{
   R2_UI_BOOL_CALL(ht1_panel(fb,3,16,154,62));
-  R2_UI_BOOL_CALL(label(fb,8,22,status,1,ink));
+  R2_UI_BOOL_CALL(row_label8(fb,22,status,ink));
  }
  char value[24];
  if(v->transmitter){
@@ -527,9 +538,9 @@ static bool ht1_lora(uint8_t *fb,const struct r2_ui_model *m,const ui_snapshot_t
 #ifdef R2_LORA_DUAL_PROFILE
   const char *mod,*bw;
   lora_radio_rows(v,fresh,value,&mod,&bw);
-  R2_UI_BOOL_CALL(label(fb,8,ht1_portrait?79:38,value,1,C_CYAN));
-  R2_UI_BOOL_CALL(label(fb,8,ht1_portrait?93:52,mod,1,C_WHITE));
-  R2_UI_BOOL_CALL(label(fb,ht1_portrait?8:88,ht1_portrait?115:52,bw,1,C_WHITE));
+  R2_UI_BOOL_CALL(row_label8(fb,ht1_portrait?79:38,value,C_CYAN));
+  R2_UI_BOOL_CALL(row_label8(fb,ht1_portrait?93:52,mod,C_WHITE));
+  R2_UI_BOOL_CALL(ht1_label(fb,ht1_portrait?8:88,ht1_portrait?115:52,bw,C_WHITE));
 #else
   bool measured=lora_rms_current(m,now);
   char rms[16];
@@ -539,7 +550,7 @@ static bool ht1_lora(uint8_t *fb,const struct r2_ui_model *m,const ui_snapshot_t
   R2_UI_BOOL_CALL(ht1_value(fb,col,ht1_portrait?111:40,v->context_known?"META LIVE":v->metadata_cached?"META CACHED":"META WAIT",value,C_WHITE));
 #endif
  }
- return label(fb,8,ht1_portrait?145:66,"UTC ACC --",1,C_DIM);
+ return row_label8(fb,ht1_portrait?145:66,"UTC ACC --",C_DIM);
 }
 
 /* Short city labels from data/manifest.json, in ht1_zone_order. */
@@ -572,8 +583,8 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
  static const char *const timers[]={"30 SEC","2 MIN","5 MIN","15 MIN","30 MIN","NEVER","BACK"};
  const uint8_t *c=menu->choice;
  unsigned forced=ht1_runtime();
- const char *settings[]={"TIMEZONE >",c[HT1_GPS_OFF]?"GNSS OFF":"GNSS ON",c[HT1_SYNC]?"LED SYNC":"LED GNSS","SCREENSAVER>","DISPLAY OFF>","BACK"};
- const char *tz[]={c[HT1_MANUAL]?"AUTO OFF":"AUTO ON","SELECT ZONE","UTC OFFSET","BACK"};
+ static const char *const settings[]={"TIMEZONE >","GNSS ON","LED GNSS","SCREENSAVER>","DISPLAY OFF>","BACK"};
+ static const char *const tz[]={"AUTO ON","SELECT ZONE","UTC OFFSET","BACK"};
  unsigned city=ht1_zone_index(c[HT1_ZONE_ID]);
  unsigned page=menu->settings;
  const char *heading=menu->range?"PROFILE":menu->ble?"BLE":menu->lora?"LoRa":title[page];
@@ -612,11 +623,13 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
    if(!page)name=items[i];
    else if(page==HT1_SETTINGS){
     name=settings[i];
+    if(i==HT1_SET_GPS&&c[HT1_GPS_OFF])name="GNSS OFF";
+    if(i==HT1_SET_LED&&c[HT1_SYNC])name="LED SYNC";
     if(i==HT1_SET_GPS&&(forced&HT1_FORCE_GNSS)){name="GNSS ON";style|=MENU_DISABLED;}
     if(i==HT1_SET_LED&&(forced&HT1_FORCE_PPS)){name="LED PPS";style|=MENU_DISABLED;}
    }
    else if(page==HT1_TZ){
-    name=tz[i];
+    name=i==0&&c[HT1_MANUAL]?"AUTO OFF":tz[i];
     if(i==(c[HT1_MANUAL]?1u+c[HT1_FIXED]:0u))style|=MENU_CURRENT;
    }else if(page<=HT1_OFF){
     if(i==ht1_choice(menu,page))style|=MENU_CURRENT;
@@ -637,8 +650,8 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
   }
  }
  R2_UI_BOOL_CALL(ht1_panel(fb,ht1_portrait?3:88,ht1_portrait?124:16,ht1_portrait?74:69,ht1_portrait?35:59));
- R2_UI_BOOL_CALL(label(fb,ht1_portrait?8:93,ht1_portrait?128:21,"TAP NEXT",1,C_CYAN));
- R2_UI_BOOL_CALL(label(fb,ht1_portrait?8:93,ht1_portrait?138:34,menu_hold_hint(st),1,C_WHITE));
+ R2_UI_BOOL_CALL(ht1_label(fb,ht1_portrait?8:93,ht1_portrait?128:21,"TAP NEXT",C_CYAN));
+ R2_UI_BOOL_CALL(ht1_label(fb,ht1_portrait?8:93,ht1_portrait?138:34,menu_hold_hint(st),C_WHITE));
  const char *note=menu->ble?(!m->ble_rx_requested?"BLE RX OFF":m->profile_rc?"BLE RX ON":"RC ONLY"):
                   menu->lora&&m->profile_rc?"RX ONLY":m->lora.fault?"RADIO FAULT":
                   m->lora.transmitter?(m->lora.active?"LoRa TX ON":"TX WAIT"):
@@ -663,7 +676,7 @@ static bool ht1_menu(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_
   else if(st->menu_result_item==R2_MENU_HOP_RESULT){note=ble_hop_name(m->ble_min_hop);ink=C_GREEN;}
   else if(st->menu_result_item==R2_MENU_MODE){note=m->profile_rc?"RC MODE":"GM MODE";ink=C_GREEN;}
  }
- return label(fb,ht1_portrait?8:93,ht1_portrait?148:61,note,1,ink);
+ return ht1_label(fb,ht1_portrait?8:93,ht1_portrait?148:61,note,ink);
 }
 
 #include "ui_ht1_instrument.inc"
@@ -693,11 +706,11 @@ static bool ht1_render(uint8_t *fb,const struct r2_ui_model *m,const struct r2_u
    R2_UI_BOOL_CALL(ht1_value(fb,8,39,"TAP","NEXT",C_WHITE));
    R2_UI_BOOL_CALL(ht1_value(fb,8,70,"HOLD 3S","MENU",C_WHITE));
    R2_UI_BOOL_CALL(ht1_value(fb,8,101,"PPS LAMP","LOCAL EDGE",C_WHITE));
-   return label(fb,8,142,"TAP BACK",1,C_DIM);
+   return row_label8(fb,142,"TAP BACK",C_DIM);
   }
-  R2_UI_BOOL_CALL(label(fb,8,24,"TAP NEXT   HOLD 3S MENU",1,C_WHITE));
-  R2_UI_BOOL_CALL(label(fb,8,42,"PPS LAMP = LOCAL EDGE",1,C_DIM));
-  return label(fb,8,60,"TAP BACK",1,C_DIM);
+  R2_UI_BOOL_CALL(row_label8(fb,24,"TAP NEXT   HOLD 3S MENU",C_WHITE));
+  R2_UI_BOOL_CALL(row_label8(fb,42,"PPS LAMP = LOCAL EDGE",C_DIM));
+  return row_label8(fb,60,"TAP BACK",C_DIM);
  }
  if(st->page==R2_UI_INSTRUMENT_PAGE)return ht1_instrument(fb,m,st,now);
  if(st->page==0)return ht1_watch(fb,m,st,s,zone,now);

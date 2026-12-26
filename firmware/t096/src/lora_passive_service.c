@@ -360,15 +360,6 @@ struct lp_diagnostics {
  uint8_t watch_reason;
 #endif
 };
-#if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
-/* Fixed order is documented alongside the named live-grant fields. Retain
- * the separate raw core and observer populations, including every tail. */
-#define RX_WATCH_JSON "\"watch\":[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%llu,%llu,%llu,%llu],"
-#define RX_WATCH_ARGS (unsigned)(transmitter?false:v.metadata_cached),(unsigned)v.observer_available,(unsigned)d.watch_reason,d.watch_observed,(transmitter?0:v.prediction_n),(unsigned)(transmitter?UINT32_MAX:v.prediction_rms_ns),d.watch_total_n,(unsigned)(transmitter?UINT32_MAX:d.watch_total_rms),d.watch_max,d.watch_over1us,(unsigned)(transmitter?UINT32_MAX:v.prediction_age_ms),v.rx_age_ms,(unsigned)v.link_samples,v.fit_span_ms,(unsigned long long)d.watch_tick,(unsigned long long)d.watch_ns,(unsigned long long)d.watch_us,(unsigned long long)d.watch_epoch,
-#else
-#define RX_WATCH_JSON ""
-#define RX_WATCH_ARGS
-#endif
 static struct lp_diagnostics diagnostics;
 #ifdef R2_T096_TIMING_TRIAL
 /* A delayed poll can straddle a subsequent SYNC. This history is never
@@ -1000,9 +991,11 @@ int r2_lora_utc_json(char *out,size_t capacity,int result){
 #ifndef R2_LORA_PASSIVE_SLOW
  if(!result)result=-ENOTSUP;
 #endif
- struct utc_request j;struct r2_lora_view v;struct lp_diagnostics d;
- k_spinlock_key_t key=k_spin_lock(&lock);j=utc_job;v=published;d=diagnostics;k_spin_unlock(&lock,key);
- uint32_t span=d.fit_span_us,train=LP_TRAIN_US,remain=span>=train?0:train-span;
+ struct utc_request j;struct r2_lora_view v;
+ k_spinlock_key_t key=k_spin_lock(&lock);j=utc_job;v=published;
+ uint32_t span=diagnostics.fit_span_us;
+ k_spin_unlock(&lock,key);
+ uint32_t train=LP_TRAIN_US,remain=span>=train?0:train-span;
  unsigned clock_reason=v.choice==RC8_SELECT_LORA?0:v.display_acquiring?5:v.display_held?4:!v.time_valid?1:!v.quality_known?2:3;
  return r2_console_snprintf(out,capacity,lora_reply_1,"{\"utc_job\":1,\"supported\":%s,\"result\":%d,\"boot\":\"%016llx\",\"token\":\"%016llx\",\"floor\":\"%016llx\",\"state\":%u,\"reason\":%u,\"wait_reason\":%u,\"admitted\":%u,\"completed\":%u,\"refused\":%u,\"expired\":%u,\"deferrals\":%u,\"due_us\":%llu,\"deadline_us\":%llu,\"over_cap\":%s,\"reserved_us\":%u,\"source_kind\":%u,\"source_root_boot\":\"%016llx\",\"source_epoch\":%u,\"capture_epoch\":%llu,\"clock_reason\":%u,\"time_valid\":%s,\"trained\":%s,\"fit_n\":%u,\"fit_span_us\":%u,\"train_remaining_us\":%u}",
 #if defined(R2_LORA_PASSIVE_SLOW) && !defined(R2_LORA_BW_EXPERIMENT)
@@ -2799,13 +2792,13 @@ static uint32_t stack_unused(void){
 /* Bounded read-only poll for unattended runs; larger causal audits stay in
  * `lora`. UTC comes from the accepted SYNC event, never host wall time. */
 static void __attribute__((noinline)) json_tx_due(struct r2_json *j,uint32_t due[2][4])
-{r2_json_format(j,",\"tx_due_us\":[[%u,%u,%u,%u],[%u,%u,%u,%u]],",due[0][0],due[0][1],due[0][2],due[0][3],due[1][0],due[1][1],due[1][2],due[1][3]);}
+{r2_json_packed(j,lora_due,",\"tx_due_us\":[[%u,%u,%u,%u],[%u,%u,%u,%u]],",due[0][0],due[0][1],due[0][2],due[0][3],due[1][0],due[1][1],due[1][2],due[1][3]);}
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 static void __attribute__((noinline)) radio_json(struct r2_json *j){
 #ifdef R2_LORA_DUAL_PROFILE
  const struct lp_profile *profile=lp_current();
 #endif
- r2_json_format(j,"\"schedule\":%u,\"precision_sf\":%u,\"coding_rate_denominator\":%u,\"event_delay_ns\":%d,\"meta_late_us\":%u,",
+ r2_json_packed(j,lora_radio,"\"schedule\":%u,\"precision_sf\":%u,\"coding_rate_denominator\":%u,\"event_delay_ns\":%d,\"meta_late_us\":%u,",
 #ifdef R2_LORA_DUAL_PROFILE
                 profile->schedule,profile->sf,profile->schedule==12?5u:profile->schedule==11?7u:8u,(int)LP_FIXED_EVENT_DELAY_NS,profile->control_late_us);
 #else
@@ -2815,7 +2808,7 @@ static void __attribute__((noinline)) radio_json(struct r2_json *j){
 #endif
 #ifdef R2_T096_TIMING_TRIAL
 static void projection_json(struct r2_json *j,const char *name,const struct sync_projection *p){
- r2_json_format(j,"\"%s\":[%u,%u,%u,%llu,%llu,%llu,%u,%u,%u,%u,%llu,%llu,%llu,%lld,%d],",
+ r2_json_packed(j,lora_timing,"\"%s\":[%u,%u,%u,%llu,%llu,%llu,%u,%u,%u,%u,%llu,%llu,%llu,%lld,%d],",
    name,p->stream,p->cursor,p->generation,(unsigned long long)p->epoch,(unsigned long long)p->tick,
    (unsigned long long)p->ns,p->kind,p->mode,p->map_generation,p->age_us,
    (unsigned long long)p->anchor_tick,(unsigned long long)p->anchor_ns,
@@ -2836,13 +2829,43 @@ int r2_lora_power_json(char *out,size_t capacity,int result){
   p.seen[0],p.seen[1],p.seen[2],p.entries,p.late,p.parked,p.missed[0],p.missed[1],p.missed[2],p.losses,p.unknown,p.expected);
 }
 #endif
-int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
- struct lp_diagnostics d;struct r2_lora_view v;uint8_t owed=0;uint32_t reads[4],sync_stats[4],due[2][4]={{0}};
- uint32_t hold_ms=0,source_pc=0,events[4]={0};
- k_spinlock_key_t key=k_spin_lock(&lock);d=diagnostics;v=published;if(transmitter)memcpy(reads,source_observation.tx_reads,sizeof reads);else memset(reads,0,sizeof reads);memcpy(sync_stats,sync_map,sizeof sync_stats);
+/* Both USB pages sample these fields inside their existing lock interval.
+ * The caller owns all storage. No formatting or additional locking here. */
+static void __attribute__((noinline)) query_locked(struct lp_diagnostics *d,struct r2_lora_view *v,
+                                                  uint32_t reads[4],uint32_t stats[4],uint32_t due[2][4]){
+ *d=diagnostics;
+ *v=published;
+ if(transmitter)memcpy(reads,source_observation.tx_reads,sizeof source_observation.tx_reads);
+ else memset(reads,0,sizeof source_observation.tx_reads);
+ memcpy(stats,sync_map,sizeof sync_map);
 #ifdef R2_LORA_PASSIVE_SLOW
- memcpy(due,tx_due,sizeof due);
+ memcpy(due,tx_due,sizeof tx_due);
+#else
+ memset(due,0,8*sizeof(uint32_t));
 #endif
+}
+
+/* The fixed-order watch and RMS fields are shared. Keep the two pages'
+ * distinct TX accepted counts and their original unknown sentinels. */
+static void __attribute__((noinline)) watch_json(struct r2_json *j,const struct lp_diagnostics *d,
+                                                const struct r2_lora_view *v,bool rms_tx){
+#if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
+ bool tx=transmitter;
+ r2_json_packed(j,lora_watch,"\"watch\":[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%llu,%llu,%llu,%llu],",
+  (unsigned)(!tx&&v->metadata_cached),(unsigned)v->observer_available,(unsigned)d->watch_reason,
+  d->watch_observed,tx?0:v->prediction_n,tx?(unsigned)UINT32_MAX:v->prediction_rms_ns,
+  d->watch_total_n,tx?(unsigned)UINT32_MAX:d->watch_total_rms,d->watch_max,d->watch_over1us,
+  tx?(unsigned)UINT32_MAX:v->prediction_age_ms,v->rx_age_ms,(unsigned)v->link_samples,v->fit_span_ms,
+  (unsigned long long)d->watch_tick,(unsigned long long)d->watch_ns,
+  (unsigned long long)d->watch_us,(unsigned long long)d->watch_epoch);
+#endif
+ r2_json_format(j,"\"clock_rms_ns\":%u,",rms_tx?(unsigned)UINT32_MAX:v->link_rms_ns);
+}
+
+int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
+ struct lp_diagnostics d;struct r2_lora_view v;uint8_t owed=0;uint32_t reads[4],sync_stats[4],due[2][4];
+ uint32_t hold_ms=0,source_pc=0,events[4]={0};
+ k_spinlock_key_t key=k_spin_lock(&lock);query_locked(&d,&v,reads,sync_stats,due);
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  uint64_t observed=mono();if((atomic_get(&flags)&RESTART_HELD)&&retry_at_us>observed)hold_ms=(uint32_t)((retry_at_us-observed+999)/1000);
  source_pc=source_withdraw_pc;memcpy(events,source_events,sizeof events);
@@ -2891,9 +2914,9 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
  const struct diagnostic_json_timings *timing=&legacy_timing;
 #endif
  struct diagnostic_json_values {
-  uint64_t boot,sampled,pair_age,capture_epoch,event_us,event_tick,event_ns,physical_until,meta_until,charged;
+  uint64_t boot,sampled,pair_age,event_us;
   uint32_t tx_gate,hold_ms,source_pc,retries,owed,pending,fh_disabled,reference_age;
-  uint32_t link_fit[2],received[4],hw_errors[5],manual_jobs,manual_serial,manual_stream;
+  uint32_t link_fit[2],hw_errors[5],manual_jobs,manual_serial,manual_stream;
 #ifdef R2_LORA_FIXED500_EXPERIMENT
   uint32_t ble_holdovers;
 #endif
@@ -2901,9 +2924,7 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
   bool tx,requested,active,fault,inhibited,train_active,trained,time_valid;
   bool display_available,display_held,display_acquiring,manual_active;
  } x={
-  .boot=physical_boot,.sampled=sampled,.pair_age=pair_age,.capture_epoch=tx?0:d.epoch,
-  .event_us=tx?0:d.last_us,.event_tick=tx?0:d.last_tick,.event_ns=tx?0:d.last_ns,
-  .physical_until=tx?0:d.physical_until,.meta_until=tx?0:d.meta_until,.charged=tx?d.charged:0,
+  .boot=physical_boot,.sampled=sampled,.pair_age=pair_age,.event_us=tx?0:d.last_us,
   .tx_gate=tx_gate,.hold_ms=hold_ms,.source_pc=source_pc,.retries=retries,.owed=owed,.pending=d.pending,
   .fh_disabled=tx?d.fh_disabled:0,.reference_age=reference_age,.link_fit={d.raw_samples,d.raw_rms},
   .hw_errors={h.crc_bad,h.overflow,h.spi_error,h.cutoffs,h.invalid_capture},
@@ -2917,7 +2938,12 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
   .trained=!tx&&d.trained,.time_valid=v.time_valid,.display_available=display_available,
   .display_held=v.display_held,.display_acquiring=v.display_acquiring&&!v.lr_fine,.manual_active=manual_active
  };
- if(!tx)memcpy(x.received,d.received,sizeof x.received);
+ /* Suppress the other role's values in the private USB copy only.
+  * last_us is also the TX pair time and must remain intact. */
+ if(tx){
+  d.epoch=d.last_tick=d.last_ns=d.physical_until=d.meta_until=0;
+  memset(d.received,0,sizeof d.received);
+ }else d.charged=0;
 #define DJ(kind,key,member) R2_JSON_FIELD(kind,key,0,struct lp_diagnostics,member)
 #define VJ(kind,key,member) R2_JSON_FIELD(kind,key,1,struct r2_lora_view,member)
 #define XJ(kind,key,member) R2_JSON_FIELD(kind,key,2,struct diagnostic_json_values,member)
@@ -2940,16 +2966,16 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
   XJ(R2_J_U32,R2_KEY(ble_holdovers),ble_holdovers),
 #endif
   DJ(R2_J_HEX64,R2_KEY(emitter),emitter),DJ(R2_J_HEX64,R2_KEY(emitter_boot),boot),DJ(R2_J_U32,R2_KEY(stream),stream),DJ(R2_J_U32,R2_KEY(source_epoch),source_epoch),
-  XJ(R2_J_U64,R2_KEY(capture_epoch),capture_epoch),DJ(R2_J_U32,R2_KEY(serial),serial),DJ(R2_J_U32,R2_KEY(cursor),cursor),
-  XJ(R2_J_U64,R2_KEY(event_mono_us),event_us),XJ(R2_J_U64,R2_KEY(event_tick),event_tick),XJ(R2_J_U64,R2_KEY(event_ns),event_ns),
-  XJ(R2_J_U64,R2_KEY(physical_until_us),physical_until),XJ(R2_J_U64,R2_KEY(meta_until_us),meta_until),
+  DJ(R2_J_U64,R2_KEY(capture_epoch),epoch),DJ(R2_J_U32,R2_KEY(serial),serial),DJ(R2_J_U32,R2_KEY(cursor),cursor),
+  XJ(R2_J_U64,R2_KEY(event_mono_us),event_us),DJ(R2_J_U64,R2_KEY(event_tick),last_tick),DJ(R2_J_U64,R2_KEY(event_ns),last_ns),
+  DJ(R2_J_U64,R2_KEY(physical_until_us),physical_until),DJ(R2_J_U64,R2_KEY(meta_until_us),meta_until),
   XJ(R2_J_BOOL,R2_KEY(trained),trained),XJ(R2_J_BOOL,R2_KEY(time_valid),time_valid),XA(R2_J_U32_ARRAY,2,R2_KEY(link_fit),link_fit)
  };
  static const struct r2_json_field second[]={
-  R2_JSON_ARRAY(R2_J_U32_ARRAY,4,R2_KEY(sent),0,struct lp_diagnostics,sent),XA(R2_J_U32_ARRAY,4,R2_KEY(received),received),
+  R2_JSON_ARRAY(R2_J_U32_ARRAY,4,R2_KEY(sent),0,struct lp_diagnostics,sent),R2_JSON_ARRAY(R2_J_U32_ARRAY,4,R2_KEY(received),0,struct lp_diagnostics,received),
   DJ(R2_J_U32,R2_KEY(late),late),DJ(R2_J_U32,R2_KEY(refused),refused),DJ(R2_J_U32,R2_KEY(bad),bad),DJ(R2_J_U32,R2_KEY(missing_map),missing_map),
   DJ(R2_J_U32,R2_KEY(storage_fail),storage_fail),XJ(R2_J_U32,R2_KEY(retries),retries),XJ(R2_J_U32,R2_KEY(owed),owed),
-  XJ(R2_J_U64,R2_KEY(charged_us),charged),XJ(R2_J_U32,R2_KEY(pending),pending),XJ(R2_J_U32,R2_KEY(fh_disabled),fh_disabled),
+  DJ(R2_J_U64,R2_KEY(charged_us),charged),XJ(R2_J_U32,R2_KEY(pending),pending),XJ(R2_J_U32,R2_KEY(fh_disabled),fh_disabled),
   XA(R2_J_U32_ARRAY,5,R2_KEY(hw_errors),hw_errors),XJ(R2_J_BOOL,R2_KEY(display_available),display_available),
   XJ(R2_J_BOOL,R2_KEY(display_held),display_held),XJ(R2_J_BOOL,R2_KEY(display_acquiring),display_acquiring),
   VJ(R2_J_U64,R2_KEY(display_utc_us),utc_us),VJ(R2_J_U64,R2_KEY(display_sampled_us),sampled_us),XJ(R2_J_U32,R2_KEY(display_ref_age_ms),reference_age),
@@ -2975,48 +3001,48 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #endif
  r2_json_fields(&j,first,sizeof first/sizeof first[0],bases,7);
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
- r2_json_format(&j,",\"sync_rx_done_ticks\":%u,\"sync_signal\":[%s,%d,%d]",
+ r2_json_packed(&j,lora_sync,",\"sync_rx_done_ticks\":%u,\"sync_signal\":[%s,%d,%d]",
   d.sync_witness.done_ticks,r2_json_bool(d.sync_witness.signal_valid),d.sync_witness.rssi_half_dbm,
   d.sync_witness.snr_quarter_db);
 #ifdef R2_LORA_PASSIVE_SLOW
  if(!tx){
 #ifdef R2_T096_TIMING_TRIAL
-  r2_json_format(&j,",\"rx_gain_reg\":%u,\"rx_bypass\":%s",r2_lora_sr_power_save_gain()?0x94u:0x96u,r2_json_bool(r2_lora_sr_rx_bypass()));
+  r2_json_packed(&j,lora_gain,",\"rx_gain_reg\":%u,\"rx_bypass\":%s",r2_lora_sr_power_save_gain()?0x94u:0x96u,r2_json_bool(r2_lora_sr_rx_bypass()));
 #endif
 #ifdef R2_LORA_DUAL_PROFILE
   r2_json_format(&j,",\"scanning\":%s",r2_json_bool(v.scanning));
 #endif
-  r2_json_format(&j,",\"sr_dual\":[%u,%s,%d,%d,%u,%s]",d.forecast.history,
+  r2_json_packed(&j,lora_dual,",\"sr_dual\":[%u,%s,%d,%d,%u,%s]",d.forecast.history,
    r2_json_bool(d.forecast.valid),d.forecast.error_ns,d.forecast.rate_ppb,d.forecast.cost_us,r2_json_bool(d.follow_used));
   /* sr_dual validity applies to both prior forecasts. USB only. */
   r2_json_format(&j,",\"sr_packet_error_ns\":%d",d.forecast.packet_error_ns);
   r2_json_format(&j,",\"sr_slope_milli_ppb_s\":%d",(int)d.forecast.slope_milli_ppb_s);
 #ifdef R2_T096_TIMING_TRIAL
   const struct rc_ble_observation *b=&d.sync_witness.ble;
-  r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
+  r2_json_packed(&j,lora_header,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
    (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,
    (unsigned long long)b->root,(unsigned long long)b->boot,b->epoch,b->train,b->age_us,b->kind,b->reason);
 #endif
  }
 #endif
 #endif
- r2_json_format(&j,
-  ",\"hold_model\":[%llu,%llu,%d,%d],\"pair_prediction\":[%s,%d,%s],\"discovery_us\":%llu,"
-  RX_WATCH_JSON "\"clock_rms_ns\":%u,\"accepted\":%u,\"rejected\":%u,\"missing\":%u,",
+ r2_json_packed(&j,lora_hold,
+  ",\"hold_model\":[%llu,%llu,%d,%d],\"pair_prediction\":[%s,%d,%s],\"discovery_us\":%llu,",
   (unsigned long long)d.model_tick,(unsigned long long)d.model_ns,d.rate,d.model_phase,
  r2_json_bool(!tx&&(d.pair_prediction_flags&1)),!tx&&(d.pair_prediction_flags&1)?d.pair_prediction_error_ns:0,
- r2_json_bool(!tx&&(d.pair_prediction_flags&3)==3),(unsigned long long)(LP_BEAT_US*LP_DISC_BEATS),
-  RX_WATCH_ARGS (unsigned)(tx?UINT32_MAX:v.link_rms_ns),tx?0:d.accepted,tx?0:d.rejected,tx?0:d.missing);
+ r2_json_bool(!tx&&(d.pair_prediction_flags&3)==3),(unsigned long long)(LP_BEAT_US*LP_DISC_BEATS));
+ watch_json(&j,&d,&v,tx);
+ r2_json_packed(&j,lora_accepted,"\"accepted\":%u,\"rejected\":%u,\"missing\":%u,",tx?0:d.accepted,tx?0:d.rejected,tx?0:d.missing);
  r2_json_fields(&j,second,sizeof second/sizeof second[0],bases,7);
  json_tx_due(&j,due);
 #ifdef SR_TX_TIMING
  if(tx){
 #ifdef R2_T096_TIMING_TRIAL
   if(d.projection.tick)projection_json(&j,"tx_projection",&d.projection);
-  r2_json_format(&j,"\"sr_command_phase\":[%u,%u],",(unsigned)atomic_get(&sr_command_phase[0]),(unsigned)atomic_get(&sr_command_phase[1]));
+  r2_json_packed(&j,lora_phase,"\"sr_command_phase\":[%u,%u],",(unsigned)atomic_get(&sr_command_phase[0]),(unsigned)atomic_get(&sr_command_phase[1]));
 #endif
   uint32_t busy=r2_lora_hw_sr_busy();
-  r2_json_format(&j,"\"sr_stage_us\":[%u,%u],\"sr_busy\":[%u,%u],",(unsigned)atomic_get(&sync_project_us),(unsigned)atomic_get(&follow_ready_us),busy&65535u,busy>>16);
+  r2_json_packed(&j,lora_busy,"\"sr_stage_us\":[%u,%u],\"sr_busy\":[%u,%u],",(unsigned)atomic_get(&sync_project_us),(unsigned)atomic_get(&follow_ready_us),busy&65535u,busy>>16);
  }
 #endif
  r2_json_fields(&j,last,sizeof last/sizeof last[0],bases,7);
@@ -3043,7 +3069,7 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 }
 
 int r2_lora_json(char *out,size_t capacity,int result){
- struct lp_diagnostics d;struct r2_lora_view v;struct lp_audit audit[4]={0};uint64_t until;uint32_t reads[4],sync_stats[4],due[2][4]={{0}};
+ struct lp_diagnostics d;struct r2_lora_view v;struct lp_audit audit[4]={0};uint64_t until;uint32_t reads[4],sync_stats[4],due[2][4];
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  uint32_t events[4],ble_refused;uint64_t ble_since,ble_until;bool ble_live;
 #endif
@@ -3052,10 +3078,7 @@ int r2_lora_json(char *out,size_t capacity,int result){
  memcpy(events,source_events,sizeof events);ble_since=ble_return.since_us;ble_until=ble_return.until_us;
  ble_live=ble_return.qualified;ble_refused=ble_return.refused;
 #endif
- d=diagnostics;v=published;if(transmitter)memcpy(reads,source_observation.tx_reads,sizeof reads);else memset(reads,0,sizeof reads);memcpy(sync_stats,sync_map,sizeof sync_stats);
-#ifdef R2_LORA_PASSIVE_SLOW
- memcpy(due,tx_due,sizeof due);
-#endif
+ query_locked(&d,&v,reads,sync_stats,due);
 until=lab_until;
 #ifdef R2_LORA_PASSIVE_SLOW
  if(audit_kind>=1&&audit_kind<=4)audit[audit_kind-1]=audits[0];
@@ -3136,17 +3159,15 @@ until=lab_until;
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  radio_json(&j);
 #endif
- r2_json_format(&j,RX_WATCH_JSON "\"clock_rms_ns\":%u,\"accepted\":%u,", RX_WATCH_ARGS (unsigned)(transmitter?UINT32_MAX:v.link_rms_ns),d.accepted);
- if(j.error)return j.error;
- size_t left=j.used<capacity?capacity-j.used:0;
- int tail=r2_console_snprintf(left?out+j.used:NULL,left,lora_counts,
- "\"rejected\":%u,\"missing\":%u,"
+ watch_json(&j,&d,&v,transmitter);
+ r2_json_packed(&j,lora_counts,
+ "\"accepted\":%u,\"rejected\":%u,\"missing\":%u,"
  "\"choice\":%u,\"state\":%u,\"time_valid\":%s,\"assurance\":\"FRESHNESS_UNKNOWN\",\"rc7_authority\":false,\"utc_accuracy\":\"UNQUALIFIED\","
  "\"charged_us\":%llu,\"next_slot_us\":%llu,\"pending\":%u,\"fh_disabled\":%u,\"store_sequence\":%u,\"storage_fail\":%u,\"storage_max_us\":%u,"
  "\"refused\":%u,\"late\":%u,\"missing_map\":%u,\"bad\":%u,\"sent\":[%u,%u,%u,%u],\"received\":[%u,%u,%u,%u],"
  "\"at_us\":%llu,\"tx_admission_us\":[%u,%d,%u,%u],\"tx_attempt\":[%u,%u,%u,%u,%u,%d,%d,%u,%u,%u,%u,%u],"
  "\"tx_source_max_us\":[%u,%u],\"tx_reject\":[%u,%u,%llu,%llu,%llu,%u,%u,%u,%u,%u,%u,%u,%u],\"no_rf_refunds\":%u,\"store_timing\":[%u,%u,%u,%u,%u],\"audit\":[",
- d.rejected,d.missing,v.choice,v.state, r2_json_bool(v.time_valid),
+ d.accepted,d.rejected,d.missing,v.choice,v.state, r2_json_bool(v.time_valid),
  (unsigned long long)(transmitter?d.charged:0),(unsigned long long)(transmitter?d.next_slot:0),d.pending,d.fh_disabled,d.store_sequence,d.storage_fail,transmitter?d.storage_max_us:0,d.refused,d.late,d.missing_map,d.bad,
  d.sent[0],d.sent[1],d.sent[2],d.sent[3],transmitter?0:d.received[0],transmitter?0:d.received[1],transmitter?0:d.received[2],transmitter?0:d.received[3],
  (unsigned long long)sampled,transmitter?d.reserve_lead_us:0,transmitter?d.launch_late_us:0,transmitter?d.source_room_us:0,transmitter?d.source_phase_us:0,
@@ -3154,16 +3175,15 @@ until=lab_until;
  attempt.source_room_us,attempt.source_phase_us,attempt.prepare_max_us,attempt.commit_max_us,attempt.source_revision,
  transmitter?d.max_source_room_us:0,transmitter?d.max_source_phase_us:0,rejected.reason,rejected.point,(unsigned long long)rejected.at_us,(unsigned long long)rejected.until_tick,(unsigned long long)rejected.finish_us,
  rejected.available_us,rejected.required_us,rejected.finish_room_us,rejected.source_count,rejected.finish_count,rejected.generation,rejected.no_rf?1:0,d.reject_phase_us,d.no_rf_refunds,store.sequence,store.phase,store.body_us,store.verify_us,store.commit_us);
- if(tail<0)return tail;
- j.used+=(size_t)tail;
+ if(j.error)return j.error;
  for(unsigned i=0;i<4;i++){
   const struct lp_audit *a=&audit[i];
-  r2_json_format(&j,"%s[%llu,%llu,%llu,%llu,%u,%u,%u,%u]",i?",":"",
+  r2_json_packed(&j,lora_audit,"%s[%llu,%llu,%llu,%llu,%u,%u,%u,%u]",i?",":"",
    (unsigned long long)a->tick,(unsigned long long)a->epoch,(unsigned long long)a->start_us,(unsigned long long)a->end_us,a->cursor,a->phy,a->channel,a->valid);
  }
  r2_json_text(&j,"],");
 #ifdef R2_LORA_FIXED500_EXPERIMENT
- r2_json_format(&j,"\"source_events\":[%u,%u,%u,%u],\"ble_return\":[%s,%llu,%llu,%u],",events[0],events[1],events[2],events[3], r2_json_bool(ble_live),(unsigned long long)ble_since,(unsigned long long)ble_until,ble_refused);
+ r2_json_packed(&j,lora_events,"\"source_events\":[%u,%u,%u,%u],\"ble_return\":[%s,%llu,%llu,%u],",events[0],events[1],events[2],events[3], r2_json_bool(ble_live),(unsigned long long)ble_since,(unsigned long long)ble_until,ble_refused);
 #endif
 #ifdef R2_LORA_BW_EXPERIMENT
  r2_json_text(&j,"\"audit_rf\":[");
@@ -3173,9 +3193,9 @@ until=lab_until;
  r2_json_fields(&j,timing_fields,sizeof timing_fields/sizeof timing_fields[0],bases,4);
  json_tx_due(&j,due);
  r2_json_fields(&j,counts,sizeof counts/sizeof counts[0],bases,4);
- r2_json_format(&j,",\"owner\":[%u,%u,%u],\"startup\":[%u,%u],\"hw\":[%u,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u],\"drain_result\":%d,",
+ r2_json_packed(&j,lora_owner,",\"owner\":[%u,%u,%u],\"startup\":[%u,%u],\"hw\":[%u,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u],\"drain_result\":%d,",
   d.stage,d.phy,d.channel,startup0,startup1,h.rx_done,h.tx_done,h.crc_bad,h.overflow,h.spi_error,h.cutoffs,h.invalid_capture,h.error,h.phase,h.launch_aborts,h.busy_aborts,drain_result);
- r2_json_format(&j,"\"fault_boot\":\"%016llx\",\"checkpoint_dirty\":%s,",(unsigned long long)fault_boot, r2_json_bool(checkpoint_dirty));
+ r2_json_packed(&j,lora_fault,"\"fault_boot\":\"%016llx\",\"checkpoint_dirty\":%s,",(unsigned long long)fault_boot, r2_json_bool(checkpoint_dirty));
  r2_json_fields(&j,fault,1,bases,4);r2_json_text(&j,"}");return r2_json_result(&j);
 
 }

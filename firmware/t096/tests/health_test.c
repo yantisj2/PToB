@@ -7,7 +7,7 @@ static int r2_console_note(const char *s,size_t n,uint64_t expiry){
 }
 #if defined(R2_WATCHDOG)
 static unsigned watchdog_reports;
-void r2_watchdog_console(char *line,size_t capacity){assert(capacity==1536&&!irq_depth);++watchdog_reports;}
+void r2_watchdog_console(char *line,size_t capacity){assert(capacity==R2_HEALTH_LINE_BYTES&&!irq_depth);++watchdog_reports;}
 void r2_watchdog_fatal(unsigned reason){(void)reason;}
 #endif
 #if defined(R2_CONTROLLER_DIAGNOSTICS) || defined(R2_CONTROLLER_FAULT_CAPTURE)
