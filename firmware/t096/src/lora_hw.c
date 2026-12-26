@@ -954,7 +954,7 @@ int r2_lora_hw_passive_configure(enum r2_lora_passive_phy phy,unsigned channel){
     hop?3:6,
     hop?1:LP_CR,0};
 #else
-    11,6,4,0};
+    FIXTURE_MODULATION};
 #endif
 #else
     phy==R2_LORA_DTS?12:7,
@@ -980,7 +980,7 @@ uint32_t r2_lora_hw_budget_us(size_t n) {
   if(LP_LR62&&((n==112?R2_LORA_DTS:R2_LORA_FHSS)!=passive_phy))return 0;
   return lp_radio_budget(n);
 #else
-  return n==24?273168:n==32?305936:n==112?797456:0;
+  return fixture_budget(n);
 #endif
 #endif
   if(passive_phy==R2_LORA_DTS)return n==28?454416:n==112?1142544:0;

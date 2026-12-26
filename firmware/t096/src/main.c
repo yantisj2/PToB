@@ -248,6 +248,10 @@ static void __attribute__((noinline)) lora_reply(const struct r2_request *r,uint
     if(r->op==R2_LORA_UTC)n=r2_lora_utc_json(json,sizeof json,result);
     else
 #if defined(R2_LORA_PASSIVE_FAST)||defined(R2_LORA_PASSIVE_SLOW)
+#ifdef R2_LORA_LR62
+    if(r->op==R2_LORA_DIAGNOSTICS&&r->trace_page)n=r2_lora_power_json(json,sizeof json,result);
+    else
+#endif
     if(r->op==R2_LORA_DIAGNOSTICS)n=r2_lora_diagnostics_json(json,sizeof json,result);
     else
 #endif

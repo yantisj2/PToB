@@ -18,8 +18,7 @@ uint32_t lp_duration(unsigned k){
 #ifdef R2_LORA_DUAL_PROFILE
  return lp_radio_budget(lp_size(k));
 #elif defined(R2_LORA_FIXED500_EXPERIMENT)
- switch(k){case LP_META:return 797456;case LP_SYNC:return 273168;
- case LP_FOLLOW:return 305936;default:return 0;}
+ return fixture_budget(lp_size(k));
 #else
  switch(k){case LP_DISC:return 454416;case LP_META:return 1142544;
  case LP_SYNC:return 231951;case LP_FOLLOW:return 268814;default:return 0;}

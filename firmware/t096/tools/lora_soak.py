@@ -74,7 +74,7 @@ class Gate:
         self.reason=reason
 
     def observe(self, p, host_ns, transmitter=None):
-        fixed={'RAM_FIXED500_30_360':(8,11,30000000),'RAM_FIXED500_15_360':(9,10,15000000),
+        fixed={'RAM_LR62_30_180':(12,8,30000000),'RAM_FIXED500_15_360':(9,10,15000000),
                'RAM_FIXED500_5_180':(10,8,5000000)}.get(p.get('profile'))
         sr=bool(fixed and fixed[0]==10)
         if p.get('diag')!=1 or (not fixed and p.get('profile') not in ('PROD_60_300','RAM_60_300','RAM_30_120_300')):
@@ -91,7 +91,7 @@ class Gate:
             (enhanced and (p.get('meta_us')!=300000000 or p.get('discovery_us')!=120000000))):
             raise ValueError('incoherent slow diagnostic timing bounds')
         if fixed:
-            timing=(180000000,0,120000000,240000000,beat+1510000) if sr else (360000000,0,120000000,420000000,beat+5410000)
+            timing=(180000000,0,120000000,240000000,beat+1510000) if sr else (180000000,0,120000000,420000000,beat+2510000) if fixed[0]==12 else (360000000,0,120000000,420000000,beat+5410000)
             if ((p.get('schedule'),p.get('precision_sf'),p.get('beat_us'))!=fixed or
                 (p.get('meta_us'),p.get('discovery_us'),hold,lease,cadence)!=timing or
                 (fixed[0] in (9,10) and not p.get('event_delay_ns')) or

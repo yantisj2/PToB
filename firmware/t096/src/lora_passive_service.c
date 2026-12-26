@@ -161,6 +161,10 @@ static uint64_t admission_retry(uint64_t now){
 static struct lp_replay replay[REPLAY_PEERS];
 static uint64_t replay_emitters[REPLAY_PEERS];
 static uint32_t generation;
+#ifdef R2_LORA_LR62
+#include "lora_power.h"
+static struct lp_power power,power_view;
+#endif
 /* Keep TX accounting and RX replay/history separate across manual role changes.
  * Only the worker commits a role after a proven physical radio close. */
 static struct
@@ -1302,6 +1306,9 @@ static void __attribute__((noinline)) report(uint64_t now){
   d->cursor=r->highest;d->serial=r->serial;d->accepted=r->accepted;d->rejected=r->rejected;d->missing=r->missing;
   d->pending=r->pending;d->trained=r->trained;d->rate=r->rate_ppb;}
  if(!transmitter){d->model_tick=role.rx.display_tick;d->model_ns=role.rx.display_ns;d->model_phase=role.rx.display_phase_ns;
+#ifdef R2_LORA_LR62
+ power_view=power;
+#endif
  d->raw_rms=role.rx.rms_ns;d->raw_samples=role.rx.fit_count;
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  d->sync_witness=role.rx.have_pair?last_sync_witness:(struct lp_sync_witness){0};
@@ -2026,6 +2033,15 @@ static int __attribute__((noinline)) transmit(uint64_t now){
  }
  return rc;
 }
+#ifdef R2_LORA_LR62
+static void __attribute__((noinline)) power_observe(const struct r2_lora_hw_event *h,
+ unsigned kind,uint64_t event,uint64_t now){
+ uint32_t ticks=h->rx_done_after_header_ticks;
+ uint32_t end=(uint32_t)((event+ticks/16)/1000);
+ power_packet(&power,lp_current(),kind,(uint32_t)(now/1000),end,
+              (lp_duration(kind)-10000+999)/1000,ticks!=0,role.rx.trained);
+}
+#endif
 static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event *h,uint64_t event,uint64_t now){
  struct lp_rx *r=&role.rx;struct lp_packet p;
 #ifdef R2_LORA_DUAL_PROFILE
@@ -2094,6 +2110,7 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
 #endif
    if(!lp_rx_meta(r,&p,group,NULL,event,now)){inc(&owner.bad);return 0;}
 #ifdef R2_LORA_LR62
+   power_observe(h,LP_META,event,now);
    if(LP_LR62&&new_seed&&lp_hop_order(rx_order,p.scope.seed)){
     lp_rx_clear(r);lp_receiver_watch_fence(&role.watch,2);return -EIO;
    }
@@ -2140,6 +2157,9 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
 #endif
   if(lp_rx_sync(r,p.cursor,h->tick,h->capture_epoch,event,now)){
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
+#ifdef R2_LORA_LR62
+   power_observe(h,LP_SYNC,event,now);
+#endif
    pending_sync_witness=(struct lp_sync_witness){.done_ticks=h->rx_done_after_header_ticks,.rssi_half_dbm=h->rssi_half_dbm,
      .snr_quarter_db=h->snr_quarter_db,.signal_valid=h->packet_status_valid};
 #ifdef R2_T096_TIMING_TRIAL
@@ -2164,6 +2184,9 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
   bool accepted=lp_rx_follow(r,&p,NULL,h->capture_epoch,now);
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
   if(accepted){
+#ifdef R2_LORA_LR62
+   power_observe(h,LP_FOLLOW,event,now);
+#endif
    last_sync_witness=pending_sync_witness;
 #ifdef R2_T096_TIMING_TRIAL
    const struct rc_ble_observation *a=&last_sync_witness.ble;
@@ -2575,6 +2598,9 @@ static void __attribute__((noinline)) service_step(void){
    bool sync_pending=role.tx.core.durable.pending==1;
 #endif
    bool no_fh=role.tx.core.durable.pending==1&&(owner.stage==3||owner.stage==1)&&owner.tx_kind!=LP_SYNC&&owner.tx_kind!=LP_FOLLOW;
+#ifdef R2_LORA_LR62
+   if(!transmitter){power_account(&power,now/1000);power.expected=0;}
+#endif
    owner.active=owner.stopping=owner.listening=false;owner.tx_kind=owner.stage=owner.prepared_kind=0;atomic_set(&closed,1);
 #ifdef R2_LORA_FIXED500_EXPERIMENT
    if(transmitter&&!role.tx.context_ready&&role.tx.stream)role.tx.dirty=true;
@@ -2631,6 +2657,9 @@ static void __attribute__((noinline)) service_step(void){
 #ifdef R2_LORA_PASSIVE_SLOW
    inc(&r2_diag_scratch.lora.startup_counts[0]);
 #endif
+#ifdef R2_LORA_LR62
+   power=(struct lp_power){.start=now/1000,.last=now/1000};
+#endif
    int rc=r2_lora_hw_start(generation,false);
    if(rc==-EAGAIN)atomic_set(&closed,1);
    else{owner.active=true;if(!rc){r2_diag_scratch.lora.drain_late=0;rc=tune(R2_LORA_DTS,0,!transmitter);}
@@ -2676,6 +2705,12 @@ static void __attribute__((noinline)) service_step(void){
    struct r2_capture at;
    if(r->trained&&r2_capture_now(&at))lp_rx_discipline(r,at.tick,at.epoch,mono());
   }
+#ifdef R2_LORA_LR62
+  if(power.expected&&((int32_t)((uint32_t)(now/1000)-power.deadline)>=0||
+      !r->trained||!role.watch.admitted)){
+   power_account(&power,(uint32_t)(mono()/1000));power_loss(&power);
+  }
+#endif
   struct lp_rx *watch=&role.watch.rx;
   if(role.watch.admitted&&watch->have_pair&&watch->update_due){
    lp_rx_update(watch);
@@ -2866,6 +2901,20 @@ static void projection_json(struct r2_json *j,const char *name,const struct sync
    (unsigned long long)p->ns,p->kind,p->mode,p->map_generation,p->age_us,
    (unsigned long long)p->anchor_tick,(unsigned long long)p->anchor_ns,
    (unsigned long long)p->rate_q16,(long long)p->phase,p->rate);
+}
+#endif
+#ifdef R2_LORA_LR62
+int r2_lora_power_json(char *out,size_t capacity,int result){
+ k_spinlock_key_t key=k_spin_lock(&lock);
+ struct lp_power p=transmitter?(struct lp_power){0}:power_view;
+ unsigned gen=generation,profile=LP_SCHEDULE;
+ if(owner.active&&!owner.stopping&&!transmitter&&p.start)power_account(&p,(uint32_t)(mono()/1000));
+ k_spin_unlock(&lock,key);
+ return r2_console_snprintf(out,capacity,lora_power,"{\"boot\":\"%016llx\",\"result\":%d,\"schedule\":%u,\"generation\":%u,"
+  "\"elapsed_ms\":%u,\"tracking_ms\":%u,\"standby_ms\":%u,\"seen\":[%u,%u,%u],"
+  "\"missed\":[%u,%u,%u],\"losses\":%u,\"unknown\":%u,\"next\":%u}",
+  (unsigned long long)physical_boot,result,profile,gen,p.elapsed,p.tracking,p.standby,
+  p.seen[0],p.seen[1],p.seen[2],p.missed[0],p.missed[1],p.missed[2],p.losses,p.unknown,p.expected);
 }
 #endif
 int r2_lora_diagnostics_json(char *out,size_t capacity,int result){

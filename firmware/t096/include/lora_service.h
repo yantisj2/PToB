@@ -127,6 +127,7 @@ bool r2_lora_transmitter_quiescent(void);
 #endif
 #if defined(R2_LORA_PASSIVE_FAST)||defined(R2_LORA_PASSIVE_SLOW)
 void r2_lora_console_poll(uint64_t boot,uint64_t now_ms);
+int r2_lora_power_json(char *,size_t,int result);
 int r2_lora_diagnostics_json(char *,size_t,int result);
 #endif
 int r2_lora_json(char *,size_t,int result);

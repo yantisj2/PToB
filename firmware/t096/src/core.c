@@ -89,6 +89,9 @@ int r2_parse(const char *line, struct r2_request *out)
 #ifdef R2_LORA
   else if (!strcmp(parts[5],"lora")) out->op = R2_LORA_CONTROL;
   else if (!strcmp(parts[5],"lora-rtt")) out->op = R2_LORA_RTT;
+#ifdef R2_LORA_LR62
+  else if (!strcmp(parts[5],"lora-power")) {out->op=R2_LORA_DIAGNOSTICS;out->trace_page=1;}
+#endif
   else if (!strcmp(parts[5],"lora-diag")) out->op = R2_LORA_DIAGNOSTICS;
   else if (!strcmp(parts[5],"lora-utc")) out->op = R2_LORA_UTC;
 #endif

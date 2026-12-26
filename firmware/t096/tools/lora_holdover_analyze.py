@@ -27,7 +27,7 @@ def analyze(rows):
  groups=defaultdict(list);seen={};missing=defaultdict(int);invalid_snapshots=0
  for row in rows:
   p=row.get('payload',row)
-  if p.get('profile') not in ('RAM_30_120_300','RAM_FIXED500_30_360','RAM_FIXED500_15_360','RAM_FIXED500_5_180') or p.get('transmitter') or 'hold_rates'not in p:continue
+  if p.get('profile') not in ('RAM_30_120_300','RAM_LR62_30_180','RAM_FIXED500_15_360','RAM_FIXED500_5_180') or p.get('transmitter') or 'hold_rates'not in p:continue
   if not p.get('accepted'):continue
   # Fresh META can retain old event counters while clearing their capture
   # scope and permission. Such a snapshot is not a new physical event in the

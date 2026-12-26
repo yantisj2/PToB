@@ -22,7 +22,7 @@ endif()
 set(R2_USB_SOURCE_STREAM ON)
 set(R2_USB_SOF_PROBE ON)
 set(R2_USB_REFERENCE_PROBE ON)
-project(ptob_t096 VERSION 0.15.535)
+project(ptob_t096 VERSION 0.15.536)
 if(R2_IMAGE_PROFILE STREQUAL "MESH" AND NOT R2_COMMON_IMAGE)
  message(FATAL_ERROR "MESH requires common storage")
 endif()
@@ -467,7 +467,7 @@ endif()
 if(R2_LORA_FIXED500_EXPERIMENT AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
  if(CONFIG_BOARD_HT1)
   set_property(SOURCE src/lora_passive_service.c APPEND PROPERTY COMPILE_OPTIONS
-   -finline -fno-tree-fre -fno-tree-ccp -fno-tree-tail-merge)
+   -fno-data-sections -fsection-anchors -finline -fno-tree-fre -fno-tree-ccp -fno-tree-tail-merge)
   set_property(SOURCE src/diagnostic.c src/lora_hw.c APPEND PROPERTY COMPILE_OPTIONS
    -fno-data-sections -fsection-anchors)
  else()
@@ -506,7 +506,7 @@ if(CONFIG_BOARD_HT1 AND R2_LORA_FIXED500_EXPERIMENT AND CMAKE_C_COMPILER_ID STRE
 endif()
 if(R2_COMMON_IMAGE AND CONFIG_BOARD_HT1 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
  # Keep setup inside the card's existing envelope without reducing any stacks.
- foreach(lib drivers__flash drivers__gpio drivers__pwm drivers__spi
+ foreach(lib drivers__usb__device drivers__usb__common__nrf_usbd_common drivers__flash drivers__gpio drivers__pwm drivers__spi
              drivers__serial drivers__hwinfo drivers__pinctrl drivers__retained_mem
              drivers__entropy drivers__watchdog)
   target_compile_options(${lib} PRIVATE $<$<COMPILE_LANGUAGE:C>:-flto=auto;-ffat-lto-objects>)

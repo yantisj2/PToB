@@ -14,6 +14,13 @@
 #define LP_SLOW 3u
 #define LP_HISTORY_CAP_US UINT64_C(1080000000)
 #ifdef R2_LORA_FIXED500_EXPERIMENT
+#if !defined(R2_LORA_LR62)
+#ifdef __ZEPHYR__
+#error "Standard Nordic images require schedule 12"
+#else
+#include "../tests/lora_fixed_fixture.h"
+#endif
+#endif
 #ifdef R2_LORA_LR62
 #define LP_ORDER_BYTES 64u
 #else
@@ -51,7 +58,9 @@ static inline uint32_t lp_bw_packet_budget_us(uint32_t cursor,unsigned bytes){
 #endif
 #ifdef R2_LORA_PASSIVE_SLOW
 #ifdef R2_LORA_FIXED500_EXPERIMENT
-#define LP_SCHEDULE 8u
+#ifndef R2_LORA_DUAL_PROFILE
+#define LP_SCHEDULE FIXTURE_SCHEDULE
+#endif
 /* Frozen build-time prior only. Positive values advance the TX event UTC to
  * its RX HeaderValid event. This is not learned from the live PPS witness. */
 #ifndef R2_LORA_FIXED500_EVENT_DELAY_NS
@@ -108,7 +117,7 @@ static inline uint32_t lp_bw_packet_budget_us(uint32_t cursor,unsigned bytes){
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 #undef LP_CAP_US
 #define LP_CAP_US UINT64_C(90000000)
-#define LP_PROFILE_NAME "RAM_FIXED500_30_360"
+#define LP_PROFILE_NAME FIXTURE_PROFILE
 #elif defined(R2_LORA_BW_EXPERIMENT)
 #define LP_PROFILE_NAME "RAM_BW_SWEEP_30"
 #else
@@ -196,7 +205,7 @@ static inline uint32_t lp_bw_packet_budget_us(uint32_t cursor,unsigned bytes){
 #endif
 
 /* Standard LoRa v1. Only the Nordic radio owner changes this word, after
- * physical closure. Zero is legacy LR. MR and SR store delay + 1. Bit 30 selects SR.
+ * physical closure. Zero selects LR62. MR and SR store delay + 1. Bit 30 selects SR.
  * A delay of zero selects raw HeaderValid calibration. */
 #ifdef R2_LORA_DUAL_PROFILE
 #ifndef R2_LORA_FIXED500_EXPERIMENT
@@ -257,8 +266,7 @@ const struct lp_profile *lp_current(void){
   LP_ROW("RAM_LR62_30_180",12,8,30000000,6,4000000,1250000,1000000,420000000,
          7000000,15000000,1000000,1250000,2500000,4500000,7000000),
 #else
-  LP_ROW("RAM_FIXED500_30_360",8,11,30000000,12,4000000,3250000,3000000,420000000,
-         7000000,15000000,1000000,2700000,2500000,4500000,7000000),
+  FIXTURE_ROW,
 #endif
   LP_ROW("RAM_FIXED500_15_360",9,10,15000000,24,4000000,3250000,3000000,420000000,
          7000000,15000000,1000000,2700000,2500000,4500000,7000000),
@@ -322,6 +330,8 @@ static inline uint32_t lp_radio_budget(unsigned bytes){
  const uint32_t mr=lp_setting();
 #ifdef R2_LORA_LR62
  if(!mr)return bytes==112?797456:bytes==24?252688:bytes==32?293648:0;
+#else
+ if(!mr)return fixture_budget(bytes);
 #endif
  /* SF5 uses 6.25 extra preamble symbols and seven coded symbols
   * per block. Keep the full 10 ms scheduling margin. */
@@ -334,9 +344,9 @@ static inline uint32_t lp_radio_budget(unsigned bytes){
   }
  }
  switch(bytes){
- case 112:return (mr&LP_SR_BIT)?141200:mr?436496:797456;
- case 24:return (mr&LP_SR_BIT)?51088:mr?141584:273168;
- case 32:return (mr&LP_SR_BIT)?59280:mr?174352:305936;
+ case 112:return (mr&LP_SR_BIT)?141200:436496;
+ case 24:return (mr&LP_SR_BIT)?51088:141584;
+ case 32:return (mr&LP_SR_BIT)?59280:174352;
  default:return 0;
  }
 }

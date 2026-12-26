@@ -192,6 +192,9 @@ static bool start_hop_delayed(struct lp_tx *t,uint32_t seed,uint64_t now,uint64_
 #define lp_charged charged_unlocked
 #define rc8_export_event event_unlocked
 #define snprintf console_snprintf
+#ifdef R2_LORA_LR62
+#include "lora_power.h"
+#endif
 #include R2_PASSIVE_SERVICE_BODY
 #undef snprintf
 #undef rc8_export_event

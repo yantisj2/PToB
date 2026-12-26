@@ -127,7 +127,9 @@ static void auto_loss(void){
  assert(LP_SCHEDULE==11&&published.scanning&&!role.rx.cached&&!role.watch.admitted);
 }
 
+#include "lora_power.inc"
 int main(int argc,char **argv){
+ power_vectors();
  if(argc>1&&argv[1][0]=='a'){auto_loss();return 0;}
  if(argc>1&&argv[1][0]=='t'){transmit_hour();return 0;}
  bool shadow=argc>1;
