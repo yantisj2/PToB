@@ -836,7 +836,9 @@ int main(int argc,char **argv){
    assert(!r2_lora_hw_idle()&&atomic_get(&phase)==1&&!pins[12]);assert(!r2_lora_hw_tx(payload,80,5));
    assert(r2_lora_hw_idle()==-EAGAIN);inject(1);struct r2_lora_hw_event e;assert(r2_lora_hw_take(&e)==1&&e.kind==R2_LORA_HW_TX_DONE);
    assert(!r2_lora_hw_rx_rearm()&&atomic_get(&phase)==2);assert(!r2_lora_hw_idle());
-  }else if(mode==77){inject(2);assert(r2_lora_hw_idle()==-EAGAIN);struct r2_lora_hw_event e;assert(r2_lora_hw_take(&e)==1&&e.kind==R2_LORA_HW_RX_DONE);}
+  }else if(mode==77){inject(2);assert(r2_lora_hw_idle()==-EAGAIN);struct r2_lora_hw_event e;assert(r2_lora_hw_take(&e)==1&&e.kind==R2_LORA_HW_RX_DONE);
+   assert(!r2_lora_hw_idle()&&!pins[12]&&!receive_mode&&atomic_get(&phase)==1);
+   assert(!r2_lora_hw_rx_rearm()&&atomic_get(&phase)==2);}
   else if(mode==78){pins[21]=1;assert(r2_lora_hw_idle()==-EAGAIN&&atomic_get(&phase)==2);pins[21]=0;}
   else if(mode==79){atomic_set(&dma_inflight,1);unsigned n=submissions;assert(r2_lora_hw_idle()==-EAGAIN&&submissions==n);atomic_set(&dma_inflight,0);}
   else{r2_lora_hw_stop_begin(mock_us+200000);assert(r2_lora_hw_idle()==-ECANCELED);}

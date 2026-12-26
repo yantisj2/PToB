@@ -897,11 +897,14 @@ int r2_lora_hw_idle(void) {
   if (!atomic_get(&running)) return -ECANCELED;
   if (atomic_get(&fault)) return atomic_get(&fault);
   if (atomic_get(&dma_inflight) || atomic_get(&latched)) return -EAGAIN;
+  int rc=0;
   uint8_t state=atomic_get(&phase);
-  if (state==1) { receive_mode=false; return 0; }
+  /* Single RX already returned to STDBY_RC on RxDone. Still isolate
+   * DIO and remove the external receive gain before parking. */
+  if (state==1) { receive_mode=false; goto isolate; }
   if (state!=2) return -EAGAIN;
   const uint8_t standby[]={0};
-  int rc=command(0x80,standby,sizeof standby);
+  rc=command(0x80,standby,sizeof standby);
   if (rc) return rc==-ECANCELED?rc:fail(rc);
   /* A packet completing during standby still owns its original edge/FIFO. */
   unsigned key=irq_lock();
@@ -911,6 +914,7 @@ int r2_lora_hw_idle(void) {
   else if (atomic_get(&latched) || level>0) rc=-EAGAIN;
   else { atomic_set(&phase,1);receive_mode=false; }
   irq_unlock(key);
+isolate:
   if (!rc) rc=gpio_pin_interrupt_configure_dt(&dio,GPIO_INT_DISABLE);
 #ifndef R2_HT1
   if (!rc) { nrfx_gpiote_clr_task_trigger(capture_gpiote(),CUTOFF_PIN);rc=gpio_pin_set_dt(&ctx,0); }

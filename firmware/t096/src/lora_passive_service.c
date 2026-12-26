@@ -1702,6 +1702,17 @@ static int __attribute__((noinline)) transmit(uint64_t now){
   /* Source changes own a new train. Do not wait for the retired train's
    * five-minute META grid. Keep any original quiescence/rendezvous floor. */
   if(first<retry_at_us)first=retry_at_us;
+#ifdef R2_LORA_LR62
+  /* A planned restart replaces the next expected packet. On LR62 the
+   * old hop first has to retire so listeners are back on rendezvous.
+   * Do not extend a lease or preserve the retired timing context. */
+  if(role.tx.context_ready&&LP_SCHEDULE!=11){
+   uint64_t open=t->durable.next_slot_us;
+   if(t->durable.slot<t->next_meta_index)
+    open+=LP_SYNC_OFFSET_US+(LP_LR62?LP_PREDICT_HINT_RETIRE_US+500000:0);
+   if(first<open)first=open;
+  }
+#endif
   if(!lp_tx_rearm(t,now,first))return 0;
   role.tx.context_ready=role.tx.dirty=false;owner.last_pair_us=0;
   atomic_and(&flags,~OPERATOR_REARM);
@@ -2166,6 +2177,9 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
    if(LP_SR)r2_shadow_ble_at_header((struct r2_capture){h->tick,h->capture_epoch,R2_CAPTURE_LORA},&pending_sync_witness.ble);
 #endif
 #endif
+#ifdef R2_LORA_LR62
+   if(power_gap(&power))return 0;
+#endif
    owner.listening=false;return tune(precision_phy(p.cursor),lp_channel(RX_ORDER(r),p.cursor+1),true);
   }
  }else if(p.kind==LP_FOLLOW){
@@ -2233,6 +2247,9 @@ static int __attribute__((noinline)) receive_event(const struct r2_lora_hw_event
   if(accepted)for(unsigned i=0;i<REPLAY_PEERS;i++){
    if(replay_emitters[i]==r->scope.emitter){replay[i].cursor=r->highest+2;break;}
   }
+#ifdef R2_LORA_LR62
+  if(accepted&&power_gap(&power))return 0;
+#endif
   owner.listening=false;return tune(R2_LORA_DTS,0,true);
  }
  return 0;
@@ -2367,6 +2384,17 @@ static int __attribute__((noinline)) process_event(uint64_t now){
   /* TX-mode idle RX must not write the RX half of the shared role storage.
    * A GNSS serving GM already has time; the HW retains RX/error counters. */
   rc=transmitter?0:receive_event(&h,event,mono());
+#ifdef R2_LORA_LR62
+  /* Only park at a retired RxDone boundary, never interrupt live RX. */
+  if(!rc&&!transmitter&&!owner.listening&&power_gap(&power)){
+   rc=r2_lora_hw_idle();
+   if(!rc){
+    power_account(&power,mono()/1000);
+    power.parked=1;power.entries++;
+   }
+   return rc;
+  }
+#endif
   if(!rc&&!owner.listening){rc=r2_lora_hw_rx_rearm();if(!rc)owner.listening=true;}return rc;}
 #ifdef R2_LORA_PASSIVE_SLOW
  if(owner.tx_kind==LP_SYNC){
@@ -2390,6 +2418,13 @@ static int receive_step(uint64_t now){
  struct lp_rx *r=&role.rx;lp_rx_expire(r,now);
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 #ifdef R2_LORA_LR62
+ if(power.parked){
+  uint32_t ms=now/1000;
+  if(power.expected&&(int32_t)(ms-power.wake)<0)return 0;
+  power_account(&power,ms);
+  power.parked=0;
+  if((int32_t)(ms-power.wake)>50)power.late++;
+ }
  if(LP_LR62){
   if(r->pending)return owner.listening?0:tune(R2_LORA_FHSS,lp_channel(RX_ORDER(r),r->pending_cursor+1),true);
   /* After META ages out, use the last completed pair as a rolling
@@ -2418,7 +2453,7 @@ static int receive_step(uint64_t now){
   return owner.phy==R2_LORA_DTS&&owner.listening?0:tune(R2_LORA_DTS,0,true);
  }
 #endif
- /* All packet classes share one continuously armed physical channel. */
+ /* All fixed packet classes share one physical channel. */
  if(!owner.listening)return tune(R2_LORA_FHSS,50,true);
  return 0;
 #else
@@ -2599,7 +2634,7 @@ static void __attribute__((noinline)) service_step(void){
 #endif
    bool no_fh=role.tx.core.durable.pending==1&&(owner.stage==3||owner.stage==1)&&owner.tx_kind!=LP_SYNC&&owner.tx_kind!=LP_FOLLOW;
 #ifdef R2_LORA_LR62
-   if(!transmitter){power_account(&power,now/1000);power.expected=0;}
+   if(!transmitter){power_account(&power,now/1000);power.parked=power.expected=0;}
 #endif
    owner.active=owner.stopping=owner.listening=false;owner.tx_kind=owner.stage=owner.prepared_kind=0;atomic_set(&closed,1);
 #ifdef R2_LORA_FIXED500_EXPERIMENT
@@ -2708,7 +2743,8 @@ static void __attribute__((noinline)) service_step(void){
 #ifdef R2_LORA_LR62
   if(power.expected&&((int32_t)((uint32_t)(now/1000)-power.deadline)>=0||
       !r->trained||!role.watch.admitted)){
-   power_account(&power,(uint32_t)(mono()/1000));power_loss(&power);
+   power_account(&power,(uint32_t)(mono()/1000));
+   power.parked=0;power_loss(&power);
   }
 #endif
   struct lp_rx *watch=&role.watch.rx;
@@ -2912,9 +2948,9 @@ int r2_lora_power_json(char *out,size_t capacity,int result){
  k_spin_unlock(&lock,key);
  return r2_console_snprintf(out,capacity,lora_power,"{\"boot\":\"%016llx\",\"result\":%d,\"schedule\":%u,\"generation\":%u,"
   "\"elapsed_ms\":%u,\"tracking_ms\":%u,\"standby_ms\":%u,\"seen\":[%u,%u,%u],"
-  "\"missed\":[%u,%u,%u],\"losses\":%u,\"unknown\":%u,\"next\":%u}",
+  "\"entries\":%u,\"late\":%u,\"parked\":%u,\"missed\":[%u,%u,%u],\"losses\":%u,\"unknown\":%u,\"next\":%u}",
   (unsigned long long)physical_boot,result,profile,gen,p.elapsed,p.tracking,p.standby,
-  p.seen[0],p.seen[1],p.seen[2],p.missed[0],p.missed[1],p.missed[2],p.losses,p.unknown,p.expected);
+  p.seen[0],p.seen[1],p.seen[2],p.entries,p.late,p.parked,p.missed[0],p.missed[1],p.missed[2],p.losses,p.unknown,p.expected);
 }
 #endif
 int r2_lora_diagnostics_json(char *out,size_t capacity,int result){

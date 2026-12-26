@@ -2,51 +2,44 @@
 #pragma once
 #include <stdint.h>
 
-/* Observation only. All times are local milliseconds. Differences span at
+/* All times are local milliseconds. Differences span at
  * most one control period, so signed comparisons tolerate clock wrap. */
 struct lp_power {
  uint32_t start, elapsed, tracking, standby, seen[3], missed[3], losses, unknown;
- uint32_t last, wake, meta, sync, deadline, good, tune;
- unsigned expected;
+ uint32_t last, wake, meta, sync, deadline, entries, late;
+ uint16_t good;
+ uint8_t expected, parked;
 };
-static inline void power_loss(struct lp_power *p){
- if(p->expected)p->losses++;
- p->good=p->expected=0;
-}
 static inline void power_account(struct lp_power *p,uint32_t now){
  p->elapsed=now-p->start;
- if(p->expected){
-  p->tracking+=now-p->last;
-  if((int32_t)(p->wake-p->last)>10){
-   uint32_t end=(int32_t)(now-p->wake)<0?now:p->wake;
-   if(end-p->last>10){
-    uint32_t gap=end-p->last-10;
-    if(p->tune&&gap>p->tune)gap-=gap-p->tune<350?gap-p->tune:350;
-    p->standby+=gap;
-   }
-  }
- }
- p->last=now;p->tune=0;
+ if(p->expected)p->tracking+=now-p->last;
+ if(p->parked)p->standby+=now-p->last;
+ p->last=now;
 }
-/* A new forecast is committed only after the preceding admitted packet.
- * No packet can change the forecast used to score its own preamble. */
+static inline void power_loss(struct lp_power *p){
+ if(p->expected){
+  p->missed[p->expected-LP_META]++;
+  p->losses++;
+ }
+ p->good=p->expected=0;
+}
+static inline int power_gap(const struct lp_power *p){
+ return p->expected&&(int32_t)(p->wake-p->last)>10;
+}
+/* An admitted META can itself start recovery after a change of train.
+ * Never infer a received packet from the absence of a radio event. */
 static inline void power_packet(struct lp_power *p,const struct lp_profile *q,
  unsigned kind,uint32_t now,uint32_t end,uint32_t airtime,int known,int trained){
  uint32_t at=end-airtime,beat=q->beat/1000;
  unsigned i=kind-LP_META;
  p->seen[i]++;
  if(!known)p->unknown++;
- if(p->expected){
-  int miss=(int32_t)(p->wake-p->last)>10 && (int32_t)(at-p->last)>=10 &&
-           (int32_t)(at-p->wake)<50;
-  if(miss&&known)p->missed[i]++;
-  power_account(p,now);
-  if(miss||!known||p->expected!=kind){power_loss(p);return;}
- }else power_account(p,now);
+ power_account(p,now);
  if(!known){power_loss(p);return;}
+ if(p->expected&&kind!=p->expected)power_loss(p);
  if(kind==LP_META){
   p->meta=at+q->meta/1000;
-  if(!trained)p->good=0;
+  if(!trained)p->expected=p->good=0;
   if(!p->good)p->good=1;
   p->sync=end+q->schedule_window[0]/1000;
  }else if(kind==LP_SYNC){
@@ -74,6 +67,4 @@ static inline void power_packet(struct lp_power *p,const struct lp_profile *q,
  uint32_t pad=control?q->control_pad_us/1000:q->schedule==10?100:q->schedule==9?1000:1250;
  p->wake=target-pad-250;
  p->deadline=target+(control?q->control_pad_us:q->rf[1])/1000+1000;
- /* Charge the advance hop setup to RX time on LR62. */
- if(!control&&q->schedule==12)p->tune=target-now-4260;
 }
