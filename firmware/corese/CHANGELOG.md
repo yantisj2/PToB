@@ -2,6 +2,14 @@
 
 Copyright (c) 2026 Jonathan Yantis. MIT.
 
+## 0.1.38 — P1 follow-up candidate
+
+- Keep the corrected parent through its qualified age window. RC1 uses
+  300 ms during acquisition and 500 ms after a same-epoch trained mapping.
+  Both include inherited age. Signed expiry and admission still apply.
+- Preserve the 250 ms physical association and snapshot checks. No timing
+  qualification or hardware acceptance is implied.
+
 ## 0.1.36 — 11 December 2026
 
 - Advance the client to the shared receiver with RC1–RC4 admission and the

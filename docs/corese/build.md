@@ -35,6 +35,15 @@ M5GFX0.2.28 and M5Unified0.2.11 are pinned by
 The build checks the clean SDK, controller/private timer ABI and raw MCPWM ABI.
 It disables component-manager downloads. No sibling private checkout is needed.
 
+## Common P1 receiver
+
+The [P1 builder](../../firmware/common/provisioning/README.md) selects the
+corrected clock and parent selector from the revision pinned by
+`P1_TIMING_REF` before applying the instrument shadow hooks. Run the
+`precision_tests.py` command above with `--p1-timing` and a fresh output
+directory to exercise this receiver, including RC7 permission and parent
+expiry. The separate enrolled live client retains its original receiver.
+
 ## Live client build
 
 Use ignored, owner-only deployment inputs. For an update, use the enrolled

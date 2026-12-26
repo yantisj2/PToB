@@ -46,7 +46,9 @@ def sources():
  files|={REPO/'firmware/t096/protocol'/n for n in ('gnss_diagnostics.c','gnss_diagnostics.h')}
  return {str(p.relative_to(REPO)):sha(p) for p in sorted(files)}
 
-def freeze_shared(root,with_precision=True):
+P1_TIMING_REF='18aa18e8a2fcf2497c25c508c76bbb44a6b0ca79'
+
+def freeze_shared(root,with_precision=True,*,p1_timing=False):
  # Pin the receiver version tested on this target. Other repository targets
  # may advance independently while a CoreSE hardware comparison is running.
  for n in SHARED_PATHS:
@@ -63,7 +65,11 @@ def freeze_shared(root,with_precision=True):
   archive_shared(root, RECEIVER_REF, [*paths, *receiver_helpers, 'firmware/twatch/main/roaming_clock.hpp'])
   archive_shared(root, RECEIVER['adv_data_retry'], ['firmware/n30/main/adv_data_retry.hpp'])
   archive_shared(root, RECEIVER['rc7_withdrawal'], ['firmware/w12/main/rc7_withdrawal_trial.h'])
-  precision(root)
+  if p1_timing:
+   # Apply the instrument's shadow hooks to the selected clock, too.
+   archive_shared(root, P1_TIMING_REF, ['firmware/w12/main/g1_corrected_clock.hpp',
+                                        'firmware/w12/main/g1_parent_selection.hpp'])
+  precision(root, p1_timing=p1_timing)
  else:
   archive_shared(root, SHARED_REF, SHARED_PATHS)
   legacy_recovery(root)
