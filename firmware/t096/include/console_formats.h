@@ -25,7 +25,7 @@ int r2_console_format_print(char *dst, size_t size, const uint8_t *packed, ...)
   unsigned depth=0;
   uint8_t token=*packed++;
   for(;;){
-   while(token>=128||(token<32&&(R2_CONSOLE_CONTROL_TOKENS&(UINT32_C(1)<<token)))){
+   while(token>=128||(token<64&&(R2_CONSOLE_CONTROL_TOKENS&(UINT64_C(1)<<token)))){
     const uint8_t *pair=r2_console_pairs[token^128];
     pending[depth++]=pair[1];
     token=pair[0];

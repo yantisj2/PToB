@@ -44,7 +44,9 @@ def generate(source):
     expansions = {literal: bytes((literal,)) for literal in range(128)}
     depths = {literal: 0 for literal in range(128)}
     used = set(b''.join(packed.values()))
-    controls = [byte for byte in range(len(CONVERSIONS) + 1, 32) if byte not in used]
+    # After conversions are encoded, unused punctuation and digits are
+    # also available. The decoder consults the exact bitmap for this image.
+    controls = [byte for byte in range(len(CONVERSIONS) + 1, 64) if byte not in used]
     for token in [*range(128, 256), *controls]:
         counts = Counter(pair for value in packed.values() for pair in zip(value, value[1:]))
         if not counts:
@@ -70,7 +72,7 @@ def generate(source):
         *[f'#define R2_FMT_{spec[1:].decode()} {code}'
           for code, spec in enumerate(CONVERSIONS, 1)],
         f'#define R2_CONSOLE_FORMAT_DEPTH {max(depths.values())}',
-        f'#define R2_CONSOLE_CONTROL_TOKENS {sum(1 << byte for byte in controls if byte in pairs)}u',
+        f'#define R2_CONSOLE_CONTROL_TOKENS {sum(1 << byte for byte in controls if byte in pairs)}ULL',
         'static const uint8_t r2_console_pairs[][2] = {',
         *[f' [{token ^ 128}]={{{left},{right}}},' for token, (left, right) in pairs.items()],
         '};',

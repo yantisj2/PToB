@@ -296,6 +296,16 @@ def inspect(out,allow_development=False):
         ('rc_dynamic_service.c','phase_retry'):(0,16),
         ('radio_capture.c','channels'):(0,592),
     }
+    fixed_acl=common and tuple(map(int,r['version'].split('.'))) >= (0,15,538)
+    if fixed_acl:
+        # ull.c LL_PDU_RX_CNT reserves one fewer completion per LLCP
+        # connection without PHY negotiation. Keep all 12 data buffers
+        # and the original four-buffer recovery increment in both totals.
+        rx_memory_layout.update({
+            ('ull.c','mem_pdu_rx'):(7596,8764),
+            ('ull.c','mem_link_rx'):(256,288),
+            ('ull.c','mfifo_fifo_ll_pdu_rx_free'):(32,32),
+        })
     rx_memory={}
     if slow:lora_display_mutable['gm7_admission']=0
     ui_label_cache_allocation=None
@@ -380,6 +390,12 @@ def inspect(out,allow_development=False):
         dbm = r['ble_tx_dbm']
         require(gm7 and type(dbm) is int and dbm in (0, 4, 8) and
                 f'CONFIG_BT_CTLR_TX_PWR_DBM={dbm}' in config.splitlines(), 'BLE transmit power mismatch')
+    if fixed_acl:
+        require({'CONFIG_BT_CTLR_RX_BUFFERS=12','CONFIG_BT_CTLR_LLCP_CONN=6',
+                 'CONFIG_BT_CTLR_DATA_LENGTH=y','# CONFIG_BT_PHY_UPDATE is not set',
+                 '# CONFIG_BT_CTLR_SYNC_PERIODIC_ADV_LIST is not set',
+                 '# CONFIG_BT_CTLR_SYNC_PERIODIC_CTE_TYPE_FILTERING is not set'} <= set(config.splitlines())
+                and 'CONFIG_BT_CTLR_PHY=y' not in config.splitlines(), 'Unexpected fixed ACL configuration')
     rx_recovery_added=0
     if gm7 and tuple(map(int,r['version'].split('.')))>=(0,15,375):
         for key,(before,after) in rx_memory_layout.items():
