@@ -33,13 +33,13 @@ enum {UART_ERROR_OVERRUN=1,UART_ERROR_PARITY=2,UART_ERROR_FRAMING=4,UART_BREAK=8
 struct uart_event {int type;union {struct {uint8_t *buf;size_t offset,len;} rx;struct {uint8_t *buf;} rx_buf;struct {const uint8_t *buf;size_t len;} tx;struct {int reason;} rx_stop;} data;};
 static int64_t now;
 static unsigned init_calls,enable_calls,disable_calls,received_bytes,faults,pps_calls;
-static int levels[4],start_rc;
+static int levels[4],start_rc,rail_failure;
 static bool ready;
 static void (*rx_callback)(const struct device*,struct uart_event*,void*);
 static inline bool gpio_is_ready_dt(const struct gpio_dt_spec *p){return true;}
 static inline bool device_is_ready(const struct device *d){return ready;}
 static inline int device_init(const struct device *d){++init_calls;ready=true;return 0;}
-static inline int gpio_pin_set_dt(const struct gpio_dt_spec *p,int level){levels[p->pin]=level;return 0;}
+static inline int gpio_pin_set_dt(const struct gpio_dt_spec *p,int level){if(p->pin==1&&!level&&rail_failure)return rail_failure;levels[p->pin]=level;return 0;}
 static inline int gpio_pin_configure_dt(const struct gpio_dt_spec *p,int mode){return 0;}
 static inline int gpio_pin_interrupt_configure_dt(const struct gpio_dt_spec *p,int mode){return 0;}
 static inline void gpio_init_callback(struct gpio_callback *p,void (*cb)(const struct device*,struct gpio_callback*,uint32_t),uint32_t mask){p->handler=cb;}

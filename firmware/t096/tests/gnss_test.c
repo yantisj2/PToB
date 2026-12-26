@@ -45,6 +45,27 @@ int main(int argc,char **argv)
  if(failure){r2_gnss_poll(++now);assert(faults&&r2_gnss_close_result()<0&&levels[1]==0&&levels[2]==0);puts("R2 actual GNSS start failure remains fenced PASS");return 0;}
 #ifdef R2_GM7_NATIVE
  if(!strncmp(argv[1],"rx_",3)){
+   if(!strncmp(argv[1],"rx_latched",10)){
+     event(UART_RX_BUF_REQUEST,NULL,0,0);
+     event(UART_RX_STOPPED,NULL,0,0);
+     assert(r2_gnss_input_error()==-EIO);
+     bool early=!strcmp(argv[1],"rx_latched_disabled");
+     if(early)event(UART_RX_DISABLED,NULL,0,0);
+     r2_gnss_poll(++now);
+     assert(disable_calls==!early&&r2_gnss_close_result()==-EAGAIN);
+     if(!early)event(UART_RX_DISABLED,NULL,0,0);
+     event(UART_RX_BUF_RELEASED,rx[1],0,0);
+     r2_gnss_poll(++now);
+     assert(levels[1]&&r2_gnss_close_result()==-EAGAIN);
+     bool bad=!strcmp(argv[1],"rx_latched_close_error");
+     if(bad)rail_failure=-EIO;
+     event(UART_RX_BUF_RELEASED,rx[0],0,0);
+     r2_gnss_poll(++now);
+     assert(r2_gnss_input_error()==-EIO);
+     assert(r2_gnss_close_result()==(bad?-EIO:0));
+     assert(levels[1]==(int)bad&&capture_stops==1);
+     puts("PASS prior RX failure remains observable and shutdown requires independent rail and DMA release");return 0;
+   }
    struct uart_event line_error={.type=UART_RX_STOPPED,.data.rx_stop.reason=UART_ERROR_FRAMING};
    event(UART_RX_BUF_REQUEST,NULL,0,0);
    rx_callback(&fake_uart,&line_error,NULL);
@@ -71,7 +92,10 @@ int main(int argc,char **argv)
      event(UART_RX_BUF_RELEASED,rx[0],0,0);event(UART_RX_DISABLED,NULL,0,0);r2_gnss_poll(++now);
    }
    if(!strcmp(argv[1],"rx_window"))assert(!r2_gnss_input_error()&&!capture_stops&&r2_gnss_rx_rearms()==4);
-   else assert(r2_gnss_input_error()==-EIO&&capture_stops==1&&r2_gnss_rx_rearms()==3);
+   else {
+     assert(r2_gnss_input_error()==-EIO&&capture_stops==1&&r2_gnss_rx_rearms()==3);
+     assert(!r2_gnss_close_result()&&!levels[1]&&!levels[2]);
+   }
    puts("PASS UART line fault rearms after both releases; original PPS/counter stays live and repeated errors are bounded");return 0;
  }
 #endif

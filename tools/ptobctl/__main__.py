@@ -174,7 +174,7 @@ def execute(args, client):
         trusted = credentials(args.enrollment)
     if prefs.lora != 'default':
         # Keep the reviewed set closed. A higher version alone does not qualify a build.
-        reviewed = {*range(471, 494), 495, *range(498, 503), *range(504, 519), 538}
+        reviewed = {*range(471, 494), 495, *range(498, 503), *range(504, 519), 539}
         versions = {f'0.15.{p}': p for p in reviewed}
         patch = versions.get(status.get('version'))
         if patch is None:

@@ -49,6 +49,10 @@ static bool setup_tx;
 static struct gpio_callback edge_callback;
 static uint8_t rx[2][128];
 static atomic_t used[2],disabled=1,stop_requested,error,initializing;
+/* An RX stream failure invalidates time until reboot. It says nothing
+ * about subsequent DMA, capture, callback or power-switch release.
+ * Keep the first hardware/teardown error independently observable. */
+static atomic_t rx_fault;
 #ifdef CONFIG_BOARD_HT1
 /* The radio capture domain stays up during a receiver-only drain. */
 static atomic_t parked;
@@ -106,7 +110,7 @@ void r2_gnss_aid(uint64_t utc,uint64_t at,bool valid,bool local_fix){
 #ifdef R2_GM7_NATIVE
     atomic_get(&rx_recovering)||
 #endif
-    RX_PAUSED||atomic_get(&error)||atomic_get(&aid_tx_state)||
+    RX_PAUSED||r2_gnss_input_error()||atomic_get(&aid_tx_state)||
     (aid_status.attempts&&(now<aid_at||now-aid_at<60000000)))return;
  utc+=(uint64_t)now-at;int n=aid_format(utc);if(!n)return;
 #ifdef R2_HT1
@@ -141,7 +145,7 @@ static void observe_sample(const uint8_t *data,size_t size,int64_t received)
 const char *r2_gnss_sample(unsigned kind,uint32_t *received_ms)
 {
  if(setup.step!=UC6580_DONE||dynamic.phase||atomic_get(&aid_tx_state)||aid_status.ack==1||
-    atomic_get(&disabled)||RX_PAUSED||atomic_get(&error))return NULL;
+    atomic_get(&disabled)||RX_PAUSED||r2_gnss_input_error())return NULL;
  if(sample_kind!=kind){sample_kind=(uint8_t)kind;sample_ready=false;aid_reply_len=0;}
  if(!sample_ready)return NULL;
  *received_ms=sample_at_ms;sample_ready=false;aid_reply_len=0;
@@ -177,7 +181,11 @@ void r2_gnss_observe(const uint8_t *bytes,size_t size,int64_t received){
  }
 }
 
-int r2_gnss_input_error(void) {return (int)atomic_get(&error);}
+int r2_gnss_input_error(void)
+{
+  int rc=(int)atomic_get(&error);
+  return rc?rc:(int)atomic_get(&rx_fault);
+}
 #ifdef R2_HT1
 void r2_gnss_setup_status(unsigned out[5])
 {
@@ -199,7 +207,7 @@ static void setup_poll(int64_t now)
 #ifdef R2_GM7_NATIVE
      atomic_get(&rx_recovering)||
 #endif
-     RX_PAUSED||atomic_get(&error)||atomic_get(&aid_tx_state))return;
+     RX_PAUSED||r2_gnss_input_error()||atomic_get(&aid_tx_state))return;
   size_t size;
   if(setup.step==UC6580_DONE){
     if(now<motion_poll_at||aid_status.ack==1)return;
@@ -229,9 +237,14 @@ static void fail(int rc)
   if(!rc)return;
   if(atomic_cas(&error,0,rc))r2_time_input_fault(R2_INPUT_DRIVER);
 }
+static void fail_rx(void)
+{
+  if(RX_PAUSED||atomic_get(&initializing)){fail(-EIO);return;}
+  if(atomic_cas(&rx_fault,0,-EIO))r2_time_input_fault(R2_INPUT_DRIVER);
+}
 static void edge(const struct device *dev,struct gpio_callback *cb,uint32_t pins)
 {
-  if(!RX_PAUSED&&(pins&BIT(pps.pin))){
+  if(!RX_PAUSED&&!atomic_get(&rx_fault)&&(pins&BIT(pps.pin))){
     int64_t now=r2_time_now_us();struct r2_capture capture;
     if(r2_capture_pps(&capture,now)){
       if(r2_shadow_enabled())r2_shadow_edge(capture,now);
@@ -254,7 +267,7 @@ static void uart_event(const struct device *dev,struct uart_event *event,void *u
     atomic_set(&aid_tx_state,event->type==UART_TX_DONE&&event->data.tx.len==aid_size?2:3);
     break;
   case UART_RX_RDY:
-    if(RX_PAUSED
+    if(RX_PAUSED||atomic_get(&rx_fault)
 #ifdef R2_GM7_NATIVE
        ||atomic_get(&rx_recovering)
 #endif
@@ -271,7 +284,7 @@ static void uart_event(const struct device *dev,struct uart_event *event,void *u
 #endif
     break;
   case UART_RX_BUF_REQUEST:
-    if(RX_PAUSED
+    if(RX_PAUSED||atomic_get(&rx_fault)
 #ifdef R2_GM7_NATIVE
        ||atomic_get(&rx_recovering)
 #endif
@@ -302,10 +315,10 @@ static void uart_event(const struct device *dev,struct uart_event *event,void *u
       break;
     }
 #endif
-    fail(-EIO);break;
+    fail_rx();break;
   case UART_RX_DISABLED:
     atomic_set(&disabled,1);
-    if(!RX_PAUSED
+    if(!RX_PAUSED&&!atomic_get(&rx_fault)
 #ifdef R2_GM7_NATIVE
        &&!atomic_get(&rx_recovering)
 #endif
@@ -361,7 +374,7 @@ static void bridge_poll(int64_t now){
   if(rc&&atomic_get(&bridge_state)==1)fail(rc);
  }
  if(atomic_get(&bridge_state)==1&&bridge_aborting&&now>=bridge_abort_at&&now-bridge_abort_at>=100000)fail(-ETIMEDOUT);
- if(atomic_get(&bridge_state)||atomic_get(&aid_tx_state)||!uart_ready||atomic_get(&initializing)||atomic_get(&disabled)||atomic_get(&stop_requested)||atomic_get(&error))return;
+ if(atomic_get(&bridge_state)||atomic_get(&aid_tx_state)||!uart_ready||atomic_get(&initializing)||atomic_get(&disabled)||atomic_get(&stop_requested)||r2_gnss_input_error())return;
  bridge_size=r2_dc_gnss_next(bridge_tx,sizeof bridge_tx,now,&bridge_epoch);
  if(!bridge_size)return;
  bridge_at=now;bridge_aborting=false;atomic_set(&bridge_state,1);
@@ -398,7 +411,7 @@ static int start_rx(void)
 #ifdef R2_GM7_NATIVE
 static void recover_rx(void)
 {
-  if(!atomic_get(&rx_recovering)||RX_PAUSED||atomic_get(&error))return;
+  if(!atomic_get(&rx_recovering)||RX_PAUSED||r2_gnss_input_error())return;
   uint32_t stopped=(uint32_t)atomic_get(&rx_stopped_ms);
   int64_t now=r2_time_now_us();
   if((uint32_t)(now/1000)-stopped>=100){fail(-ETIMEDOUT);return;}
@@ -406,7 +419,7 @@ static void recover_rx(void)
   if(!rx_window_rearms||now-rx_rearm_window>=60000000){
     rx_rearm_window=now;rx_window_rearms=0;
   }
-  if(rx_window_rearms>=3){fail(-EIO);return;}
+  if(rx_window_rearms>=3){fail_rx();return;}
   ++rx_window_rearms;
   atomic_clear(&rx_recovering);
   int rc=start_rx();
@@ -438,7 +451,7 @@ void r2_gnss_poll(int64_t now)
       atomic_set(&parked,1);
       powering=false;
       atomic_clear(&rx_recovering);
-    }else if(atomic_get(&parked)&&closed&&!atomic_get(&error)){
+    }else if(atomic_get(&parked)&&closed&&!r2_gnss_input_error()){
       /* A previous RX_DISABLED and both DMA releases precede rail restore. */
       setup=(struct uc6580_setup){0};dynamic=(struct uc6580_dynamic){0};
       aid_reply_len=0;sample_ready=false;aid_status.ack=0;
@@ -459,7 +472,7 @@ void r2_gnss_poll(int64_t now)
 #ifdef R2_GM7_NATIVE
   recover_rx();
 #endif
-  if(atomic_get(&error)&&!atomic_get(&stop_requested))r2_gnss_stop();
+  if(r2_gnss_input_error()&&!atomic_get(&stop_requested))r2_gnss_stop();
   if(RX_PAUSED) {
     if(atomic_get(&initializing))return; /* no rail/DMA changes during device_init */
     if(uart_ready&&!atomic_get(&disabled)&&!stop_sent) {
@@ -505,6 +518,7 @@ int r2_gnss_close_result(void)
 {
   int rc=(int)atomic_get(&error);
   if(rc)return rc;
+  if(atomic_get(&rx_fault)&&!atomic_get(&stop_requested))return -EAGAIN;
   return closed&&!callback_added&&!atomic_get(&initializing)&&atomic_get(&aid_tx_state)!=1
 #ifdef R2_DC_PROFILE
     &&atomic_get(&bridge_state)!=1

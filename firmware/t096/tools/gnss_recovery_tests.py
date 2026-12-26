@@ -64,7 +64,7 @@ int main(void){
 commands=[base+['-include',str(app/'tests/gnss_fake.h'),str(out/'gnss-chain.c'),'-o',str(out/'gnss-chain')],[str(out/'gnss-chain')],base+[str(out/'watchdog-chain.c'),str(app/'src/watchdog_policy.c'),'-o',str(out/'watchdog-chain')],[str(out/'watchdog-chain')]]
 gm_gnss=out/'gnss-gm7'
 commands+=[base+['-DR2_GM7_NATIVE=1','-include',str(app/'tests/gnss_fake.h'),str(app/'tests/gnss_test.c'),'-o',str(gm_gnss)]]
-commands+=[[str(gm_gnss),mode] for mode in ('rx_rearm','rx_timeout','rx_stop','rx_window')]
+commands+=[[str(gm_gnss),mode] for mode in ('rx_latched','rx_latched_disabled','rx_latched_close_error','rx_rearm','rx_timeout','rx_stop','rx_window')]
 with (out/'test.log').open('x') as log:
  for c in commands:subprocess.run(c,cwd=out,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
 after={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths};assert before==after
