@@ -6,6 +6,9 @@
 #ifdef PTOB_W12_MR_DELAY_NS
 #include "mr_recent_rate.h"
 #endif
+#ifdef PTOB_W12_SR_DELAY_NS
+#include "sr_recent_rate.h"
+#endif
 #include <limits.h>
 #include <string.h>
 static bool add(uint64_t a,uint64_t b,uint64_t *out){if(a>UINT64_MAX-b)return false;*out=a+b;return true;}
@@ -340,6 +343,15 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
  hold_phase_fit(r);
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  hold_recent_select(r);
+#endif
+#ifdef PTOB_W12_SR_DELAY_NS
+ if(LP_SCHEDULE==10&&n>=W12_SR_POINTS&&
+    w12_sr_rate(r->fit+n-W12_SR_POINTS,&r->rate_ppb,&r->phase_offset_ns)){
+  r->hold_selected=false;
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+  r->adaptive_hold_selected=false;
+#endif
+ }
 #endif
 #ifdef PTOB_W12_MR_DELAY_NS
  /* Keep the original training gate and long-fit RMS diagnostic. The

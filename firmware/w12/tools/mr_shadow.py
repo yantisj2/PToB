@@ -151,6 +151,7 @@ def score(paths, start=None, expected_delay=None, schedule=9):
     sf, cr, spacing = PROFILES[schedule]
     identities, contexts, delays, epochs = set(), set(), set(), set()
     pairs, edges, loss = {}, {}, {}
+    observed = set()
     previous = -1
     last_edge = -1
     for path in paths:
@@ -163,6 +164,10 @@ def score(paths, start=None, expected_delay=None, schedule=9):
             require(end['counter_exhausted'] == '0', 'Counter exhausted')
             if int(end['capture_id'], 16):
                 captures.add(end['capture_id'])
+                # An idle status can still report a previous capture. Include
+                # the stop counters only for captures seen active or logging.
+                if end['capture_active'] == '1':
+                    observed.add(end['capture_id'])
                 delta = {k: int(end[k])-int(end[b]) for k, b in COUNTERS.items()}
                 last = loss.get(end['capture_id'], {})
                 require(all(value >= last.get(key, 0) for key, value in delta.items()),
@@ -201,7 +206,9 @@ def score(paths, start=None, expected_delay=None, schedule=9):
             if not line.startswith(b'W12_V12_LOG ') or b' record=W12_DUAL_PPS ' not in line:
                 continue
             prefix, body = line.decode().split(' record=', 1)
-            require(fields(prefix)['capture_id'] in captures, 'Unbound capture')
+            cid = fields(prefix)['capture_id']
+            require(cid in captures, 'Unbound capture')
+            observed.add(cid)
             e = {k:int(v,16 if k in ('br','root','emitter') else 10) for k,v in fields(body).items()}
             require(e['n'] > last_edge, 'Duplicate or reversed edge')
             last_edge = e['n']
@@ -240,7 +247,8 @@ def score(paths, start=None, expected_delay=None, schedule=9):
     report = dict(scope='relative PPS only, whole-second errors invisible', delay_ns=delay,
                   edges=len(edges), missing_between_edges=max(edges,default=0)-min(edges,default=1)+1-len(edges),
                   positioned=sum(e['ref'] for e in seq), radio_pairs=len(pairs), bracketed=len(values),
-                  control_loss=list(loss.values()), lora=stats(projection), common=stats(clock))
+                  control_loss=[v for k,v in loss.items() if k in observed],
+                  lora=stats(projection), common=stats(clock))
     report['schedule'] = schedule
     report['fine_timer_vs_pps'] = timer(seq, spacing)
     report['capture_enclosure'] = stats([e['enc'] for e in seq if e['ref'] and e['map']])

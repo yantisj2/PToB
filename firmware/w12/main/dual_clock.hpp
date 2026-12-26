@@ -8,7 +8,7 @@ enum class ClockMode : uint8_t { Unsynced, Ble, LoRa, Hold };
 struct ClockInput {
  uint64_t utc=0,until=0,id=0,scope=0;
  int32_t rate=0;
-#if defined(PTOB_W12_MR_DELAY_NS) || defined(PTOB_W12_HF_DELAY_NS)
+#if defined(PTOB_W12_MR_DELAY_NS) || defined(PTOB_W12_HF_DELAY_NS) || defined(PTOB_W12_SR_DELAY_NS)
  bool direct_rate=false;
 #endif
  bool live(uint64_t tick)const {
@@ -87,7 +87,7 @@ class DualClock {
     const int64_t span=std::min<uint64_t>(tick-lora_at_,600000000);
     const int64_t limit=span/1200000; // 500 ppb per 30 physical seconds.
     int64_t delta=(input.rate-rate)*span/1200000000;
-#if defined(PTOB_W12_MR_DELAY_NS) || defined(PTOB_W12_HF_DELAY_NS)
+#if defined(PTOB_W12_MR_DELAY_NS) || defined(PTOB_W12_HF_DELAY_NS) || defined(PTOB_W12_SR_DELAY_NS)
     // Avoid a second rate filter on calibrated inputs. Preserve the slew cap.
     if(input.direct_rate)delta=input.rate-rate;
 #endif

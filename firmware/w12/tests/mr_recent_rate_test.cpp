@@ -2,11 +2,28 @@
 #include "dual_clock.hpp"
 struct lp_pair {uint64_t tick,tx_ns;};
 #include "esp_lora/mr_recent_rate.h"
+#include "esp_lora/sr_recent_rate.h"
 #include <cassert>
 
 int main(){
  constexpr uint64_t t=240000000,ns=15000000000;
  int32_t rate=0,phase=0;
+ lp_pair sr[W12_SR_POINTS];
+ for(int sign:{1,-1}){
+  for(unsigned i=0;i<W12_SR_POINTS;i++){
+   const int64_t x=(int64_t(i)-6)*5;
+   sr[i]={80000000ULL*(i+1),1700000000000000000ULL+i*5000000000ULL+sign*(100*x+2*x*x)};
+  }
+  assert(w12_sr_rate(sr,&rate,&phase)&&rate==sign*108&&phase==0);
+  for(unsigned i=0;i<W12_SR_POINTS;i++){
+   sr[i].tx_ns+=sign*2000;
+   assert(!w12_sr_rate(sr,&rate,&phase)&&rate==sign*108&&phase==0);
+   sr[i].tx_ns-=sign*2000;
+  }
+  sr[6].tick+=80000000;
+  assert(!w12_sr_rate(sr,&rate,&phase));
+ }
+
  lp_pair p[W12_MR_POINTS];
  for(unsigned i=0;i<W12_MR_POINTS;i++){
   // Linear frequency drift, 100 ppb at the final point, 4 ppb/s.

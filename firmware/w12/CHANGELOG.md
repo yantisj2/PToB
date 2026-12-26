@@ -1,5 +1,12 @@
 # W12 changelog
 
+## 0.2.86 — P1 SR timing candidate
+
+- Apply the provisional SR shadow PPS delay and a seven-pair rate forecast
+  on W12 LoRa receivers. Preserve the original training and expiry gates.
+- Reject HF observer delays that would select the SR profile. Exclude idle
+  counters belonging to a previous capture from the shadow loss report.
+
 ## 0.2.85 — P1 LoRa receiver timing candidate
 
 - Use separate LR2021 receive delays for MR and HF. Apply the six-pair

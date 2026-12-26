@@ -137,8 +137,8 @@ def main():
                         help='Frozen HF PPS fit for an auto-scanning W12 observer')
     args = parser.parse_args()
     hf_delay = args.w12_hf_delay_ns
-    if hf_delay is not None and (not args.w12_auto_scan or not 1 <= hf_delay < 500000000):
-        parser.error('--w12-hf-delay-ns requires --w12-auto-scan and 1..499999999 ns')
+    if hf_delay is not None and (not args.w12_auto_scan or not 1 <= hf_delay < (1 << 30) - 1_000_000_002):
+        parser.error('--w12-hf-delay-ns requires --w12-auto-scan and 1..73741821 ns')
     if args.w12_auto_scan and not args.w12_l76k:
         parser.error('--w12-auto-scan requires --w12-l76k')
     pinned = args.mr_observer and not args.w12_auto_scan
@@ -272,7 +272,8 @@ def main():
     if args.w12_l76k:
         receipt.update(gnss_rx=39, gnss_pps=41, rc9=False, estimated_relay=False)
     if profiles:
-        sr_fit = {'w12': 12580356, 'twatch': 12810398}.get(board)
+        sr_fit = 12810398 if board == 'twatch' else None
+        w12_sr = 12580494 if board == 'w12' else None
         receipt.update(lora_schedules=[12, 9, 10, 11], lora_profiles=dict(
                            wire=3, default='configured' if pinned else 'AUTO',
                            scan=[] if pinned else ['HF', 'SR', 'MR', 'LR'],
@@ -285,15 +286,19 @@ def main():
                                    calibration=('SX1262_PPS_FIT_UNQUALIFIED' if board=='hv4' else
                                                 'LR2021_PPS_FIT_UNQUALIFIED' if hf_delay else 'SYMBOL_PRIOR_UNQUALIFIED')),
                            SR=dict(schedule=10, sf=8, pair_s=5, meta_s=180)),
-                       sr_delay_ns=sr_fit or sr_delay or 12416000,
-                       sr_calibration=('BLE_FIT_UNQUALIFIED' if sr_fit else
+                       sr_delay_ns=w12_sr or sr_fit or sr_delay or 12416000,
+                       sr_calibration=('PPS_FIT_UNQUALIFIED' if w12_sr else
+                                       'BLE_FIT_UNQUALIFIED' if sr_fit else
                                        'PPS_FIT_UNQUALIFIED' if sr_delay else 'ENGINEERING_UNVERIFIED'),
                        lora_tx=False, mr_observer=args.mr_observer,
                        ble_parked_at_boot=args.mr_observer, mr_delay_ns=delay or w12_delay or 49664000,
                        mr_calibration='PPS_FIT_UNQUALIFIED' if delay or w12_delay else 'ENGINEERING_UNVERIFIED')
         if w12_delay:
             receipt.update(mr_estimator='W12_MR_CHIP_TRIAL',
-                           direct_rate_schedules=[9, 11])
+                           sr_estimator='W12_SR_QUADRATIC_7',
+                           direct_rate_schedules=[9, 10, 11])
+            receipt['lora_profiles']['SR'].update(rx_delay_ns=w12_sr,
+                                                  calibration='LR2021_PPS_FIT_UNQUALIFIED')
             receipt['lora_profiles']['MR'].update(rx_delay_ns=w12_delay,
                                                   calibration='LR2021_PPS_FIT_UNQUALIFIED')
     if dual:
@@ -346,6 +351,9 @@ def main():
                 mr_flags = [f for f in flags if f.startswith('-DPTOB_W12_MR_DELAY_NS=')]
                 if mr_flags != ([f'-DPTOB_W12_MR_DELAY_NS={w12_delay}'] if w12_delay else []):
                     raise ValueError('Incorrect W12 MR delay for '+unit)
+                sr_flags = [f for f in flags if f.startswith('-DPTOB_W12_SR_DELAY_NS=')]
+                if sr_flags != ([f'-DPTOB_W12_SR_DELAY_NS={w12_sr}'] if w12_sr else []):
+                    raise ValueError('Incorrect W12 SR delay for '+unit)
                 actual_fit = [flag for flag in flags if flag.startswith('-DPTOB_SR_BLE_FIT_NS=')]
                 if actual_fit != ([f'-DPTOB_SR_BLE_FIT_NS={sr_fit}'] if sr_fit else []):
                     raise ValueError('Incorrect SR receiver fit for '+unit)
