@@ -3,6 +3,9 @@
 import { pin } from './firmware-pin.mjs';
 export const manifestName = 'ptob-manifest-v1.json';
 export const signatureName = 'ptob-manifest-v1.sig';
+export function firmwareFile(tag, board, version) {
+  return (tag.startsWith('firmware-v1-') ? 'ptob-v1-' : 'ptob-') + board + '-' + version + '.bin';
+}
 export const tagPattern = /^firmware-[a-z0-9][a-z0-9.-]{0,68}$/;
 const version = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const digest = /^[a-f0-9]{64}$/;
@@ -123,7 +126,7 @@ export async function verifyCatalog(envelope, trust = pin) {
         !boards.has(b) &&
         row.layout === layouts[b] &&
         version.test(row.version) &&
-        row.file === (m.tag.startsWith('firmware-v1-') ? 'ptob-v1-' : 'ptob-') + b + '-' + row.version + '.bin' &&
+        row.file === firmwareFile(m.tag, b, row.version) &&
         digest.test(row.sha256) &&
         Number.isSafeInteger(row.size_bytes) &&
         row.size_bytes >= 8 &&

@@ -115,7 +115,7 @@ def mesh_input(args):
     names = {int(k, 16): v for k, v in data['names'].items()}
     trusted = dict(group_id=int(data['group'], 16), epoch=data['epoch'],
                    psk=base64.b64decode(data['key'], validate=True))
-    return text, names, trusted, data.get('loraProfile')
+    return text, names, trusted, data.get('minimumProfileVersion')
 
 
 def execute(args, client):
@@ -141,7 +141,7 @@ def execute(args, client):
         return save('D',mg)
     inputs = getattr(args, 'mesh_inputs', None)
     if inputs:
-        text, names, trusted, mesh_profile = inputs
+        text, names, trusted, minimum_version = inputs
         prefs = parse(text, target)
         if args.action == 'provision' and not args.replace and (
                 generation or status['storage'] != 1 or
@@ -181,7 +181,7 @@ def execute(args, client):
             raise Refused('Persistent LoRa preferences require a reviewed firmware version')
         if prefs.lora in ('tx', 'rx') and inputs:
             # Validate the air plan even on RX, where the stored preference is automatic.
-            if patch < {'lr': 524, 'mr': 509, 'sr': 509, 'hf': 511}[mesh_profile]:
+            if not minimum_version or minimum_version[:2] != [0, 15] or patch < minimum_version[2]:
                 raise Refused('Update the firmware for the selected LoRa mesh profile')
         elif prefs.lora == 'tx' and prefs.lora_profile == 'lr' and patch < 524:
             raise Refused('LoRa LR requires LR62 firmware')
