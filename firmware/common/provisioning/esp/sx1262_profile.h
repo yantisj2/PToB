@@ -5,7 +5,7 @@
 
 /* Relative LR2021 fits. A normal P1 build may only select the frozen
  * board values. No GNSS input or additional timing authority is implied. */
-#if defined(PTOB_W12_MR_DELAY_NS) || defined(PTOB_W12_HF_DELAY_NS) || defined(PTOB_W12_SR_DELAY_NS)
+#if defined(PTOB_W12_MR_DELAY_NS) || defined(PTOB_W12_HF_DELAY_NS) || defined(PTOB_W12_SR_DELAY_NS) || defined(PTOB_W12_LR_TRIM_HZ)
 #if !defined(PTOB_ESP_P1) || !defined(PTOB_W12_LORA_RX) || defined(PTOB_HV4) || defined(PTOB_HV4_MR_DELAY_NS) || (W12_COPY_BOARD_PROFILE != 2 && W12_COPY_BOARD_PROFILE != 12)
 #error "W12 fits require a P1 LR2021 receiver"
 #endif
@@ -60,7 +60,12 @@
 #define SX1262_HF_DELAY_NS LP_HF_DELAY_NS
 #define SX1262_HF_CALIBRATION "SYMBOL_PRIOR_UNQUALIFIED"
 #endif
-#ifdef R2_LORA_LR62
+#ifdef PTOB_W12_LR_TRIM_HZ
+#if !defined(R2_LORA_LR62) || PTOB_W12_LR_TRIM_HZ != 20000 || R2_LORA_FIXED500_EVENT_DELAY_NS != 100678680
+#error "Unexpected W12 LR trim or delay"
+#endif
+#define SX1262_LR_DELAY_NS ((unsigned)R2_LORA_FIXED500_EVENT_DELAY_NS)
+#elif defined(R2_LORA_LR62)
 #define SX1262_LR_DELAY_NS 102500000u
 #else
 #define SX1262_LR_DELAY_NS 99328000u

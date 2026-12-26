@@ -1,5 +1,14 @@
 # W12 changelog
 
+## 0.2.87 — P1 LR62 receiver candidate
+
+- Raise the W12 LR2021 receive center by 20 kHz on SYNC and FOLLOW.
+  Keep META at 922.4 MHz, normal LF gain and the original hop lead.
+- Use a provisional 100,678,680 ns HeaderValid delay with that trim.
+  The measurement is relative to a local shadow PPS input on one path.
+  Other boards retain their existing settings.
+- Score fixed LR62 captures offline, rejecting mixed settings and sweeps.
+
 ## 0.2.86 — P1 SR timing candidate
 
 - Apply the provisional SR shadow PPS delay and a seven-pair rate forecast

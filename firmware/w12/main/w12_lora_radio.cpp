@@ -181,7 +181,10 @@ int checked(int16_t rc){if(cancelled())return -ECANCELED;return rc==RADIOLIB_ERR
 static unsigned lr_programmed;
 static int tune_lr(unsigned target){
  const bool hop=target!=0;
- int rc=checked(radio.setFrequency(hop?902.4f+(target-1)*0.4f:922.4f));
+ // Trim only SYNC and FOLLOW. Even a hop on channel 50 has a
+ // different center from the 500 kHz discovery transmission.
+ const float mhz=w12::lora_board::lr_mhz(target,PTOB_W12_LR_TRIM_HZ);
+ int rc=checked(radio.setFrequency(mhz));
  if(!rc)rc=checked(radio.setBandwidth(hop?62.5f:500.f));
  if(!rc)rc=checked(radio.setSpreadingFactor(hop?8:11));
  if(!rc)rc=checked(radio.setCodingRate(hop?5:8));

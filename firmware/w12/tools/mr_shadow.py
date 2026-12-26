@@ -1,4 +1,4 @@
-"""Score a W12 MR, SR or HF receiver against its own positioned PPS. Offline only.
+"""Score a W12 MR, SR, HF or LR62 receiver against its own positioned PPS. Offline only.
 
 Consume raw V3 console captures from one boot, including periodic lora diag
 frames. The event timestamp already includes the configured HeaderValid delay.
@@ -142,13 +142,29 @@ def timer(edges, interval):
                 adjacent_intervals=len(changes), max_step_ppb=max(changes, default=None))
 
 
-# Fixed-frequency schedules only. SF, coding-rate denominator and pair spacing.
-PROFILES = {9: ('10', '8', 15), 10: ('8', '8', 5), 11: ('5', '7', 1)}
+# SF, coding-rate denominator and pair spacing.
+PROFILES = {9: ('10', '8', 15), 10: ('8', '8', 5), 11: ('5', '7', 1), 12: ('8', '5', 30)}
+
+
+def check_phy(policy, schedule):
+    sf, cr, _ = PROFILES[schedule]
+    require(policy['SF'] == sf and policy['CR'] == cr, 'Unexpected SF or coding rate')
+    if schedule == 12:
+        require(policy.get('hop_trim_hz') == '20000' and 'trial' not in policy
+                and policy.get('rx_boost') == '0' and policy['frequency_hz'] == 'HOP'
+                and policy['BW_hz'] == '62500' and policy['wire'] == '3'
+                and policy['preamble'] == '12' and policy['META_hz'] == '922400000'
+                and policy['META_BW_hz'] == '500000' and -1 <= int(policy['hop_channel']) < 64
+                and policy['calibration'] == 'LR2021_PPS_FIT_UNQUALIFIED',
+                'Expected fixed W12 narrowband settings')
+    else:
+        require(policy['BW_hz'] == '500000' and policy['frequency_hz'] == '922400000',
+                'Unexpected PHY')
 
 
 def score(paths, start=None, expected_delay=None, schedule=9):
-    require(schedule in PROFILES, 'Select MR, SR or HF')
-    sf, cr, spacing = PROFILES[schedule]
+    require(schedule in PROFILES, 'Select MR, SR, HF or LR62')
+    spacing = PROFILES[schedule][2]
     identities, contexts, delays, epochs = set(), set(), set(), set()
     pairs, edges, loss = {}, {}, {}
     observed = set()
@@ -184,8 +200,7 @@ def score(paths, start=None, expected_delay=None, schedule=9):
                 require(not pairs and rows['W12_LORA_CONTEXT']['metadata_known'] == '0',
                         'Separate admitted profiles')
                 continue
-            require(policy['SF'] == sf and policy['CR'] == cr and policy['BW_hz'] == '500000'
-                    and policy['frequency_hz'] == '922400000', 'Unexpected PHY')
+            check_phy(policy, schedule)
             delays.add(int(policy['model_delay_ns']))
             ctx, packet = rows['W12_LORA_CONTEXT'], rows['W12_LORA_ORIGINAL']
             if ctx['metadata_known'] != '1' or rows['W12_LORA_QUALITY']['time_valid'] != '1':
@@ -269,7 +284,7 @@ def score(paths, start=None, expected_delay=None, schedule=9):
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('captures', nargs='+', type=Path)
-    cli.add_argument('--schedule', choices=PROFILES, type=int, default=9, help='MR 9, SR 10 or HF 11')
+    cli.add_argument('--schedule', choices=PROFILES, type=int, default=9, help='MR 9, SR 10, HF 11 or LR62 12')
     cli.add_argument('--start-utc-s', type=int, help='First RMC label of a fixed 1800 s window')
     cli.add_argument('--expected-delay-ns', type=int, help='Required for fixed-window scoring')
     args = cli.parse_args()

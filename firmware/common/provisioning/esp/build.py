@@ -274,12 +274,16 @@ def main():
     if profiles:
         sr_fit = 12810398 if board == 'twatch' else None
         w12_sr = 12580494 if board == 'w12' else None
+        lr_delay = 100678680 if board == 'w12' else 102500000
+        lr_trim = 20000 if board == 'w12' else 0
         receipt.update(lora_schedules=[12, 9, 10, 11], lora_profiles=dict(
                            wire=3, default='configured' if pinned else 'AUTO',
                            scan=[] if pinned else ['HF', 'SR', 'MR', 'LR'],
                            LR=dict(schedule=12, sf=8, cr=5, bw_hz=62500, pair_s=30, meta_s=180,
-                                    meta_bw_hz=500000, meta_sf=11, meta_cr=8, rx_delay_ns=102500000,
-                                    calibration='HEADER_PRIOR_UNQUALIFIED'),
+                                    meta_bw_hz=500000, meta_sf=11, meta_cr=8, rx_delay_ns=lr_delay,
+                                    hop_trim_hz=lr_trim,
+                                    calibration=('LR2021_PPS_FIT_UNQUALIFIED' if lr_trim else
+                                                 'HEADER_PRIOR_UNQUALIFIED')),
                            MR=dict(schedule=9, sf=10, pair_s=15, meta_s=360),
                            HF=dict(schedule=11, sf=5, cr=7, pair_s=1, meta_s=60,
                                    rx_delay_ns=1763830 if board=='hv4' else hf_delay or 1680000,
@@ -363,7 +367,10 @@ def main():
                     if delays != ([prefix+str(value)] if value else []):
                         raise ValueError(f'Incorrect HTV4 {name} delay for '+unit)
                 if ('-DR2_LORA_LR62=1' not in flags or
-                        '-DR2_LORA_FIXED500_EVENT_DELAY_NS=102500000' not in flags):
+                        [f for f in flags if f.startswith('-DR2_LORA_FIXED500_EVENT_DELAY_NS=')]
+                        != [f'-DR2_LORA_FIXED500_EVENT_DELAY_NS={lr_delay}'] or
+                        [f for f in flags if f.startswith('-DPTOB_W12_LR_TRIM_HZ=')]
+                        != ([f'-DPTOB_W12_LR_TRIM_HZ={lr_trim}'] if lr_trim else [])):
                     raise ValueError('Incorrect LR receiver profile for '+unit)
                 if ('-DR2_LORA_DUAL_PROFILE=1' not in flags or '-DPTOB_ESP_LORA_PROFILES=1' not in flags
                         or ('-DPTOB_MR_OBSERVER=1' in flags) != args.mr_observer):

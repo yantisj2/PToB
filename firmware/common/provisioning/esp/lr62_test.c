@@ -68,7 +68,7 @@ int main(void){
   assert(!LP_LR62&&LP_SCHEDULE==fixed);
  }
  sx1262_select(8);
- assert(LP_SCHEDULE==12&&LP_FIXED_EVENT_DELAY_NS==102500000);
+ assert(LP_SCHEDULE==12&&LP_FIXED_EVENT_DELAY_NS==SX1262_LR_DELAY_NS);
  assert(rx(init)(99,0,key.id,key.epoch,key.psk));
  gen=rx(switch)(true);
  const uint64_t start=10000000;
@@ -97,7 +97,7 @@ int main(void){
    ch=esp_lr_target(at+200000);
    assert(ch==lp_channel(order,2*i+1)+1);
    esp_lr_tuned(ch);
-   p.kind=LP_FOLLOW;p.utc_ns=base+at*1000-102500000;
+   p.kind=LP_FOLLOW;p.utc_ns=base+at*1000-SX1262_LR_DELAY_NS;
    send(&p,at+2800000,i==60);
    if(i!=60)expected++;
   }

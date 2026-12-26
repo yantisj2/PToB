@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 import unittest
-from mr_shadow import bracket, radio_tick, stats, wrap, window, frames, timer, PROFILES
+from mr_shadow import bracket, radio_tick, stats, wrap, window, frames, timer, PROFILES, check_phy
 
 
 class Shadow(unittest.TestCase):
@@ -59,6 +59,22 @@ class Shadow(unittest.TestCase):
         self.assertEqual(report['discontinuities'], 1)
         edges[15]['ref'] = 0
         self.assertEqual(timer(edges, 15)['intervals'], 0)
+
+    def test_narrow_hops(self):
+        fixed = dict(SF='8', CR='5', BW_hz='62500', frequency_hz='HOP', wire='3',
+                     preamble='12', META_hz='922400000', META_BW_hz='500000',
+                     hop_trim_hz='20000', rx_boost='0', hop_channel='-1',
+                     calibration='LR2021_PPS_FIT_UNQUALIFIED')
+        for ch in (-1, 0, 50, 63):
+            check_phy(dict(fixed, hop_channel=str(ch)), 12)
+        for k, v in [('hop_channel','64'), ('hop_channel','-2'), ('META_hz','922420000'),
+                     ('BW_hz','500000'), ('CR','8'), ('trial','7'), ('rx_boost','7'),
+                     ('hop_trim_hz','0'), ('calibration','HEADER_PRIOR_UNQUALIFIED')]:
+            with self.assertRaises(RuntimeError):
+                check_phy(dict(fixed, **{k:v}), 12)
+        with self.assertRaises(RuntimeError):
+            check_phy(fixed, 10)
+        self.assertEqual(PROFILES[12][2], 30)
 
     def test_statistics(self):
         self.assertEqual(stats([]), {'n':0})

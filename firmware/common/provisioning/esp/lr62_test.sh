@@ -8,12 +8,15 @@ esp=firmware/common/provisioning/esp
 w12=firmware/w12/main
 crypto=${IDF_PATH:?}/components/bt/host/nimble/nimble/ext/tinycrypt
 for board in hv4 twatch w12 n30; do
+    delay=102500000
     if [ "$board" = hv4 ]; then
         set -- -DPTOB_HV4=1 -I"$w12" -I"$w12/rc8"
         core=$w12/lora_core.c
         observer=$w12/esp_lora/lora_receiver_watch.c
     elif [ "$board" = w12 ]; then
-        set -- -DTEST_W12=1 -I"$w12" -I"$w12/rc8"
+        delay=100678680
+        set -- -DTEST_W12=1 -I"$w12" -I"$w12/rc8" -DPTOB_W12_LORA_RX=1 \
+            -DW12_COPY_BOARD_PROFILE=2 -DPTOB_W12_LR_TRIM_HZ=20000
         core=$w12/lora_core.c
         observer=$w12/esp_lora/lora_receiver_watch.c
     elif [ "$board" = n30 ]; then
@@ -32,7 +35,7 @@ for board in hv4 twatch w12 n30; do
     "${CC:-clang}" "$@" -std=c11 -Wno-default-const-init-var-unsafe \
         -Ifirmware/t096/include -Ifirmware/t096/protocol -I"$crypto/include" \
         -DR2_LORA_PASSIVE_SLOW=1 -DR2_LORA_FIXED500_EXPERIMENT=1 \
-        -DR2_LORA_FIXED500_EVENT_DELAY_NS=102500000 \
+        -DR2_LORA_FIXED500_EVENT_DELAY_NS="$delay" \
         "$core" "$observer" "$esp/lr62_test.c" "$w12/esp_lora/lora_passive_core.c" \
         firmware/t096/protocol/lora_passive.c "$w12/r2/r2-g1/group_auth.c" \
         "$w12/g1_hmac.c" "$crypto/src/sha256.c" "$crypto/src/utils.c" -o "$out/$board"

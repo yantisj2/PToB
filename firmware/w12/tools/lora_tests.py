@@ -47,6 +47,14 @@ for change, error in [(['-DPTOB_SR_BLE_FIT_NS=12580356'], 'Unexpected W12 SR del
                       (['-UPTOB_W12_HF_DELAY_NS', '-DPTOB_W12_HF_DELAY_NS=1'], 'replace the W12 HF')]:
  test = check_profile([*base, *change], '#include "sx1262_profile.h"\n')
  assert test.returncode and error in test.stderr, test.stderr
+lr = [*base, '-DR2_LORA_LR62=1', '-UR2_LORA_FIXED500_EVENT_DELAY_NS',
+      '-DR2_LORA_FIXED500_EVENT_DELAY_NS=100678680', '-DPTOB_W12_LR_TRIM_HZ=20000']
+test = check_profile(lr, verify + '_Static_assert(SX1262_LR_DELAY_NS == 100678680, "LR");')
+assert test.returncode == 0, test.stderr
+for change in (['-DPTOB_HV4=1'], ['-UR2_LORA_LR62'],
+               ['-UPTOB_W12_LR_TRIM_HZ', '-DPTOB_W12_LR_TRIM_HZ=0'],
+               ['-UR2_LORA_FIXED500_EVENT_DELAY_NS', '-DR2_LORA_FIXED500_EVENT_DELAY_NS=102500000']):
+ assert check_profile([*lr, *change], verify).returncode
 # HF uses the remaining word space below the SR selector bit.
 observer = [*base, '-UW12_GNSS_VERIFIED_INPUTS', '-DW12_GNSS_VERIFIED_INPUTS=1',
             '-UW12_COPY_BOARD_PROFILE', '-DW12_COPY_BOARD_PROFILE=12',
@@ -74,6 +82,7 @@ subprocess.run([sys.executable, '-B', APP/'tools/test_mr_shadow.py'], check=True
 native=(APP/'main/native_main.cpp').read_text();ui=native[native.index('[[gnu::noinline]] void ui()'):native.index('void stop_all()')];watch=native[native.index('[[gnu::noinline]] void clock_fault_progress()'):native.index('[[gnu::noinline]] bool r2_authority_update_needed()')]
 assert 'dual_timing_update(' not in ui and 'dual_timing_update(' in watch and 'dual_timing_segment(' in ui
 paths=[*sources,APP.parent/'w12/main/esp_lora/lora_receiver_watch.c',APP.parent/'common/provisioning/esp/sx1262_profile.h',APP/'main/dual_clock.hpp',APP/'main/dual_timing.cpp',APP/'tests/dual_clock_test.cpp',APP/'main/w12_fine_clock.hpp',APP/'main/lora_owner_gate.hpp',APP/'tests/lora_fakes/freertos/FreeRTOS.h',APP/'main/lora_clock_selection.hpp',APP/'tests/lora_clock_selection_test.cpp',APP/'main/w12_lora_radio.cpp',APP/'main/lora_policy.hpp',APP/'main/lora_core.c',APP/'tests/lora_owner_test.cpp',APP/'tests/lora_core_test.c',APP/'tests/lora_dynamic_test.c',APP/'tests/lora_policy_test.cpp',Path(__file__)]
-paths += [APP/'main/esp_lora/mr_recent_rate.h', APP/'main/esp_lora/sr_recent_rate.h', APP/'tests/mr_recent_rate_test.cpp',
+paths += [APP/'main/w12_lora_board.hpp', APP/'tests/lora_policy_test.cpp',
+          APP/'main/esp_lora/mr_recent_rate.h', APP/'main/esp_lora/sr_recent_rate.h', APP/'tests/mr_recent_rate_test.cpp',
           APP/'tools/mr_shadow.py', APP/'tools/test_mr_shadow.py']
 (out/'receipt.json').write_text(json.dumps({'status':'PASS','hardware_access':False,'scope':'REAL_PASSIVE_SCHEDULE8_9_10_HMAC_HEADER_VALID_CONTINUOUS_RX_ORIGINAL_EXPIRY_OWNER_DMA_CANCEL_TX_BAN_ASAN_UBSAN','sources':{str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}},indent=2)+'\n')
