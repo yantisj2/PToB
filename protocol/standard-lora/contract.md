@@ -1,8 +1,20 @@
 # PToB 1.0 · Standard LoRa candidate
 
-Use Standard LoRa alongside [Standard BLE](../standard-ble/README.md) for one-way dual timing. The candidate preserves the existing Fixed500 LR encoding. MR and SR change the radio and cadence using the same packet layouts. Wire freeze review and hardware qualification are open. Firmware versions advance separately.
+Use Standard LoRa alongside [Standard BLE](../standard-ble/README.md) for one-way dual timing. Wire freeze review and hardware qualification are open. Firmware versions advance separately.
 
-## Profiles
+## Current firmware
+
+For current images, use the [four-profile guide](../../docs/t096/lora-profiles.md).
+HF uses schedule 11 at 1 Hz, SR uses 10 every 5 s and MR uses 9 every 15 s.
+LR now uses [LR62](../../docs/t096/lora-profiles.md#standard-lr62), schedule 12
+every 30 s. LR62 sends META at 500 kHz bandwidth and hops between 62.5 kHz
+channels for SYNC and FOLLOW. Stored selector 8 remains compatible with LR
+settings. Never transmit it as the current LR schedule.
+
+## Earlier Fixed500 candidate
+
+The tables and vectors below describe the three original schedules. They
+do not test HF or LR62.
 
 | Parameter | LoRa LR | LoRa MR | LoRa SR |
 | --- | ---: | ---: | ---: |
