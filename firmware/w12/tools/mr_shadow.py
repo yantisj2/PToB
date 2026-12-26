@@ -1,0 +1,164 @@
+"""Score a W12 MR receiver against its own positioned PPS. Offline only.
+
+Consume raw V3 console captures from one boot, including periodic lora diag
+frames. The event timestamp already includes the configured HeaderValid delay.
+Undo it before interpolating. PPS never enters the receiver or a radio fit.
+"""
+# Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
+import argparse
+import bisect
+import json
+import math
+import statistics
+import zlib
+from pathlib import Path
+
+from framed_console import COUNTERS, fields, require
+
+SECOND = 1_000_000_000
+
+
+def wrap(ns):
+    return (ns + SECOND // 2) % SECOND - SECOND // 2
+
+
+def stats(samples):
+    if not samples:
+        return {'n': 0}
+    ordered = sorted(map(abs, samples))
+    return dict(n=len(samples), mean_ns=statistics.mean(samples),
+                median_ns=statistics.median(samples),
+                rms_ns=math.sqrt(statistics.mean(x*x for x in samples)),
+                abs_p99_ns=ordered[math.ceil(.99*len(samples))-1], worst_ns=ordered[-1])
+
+
+def frames(raw):
+    body = None
+    for line in raw.splitlines(keepends=True):
+        if line.startswith(b'W12_V12_BEGIN '):
+            require(body is None, 'Unfinished status')
+            body = b'\n' + line
+        elif line.startswith(b'W12_V12_END '):
+            require(body is not None and line.endswith(b'\n'), 'Incomplete frame')
+            end = fields(line.decode())
+            crc = zlib.crc32(body)
+            require(end['crc32'] == f'{crc:08x}' and
+                    end['end_crc32'] == f"{zlib.crc32(line.rsplit(b' end_crc32=', 1)[0], crc):08x}",
+                    'Control frame CRC mismatch')
+            lines = body.decode().splitlines()
+            begin = fields(lines[1])
+            rows = {s.split()[0]: fields(s) for s in lines[2:]}
+            require(len(rows) == len(lines)-2 == int(end['rows']) and
+                    len(body)+len(line) <= 8704 and end['body_driver_drained'] == '1' and
+                    all(begin[k] == end[k] for k in ('nonce','version','ticket','request_us','deadline_us'))
+                    and begin['version'] == '3' and int(begin['request_us']) <= int(end['completed_us'])
+                    < int(end['deadline_us']) == int(begin['request_us'])+1_500_000, 'Invalid control frame')
+            yield begin, rows, end
+            body = None
+        elif body is not None:
+            body += line
+    require(body is None, 'Truncated control frame')
+
+
+def radio_tick(tick20, origin80):
+    # The adapter first floors the local counter to 20 MHz, then to 16 MHz.
+    return (1_000_000 + ((tick20-1_000_000)*4-origin80)//4)*4//5
+
+
+def bracket(a, b, tick, origin, event, delay):
+    if not (a['ref'] and b['ref'] and a['map'] and b['map'] and
+            a['epoch'] == b['epoch'] != 0 and b['n'] == a['n']+1 and
+            b['rmc'] == a['rmc']+1 and max(a['enc'], b['enc']) < 2**32-1):
+        return None
+    lo, hi = [radio_tick(edge['tick'], origin) for edge in (a,b)]
+    if not (lo <= tick < hi and abs(hi-lo-16_000_000) <= 1600):
+        return None
+    return wrap(round((tick-lo)*SECOND/(hi-lo)) - (event-delay))
+
+
+def score(paths):
+    identities, contexts, delays, epochs = set(), set(), set(), set()
+    pairs, edges, loss = {}, {}, {}
+    previous = -1
+    for path in paths:
+        raw = Path(path).read_bytes()
+        captures = set()
+        for begin, rows, end in frames(raw):
+            identities.add(tuple(begin[k] for k in ('factory','source','build','session')))
+            require(int(begin['request_us']) > previous, 'Duplicate or reversed frames')
+            previous = int(begin['request_us'])
+            if int(end['capture_id'],16):
+                captures.add(end['capture_id'])
+                loss[end['capture_id']] = {k:int(end[k])-int(end[b]) for k,b in COUNTERS.items()}
+            if 'W12_LORA_POLICY' not in rows:
+                continue
+            policy = rows['W12_LORA_POLICY']
+            require(policy['schedule'] == '9' and policy['RX_ONLY'] == '1' and
+                    rows['W12_LORA_HARDWARE']['fault'] == '0', 'Require healthy MR RX')
+            delays.add(int(policy['model_delay_ns']))
+            ctx, packet = rows['W12_LORA_CONTEXT'], rows['W12_LORA_ORIGINAL']
+            if ctx['metadata_known'] != '1' or rows['W12_LORA_QUALITY']['time_valid'] != '1':
+                continue
+            contexts.add(tuple(ctx[k] for k in ('emitter','emitter_boot','root','root_boot','context','stream','source_epoch')))
+            tick, cap = int(packet['captured_tick16']), int(packet['capture_epoch'])
+            if not tick or not cap:
+                continue
+            origin = int(rows['W12_R2_STATUS']['lora_origin80'])
+            entry = (int(packet['event_ns']), cap, int(packet['sequence']))
+            require(pairs.get(tick, entry)[:3] == entry, 'Inconsistent event')
+            # Origin is published with a live model. Early samples share the
+            # same capture epoch but may precede the first trained map.
+            pairs[tick] = (*entry, origin or pairs.get(tick, (0,0,0,0))[3])
+        for line in raw.splitlines():
+            if not line.startswith(b'W12_V12_LOG ') or b' record=W12_DUAL_PPS ' not in line:
+                continue
+            prefix, body = line.decode().split(' record=', 1)
+            require(fields(prefix)['capture_id'] in captures, 'Unbound capture')
+            e = {k:int(v,16 if k in ('br','root','emitter') else 10) for k,v in fields(body).items()}
+            require(e['n'] not in edges, 'Duplicate edge')
+            if e['ref']:
+                epochs.add(e['epoch'])
+            edges[e['n']] = e
+    require(len(identities) == len(delays) == 1 and len(contexts) <= 1 and len(epochs) <= 1,
+            'Separate boots, paths, delays and GNSS epochs')
+    delay, = delays
+    seq = sorted(edges.values(),key=lambda e:e['n'])
+    placed = [e for e in seq if e['map'] and e['tick']]
+    caps = {v[1] for v in pairs.values()}
+    origins = {v[3] for v in pairs.values() if v[3]}
+    require(len(caps) <= 1 and len(origins) <= 1, 'Separate radio capture epochs')
+    values, projection, clock = [], [], []
+    if origins:
+        origin, = origins
+        mapped = [radio_tick(e['tick'], origin) for e in placed]
+        require(all(x<y for x,y in zip(mapped,mapped[1:])), 'Counter reversal')
+        for t,(ns,cap,cursor,_) in sorted(pairs.items()):
+            i = bisect.bisect_right(mapped,t)
+            if 0 < i < len(mapped):
+                value = bracket(placed[i-1],placed[i],t,origin,ns,delay)
+                if value is not None:
+                    values.append(value)
+    for e in seq:
+        if e['ref'] and e['map'] and e['lora'] and not e['race'] and e['pair'] in pairs:
+            ctx, = contexts
+            require(e['cap'] in caps and e['bias'] == 0 and
+                    (e['emitter'],e['root']) == (int(ctx[0],16),int(ctx[2],16)), 'Path changed')
+            projection.append(wrap(e['lora']))
+            if e['mode'] == 2 and e['utc']:
+                clock.append(wrap(e['utc']))
+    report = dict(scope='relative PPS only, whole-second errors invisible', delay_ns=delay,
+                  edges=len(edges), missing_between_edges=max(edges,default=0)-min(edges,default=1)+1-len(edges),
+                  positioned=sum(e['ref'] for e in seq), radio_pairs=len(pairs), bracketed=len(values),
+                  control_loss=list(loss.values()), lora=stats(projection), common=stats(clock))
+    if len(values)>=40:
+        candidate=round(statistics.median(values[:20]))
+        report.update(training=stats(values[:20]), held_out=stats([wrap(v-candidate) for v in values[20:]]))
+        if 0<candidate<SECOND:
+            report['provisional_delay_ns']=candidate
+    return report
+
+
+if __name__ == '__main__':
+    cli=argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('captures',nargs='+',type=Path)
+    print(json.dumps(score(cli.parse_args().captures),indent=2))

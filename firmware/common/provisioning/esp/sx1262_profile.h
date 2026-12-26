@@ -5,7 +5,12 @@
 
 /* Explicit header, preamble 12 and 8 header symbols. Engineering prior
  * only, before board-specific calibration. No Nordic radio residual. */
-#ifdef PTOB_HV4_MR_DELAY_NS
+#ifdef PTOB_W12_MR_DELAY_NS
+#if !defined(PTOB_MR_OBSERVER) || !defined(PTOB_ESP_P1) || defined(PTOB_HV4) || defined(PTOB_HV4_MR_DELAY_NS) || W12_COPY_BOARD_PROFILE != 12 || !W12_GNSS_VERIFIED_INPUTS || PTOB_W12_MR_DELAY_NS < 1 || PTOB_W12_MR_DELAY_NS >= 500000000
+#error "W12 MR calibration requires the isolated LR2021 L76K observer"
+#endif
+#define SX1262_MR_DELAY_NS ((unsigned)PTOB_W12_MR_DELAY_NS)
+#elif defined(PTOB_HV4_MR_DELAY_NS)
 #if !defined(PTOB_HV4) || (!defined(PTOB_MR_OBSERVER) && (!defined(PTOB_ESP_P1) || PTOB_HV4_MR_DELAY_NS != 51364102)) || PTOB_HV4_MR_DELAY_NS < 1 || PTOB_HV4_MR_DELAY_NS > 1000000000
 #error "Only the isolated HV4 observer can replace its MR prior"
 #endif
