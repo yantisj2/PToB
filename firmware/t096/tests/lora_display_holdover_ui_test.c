@@ -14,7 +14,8 @@ static void save(const char *dir,const char *name){
  for(unsigned i=0;i<sizeof rgb;i+=2){unsigned p=((unsigned)rgb[i]<<8)|rgb[i+1];fputc((p>>11)*255/31,f);fputc(((p>>5)&63)*255/63,f);fputc((p&31)*255/31,f);}fclose(f);
 }
 int main(int argc,char **argv){assert(argc==2);
- struct r2_ui_model m={.sampled_ms=1000,.platform_ready=true,.unit="TEST",.ble_rx_supported=true,.lora={.requested=true,.active=true,.choice=RC8_SELECT_NONE,.state=RC8_EXPIRED,.display_held=true,.context_known=true,.fit_span_ms=150000,.sampled_us=1000000,.utc_us=UINT64_C(86399900000),.until_us=1000000+R2_LORA_DISPLAY_HOLD_US,.display_until_us=UINT64_MAX,.age_ms=700000,.link_samples=6,.link_rms_ns=4552}};
+ /* Page 2 uses the receiver timing panel only in RC. */
+ struct r2_ui_model m={.profile_rc=true,.sampled_ms=1000,.platform_ready=true,.unit="TEST",.ble_rx_supported=true,.lora={.requested=true,.active=true,.choice=RC8_SELECT_NONE,.state=RC8_EXPIRED,.display_held=true,.context_known=true,.fit_span_ms=150000,.sampled_us=1000000,.utc_us=UINT64_C(86399900000),.until_us=1000000+R2_LORA_DISPLAY_HOLD_US,.display_until_us=UINT64_MAX,.age_ms=700000,.link_samples=6,.link_rms_ns=4552}};
  int64_t utc,prior=0;bool coarse;uint64_t start=(uint64_t)UINT32_MAX-5;
  for(uint64_t t=start;t<start+2000;t+=25){
   m.sampled_ms=t;m.lora.sampled_us=t*1000;m.lora.utc_us=UINT64_C(86399900000)+(t-start)*1000;
