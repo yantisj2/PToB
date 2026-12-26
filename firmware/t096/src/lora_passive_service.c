@@ -2792,13 +2792,13 @@ static uint32_t stack_unused(void){
 /* Bounded read-only poll for unattended runs; larger causal audits stay in
  * `lora`. UTC comes from the accepted SYNC event, never host wall time. */
 static void __attribute__((noinline)) json_tx_due(struct r2_json *j,uint32_t due[2][4])
-{r2_json_format(j,",\"tx_due_us\":[[%u,%u,%u,%u],[%u,%u,%u,%u]],",due[0][0],due[0][1],due[0][2],due[0][3],due[1][0],due[1][1],due[1][2],due[1][3]);}
+{r2_json_packed(j,lora_due,",\"tx_due_us\":[[%u,%u,%u,%u],[%u,%u,%u,%u]],",due[0][0],due[0][1],due[0][2],due[0][3],due[1][0],due[1][1],due[1][2],due[1][3]);}
 #ifdef R2_LORA_FIXED500_EXPERIMENT
 static void __attribute__((noinline)) radio_json(struct r2_json *j){
 #ifdef R2_LORA_DUAL_PROFILE
  const struct lp_profile *profile=lp_current();
 #endif
- r2_json_format(j,"\"schedule\":%u,\"precision_sf\":%u,\"coding_rate_denominator\":%u,\"event_delay_ns\":%d,\"meta_late_us\":%u,",
+ r2_json_packed(j,lora_radio,"\"schedule\":%u,\"precision_sf\":%u,\"coding_rate_denominator\":%u,\"event_delay_ns\":%d,\"meta_late_us\":%u,",
 #ifdef R2_LORA_DUAL_PROFILE
                 profile->schedule,profile->sf,profile->schedule==12?5u:profile->schedule==11?7u:8u,(int)LP_FIXED_EVENT_DELAY_NS,profile->control_late_us);
 #else
@@ -2808,7 +2808,7 @@ static void __attribute__((noinline)) radio_json(struct r2_json *j){
 #endif
 #ifdef R2_T096_TIMING_TRIAL
 static void projection_json(struct r2_json *j,const char *name,const struct sync_projection *p){
- r2_json_format(j,"\"%s\":[%u,%u,%u,%llu,%llu,%llu,%u,%u,%u,%u,%llu,%llu,%llu,%lld,%d],",
+ r2_json_packed(j,lora_timing,"\"%s\":[%u,%u,%u,%llu,%llu,%llu,%u,%u,%u,%u,%llu,%llu,%llu,%lld,%d],",
    name,p->stream,p->cursor,p->generation,(unsigned long long)p->epoch,(unsigned long long)p->tick,
    (unsigned long long)p->ns,p->kind,p->mode,p->map_generation,p->age_us,
    (unsigned long long)p->anchor_tick,(unsigned long long)p->anchor_ns,
@@ -2851,7 +2851,7 @@ static void __attribute__((noinline)) watch_json(struct r2_json *j,const struct 
                                                 const struct r2_lora_view *v,bool rms_tx){
 #if defined(R2_LORA_PASSIVE_SLOW) && defined(R2_LORA_FIXED500_EXPERIMENT)
  bool tx=transmitter;
- r2_json_format(j,"\"watch\":[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%llu,%llu,%llu,%llu],",
+ r2_json_packed(j,lora_watch,"\"watch\":[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%llu,%llu,%llu,%llu],",
   (unsigned)(!tx&&v->metadata_cached),(unsigned)v->observer_available,(unsigned)d->watch_reason,
   d->watch_observed,tx?0:v->prediction_n,tx?(unsigned)UINT32_MAX:v->prediction_rms_ns,
   d->watch_total_n,tx?(unsigned)UINT32_MAX:d->watch_total_rms,d->watch_max,d->watch_over1us,
@@ -3001,48 +3001,48 @@ int r2_lora_diagnostics_json(char *out,size_t capacity,int result){
 #endif
  r2_json_fields(&j,first,sizeof first/sizeof first[0],bases,7);
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
- r2_json_format(&j,",\"sync_rx_done_ticks\":%u,\"sync_signal\":[%s,%d,%d]",
+ r2_json_packed(&j,lora_sync,",\"sync_rx_done_ticks\":%u,\"sync_signal\":[%s,%d,%d]",
   d.sync_witness.done_ticks,r2_json_bool(d.sync_witness.signal_valid),d.sync_witness.rssi_half_dbm,
   d.sync_witness.snr_quarter_db);
 #ifdef R2_LORA_PASSIVE_SLOW
  if(!tx){
 #ifdef R2_T096_TIMING_TRIAL
-  r2_json_format(&j,",\"rx_gain_reg\":%u,\"rx_bypass\":%s",r2_lora_sr_power_save_gain()?0x94u:0x96u,r2_json_bool(r2_lora_sr_rx_bypass()));
+  r2_json_packed(&j,lora_gain,",\"rx_gain_reg\":%u,\"rx_bypass\":%s",r2_lora_sr_power_save_gain()?0x94u:0x96u,r2_json_bool(r2_lora_sr_rx_bypass()));
 #endif
 #ifdef R2_LORA_DUAL_PROFILE
   r2_json_format(&j,",\"scanning\":%s",r2_json_bool(v.scanning));
 #endif
-  r2_json_format(&j,",\"sr_dual\":[%u,%s,%d,%d,%u,%s]",d.forecast.history,
+  r2_json_packed(&j,lora_dual,",\"sr_dual\":[%u,%s,%d,%d,%u,%s]",d.forecast.history,
    r2_json_bool(d.forecast.valid),d.forecast.error_ns,d.forecast.rate_ppb,d.forecast.cost_us,r2_json_bool(d.follow_used));
   /* sr_dual validity applies to both prior forecasts. USB only. */
   r2_json_format(&j,",\"sr_packet_error_ns\":%d",d.forecast.packet_error_ns);
   r2_json_format(&j,",\"sr_slope_milli_ppb_s\":%d",(int)d.forecast.slope_milli_ppb_s);
 #ifdef R2_T096_TIMING_TRIAL
   const struct rc_ble_observation *b=&d.sync_witness.ble;
-  r2_json_format(&j,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
+  r2_json_packed(&j,lora_header,",\"ble_header_ns\":[%llu,%llu,%llu,%llu,%u,%u,%u,%u,%u]",
    (unsigned long long)b->utc_ns,(unsigned long long)d.sync_witness.follow_utc_ns,
    (unsigned long long)b->root,(unsigned long long)b->boot,b->epoch,b->train,b->age_us,b->kind,b->reason);
 #endif
  }
 #endif
 #endif
- r2_json_format(&j,
+ r2_json_packed(&j,lora_hold,
   ",\"hold_model\":[%llu,%llu,%d,%d],\"pair_prediction\":[%s,%d,%s],\"discovery_us\":%llu,",
   (unsigned long long)d.model_tick,(unsigned long long)d.model_ns,d.rate,d.model_phase,
  r2_json_bool(!tx&&(d.pair_prediction_flags&1)),!tx&&(d.pair_prediction_flags&1)?d.pair_prediction_error_ns:0,
  r2_json_bool(!tx&&(d.pair_prediction_flags&3)==3),(unsigned long long)(LP_BEAT_US*LP_DISC_BEATS));
  watch_json(&j,&d,&v,tx);
- r2_json_format(&j,"\"accepted\":%u,\"rejected\":%u,\"missing\":%u,",tx?0:d.accepted,tx?0:d.rejected,tx?0:d.missing);
+ r2_json_packed(&j,lora_accepted,"\"accepted\":%u,\"rejected\":%u,\"missing\":%u,",tx?0:d.accepted,tx?0:d.rejected,tx?0:d.missing);
  r2_json_fields(&j,second,sizeof second/sizeof second[0],bases,7);
  json_tx_due(&j,due);
 #ifdef SR_TX_TIMING
  if(tx){
 #ifdef R2_T096_TIMING_TRIAL
   if(d.projection.tick)projection_json(&j,"tx_projection",&d.projection);
-  r2_json_format(&j,"\"sr_command_phase\":[%u,%u],",(unsigned)atomic_get(&sr_command_phase[0]),(unsigned)atomic_get(&sr_command_phase[1]));
+  r2_json_packed(&j,lora_phase,"\"sr_command_phase\":[%u,%u],",(unsigned)atomic_get(&sr_command_phase[0]),(unsigned)atomic_get(&sr_command_phase[1]));
 #endif
   uint32_t busy=r2_lora_hw_sr_busy();
-  r2_json_format(&j,"\"sr_stage_us\":[%u,%u],\"sr_busy\":[%u,%u],",(unsigned)atomic_get(&sync_project_us),(unsigned)atomic_get(&follow_ready_us),busy&65535u,busy>>16);
+  r2_json_packed(&j,lora_busy,"\"sr_stage_us\":[%u,%u],\"sr_busy\":[%u,%u],",(unsigned)atomic_get(&sync_project_us),(unsigned)atomic_get(&follow_ready_us),busy&65535u,busy>>16);
  }
 #endif
  r2_json_fields(&j,last,sizeof last/sizeof last[0],bases,7);
@@ -3160,17 +3160,14 @@ until=lab_until;
  radio_json(&j);
 #endif
  watch_json(&j,&d,&v,transmitter);
- r2_json_format(&j,"\"accepted\":%u,",d.accepted);
- if(j.error)return j.error;
- size_t left=j.used<capacity?capacity-j.used:0;
- int tail=r2_console_snprintf(left?out+j.used:NULL,left,lora_counts,
- "\"rejected\":%u,\"missing\":%u,"
+ r2_json_packed(&j,lora_counts,
+ "\"accepted\":%u,\"rejected\":%u,\"missing\":%u,"
  "\"choice\":%u,\"state\":%u,\"time_valid\":%s,\"assurance\":\"FRESHNESS_UNKNOWN\",\"rc7_authority\":false,\"utc_accuracy\":\"UNQUALIFIED\","
  "\"charged_us\":%llu,\"next_slot_us\":%llu,\"pending\":%u,\"fh_disabled\":%u,\"store_sequence\":%u,\"storage_fail\":%u,\"storage_max_us\":%u,"
  "\"refused\":%u,\"late\":%u,\"missing_map\":%u,\"bad\":%u,\"sent\":[%u,%u,%u,%u],\"received\":[%u,%u,%u,%u],"
  "\"at_us\":%llu,\"tx_admission_us\":[%u,%d,%u,%u],\"tx_attempt\":[%u,%u,%u,%u,%u,%d,%d,%u,%u,%u,%u,%u],"
  "\"tx_source_max_us\":[%u,%u],\"tx_reject\":[%u,%u,%llu,%llu,%llu,%u,%u,%u,%u,%u,%u,%u,%u],\"no_rf_refunds\":%u,\"store_timing\":[%u,%u,%u,%u,%u],\"audit\":[",
- d.rejected,d.missing,v.choice,v.state, r2_json_bool(v.time_valid),
+ d.accepted,d.rejected,d.missing,v.choice,v.state, r2_json_bool(v.time_valid),
  (unsigned long long)(transmitter?d.charged:0),(unsigned long long)(transmitter?d.next_slot:0),d.pending,d.fh_disabled,d.store_sequence,d.storage_fail,transmitter?d.storage_max_us:0,d.refused,d.late,d.missing_map,d.bad,
  d.sent[0],d.sent[1],d.sent[2],d.sent[3],transmitter?0:d.received[0],transmitter?0:d.received[1],transmitter?0:d.received[2],transmitter?0:d.received[3],
  (unsigned long long)sampled,transmitter?d.reserve_lead_us:0,transmitter?d.launch_late_us:0,transmitter?d.source_room_us:0,transmitter?d.source_phase_us:0,
@@ -3178,16 +3175,15 @@ until=lab_until;
  attempt.source_room_us,attempt.source_phase_us,attempt.prepare_max_us,attempt.commit_max_us,attempt.source_revision,
  transmitter?d.max_source_room_us:0,transmitter?d.max_source_phase_us:0,rejected.reason,rejected.point,(unsigned long long)rejected.at_us,(unsigned long long)rejected.until_tick,(unsigned long long)rejected.finish_us,
  rejected.available_us,rejected.required_us,rejected.finish_room_us,rejected.source_count,rejected.finish_count,rejected.generation,rejected.no_rf?1:0,d.reject_phase_us,d.no_rf_refunds,store.sequence,store.phase,store.body_us,store.verify_us,store.commit_us);
- if(tail<0)return tail;
- j.used+=(size_t)tail;
+ if(j.error)return j.error;
  for(unsigned i=0;i<4;i++){
   const struct lp_audit *a=&audit[i];
-  r2_json_format(&j,"%s[%llu,%llu,%llu,%llu,%u,%u,%u,%u]",i?",":"",
+  r2_json_packed(&j,lora_audit,"%s[%llu,%llu,%llu,%llu,%u,%u,%u,%u]",i?",":"",
    (unsigned long long)a->tick,(unsigned long long)a->epoch,(unsigned long long)a->start_us,(unsigned long long)a->end_us,a->cursor,a->phy,a->channel,a->valid);
  }
  r2_json_text(&j,"],");
 #ifdef R2_LORA_FIXED500_EXPERIMENT
- r2_json_format(&j,"\"source_events\":[%u,%u,%u,%u],\"ble_return\":[%s,%llu,%llu,%u],",events[0],events[1],events[2],events[3], r2_json_bool(ble_live),(unsigned long long)ble_since,(unsigned long long)ble_until,ble_refused);
+ r2_json_packed(&j,lora_events,"\"source_events\":[%u,%u,%u,%u],\"ble_return\":[%s,%llu,%llu,%u],",events[0],events[1],events[2],events[3], r2_json_bool(ble_live),(unsigned long long)ble_since,(unsigned long long)ble_until,ble_refused);
 #endif
 #ifdef R2_LORA_BW_EXPERIMENT
  r2_json_text(&j,"\"audit_rf\":[");
@@ -3197,9 +3193,9 @@ until=lab_until;
  r2_json_fields(&j,timing_fields,sizeof timing_fields/sizeof timing_fields[0],bases,4);
  json_tx_due(&j,due);
  r2_json_fields(&j,counts,sizeof counts/sizeof counts[0],bases,4);
- r2_json_format(&j,",\"owner\":[%u,%u,%u],\"startup\":[%u,%u],\"hw\":[%u,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u],\"drain_result\":%d,",
+ r2_json_packed(&j,lora_owner,",\"owner\":[%u,%u,%u],\"startup\":[%u,%u],\"hw\":[%u,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u],\"drain_result\":%d,",
   d.stage,d.phy,d.channel,startup0,startup1,h.rx_done,h.tx_done,h.crc_bad,h.overflow,h.spi_error,h.cutoffs,h.invalid_capture,h.error,h.phase,h.launch_aborts,h.busy_aborts,drain_result);
- r2_json_format(&j,"\"fault_boot\":\"%016llx\",\"checkpoint_dirty\":%s,",(unsigned long long)fault_boot, r2_json_bool(checkpoint_dirty));
+ r2_json_packed(&j,lora_fault,"\"fault_boot\":\"%016llx\",\"checkpoint_dirty\":%s,",(unsigned long long)fault_boot, r2_json_bool(checkpoint_dirty));
  r2_json_fields(&j,fault,1,bases,4);r2_json_text(&j,"}");return r2_json_result(&j);
 
 }

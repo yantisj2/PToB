@@ -38,6 +38,7 @@ def main():
                           ',"startup":[' + ','.join(map(str, range(16))) + ']')
     test = r'''
 #include <assert.h>
+#include <errno.h>
 #include <string.h>
 #include "bounded_json.h"
 #define R2_CONSOLE_FORMAT_OWNER
@@ -53,6 +54,24 @@ def main():
   if(cap)assert(!memcmp(buf,ref,used-1)&&!buf[used-1]); \
   assert(buf[used]==0x7f); \
  } \
+ struct r2_json j; \
+ for(size_t cap=0;cap<=(size_t)n+3;cap++){ \
+  memset(buf,0x7f,sizeof buf); \
+  r2_json_init(&j,cap?buf:NULL,cap); \
+  r2_json_text(&j,"x"); \
+  r2_json_packed(&j,name,fmt,__VA_ARGS__); \
+  assert(r2_json_result(&j)==n+1); \
+  size_t used=cap<=(size_t)n+1?cap:((size_t)n+2); \
+  if(cap)assert(!buf[used-1]); \
+  if(cap>1)assert(buf[0]=='x'&&!memcmp(buf+1,ref,used-2)); \
+  assert(buf[used]==0x7f); \
+ } \
+ r2_json_init(&j,NULL,0);j.used=INT_MAX; \
+ r2_json_packed(&j,name,fmt,__VA_ARGS__); \
+ assert(r2_json_result(&j)==-EOVERFLOW); \
+ j.error=-EINVAL; \
+ r2_json_packed(&j,name,fmt,__VA_ARGS__); \
+ assert(r2_json_result(&j)==-EINVAL&&j.used==INT_MAX); \
 }while(0)
 int main(void){
 ''' + '\n'.join(cases) + r'''
