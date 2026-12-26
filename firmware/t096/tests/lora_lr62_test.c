@@ -189,6 +189,17 @@ int main(int argc,char **argv){
   now_us=at+8000000;step();
   assert(tuning_phy==R2_LORA_DTS&&r->observed_deadline_us==lease);
   assert(r->physical_deadline_us==physical);
+  if(shadow&&i==5){
+   /* Withhold the scheduled renewal from the real worker. Simulate
+    * the observer just before its timeout while the live fit is valid. */
+   uint32_t deadline=(at+LP_BEAT_US-LP_SYNC_OFFSET_US+LP_CONTROL_LAUNCH_PAD_US+1000000)/1000;
+   power=(struct lp_power){.start=now_us/1000,.last=now_us/1000,.expected=LP_META,
+        .good=5,.deadline=deadline,.wake=deadline-3750};
+   now_us=(uint64_t)deadline*1000-1000;step();
+   assert(r->trained&&power.expected==LP_META&&!power.losses);
+   now_us+=1000;step();
+   assert(r->trained&&role.watch.admitted&&!power.expected&&!power.good&&power.losses==1);
+  }
   if(shadow&&i<5){
    report(now_us);
    assert(r2_lora_shadow_ready(&published)==(i>=3));

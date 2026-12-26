@@ -25,6 +25,20 @@ static void power_vectors(void){
   assert(!a.losses&&!a.unknown&&a.seen[0]==3&&a.seen[1]==a.seen[2]);
   if(selector==11){assert(!a.standby);continue;}
   assert(a.tracking&&a.standby*100/a.tracking>=80&&a.standby*100/a.tracking<=90);
+  /* A valid fit alone cannot restart standby after a lost META. */
+  struct lp_power recovery=a;
+  power_loss(&recovery);
+  uint32_t held=recovery.standby;
+  for(unsigned i=0;i<=4;i++){
+   uint32_t start=a.last+(i+1)*beat;
+   if(i==1)power_packet(&recovery,q,LP_META,start+102,start+100,100,1,1);
+   uint32_t end=start+q->schedule_window[0]/1000+200;
+   power_packet(&recovery,q,LP_SYNC,end+2,end,100,1,1);
+   end+=q->rf[2]/1000+100;
+   power_packet(&recovery,q,LP_FOLLOW,end+2,end,100,1,1);
+   assert(recovery.standby==held);
+   assert(recovery.expected==(i==4?LP_SYNC:0));
+  }
   for(unsigned i=0;i<3;i++){
    struct lp_power b=a;
    power_packet(&b,q,LP_META+i,b.last+200,b.last+199,30,1,1);
