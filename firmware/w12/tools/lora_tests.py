@@ -38,6 +38,9 @@ subprocess.run([cxx,'-std=c++20',*flags,APP/'tests/dual_clock_test.cpp','-o',out
 subprocess.run([cxx, '-std=c++20', *flags, '-DPTOB_W12_MR_DELAY_NS=50000000',
                 APP/'tests/mr_recent_rate_test.cpp', '-o', out/'mr-recent-rate'], check=True)
 subprocess.run([out/'mr-recent-rate'], check=True)
+subprocess.run([cxx, '-std=c++20', *flags, '-DPTOB_W12_HF_DELAY_NS=1700000',
+                APP/'tests/mr_recent_rate_test.cpp', '-o', out/'hf-direct-rate'], check=True)
+subprocess.run([out/'hf-direct-rate'], check=True)
 subprocess.run([sys.executable, '-B', APP/'tools/test_mr_shadow.py'], check=True)
 native=(APP/'main/native_main.cpp').read_text();ui=native[native.index('[[gnu::noinline]] void ui()'):native.index('void stop_all()')];watch=native[native.index('[[gnu::noinline]] void clock_fault_progress()'):native.index('[[gnu::noinline]] bool r2_authority_update_needed()')]
 assert 'dual_timing_update(' not in ui and 'dual_timing_update(' in watch and 'dual_timing_segment(' in ui

@@ -120,12 +120,19 @@ void dual_timing_update(const v12::R2Status& b,const w12_lora_view& l,uint64_t b
   }
 #endif
  }
+ ClockInput radio{0,latest.until,latest.id,latest.epoch,latest.rate};
+ bool target=false;
+#if defined(PTOB_W12_MR_DELAY_NS) || defined(PTOB_W12_HF_DELAY_NS)
 #ifdef PTOB_W12_MR_DELAY_NS
- const bool mr=l.mr&&!l.sr&&!l.hf;
- clock.update(tick,ble,{latest.at(tick,mr),latest.until,latest.id,latest.epoch,latest.rate,mr},hold_scope,hold_until);
-#else
- clock.update(tick,ble,{latest.at(tick),latest.until,latest.id,latest.epoch,latest.rate},hold_scope,hold_until);
+ target=l.mr&&!l.sr&&!l.hf;
 #endif
+#ifdef PTOB_W12_HF_DELAY_NS
+ if(l.hf)target=true;
+#endif
+ radio.direct_rate=target;
+#endif
+ radio.utc=latest.at(tick,target);
+ clock.update(tick,ble,radio,hold_scope,hold_until);
 #if defined(PTOB_W12_PORTRAIT) && !defined(PTOB_HV4)
  if(ble.live(tick)&&clock.segment(tick).mode_at(tick)==ClockMode::Ble)
   previous_link=link;

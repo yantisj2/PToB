@@ -133,7 +133,12 @@ def main():
                         help='Frozen PPS fit and recent-rate trial for the L76K MR observer')
     parser.add_argument('--w12-auto-scan', action='store_true',
                         help='Keep automatic LoRa discovery on the W12 L76K bench observer')
+    parser.add_argument('--w12-hf-delay-ns', type=int,
+                        help='Frozen HF PPS fit for an auto-scanning W12 observer')
     args = parser.parse_args()
+    hf_delay = args.w12_hf_delay_ns
+    if hf_delay is not None and (not args.w12_auto_scan or not 1 <= hf_delay < 500000000):
+        parser.error('--w12-hf-delay-ns requires --w12-auto-scan and 1..499999999 ns')
     if args.w12_auto_scan and not args.w12_l76k:
         parser.error('--w12-auto-scan requires --w12-l76k')
     pinned = args.mr_observer and not args.w12_auto_scan
@@ -238,6 +243,8 @@ def main():
         options.update(PTOB_W12_GNSS_INDICATORS='ON', PTOB_RC9='OFF', V12_R2_RC7_TX_ESTIMATE_LAB='OFF')
     if args.w12_auto_scan:
         options.update(PTOB_W12_SHADOW_SCAN='ON')
+    if hf_delay:
+        options.update(PTOB_W12_HF_DELAY_NS=hf_delay)
     if w12_delay:
         options.update(PTOB_W12_MR_DELAY_NS=w12_delay)
     project = ROOT/'firmware'/board
@@ -270,8 +277,9 @@ def main():
                                     calibration='HEADER_PRIOR_UNQUALIFIED'),
                            MR=dict(schedule=9, sf=10, pair_s=15, meta_s=360),
                            HF=dict(schedule=11, sf=5, cr=7, pair_s=1, meta_s=60,
-                                   rx_delay_ns=1763830 if board=='hv4' else 1680000,
-                                   calibration='SX1262_PPS_FIT_UNQUALIFIED' if board=='hv4' else 'SYMBOL_PRIOR_UNQUALIFIED'),
+                                   rx_delay_ns=1763830 if board=='hv4' else hf_delay or 1680000,
+                                   calibration=('SX1262_PPS_FIT_UNQUALIFIED' if board=='hv4' else
+                                                'LR2021_PPS_FIT_UNQUALIFIED' if hf_delay else 'SYMBOL_PRIOR_UNQUALIFIED')),
                            SR=dict(schedule=10, sf=8, pair_s=5, meta_s=180)),
                        sr_delay_ns=sr_fit or sr_delay or 12416000,
                        sr_calibration=('BLE_FIT_UNQUALIFIED' if sr_fit else
@@ -321,6 +329,9 @@ def main():
                     raise ValueError('Missing W12 L76K route for '+unit)
                 if ('-DPTOB_W12_SHADOW_SCAN=1' in flags) != args.w12_auto_scan:
                     raise ValueError('Incorrect observer discovery policy for '+unit)
+                hf_flags = [f for f in flags if f.startswith('-DPTOB_W12_HF_DELAY_NS=')]
+                if hf_flags != ([f'-DPTOB_W12_HF_DELAY_NS={hf_delay}'] if hf_delay else []):
+                    raise ValueError('Incorrect W12 HF delay for '+unit)
                 mr_flags = [f for f in flags if f.startswith('-DPTOB_W12_MR_DELAY_NS=')]
                 if mr_flags != ([f'-DPTOB_W12_MR_DELAY_NS={w12_delay}'] if w12_delay else []):
                     raise ValueError('Incorrect W12 MR delay for '+unit)

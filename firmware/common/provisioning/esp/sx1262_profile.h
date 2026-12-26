@@ -33,9 +33,15 @@
 #else
 #define SX1262_SR_DELAY_NS 12416000u
 #endif
-/* HV4 HF HeaderValid delay from local PPS comparisons. The fit includes
+/* HF HeaderValid delay from local PPS comparisons. The fit includes
  * capture and reference-path offsets and does not qualify absolute time. */
-#if defined(PTOB_HV4) && defined(PTOB_ESP_P1)
+#ifdef PTOB_W12_HF_DELAY_NS
+#if !defined(PTOB_W12_SHADOW_SCAN) || !defined(PTOB_MR_OBSERVER) || !defined(PTOB_ESP_P1) || defined(PTOB_HV4) || W12_COPY_BOARD_PROFILE != 12 || !W12_GNSS_VERIFIED_INPUTS || PTOB_W12_HF_DELAY_NS < 1 || PTOB_W12_HF_DELAY_NS >= 500000000
+#error "W12 HF calibration requires the auto-scanning L76K observer"
+#endif
+#define SX1262_HF_DELAY_NS ((unsigned)PTOB_W12_HF_DELAY_NS)
+#define SX1262_HF_CALIBRATION "LR2021_PPS_FIT_UNQUALIFIED"
+#elif defined(PTOB_HV4) && defined(PTOB_ESP_P1)
 #define SX1262_HF_DELAY_NS 1763830u
 #define SX1262_HF_CALIBRATION "SX1262_PPS_FIT_UNQUALIFIED"
 #else
