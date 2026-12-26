@@ -1,4 +1,4 @@
-"""Score a W12 MR receiver against its own positioned PPS. Offline only.
+"""Score a W12 MR or HF receiver against its own positioned PPS. Offline only.
 
 Consume raw V3 console captures from one boot, including periodic lora diag
 frames. The event timestamp already includes the configured HeaderValid delay.
@@ -112,7 +112,39 @@ def window(edges, pairs, start, seconds=1800):
                 no_common_lora=len(radio)-len(common))
 
 
-def score(paths, start=None, expected_delay=None):
+def timer(edges, interval):
+    """Non-overlapping fine counter intervals. Positive means a fast timer."""
+    rates, changes = [], []
+    first = previous = last_rate = None
+    gaps = 0
+    for e in edges:
+        if not (e['ref'] and e['map'] and e['epoch'] and e['tick'] and e['enc'] < 2**32-1):
+            first = previous = last_rate = None
+            continue
+        if previous and (e['epoch'] != previous['epoch'] or e['n'] != previous['n']+1 or
+                         e['rmc'] != previous['rmc']+1 or
+                         abs(e['tick']-previous['tick']-20_000_000) > 2000):
+            gaps += 1
+            first = last_rate = None
+        previous = e
+        if first is None:
+            first = e
+        elif e['n'] - first['n'] == interval:
+            nominal = interval * 20_000_000
+            rate = (e['tick'] - first['tick'] - nominal) * SECOND / nominal
+            rates.append(rate)
+            if last_rate is not None:
+                changes.append(abs(rate-last_rate))
+            last_rate, first = rate, e
+    return dict(interval_s=interval, intervals=len(rates), discontinuities=gaps,
+                median_ppb=statistics.median(rates) if rates else None,
+                min_ppb=min(rates, default=None), max_ppb=max(rates, default=None),
+                adjacent_intervals=len(changes), max_step_ppb=max(changes, default=None))
+
+
+def score(paths, start=None, expected_delay=None, schedule=9):
+    require(schedule in (9, 11), 'Select MR or HF')
+    sf, cr = ('5', '7') if schedule == 11 else ('10', '8')
     identities, contexts, delays, epochs = set(), set(), set(), set()
     pairs, edges, loss = {}, {}, {}
     previous = -1
@@ -137,8 +169,14 @@ def score(paths, start=None, expected_delay=None):
             policy = rows['W12_LORA_POLICY']
             require(rows['W12_R2_STATUS']['fault'] == '0' and
                     rows['W12_R2_STATUS']['wd_mask'] == '0', 'Receiver fault')
-            require(policy['schedule'] == '9' and policy['RX_ONLY'] == '1' and
-                    rows['W12_LORA_HARDWARE']['fault'] == '0', 'Require healthy MR RX')
+            require(policy['RX_ONLY'] == '1' and rows['W12_LORA_HARDWARE']['fault'] == '0',
+                    'Require healthy RX')
+            if int(policy['schedule']) != schedule:
+                require(not pairs and rows['W12_LORA_CONTEXT']['metadata_known'] == '0',
+                        'Separate admitted profiles')
+                continue
+            require(policy['SF'] == sf and policy['CR'] == cr and policy['BW_hz'] == '500000'
+                    and policy['frequency_hz'] == '922400000', 'Unexpected PHY')
             delays.add(int(policy['model_delay_ns']))
             ctx, packet = rows['W12_LORA_CONTEXT'], rows['W12_LORA_ORIGINAL']
             if ctx['metadata_known'] != '1' or rows['W12_LORA_QUALITY']['time_valid'] != '1':
@@ -169,7 +207,7 @@ def score(paths, start=None, expected_delay=None):
     require(len(identities) == len(delays) == 1 and len(contexts) <= 1 and len(epochs) <= 1,
             'Separate boots, paths, delays and GNSS epochs')
     delay, = delays
-    require(expected_delay is None or expected_delay == delay, 'Unexpected MR delay')
+    require(expected_delay is None or expected_delay == delay, 'Unexpected receiver delay')
     seq = list(edges.values())
     placed = [e for e in seq if e['map'] and e['tick']]
     caps = {v[1] for v in pairs.values()}
@@ -199,6 +237,9 @@ def score(paths, start=None, expected_delay=None):
                   edges=len(edges), missing_between_edges=max(edges,default=0)-min(edges,default=1)+1-len(edges),
                   positioned=sum(e['ref'] for e in seq), radio_pairs=len(pairs), bracketed=len(values),
                   control_loss=list(loss.values()), lora=stats(projection), common=stats(clock))
+    report['schedule'] = schedule
+    report['fine_timer_vs_pps'] = timer(seq, 1 if schedule == 11 else 15)
+    report['capture_enclosure'] = stats([e['enc'] for e in seq if e['ref'] and e['map']])
     report['event_minus_configured'] = stats([wrap(v-delay) for v in values])
     if start is not None:
         require(expected_delay is not None, 'Fixed window requires a preselected delay')
@@ -216,7 +257,8 @@ def score(paths, start=None, expected_delay=None):
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('captures', nargs='+', type=Path)
+    cli.add_argument('--schedule', choices=(9, 11), type=int, default=9, help='MR 9 or HF 11')
     cli.add_argument('--start-utc-s', type=int, help='First RMC label of a fixed 1800 s window')
     cli.add_argument('--expected-delay-ns', type=int, help='Required for fixed-window scoring')
     args = cli.parse_args()
-    print(json.dumps(score(args.captures, args.start_utc_s, args.expected_delay_ns), indent=2))
+    print(json.dumps(score(args.captures, args.start_utc_s, args.expected_delay_ns, args.schedule), indent=2))

@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 import unittest
-from mr_shadow import bracket, radio_tick, stats, wrap, window, frames
+from mr_shadow import bracket, radio_tick, stats, wrap, window, frames, timer
 
 
 class Shadow(unittest.TestCase):
@@ -44,6 +44,19 @@ class Shadow(unittest.TestCase):
     def test_incomplete_frame(self):
         with self.assertRaises(RuntimeError):
             list(frames(b'W12_V12_BEGIN version=3\n'))
+
+    def test_fine_timer(self):
+        edges = [dict(self.a, n=i, tick=1_000_000+i*20_000_002, rmc=i+10)
+                 for i in range(31)]
+        self.assertEqual(timer(edges, 15)['intervals'], 2)
+        self.assertEqual(timer(edges, 1)['median_ppb'], 100)
+        del edges[10]
+        report = timer(edges, 1)
+        self.assertEqual(report['intervals'], 28)
+        self.assertEqual(report['adjacent_intervals'], 26)
+        self.assertEqual(report['discontinuities'], 1)
+        edges[15]['ref'] = 0
+        self.assertEqual(timer(edges, 15)['intervals'], 0)
 
     def test_statistics(self):
         self.assertEqual(stats([]), {'n':0})
