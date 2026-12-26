@@ -110,6 +110,13 @@ allows a full 180-second META period plus the pending packet allowance.
 The search then continues through HF, SR and MR. A matching pair may
 extend listening until authenticated META arrives.
 
+After losing an admitted HF or SR source, the receiver tries HF, SR and
+MR a second time if the first pass heard no matching pair. This gives
+a restarting transmitter another chance to appear before the 187 s
+LR62 listen. A silent retry adds about 38 s before LR62. Cold starts
+and loss of MR or LR62 keep the usual single pass. Matching pairs can
+guide the search. Only fresh authenticated META admits a new stream.
+
 | P1 receiver | Schedule | Data SF | Pair interval | META period |
 | --- | ---: | ---: | ---: | ---: |
 | LR | 12 | 8 | 30 s | 180 s |

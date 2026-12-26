@@ -419,29 +419,24 @@ python -B firmware/common/provisioning/esp/build.py n30 \
   --public-review --out artifacts/local/n30-dual
 ```
 
-The separate `--standard-ble` image omits LoRa. The dual image defaults
-to LR (wire 3 schedule 8, SF11, 30-second pairs). MR uses wire 3
-schedule 9, SF10 for all packets and 15-second pairs. SR uses wire 3
-schedule 10, SF8 for all packets and 5-second pairs. All require fresh
-authenticated metadata every 360 seconds on LR and MR or 180 seconds on SR. An acquiring
-watch may show provisional time below 10 µs prediction RMS. The receiver allows
-two missed pairs before indicating HOLD. Neither prediction RMS nor a live dial measures UTC
-accuracy.
+The separate `--standard-ble` image omits LoRa. The dual P1 receiver
+scans [HF, SR, MR and LR62](../t096/lora-profiles.md#receiver-discovery-after-a-profile-change).
+Check the schedule and accepted pairs in `lora diag`. A provisional
+display and prediction RMS cannot establish UTC accuracy.
 
-Use enrollment for a persistent receive profile. For a temporary change,
-send `lora off` and wait for `active=0` and `off_ack=1` in `lora diag`.
-Send `lora sr`, `lora mr` or `lora lr` before `lora on` or `lora auto`. Use a fresh
-ticket and nonce for each framed action. Check the acknowledgements and
-verify the new `schedule`, `SF` and `RX_ONLY=1`. Reboot restores the
-boot policy.
+To choose the first listening interval, send `lora off` and wait for
+`active=0` and `off_ack=1` in `lora diag`. Select `lora hf`, `lora sr`,
+`lora mr` or `lora lr`, then send `lora on` or `lora auto`. Use a fresh
+ticket and nonce for each action. Check the acknowledgements and
+`RX_ONLY=1`. From 0.2.105, the standard P1 receiver resumes scanning
+after source loss. The separate MR observer remains fixed.
 
-For an automatic search starting on LR, send `lora off` and confirm
-`active=0` and `off_ack=1` in `lora diag`. Send `lora scan lr` followed by
-`lora on` with fresh tickets. This clears the temporary profile pin and
-starts one LR discovery interval. If no source is admitted, the receiver
-continues through HF, SR and MR. A valid MR pair can extend the search
-until authenticated META arrives. The ordinary `lora lr` command pins LR
-for calibration. The `lora auto` power policy alone does not clear a pin.
+After losing an admitted HF or SR source, the receiver tries HF, SR and
+MR a second time if the first pass heard no matching pair. This gives
+a restarting transmitter another chance to appear before the 187 s
+LR62 listen. A silent retry adds about 38 s before LR62. Cold starts
+and loss of MR or LR62 keep the usual single pass. Matching pairs can
+guide the search. Only fresh authenticated META admits a new stream.
 
 For a private test replace `--public-review` with `--mr-observer`.
 This parks BLE at boot and selects MR when enrollment leaves LoRa

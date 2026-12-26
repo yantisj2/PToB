@@ -909,7 +909,7 @@ python3 firmware/w12/tools/radio_dependencies.py --dest artifacts/radiolib-7.8.1
 ```
 
 For a P1 dual development image, use the shared builder with the pinned SDK
-environment active. The [radio guide](lr2021.md) covers LR, MR and SR,
+environment active. The [radio guide](lr2021.md) covers HF, SR, MR and LR62,
 the bench observer option and runtime controls.
 
 ```sh
@@ -934,7 +934,7 @@ the runtime build ID. The image retains public dependency source and license
 in its ignored artifact; there is no private dependency or implicit download
 during compilation.
 
-The fixed RX modem is 922.4MHz, SF11/BW500/CR4/8, preamble 12, explicit header,
+The older device-specific fixed RX modem is 922.4MHz, SF11/BW500/CR4/8, preamble 12, explicit header,
 CRC 2 and private sync 0x12, matching passive wire3/schedule8. The HAL refuses
 SetTx, TX test and automatic RX/TX commands. The first hardware HeaderValid
 capture precedes FIFO processing. Its sticky IRQ remains asserted until the
@@ -961,21 +961,29 @@ signed-envelope requirements.
 Precision presents BLE and LoRa UTC independently alongside BLE causal RMS
 and LoRa fit residual. The selected common-clock source appears below them.
 The LoRa page shows the authenticated transmitter and the span and count of
-received fitting pairs. Passive training requires at least 180 s and seven
-physical pairs. A model without an eligible fit has unknown residual quality.
+received fitting pairs. The older fixed receiver requires at least 180 s
+and seven physical pairs. A model without an eligible fit has unknown residual quality.
 Physical pair age, committed clock-reference age and META age describe
 different events. LoRa UTC digits clear when the receiver withdraws its time.
 
-For an automatic search starting on LR, send `lora off` and confirm
-`active=0` and `off_ack=1` in `lora diag`. Send `lora scan lr` followed by
-`lora on` with fresh tickets. This clears the temporary profile pin and
-starts one LR discovery interval. If no source is admitted, the receiver
-continues through HF, SR and MR. A valid MR pair can extend the search
-until authenticated META arrives. The ordinary `lora lr` command pins LR
-for calibration. The `lora auto` power policy alone does not clear a pin.
+The standard dual P1 receiver scans
+[HF, SR, MR and LR62](../t096/lora-profiles.md#receiver-discovery-after-a-profile-change).
 
-Fresh ticket-bound commands `lora auto`, `lora on` and `lora off` select the
-receive policy. The console retains page IDs 0 (Clock), 15 (Precision), 9
+To choose the first listening interval, send `lora off` and wait for
+`active=0` and `off_ack=1` in `lora diag`. Select `lora hf`, `lora sr`,
+`lora mr` or `lora lr`, then send `lora on` or `lora auto`. Use a fresh
+ticket and nonce for each action. Check the acknowledgements and
+`RX_ONLY=1`. From 0.2.84, the standard P1 receiver resumes scanning
+after source loss. The separate MR observer remains fixed.
+
+After losing an admitted HF or SR source, the receiver tries HF, SR and
+MR a second time if the first pass heard no matching pair. This gives
+a restarting transmitter another chance to appear before the 187 s
+LR62 listen. A silent retry adds about 38 s before LR62. Cold starts
+and loss of MR or LR62 keep the usual single pass. Matching pairs can
+guide the search. Only fresh authenticated META admits a new stream.
+
+The console retains page IDs 0 (Clock), 15 (Precision), 9
 (LoRa) and 14 (GPS on its configured profile), used with `ui page <id>`.
 Normal framed status keeps its 9 body rows,8704 byte whole limit and original
 1.5 s response deadline. LoRa builds omit seven historical discovery counters

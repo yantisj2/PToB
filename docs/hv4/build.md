@@ -337,9 +337,9 @@ the latest SYNC. The 102.5 ms HeaderValid delay is an engineering prior.
 Live pairs can maintain tracking through missing META. Without a fresh
 pair, the physical clock permission expires at 120 seconds.
 
-Select the receive profile in enrollment for a persistent change. For a
-temporary switch, use a fresh ticket and nonce with each framed console
-action. Request `lora off`, then poll `lora diag` until `active=0` and
+To start discovery on a particular profile, use a fresh ticket and
+nonce with each framed console action. Request `lora off`, then poll
+`lora diag` until `active=0` and
 `off_ack=1`. Request `lora hf`, `lora sr`, `lora mr` or `lora lr`, followed by `lora on`
 or `lora auto`. Check the action acknowledgements and confirm `schedule`,
 `SF` and `RX_ONLY=1` in the diagnostics. A reboot restores the boot policy.
@@ -351,6 +351,13 @@ the receiver resumes searching without a reboot. An empty LR interval
 allows a full 180-second META period plus the pending packet allowance.
 The search then continues through HF, SR and MR. A matching pair may
 extend listening until authenticated META arrives.
+
+After losing an admitted HF or SR source, the receiver tries HF, SR and
+MR a second time if the first pass heard no matching pair. This gives
+a restarting transmitter another chance to appear before the 187 s
+LR62 listen. A silent retry adds about 38 s before LR62. Cold starts
+and loss of MR or LR62 keep the usual single pass. Matching pairs can
+guide the search. Only fresh authenticated META admits a new stream.
 
 Reception starts without cached metadata. Allow a full metadata cycle
 plus a pair for fresh admission. The hardware can count good packets

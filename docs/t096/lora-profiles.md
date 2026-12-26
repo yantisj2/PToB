@@ -114,6 +114,33 @@ uses up to eight recent errors and shows `--` until the first
 prediction is measured. Withdrawing the map resets this window.
 PPS remains an independent check.
 
+## Receiver discovery after a profile change
+
+From 0.15.540, a USB receiver profile sets the first listening interval
+and its delay correction. If the transmitter disappears, T096 and HT1
+resume automatic discovery. A retune restores the board correction for
+the new profile. It clears the old clock and keeps replay protection.
+The transmitter keeps its own selected profile.
+
+On earlier builds a USB calibration command can leave a receiver on one
+profile. Reboot with LoRa RX enabled or turn RX off and on from the
+LoRa menu to restore automatic discovery.
+
+| Profile | On-air schedule | Pair interval | META period | Initial listen without traffic |
+| --- | ---: | ---: | ---: | ---: |
+| HF | 11 | 1 s | 60 s | 1.89 s |
+| SR | 10 | 5 s | 180 s | 8.51 s |
+| MR | 9 | 15 s | 360 s | 27.41 s |
+| LR62 | 12 | 30 s | 180 s | 187 s |
+
+A silent search goes from HF to SR to MR to LR62 and repeats. On a
+fixed profile, matching SYNC and FOLLOW can hold the receiver on that
+profile until the next META. **WAIT META** means the receiver has a
+candidate. It still needs fresh authenticated META and enough accepted
+pairs to train. A profile change just after a scan can cost a full
+search and a further META interval. Leave the transmitter stable while
+checking recovery.
+
 ## Nordic receiver standby
 
 T096 and HT1 standard images from 0.15.537 use SX1262 standby between
@@ -251,8 +278,8 @@ extend the deadline once a pair has been received. A change can take a full META
 For faster acquisition, issue the USB restart below once the receivers
 show the new profile. A restart invalidates prior training.
 
-**After USB calibration, restore automatic discovery before returning a
-receiver to the field.** Selecting a profile over USB pins the receiver
+**On 0.15.539 and earlier, restore automatic discovery after USB calibration.**
+Selecting a profile over USB can pin the receiver
 even if the transmitter disappears. Cycling `lora 00` and `lora 01` keeps
 the pin. Use the LoRa menu to turn RX off and back on, or reboot. This
 clears the temporary delay and restores the board estimate. With the
