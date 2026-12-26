@@ -4,7 +4,13 @@
 #include <errno.h>
 #include <string.h>
 
+/* Only the historical Config5 fixtures need these entry points without
+ * callers. Let the common GM7/RC7 image discard the unused wire codec. */
+#ifdef R2_COMMON_IMAGE
+#define RETAIN
+#else
 #define RETAIN __attribute__((used, retain))
+#endif
 #include "wire_bytes.h"
 static uint64_t rotate(uint64_t v, unsigned n)
 {
