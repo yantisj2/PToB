@@ -52,7 +52,7 @@ def parse(text, target):
     if prefs.lora not in ('default','rx','tx','off') or (prefs.lora == 'tx' and (prefs.boot_mode != 'GM' or target not in (Target.T096, Target.HT1))):
         raise ValueError('Use rx, off or tx (GM only) for lora')
     if prefs.lora_profile not in ('lr', 'mr', 'sr', 'hf') or (prefs.lora_profile != 'lr' and prefs.lora == 'default'):
-        raise ValueError('Select lr, mr or sr with an explicit radio mode for MR or SR')
+        raise ValueError('Select lr, mr, sr or hf. Specify the radio mode for mr, sr or hf.')
     return prefs
 
 

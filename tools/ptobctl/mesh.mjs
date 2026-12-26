@@ -271,7 +271,8 @@ export function setupOptions(m, id) {
     epoch: PUBLIC.epoch,
     key: Uint8Array.from(atob(PUBLIC.key), (c) => c.charCodeAt(0)),
     names: new Map(Object.entries(names)),
-    loraProfile: m.loraProfile ?? 'lr',
+    // Only the transmitter stores a startup choice. Zero leaves RX on automatic discovery.
+    loraProfile: radioDefault(m, node) === 'tx' ? m.loraProfile ?? 'lr' : 'lr',
     lora: ['default', 'rx', 'tx', 'off'].indexOf(radioDefault(m, node)),
     battery: node.batteryInstalled === undefined ? 0 : node.batteryInstalled ? 2 : 1,
     rotation: node.screenRotation === 'counterclockwise' ? 1 : 0,

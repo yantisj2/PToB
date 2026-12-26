@@ -147,6 +147,30 @@ class Mesh(unittest.TestCase):
             cli['execute'](args, client)
         self.assertEqual(writes, [('M', 3)])
 
+    def test_transmitter_profiles(self):
+        uid = '0000000000000001'
+        self.cmd('bind', '--node', 'gm', '--target', 't096', '--silicon', uid)
+        args = SimpleNamespace(mesh=self.file, action='provision', node='gm', revision=3,
+            public=True, config=None, enrollment=None, name_map=None, empty_map=False,
+            target='t096', silicon=uid, generation=0, map_generation=0, replace=False)
+        writes = []
+        client = SimpleNamespace(fields=dict(generation=0, storage=1, map_state=1, map_generation=0),
+            write=lambda op, gen, data: writes.append((op, data)))
+        for profile, code in (('lr', 0), ('mr', 9), ('sr', 10), ('hf', 11)):
+            self.cmd('timing', '--dual', 'on', '--tx', 'gm', '--lora-profile', profile)
+            args.revision += 1
+            args.mesh_inputs = cli['mesh_input'](args)
+            writes.clear()
+            client.fields['version'] = '0.15.518' if profile == 'lr' else '0.15.508'
+            with self.assertRaises(Refused):
+                cli['execute'](args, client)
+            self.assertFalse(writes)
+            client.fields['version'] = '0.15.538'
+            cli['execute'](args, client)
+            self.assertEqual(writes[0][0], 'E')
+            self.assertEqual(writes[0][1][43], 2)
+            self.assertEqual(writes[0][1][101], code)
+
     def test_ht1_combined_names_and_rx(self):
         uid = '0000000000000002'
         self.cmd('bind', '--node', 'gm', '--target', 't096', '--silicon', '0000000000000001')
@@ -170,26 +194,26 @@ class Mesh(unittest.TestCase):
         client.fields['version'] = '0.15.496'
         with self.assertRaises(Refused):
             cli['execute'](args, client)
-        for version in ('0.15.479', '0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.495', '0.15.498', '0.15.499', '0.15.500', '0.15.501', '0.15.502', '0.15.504', '0.15.505', '0.15.506', '0.15.507', '0.15.508', '0.15.509'):
+        for version in ('0.15.471', '0.15.509', '0.15.518', '0.15.537', '0.15.999'):
             client.fields['version'] = version
+            with self.assertRaises(Refused):
+                cli['execute'](args, client)
+        self.assertFalse(writes)
+        client.fields['version'] = '0.15.538'
+        cli['execute'](args, client)
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(writes[0][2][43], 1)
+        self.assertEqual(writes[0][2][101], 0)
+        for profile in ('mr', 'sr', 'hf'):
+            self.cmd('timing', '--dual', 'on', '--lora-profile', profile)
+            args.revision += 1
+            args.mesh_inputs = cli['mesh_input'](args)
+            self.assertNotIn('lora_profile', args.mesh_inputs[0])
+            client.fields['version'] = '0.15.518'
+            writes.clear()
             cli['execute'](args, client)
             self.assertEqual(len(writes), 1)
-            writes.clear()
-        client.fields['version'] = '0.15.474'
-        cli['execute'](args, client)
-        self.assertEqual(len(writes), 1)
-        writes.clear()
-        client.fields['version'] = '0.15.473'
-        cli['execute'](args, client)
-        self.assertEqual(len(writes), 1)
-        writes.clear()
-        client.fields['version'] = '0.15.472'
-        cli['execute'](args, client)
-        self.assertEqual(len(writes), 1)
-        writes.clear()
-        client.fields['version'] = '0.15.471'
-        cli['execute'](args, client)
-        self.assertEqual(len(writes), 1)
+            self.assertEqual(writes[0][2][101], 0)
         self.assertEqual(writes[0][:2], ('E', 7))
         page = writes[0][2]
         self.assertEqual(page[100], 2)

@@ -106,7 +106,7 @@ def mesh_input(args):
     if (node['target'], node['silicon'], data['revision']) != (args.target, args.silicon, args.revision):
         raise Refused('Target, silicon or revision does not match this node')
     text = 'name = ' + json.dumps(node['name'], ensure_ascii=False) + '\nboot_mode = "' + node['role'] + '"'
-    if data.get('loraProfile') in ('mr', 'sr', 'hf'):
+    if data.get('lora') == 'tx' and data.get('loraProfile') in ('mr', 'sr', 'hf'):
         text += '\nlora_profile = ' + json.dumps(data['loraProfile'])
     if data.get('lora','default') != 'default':
         text += '\nlora = ' + json.dumps(data['lora'])
@@ -115,7 +115,7 @@ def mesh_input(args):
     names = {int(k, 16): v for k, v in data['names'].items()}
     trusted = dict(group_id=int(data['group'], 16), epoch=data['epoch'],
                    psk=base64.b64decode(data['key'], validate=True))
-    return text, names, trusted
+    return text, names, trusted, data.get('loraProfile')
 
 
 def execute(args, client):
@@ -141,7 +141,7 @@ def execute(args, client):
         return save('D',mg)
     inputs = getattr(args, 'mesh_inputs', None)
     if inputs:
-        text, names, trusted = inputs
+        text, names, trusted, mesh_profile = inputs
         prefs = parse(text, target)
         if args.action == 'provision' and not args.replace and (
                 generation or status['storage'] != 1 or
@@ -172,14 +172,21 @@ def execute(args, client):
         if not args.enrollment:
             raise Refused('Provide --enrollment')
         trusted = credentials(args.enrollment)
-    if prefs.lora_profile == 'hf' and status.get('version') not in ('0.15.510', '0.15.511', '0.15.512', '0.15.513', '0.15.514', '0.15.515', '0.15.516', '0.15.517'):
-        raise Refused('LoRa HF requires 0.15.510 through 0.15.517')
-    if prefs.lora_profile == 'sr' and status.get('version') not in ('0.15.478', '0.15.479', '0.15.480', '0.15.481', '0.15.482', '0.15.483', '0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.495', '0.15.498', '0.15.499', '0.15.500', '0.15.501', '0.15.502', '0.15.504', '0.15.505', '0.15.506', '0.15.507', '0.15.508', '0.15.509', '0.15.510', '0.15.511', '0.15.512', '0.15.513', '0.15.514', '0.15.515', '0.15.516', '0.15.517'):
-        raise Refused('LoRa SR requires 0.15.478 through 0.15.493, 0.15.495, 0.15.498, 0.15.499, 0.15.500, 0.15.501, 0.15.502, 0.15.504, 0.15.505, 0.15.506, 0.15.507, 0.15.508 or 0.15.509 firmware')
-    if prefs.lora_profile == 'mr' and status.get('version') not in ('0.15.475','0.15.476', '0.15.477', '0.15.478', '0.15.479', '0.15.480', '0.15.481', '0.15.482', '0.15.483', '0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.495', '0.15.498', '0.15.499', '0.15.500', '0.15.501', '0.15.502', '0.15.504', '0.15.505', '0.15.506', '0.15.507', '0.15.508', '0.15.509', '0.15.510', '0.15.511', '0.15.512', '0.15.513', '0.15.514', '0.15.515', '0.15.516', '0.15.517'):
-        raise Refused('LoRa MR requires 0.15.475 through 0.15.493, 0.15.495, 0.15.498, 0.15.499, 0.15.500, 0.15.501, 0.15.502, 0.15.504, 0.15.505, 0.15.506, 0.15.507, 0.15.508 or 0.15.509 firmware')
-    if prefs.lora != 'default' and status.get('version') not in ('0.15.471', '0.15.472', '0.15.473', '0.15.474', '0.15.475', '0.15.476', '0.15.477', '0.15.478', '0.15.479', '0.15.480', '0.15.481', '0.15.482', '0.15.483', '0.15.484', '0.15.485', '0.15.486', '0.15.487', '0.15.488', '0.15.489', '0.15.490', '0.15.491', '0.15.492', '0.15.493', '0.15.495', '0.15.498', '0.15.499', '0.15.500', '0.15.501', '0.15.502', '0.15.504', '0.15.505', '0.15.506', '0.15.507', '0.15.508', '0.15.509', '0.15.510', '0.15.511', '0.15.512', '0.15.513', '0.15.514', '0.15.515', '0.15.516', '0.15.517'):
-        raise Refused('Persistent LoRa preferences require reviewed 0.15.471 through 0.15.493, 0.15.495, 0.15.498, 0.15.499, 0.15.500, 0.15.501, 0.15.502, 0.15.504, 0.15.505, 0.15.506, 0.15.507, 0.15.508 or 0.15.509 firmware')
+    if prefs.lora != 'default':
+        # Keep the reviewed set closed. A higher version alone does not qualify a build.
+        reviewed = {*range(471, 494), 495, *range(498, 503), *range(504, 519), 538}
+        versions = {f'0.15.{p}': p for p in reviewed}
+        patch = versions.get(status.get('version'))
+        if patch is None:
+            raise Refused('Persistent LoRa preferences require a reviewed firmware version')
+        if prefs.lora in ('tx', 'rx') and inputs:
+            # Validate the air plan even on RX, where the stored preference is automatic.
+            if patch < {'lr': 524, 'mr': 509, 'sr': 509, 'hf': 511}[mesh_profile]:
+                raise Refused('Update the firmware for the selected LoRa mesh profile')
+        elif prefs.lora == 'tx' and prefs.lora_profile == 'lr' and patch < 524:
+            raise Refused('LoRa LR requires LR62 firmware')
+        elif patch < {'lr': 471, 'mr': 475, 'sr': 478, 'hf': 510}[prefs.lora_profile]:
+            raise Refused('Update the firmware for the selected LoRa preference')
     pages=stage(text,target,device=device,generation=generation+1,names=names,
                 map_generation=mg+1 if target==Target.T096 else None,**trusted)
     saved=save('E',generation,pages[Kind.ENROLL])
