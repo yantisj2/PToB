@@ -24,6 +24,8 @@ import {
   digest,
   setupLimit,
   setupOptions,
+  recordOptions,
+  minimumProfileVersion,
   radioDefault,
 } from './mesh.mjs';
 import { records } from './browser.mjs';
@@ -186,8 +188,13 @@ async function run() {
     } else if (cmd === 'projection' || cmd === 'plan') {
       const projection = project(m, v.node);
       projection.lora = radioDefault(m, projection.node);
-      if (['t096','ht1','hv4','n30','w12','twatch'].includes(projection.node.target))
+      if (['tx', 'rx'].includes(projection.lora)) {
         projection.loraProfile = m.loraProfile ?? 'lr';
+        projection.minimumProfileVersion = minimumProfileVersion(
+          projection.node.target,
+          projection.loraProfile,
+        );
+      }
       if (cmd === 'projection') {
         setupOptions(m, v.node);
         check(v.revision, 'Choose the expected --revision.');
@@ -211,30 +218,14 @@ async function run() {
         return;
       }
       if (esp) {
-        projection.lora = ['ss3', 'corese'].includes(n.target)
-          ? 'unavailable'
-          : m.dual === false || n.rx === false
-            ? 'off'
-            : 'rx';
+        if (['ss3', 'corese'].includes(n.target)) projection.lora = 'unavailable';
         projection.requires = { role: n.role, lora: projection.lora };
         if (n.role === 'GM') projection.requires.reference = 'GNSS and PPS';
       }
-      const options = esp
-        ? {
-            name: n.name,
-            role: n.role,
-            lora: ['default', 'rx', 'tx', 'off'].indexOf(radioDefault(m, n)),
-            loraProfile: radioDefault(m, n) === 'tx' ? projection.loraProfile : 'lr',
-            runtime_modes: n.role === 'GM' ? ['GM', 'RC'] : ['RC'],
-            group: PUBLIC.group,
-            epoch: PUBLIC.epoch,
-            key: Uint8Array.from(atob(PUBLIC.key), (c) => c.charCodeAt(0)),
-            names: new Map(Object.entries(projection.names)),
-            rotation: n.screenRotation === 'counterclockwise' ? 1 : 0,
-          }
-        : setupOptions(m, n.id);
+      const options = esp ? recordOptions(m, n.id) : setupOptions(m, n.id);
       const pages = records({
         ...options,
+        runtime_modes: n.role === 'GM' ? ['GM', 'RC'] : ['RC'],
         silicon: n.silicon,
         target: n.target,
         generation: 1n,

@@ -245,6 +245,30 @@ export function project(m, id) {
   );
   return { node, names, revision: m.revision };
 }
+// Air compatibility is independent of the P1 startup byte. Only use these
+// thresholds after matching a reviewed build, never to admit one by version.
+const firstProfile = {
+  t096: [15, 509, 511, 524],
+  ht1: [15, 509, 511, 524],
+  w12: [2, 77, 78, 79],
+  n30: [2, 101, 102, 103],
+  hv4: [1, 10, 11, 14],
+  twatch: [1, 60, 61, 62],
+};
+export function minimumProfileVersion(board, profile) {
+  if (!Object.hasOwn(firstProfile, board) || !['lr','mr','sr','hf'].includes(profile)) return;
+  const [minor, auto, hf, lr] = firstProfile[board];
+  return [0, minor, profile === 'lr' ? lr : profile === 'hf' ? hf : auto];
+}
+export function supportsProfile(board, version, profile) {
+  const minimum = minimumProfileVersion(board, profile);
+  if (!minimum || typeof version !== 'string' || !/^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/.test(version)) return false;
+  const parts = version.split('.').map(Number);
+  for (const [i, part] of parts.entries()) {
+    if (part !== minimum[i]) return part > minimum[i];
+  }
+  return true;
+}
 export function radioDefault(m, node) {
   if (!['t096', 'ht1', 'hv4', 'n30', 'w12', 'twatch'].includes(node.target)) return 'default';
   if (m.dual && m.tx === node.id) return 'tx';
@@ -260,10 +284,11 @@ export function setupLimit(m, node) {
     return 'This plan includes settings outside USB setup. Keep the backup and use the matching board tools.';
   return '';
 }
-export function setupOptions(m, id) {
+// This projects saved intent only. Each transport must still check target,
+// signed capabilities and the connected device before sending any bytes.
+export function recordOptions(m, id) {
   const { node, names } = project(m, id);
-  const reason = setupLimit(m, node);
-  check(!reason, reason);
+  const radio = radioDefault(m, node);
   return {
     name: node.name,
     role: node.role,
@@ -272,9 +297,16 @@ export function setupOptions(m, id) {
     key: Uint8Array.from(atob(PUBLIC.key), (c) => c.charCodeAt(0)),
     names: new Map(Object.entries(names)),
     // Only the transmitter stores a startup choice. Zero leaves RX on automatic discovery.
-    loraProfile: radioDefault(m, node) === 'tx' ? m.loraProfile ?? 'lr' : 'lr',
-    lora: ['default', 'rx', 'tx', 'off'].indexOf(radioDefault(m, node)),
+    loraProfile: radio === 'tx' ? m.loraProfile ?? 'lr' : 'lr',
+    lora: ['default', 'rx', 'tx', 'off'].indexOf(radio),
     battery: node.batteryInstalled === undefined ? 0 : node.batteryInstalled ? 2 : 1,
     rotation: node.screenRotation === 'counterclockwise' ? 1 : 0,
   };
+}
+
+export function setupOptions(m, id) {
+  const { node } = project(m, id);
+  const reason = setupLimit(m, node);
+  check(!reason, reason);
+  return recordOptions(m, id);
 }
