@@ -225,7 +225,7 @@ def main():
         options.update(PTOB_W12_FINE_CLOCK='ON', PTOB_W12_LORA_RX='ON', PTOB_RC9='ON',
                        PTOB_RADIOLIB=args.radiolib.resolve())
     if args.w12_l76k:
-        options.update(PTOB_W12_GNSS_INDICATORS='ON', PTOB_RC9='OFF')
+        options.update(PTOB_W12_GNSS_INDICATORS='ON', PTOB_RC9='OFF', V12_R2_RC7_TX_ESTIMATE_LAB='OFF')
     project = ROOT/'firmware'/board
     if board == 'corese':
         project = out/'source/firmware/corese'
@@ -245,7 +245,7 @@ def main():
                    fine_clock=True, rc9=not standard, lora_rx=not standard, standard_ble=standard,
                    listening_percent=100, status='FAILED')
     if args.w12_l76k:
-        receipt.update(gnss_rx=39, gnss_pps=41, rc9=False)
+        receipt.update(gnss_rx=39, gnss_pps=41, rc9=False, estimated_relay=False)
     if profiles:
         sr_fit = {'w12': 12580356, 'twatch': 12810398}.get(board)
         receipt.update(lora_schedules=[12, 9, 10, 11], lora_profiles=dict(
