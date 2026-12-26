@@ -2,7 +2,7 @@
 
 static bool __attribute__((noinline)) ht1_peer_label(uint8_t *fb,int y,const char *text,uint16_t ink)
 {
- return label(fb,98,y,text,1,ink);
+ return ht1_label(fb,98,y,text,ink);
 }
 static void ht1_alias(char out[7],uint64_t id)
 {
@@ -54,11 +54,11 @@ static bool ht1_proximity_peer(uint8_t *fb,const struct r2_ht1_peer *peer,unsign
  if(ht1_portrait){
   name_x=east?78-(int)strlen(name)*6:2;
   role_x=east?78-(int)strlen(role)*6:2;
-  R2_UI_BOOL_CALL(label(fb,name_x,south?90:29,name,1,ink));
-  return label(fb,role_x,south?81:38,role,1,C_DIM);
+  R2_UI_BOOL_CALL(ht1_label(fb,name_x,south?90:29,name,ink));
+  return ht1_label(fb,role_x,south?81:38,role,C_DIM);
  }
- R2_UI_BOOL_CALL(label(fb,name_x,south?58:17,name,1,ink));
- return label(fb,role_x,south?49:26,role,1,C_DIM);
+ R2_UI_BOOL_CALL(ht1_label(fb,name_x,south?58:17,name,ink));
+ return ht1_label(fb,role_x,south?49:26,role,C_DIM);
 }
 
 static bool ht1_proximity_plot(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,bool live)
@@ -82,7 +82,7 @@ static bool ht1_proximity_plot(uint8_t *fb,const struct r2_ui_model *m,uint64_t 
  if(!any&&m->profile_rc){
   if(ht1_portrait)return ht1_center(fb,0,80,90,"NO PEERS",C_DIM);
   R2_UI_BOOL_CALL(fill(fb,20,56,51,10,C_BG));
-  return label(fb,22,57,"NO PEERS",1,C_DIM);
+  return ht1_label(fb,22,57,"NO PEERS",C_DIM);
  }
  return true;
 }
@@ -99,17 +99,17 @@ static bool ht1_proximity_path(uint8_t *fb,const struct r2_ui_model *m,bool live
   if(live){
    R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->root));
    R2_UI_BOOL_CALL(row_label8(fb,107,"GM",C_DIM));
-   R2_UI_BOOL_CALL(label(fb,32,107,alias,1,C_WHITE));
+   R2_UI_BOOL_CALL(ht1_label(fb,32,107,alias,C_WHITE));
    if(v->parent&&v->parent==v->root)return row_label8(fb,119,"DIRECT",C_CYAN);
    R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->parent));
    R2_UI_BOOL_CALL(row_label8(fb,119,"VIA",C_DIM));
-   return label(fb,32,119,alias,1,C_CYAN);
+   return ht1_label(fb,32,119,alias,C_CYAN);
   }
   R2_UI_BOOL_CALL(row_label8(fb,107,lora_selected?"LoRa TIME":m->ble_local_holdover?"HOLDOVER":"WAIT TIME",C_AMBER));
   if(v->root){
    R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->root));
    R2_UI_BOOL_CALL(row_label8(fb,119,"LAST",C_DIM));
-   return label(fb,38,119,alias,1,C_DIM);
+   return ht1_label(fb,38,119,alias,C_DIM);
   }
   char hop[]="MIN HOP 0";
   hop[8]+=(char)m->ble_min_hop;
@@ -120,11 +120,11 @@ static bool ht1_proximity_path(uint8_t *fb,const struct r2_ui_model *m,bool live
  if(live){
   R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->root));
   R2_UI_BOOL_CALL(ht1_peer_label(fb,41,"GM",C_WHITE));
-  R2_UI_BOOL_CALL(label(fb,116,41,alias,1,C_WHITE));
+  R2_UI_BOOL_CALL(ht1_label(fb,116,41,alias,C_WHITE));
   if(v->parent&&v->parent==v->root)return ht1_peer_label(fb,53,"DIRECT",C_CYAN);
   R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->parent));
   R2_UI_BOOL_CALL(ht1_peer_label(fb,53,"VIA",C_CYAN));
-  return label(fb,122,53,alias,1,C_CYAN);
+  return ht1_label(fb,122,53,alias,C_CYAN);
  }
  const char *source=lora_selected?"LoRa TIME":m->ble_local_holdover?"HOLDOVER":"WAIT TIME";
  R2_UI_BOOL_CALL(ht1_peer_label(fb,37,source,C_AMBER));
@@ -147,23 +147,23 @@ static bool ht1_proximity_footer(uint8_t *fb,const struct r2_ui_model *m,uint64_
  if(!live&&lora_selected&&now<v->map_after_ms){
   unsigned seconds=(unsigned)((v->map_after_ms-now+999)/1000);
   R2_UI_BOOL_CALL(snprintf(text,sizeof text,"MAP IN %us",seconds));
-  return label(fb,p?8:157-(int)strlen(text)*6,p?143:71,text,1,C_AMBER);
+  return ht1_label(fb,p?8:157-(int)strlen(text)*6,p?143:71,text,C_AMBER);
  }
  bool recent=live&&ht1_link_recent(m,now);
  if(!p){
  R2_UI_BOOL_CALL(fill(fb,3,68,154,12,C_PANEL));
  R2_UI_BOOL_CALL(fill(fb,93,70,1,8,C_BEZEL));
  }
- R2_UI_BOOL_CALL(label(fb,p?4:8,p?137:71,"RSSI",1,C_DIM));
+ R2_UI_BOOL_CALL(ht1_label(fb,p?4:8,p?137:71,"RSSI",C_DIM));
  if(recent&&v->rssi_valid)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%d dBm",(int)v->rssi_dbm));
- R2_UI_BOOL_CALL(label(fb,p?76-(int)strlen(text)*6:37,p?137:71,text,1,C_WHITE));
- R2_UI_BOOL_CALL(label(fb,p?4:98,p?149:71,"LOSS",1,C_DIM));
+ R2_UI_BOOL_CALL(ht1_label(fb,p?76-(int)strlen(text)*6:37,p?137:71,text,C_WHITE));
+ R2_UI_BOOL_CALL(ht1_label(fb,p?4:98,p?149:71,"LOSS",C_DIM));
  if(recent&&m->ble_reception_valid){
   unsigned loss=m->ble_delivery_per_mille<=1000?1000-m->ble_delivery_per_mille:0;
   if(loss%10)R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%u.%u%%",loss/10,loss%10));
   else R2_UI_BOOL_CALL(snprintf(text,sizeof text,"%u%%",loss/10));
  }else memcpy(text,"--",3);
- return label(fb,(p?76:157)-(int)strlen(text)*6,p?149:71,text,1,C_WHITE);
+ return ht1_label(fb,(p?76:157)-(int)strlen(text)*6,p?149:71,text,C_WHITE);
 }
 
 static bool ht1_proximity(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,bool live,bool lora_selected,unsigned battery)

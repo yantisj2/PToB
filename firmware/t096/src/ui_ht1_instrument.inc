@@ -45,7 +45,7 @@ static bool ht1_horizon(uint8_t *fb,const struct r2_ui_status *s)
    unsigned bearing=(i+2*(s->heading-1))%32;
    if(!(bearing%8)){
     char cardinal[]={"NESW"[bearing/8],0};
-    R2_UI_BOOL_CALL(label(fb,cx+dx*29/100-2,cy+dy*29/100-3,cardinal,1,bearing?C_WHITE:C_CYAN));
+    R2_UI_BOOL_CALL(ht1_label(fb,cx+dx*29/100-2,cy+dy*29/100-3,cardinal,bearing?C_WHITE:C_CYAN));
    }
   }
  }
@@ -71,8 +71,8 @@ static bool ht1_coord(uint8_t *fb,int y,int32_t e7,const char *hemisphere,bool l
   R2_UI_BOOL_CALL(snprintf(value,sizeof value,"%u.%05u",e5/100000,e5%100000));
  }
  char h[]={live?hemisphere[e7<0]:'-',0};
- R2_UI_BOOL_CALL(label(fb,dx+87,y,h,1,C_CYAN));
- return label(fb,dx+151-6*(int)strlen(value),y,value,1,live?C_WHITE:C_DIM);
+ R2_UI_BOOL_CALL(ht1_label(fb,dx+87,y,h,C_CYAN));
+ return ht1_label(fb,dx+151-6*(int)strlen(value),y,value,live?C_WHITE:C_DIM);
 }
 
 static bool ht1_instrument(uint8_t *fb,const struct r2_ui_model *m,const struct r2_ui_status *s,uint64_t now)
@@ -90,7 +90,7 @@ static bool ht1_instrument(uint8_t *fb,const struct r2_ui_model *m,const struct 
  const int dx=ht1_portrait?-79:0,dy=ht1_portrait?80:0;
  R2_UI_BOOL_CALL(ht1_horizon(fb,s));
  R2_UI_BOOL_CALL(ht1_panel(fb,dx+80,dy+1,77,13));
- R2_UI_BOOL_CALL(label(fb,dx+85,dy+4,"GNSS",1,C_WHITE));
+ R2_UI_BOOL_CALL(ht1_label(fb,dx+85,dy+4,"GNSS",C_WHITE));
  R2_UI_BOOL_CALL(ht1_center(fb,dx+110,22,dy+4,fix,live?C_GREEN:C_AMBER));
  R2_UI_BOOL_CALL(ht1_battery_at(fb,s->battery_level,dx+136,dy+4));
  R2_UI_BOOL_CALL(ht1_panel(fb,dx+80,dy+16,77,45));
@@ -100,13 +100,13 @@ static bool ht1_instrument(uint8_t *fb,const struct r2_ui_model *m,const struct 
  char sv[8]="--",cn[8]="--";
  if(gga&&c->sats_used<=99)R2_UI_BOOL_CALL(snprintf(sv,sizeof sv,"%02u",c->sats_used));
  if(signal&&peak&&peak<=99)R2_UI_BOOL_CALL(snprintf(cn,sizeof cn,"%02u",peak));
- R2_UI_BOOL_CALL(label(fb,dx+86,dy+47,sv,1,C_WHITE));
- R2_UI_BOOL_CALL(label(fb,dx+100,dy+47,"SV",1,C_DIM));
+ R2_UI_BOOL_CALL(ht1_label(fb,dx+86,dy+47,sv,C_WHITE));
+ R2_UI_BOOL_CALL(ht1_label(fb,dx+100,dy+47,"SV",C_DIM));
  for(unsigned i=0;i<4;i++){
   int height=3+2*i;
   R2_UI_BOOL_CALL(fill(fb,dx+118+4*i,dy+55-height,3,height,signal&&peak>=20+7*i?C_CYAN:C_BEZEL));
  }
- R2_UI_BOOL_CALL(label(fb,dx+139,dy+47,cn,1,C_CYAN));
+ R2_UI_BOOL_CALL(ht1_label(fb,dx+139,dy+47,cn,C_CYAN));
  R2_UI_BOOL_CALL(ht1_panel(fb,dx+80,dy+63,77,15));
  if(s->activity==HT1_STILL){
   unsigned t=m->imu_quiet_s;
@@ -115,10 +115,10 @@ static bool ht1_instrument(uint8_t *fb,const struct r2_ui_model *m,const struct 
   else if(t<86400)R2_UI_BOOL_CALL(snprintf(duration,sizeof duration,"%02uH%02uM",t/3600,t/60%60));
   else if(t<100*86400)R2_UI_BOOL_CALL(snprintf(duration,sizeof duration,"%02uD%02uH",t/86400,t/3600%24));
   else R2_UI_BOOL_CALL(snprintf(duration,sizeof duration,"%uD",t/86400));
-  R2_UI_BOOL_CALL(label(fb,dx+83,dy+67,"STILL",1,C_DIM));
-  return label(fb,dx+119,dy+67,duration,1,C_GREEN);
+  R2_UI_BOOL_CALL(ht1_label(fb,dx+83,dy+67,"STILL",C_DIM));
+  return ht1_label(fb,dx+119,dy+67,duration,C_GREEN);
  }
- R2_UI_BOOL_CALL(label(fb,dx+86,dy+67,"IMU",1,C_DIM));
+ R2_UI_BOOL_CALL(ht1_label(fb,dx+86,dy+67,"IMU",C_DIM));
  const char *state=s->activity==HT1_MOVED?"MOVED":s->activity?"WAIT":"--";
  return ht1_center(fb,dx+110,44,dy+67,state,s->activity==HT1_MOVED?C_AMBER:C_DIM);
 }
