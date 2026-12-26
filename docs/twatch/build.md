@@ -102,13 +102,13 @@ running. A busy receiver refuses profile changes.
 Resuming reception requires fresh authenticated META and new pairs. Replay floors
 survive the change. BLE remains preferred.
 
-For an automatic search starting on LR, send `lora off` and confirm
-`active=0` and `off_ack=1` in `lora diag`. Send `lora scan lr` followed by
-`lora on` with fresh tickets. This clears the temporary profile pin and
-starts one LR discovery interval. If no source is admitted, the receiver
-continues through HF, SR and MR. A valid MR pair can extend the search
-until authenticated META arrives. The ordinary `lora lr` command pins LR
-for calibration. The `lora auto` power policy alone does not clear a pin.
+A profile command sets the first listening interval in the standard receiver.
+For example, after a confirmed OFF, `lora lr` and `lora scan lr` both
+start discovery on LR when followed by `lora on`. If the source disappears,
+the receiver resumes searching without a reboot. An empty LR interval
+allows a full 180-second META period plus the pending packet allowance.
+The search then continues through HF, SR and MR. A matching pair may
+extend listening until authenticated META arrives.
 
 | P1 receiver | Schedule | Data SF | Pair interval | META period |
 | --- | ---: | ---: | ---: | ---: |

@@ -38,10 +38,11 @@ def main():
  profiles=fake[:fake.rindex('#ifdef PTOB_N30_TEST_REAL_RC8')]
  profiles=profiles.replace('return ++fake::core_gen;', 'esp_scan={};return ++fake::core_gen;')
  profiles=profiles.replace('tx[1]==11&&tx[2]==6','tx[1]==expected_sf&&tx[2]==6')
+ profiles=profiles.replace('tx[3]==4&&tx[4]==0','tx[3]==(expected_sf==5?3:4)&&tx[4]==0')
  (out/'profiles.cpp').write_text('#define LP_PROFILE_IMPLEMENTATION\n#include "lora_discovery.h"\n#include "boot.h"\nptob_config ptob_node{}; unsigned expected_sf=10; uint32_t lp_radio_setting;\n'+profiles+'\n#include "lora_profiles_native.inc"\n')
  for case in ('baseline','recovery','sleep','profiles'):
   if case=='profiles':
-   flags+=['-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_PASSIVE_SLOW=1','-DR2_LORA_FIXED500_EXPERIMENT=1','-DR2_LORA_FIXED500_EVENT_DELAY_NS=99328000','-I'+str(APP.parent/'common/provisioning/esp'),'-I'+str(APP.parent/'t096/protocol')]
+   flags+=['-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_PASSIVE_SLOW=1','-DR2_LORA_FIXED500_EXPERIMENT=1','-DR2_LORA_LR62=1','-DR2_LORA_FIXED500_EVENT_DELAY_NS=102500000','-I'+str(APP.parent/'common/provisioning/esp'),'-I'+str(APP.parent/'t096/protocol')]
   with (out/(case+'-build.log')).open('w') as log:subprocess.run([cxx,*flags,out/(case+'.cpp'),'-o',out/case],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=60)
   with (out/(case+'.log')).open('w') as log:subprocess.run([out/case],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
  sources=[source,gpio,APP/'tests/lora_profiles_native.inc',APP/'main/native_lora.cpp',APP/'main/lora_shadow.hpp',APP/'main/lora_shadow_input.h',APP/'main/radio_recovery.hpp',APP/'tests/lora_fault_recovery_native.inc',APP/'tests/lora_sleep_native.inc',Path(__file__)]
