@@ -25,12 +25,13 @@ static inline bool w12_sr_rate(const struct lp_pair *p,int32_t *rate,int32_t *ph
   sx+=t;s2+=t*t;s3+=t*t*t;s4+=t*t*t*t;
   sy+=residual;sxy+=t*residual;s2y+=t*t*residual;
  }
- const double a=s2-sx*sx/W12_SR_POINTS,b=s3-sx*s2/W12_SR_POINTS,c=s4-s2*s2/W12_SR_POINTS;
- const double d=sxy-sx*sy/W12_SR_POINTS,e=s2y-s2*sy/W12_SR_POINTS;
+ const double count=(double)W12_SR_POINTS;
+ const double a=s2-sx*sx/count,b=s3-sx*s2/count,c=s4-s2*s2/count;
+ const double d=sxy-sx*sy/count,e=s2y-s2*sy/count;
  const double det=a*c-b*b;
  if(det<=0)return false;
  const double v=(d*c-e*b)/det,k=(e*a-d*b)/det;
- const double offset=(sy-v*sx-k*s2)/W12_SR_POINTS;
+ const double offset=(sy-v*sx-k*s2)/count;
  // Use the derivative two seconds into the next five-second interval.
  const double forecast=v+4*k;
  if(forecast< -50000||forecast>50000||k< -20||k>20)return false;
