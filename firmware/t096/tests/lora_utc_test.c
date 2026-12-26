@@ -62,7 +62,25 @@ int main(int argc,char **argv){
  if(mode==5)role.tx.core.durable.next_slot_us+=LP_FRAME_END_US;
  if(mode==38||mode==40||mode==44)role.tx.core.durable.next_slot_us+=LP_BEAT_US;
  uint64_t periodic=role.tx.core.durable.next_slot_us;uint32_t slot=role.tx.core.durable.slot;
- if(mode==1||mode==4||mode==5||mode==6||mode==7){
+ if(mode>=47&&mode<=50){
+  /* Also exercise the real post-warmup window. The next periodic slot can
+   * preclude the requested extra work, including a retry after no RF. */
+  if(mode==48)role.tx.core.durable.buckets[role.tx.core.durable.minute%61]=(uint32_t)LP_CAP_US;
+  if(mode==49)for(unsigned i=0;i<64;i++)role.tx.core.durable.channel_end_ms[i]=(uint32_t)(now_us/1000);
+  assert(!r2_lora_utc_request(1,mode==50?10000:0,false));
+  bool injected=false;
+  while(utc_active(utc_job.state)&&now_us<=utc_job.deadline_us){
+   if(mode==47&&!injected&&owner.stage==3&&utc_running_token&&now_us>=role.tx.reservation.slot_us){
+    reject_next_tx=true;injected=true;
+   }
+   run_step();
+  }
+  assert(utc_job.state==UTC_EXPIRED&&utc_job.reason==UTC_DEADLINE&&utc_job.wait_reason==UTC_WAIT_SLOT);
+  assert(!utc_running_token&&!utc_retry_us&&!role.tx.core.durable.pending&&!atomic_get(&faulted));
+  assert(role.tx.core.durable.next_slot_us==periodic&&role.tx.core.durable.slot==slot);
+  assert(now_us<periodic&&txs==3&&owner.no_rf_refunds==(unsigned)injected);
+  assert(injected==(mode==47));
+ }else if(mode==1||mode==4||mode==5||mode==6||mode==7){
   if(mode==4){r2_lora_request(false);while(!atomic_get(&closed))run_step();r2_lora_request(true);struct rc8_export m=source();++m.scope.source_epoch;r2_lora_source_publish(&m);assert(owner.revision!=(uint32_t)atomic_get(&source_revision));}
   assert(!r2_lora_utc_request(1,0,false));uint64_t deadline=utc_job.deadline_us;assert(!r2_lora_utc_request(1,10000,true)&&utc_job.deadline_us==deadline&&utc_job.admitted==1&&!utc_job.override);
   assert(r2_lora_utc_request(2,0,false)==-EBUSY&&utc_job.admitted==1&&utc_job.floor==2);assert(r2_lora_utc_request(2,0,false)==-EBUSY);assert(!r2_lora_utc_request(1,0,false));
@@ -142,6 +160,15 @@ int main(int argc,char **argv){
   char full[2976],diag[2976];int a=r2_lora_json(full,sizeof full,INT32_MIN),b=r2_lora_diagnostics_json(diag,sizeof diag,INT32_MIN);
   assert(a>0&&a<2900&&b>0&&b<2900);printf("%s\n%s\n",full,diag);
  }else assert(false);
+ /* Deterministic fake-radio transcript for baseline replay. Never emit
+  * a real packet, device ID or key from the laboratory. */
+ for(unsigned i=0;i<trace_n;i++){
+  const struct frame *f=&trace[i];
+  printf("{\"start_us\":%llu,\"end_us\":%llu,\"kind\":%u,\"phy\":%u,\"channel\":%u,\"bytes\":\"",
+   (unsigned long long)f->start,(unsigned long long)f->end,f->kind,f->phy,f->channel);
+  for(size_t j=0;j<f->n;j++)printf("%02x",(unsigned)f->bytes[j]);
+  puts("\"}");
+ }
  char json[2976];report(now_us);int n=r2_lora_utc_json(json,sizeof json,0);assert(n>0&&(size_t)n<sizeof json);puts(json);printf("{\"mode\":%u,\"status\":\"PASS\"}\n",mode);
 #else
  assert(false);

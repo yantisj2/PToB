@@ -125,6 +125,10 @@ def main():
             command=shlex.split(unit['command']);name=source.stem;obj=out/(name+'.native.o')
             for flag,value in [('-o',str(obj)),('-MF',str(obj)+'.d'),('-MT',str(obj)),('-c',str(source.resolve()))]:
                 if flag in command:command[command.index(flag)+1]=value
+            # A compile-only LTO object defers frame reporting until link.
+            # Measure this standalone probe with the board ABI and local
+            # optimization flags. Never alter the native build or its flags.
+            command.extend(['-fno-lto','-fstack-usage'])
             subprocess.run(command,check=True,timeout=60,cwd=unit['directory'])
             for line in (out/(name+'.native.su')).read_text().splitlines():
                 location,size,kind=line.split('\t');frames[location.rsplit(':',1)[-1]]=int(size)
@@ -134,7 +138,7 @@ def main():
             'rx_timing_key_setup':['rc8_receiver_process','rc8_decode','r2_group_verify','r2_group_mac','tc_hmac_set_key','tc_sha256_final','compress'],
             'tx_context_key_setup':['rc8_tx_prepare','rc8_context_id','companion_context','r2_group_mac','tc_hmac_set_key','tc_sha256_final','compress'],
             'tx_context_final':['rc8_tx_prepare','rc8_context_id','companion_context','r2_group_mac','tc_hmac_final','tc_sha256_final','compress']}
-        native={'compiler_frames_bytes':frames,'nested_known_frames_bytes':{name:sum(frames.get(fn,0) for fn in chain) for name,chain in paths.items()},
+        native={'measurement':'standalone -fno-lto -fstack-usage, not linked stack depth','compiler_frames_bytes':frames,'nested_known_frames_bytes':{name:sum(frames.get(fn,0) for fn in chain) for name,chain in paths.items()},
                 'paths':paths,'limits':'Known C frames only; inlined helpers contribute within caller; excludes worker frame, IRQ/kernel/libc/libgcc/SPI/capture costs and physical high-water. Not stack qualification.'}
     report={'status':'PASS_RC8_WIRE5_OFFLINE','hardware':'NOT_ACCESSED','precision':'UNQUALIFIED','link_fit_decimal_oracle_estimates':checked,
             'tests':result.stdout.strip(),'name_tests':name_result.strip(),'name_wire_sha256':hashlib.sha256(name_wire).hexdigest(),

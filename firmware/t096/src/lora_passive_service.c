@@ -334,7 +334,7 @@ struct lp_diagnostics {
 #ifdef R2_T096_TIMING_TRIAL
  struct sync_projection projection;
 #endif
- uint64_t emitter,boot;uint32_t stream,source_epoch,seed,raw_rms;
+ uint64_t emitter,boot;uint32_t stream,source_epoch,seed;
  uint64_t last_tick,last_ns,epoch,last_us,physical_until,meta_until,root_boot;
  uint64_t next_slot,charged,tx_root_boot;
  uint32_t cursor,serial,accepted,rejected,missing,store_sequence,refused,late,missing_map,bad,storage_fail,sent[4];
@@ -346,7 +346,7 @@ struct lp_diagnostics {
  uint32_t reject_phase_us,no_rf_refunds,fit_span_us;
  int32_t rate;uint32_t storage_max_us;int error;uint8_t pending,fh_disabled,stage,phy,channel;bool trained;
  uint64_t model_tick,model_ns;int32_t model_phase;
- uint8_t raw_samples;
+ uint32_t raw_rms;uint8_t raw_samples;
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  struct lp_sync_witness sync_witness;
 #ifdef R2_LORA_PASSIVE_SLOW
