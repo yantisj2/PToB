@@ -15,6 +15,8 @@
 static uint8_t frame[R2_UI_FRAME_BYTES];
 static uint64_t now=125000;
 static struct ht1_timing_diag preview_timing;
+static unsigned preview_runtime;
+unsigned ht1_runtime(void){return preview_runtime;}
 
 void ht1_timing_diag_snapshot(struct ht1_timing_diag *out){*out=preview_timing;}
 
@@ -805,6 +807,9 @@ int main(int argc,char **argv)
  s.menu.settings=HT1_OFFSET;s.menu.item=24;save(dir,"menu-offset",&m,&s);
  s.menu.choice[HT1_GPS_OFF]=s.menu.choice[HT1_SYNC]=1;
  s.menu.settings=HT1_SETTINGS;s.menu.item=2;save(dir,"menu-sync",&m,&s);
+ preview_runtime=HT1_FORCE_GNSS|HT1_FORCE_PPS;
+ save(dir,"menu-forced",&m,&s);
+ preview_runtime=0;
  s.menu.settings=HT1_SAVER;s.menu.item=2;save(dir,"menu-saver",&m,&s);
  s.menu.settings=HT1_OFF;s.menu.item=HT1_NEVER;save(dir,"menu-display",&m,&s);
  s.menu.item=HT1_BACK;save(dir,"menu-display-back",&m,&s);

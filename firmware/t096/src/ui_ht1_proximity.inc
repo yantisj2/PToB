@@ -1,5 +1,9 @@
 /* Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT */
 
+static bool __attribute__((noinline)) ht1_peer_label(uint8_t *fb,int y,const char *text,uint16_t ink)
+{
+ return label(fb,98,y,text,1,ink);
+}
 static void ht1_alias(char out[7],uint64_t id)
 {
  char name[25];
@@ -94,44 +98,44 @@ static bool ht1_proximity_path(uint8_t *fb,const struct r2_ui_model *m,bool live
   if(!m->profile_rc)return ht1_center(fb,0,80,113,"LOCAL GNSS",C_WHITE);
   if(live){
    R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->root));
-   R2_UI_BOOL_CALL(label(fb,8,107,"GM",1,C_DIM));
+   R2_UI_BOOL_CALL(row_label8(fb,107,"GM",C_DIM));
    R2_UI_BOOL_CALL(label(fb,32,107,alias,1,C_WHITE));
-   if(v->parent&&v->parent==v->root)return label(fb,8,119,"DIRECT",1,C_CYAN);
+   if(v->parent&&v->parent==v->root)return row_label8(fb,119,"DIRECT",C_CYAN);
    R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->parent));
-   R2_UI_BOOL_CALL(label(fb,8,119,"VIA",1,C_DIM));
+   R2_UI_BOOL_CALL(row_label8(fb,119,"VIA",C_DIM));
    return label(fb,32,119,alias,1,C_CYAN);
   }
-  R2_UI_BOOL_CALL(label(fb,8,107,lora_selected?"LoRa TIME":m->ble_local_holdover?"HOLDOVER":"WAIT TIME",1,C_AMBER));
+  R2_UI_BOOL_CALL(row_label8(fb,107,lora_selected?"LoRa TIME":m->ble_local_holdover?"HOLDOVER":"WAIT TIME",C_AMBER));
   if(v->root){
    R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->root));
-   R2_UI_BOOL_CALL(label(fb,8,119,"LAST",1,C_DIM));
+   R2_UI_BOOL_CALL(row_label8(fb,119,"LAST",C_DIM));
    return label(fb,38,119,alias,1,C_DIM);
   }
   char hop[]="MIN HOP 0";
   hop[8]+=(char)m->ble_min_hop;
-  return label(fb,8,119,m->ble_min_hop?hop:"NO PARENT",1,C_DIM);
+  return row_label8(fb,119,m->ble_min_hop?hop:"NO PARENT",C_DIM);
  }
  R2_UI_BOOL_CALL(label(fb,98,18,role,2,C_WHITE));
- if(!m->profile_rc)return label(fb,98,41,"LOCAL GNSS",1,C_WHITE);
+ if(!m->profile_rc)return ht1_peer_label(fb,41,"LOCAL GNSS",C_WHITE);
  if(live){
   R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->root));
-  R2_UI_BOOL_CALL(label(fb,98,41,"GM",1,C_WHITE));
+  R2_UI_BOOL_CALL(ht1_peer_label(fb,41,"GM",C_WHITE));
   R2_UI_BOOL_CALL(label(fb,116,41,alias,1,C_WHITE));
-  if(v->parent&&v->parent==v->root)return label(fb,98,53,"DIRECT",1,C_CYAN);
+  if(v->parent&&v->parent==v->root)return ht1_peer_label(fb,53,"DIRECT",C_CYAN);
   R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->parent));
-  R2_UI_BOOL_CALL(label(fb,98,53,"VIA",1,C_CYAN));
+  R2_UI_BOOL_CALL(ht1_peer_label(fb,53,"VIA",C_CYAN));
   return label(fb,122,53,alias,1,C_CYAN);
  }
  const char *source=lora_selected?"LoRa TIME":m->ble_local_holdover?"HOLDOVER":"WAIT TIME";
- R2_UI_BOOL_CALL(label(fb,98,37,source,1,C_AMBER));
+ R2_UI_BOOL_CALL(ht1_peer_label(fb,37,source,C_AMBER));
  if(!v->root){
   char waiting[]="MIN HOP 0";
   waiting[8]=(char)('0'+m->ble_min_hop);
-  return label(fb,98,50,m->ble_min_hop?waiting:"NO PARENT",1,C_DIM);
+  return ht1_peer_label(fb,50,m->ble_min_hop?waiting:"NO PARENT",C_DIM);
  }
- R2_UI_BOOL_CALL(label(fb,98,48,"LAST GM",1,C_DIM));
+ R2_UI_BOOL_CALL(ht1_peer_label(fb,48,"LAST GM",C_DIM));
  R2_UI_OPTIONAL_CALL(ht1_alias(alias,v->root));
- return label(fb,98,58,alias,1,C_DIM);
+ return ht1_peer_label(fb,58,alias,C_DIM);
 }
 
 static bool ht1_proximity_footer(uint8_t *fb,const struct r2_ui_model *m,uint64_t now,bool live,bool lora_selected)

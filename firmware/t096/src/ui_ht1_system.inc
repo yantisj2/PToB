@@ -84,7 +84,7 @@ static bool ht1_system(uint8_t *fb,const struct r2_ui_model *m,
    }
    if(strlen(cause)>11)R2_UI_BOOL_CALL(ht1_compact_metric(fb,5,94,cause,14,cause_ink));
    else R2_UI_BOOL_CALL(label(fb,5,94,cause,1,cause_ink));
-  }else R2_UI_BOOL_CALL(label(fb,8,46,cause,1,cause_ink));
+  }else R2_UI_BOOL_CALL(row_label8(fb,46,cause,cause_ink));
   if(lost)R2_UI_BOOL_CALL(ht1_system_right(fb,p?104:46,"ONGOING",cause_ink));
   else if(diag.last_duration_ms){
    unsigned length=diag.last_duration_ms;
