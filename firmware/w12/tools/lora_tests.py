@@ -30,7 +30,8 @@ for i,src in enumerate([*sources,APP/'main/lora_core.c',APP.parent/'w12/main/esp
  obj=out/f'dual-{i}.o'
  compile_source(src,dual,obj)
  dual_objects.append(obj)
-for name,extra in [('owner-dual',[]),('owner-observer',['-DPTOB_MR_OBSERVER=1'])]:
+for name,extra in [('owner-dual',[]),('owner-observer',['-DPTOB_MR_OBSERVER=1']),
+                  ('owner-shadow-scan',['-DPTOB_MR_OBSERVER=1','-DPTOB_W12_SHADOW_SCAN=1'])]:
  subprocess.run([cxx,'-std=c++20',*dual,*extra,'-DPTOB_W12_TEST_REAL_PASSIVE=1','-Wno-misleading-indentation','-I'+str(APP/'tests/lora_fakes'),APP/'tests/lora_owner_test.cpp',*dual_objects,'-o',out/name],check=True)
  for case in ('wire8','wire9','wire10','off9'):subprocess.run([out/name,case],check=True)
 subprocess.run([cxx,'-std=c++20',*flags,APP/'tests/dual_clock_test.cpp','-o',out/'dual-clock'],check=True);subprocess.run([out/'dual-clock'],check=True)

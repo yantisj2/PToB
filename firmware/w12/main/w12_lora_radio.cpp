@@ -338,11 +338,11 @@ void finish_worker(uint32_t generation,uint64_t begin){
 bool configured_receiver(){
 #ifdef R2_LORA_DUAL_PROFILE
  unsigned schedule=ptob_node.lora_profile?ptob_node.lora_profile:8;
-#ifdef PTOB_MR_OBSERVER
+#if defined(PTOB_MR_OBSERVER) && !defined(PTOB_W12_SHADOW_SCAN)
  if(!ptob_node.lora)schedule=9;
 #endif
  if(schedule<8||schedule>11)return false;
-#ifdef PTOB_MR_OBSERVER
+#if defined(PTOB_MR_OBSERVER) && !defined(PTOB_W12_SHADOW_SCAN)
  profile_pinned=true;
 #else
  profile_pinned=false;
@@ -445,11 +445,11 @@ W12_STACK_FRAME bool queue_mode(w12::LoRaMode mode,bool cycle){
 bool w12_lora_mode(w12::LoRaMode mode){return queue_mode(mode,false);}
 #ifdef R2_LORA_DUAL_PROFILE
 bool w12_lora_profile(unsigned schedule,bool scan){
-#ifdef PTOB_MR_OBSERVER
+#if defined(PTOB_MR_OBSERVER) && !defined(PTOB_W12_SHADOW_SCAN)
  if(scan)return false;
 #endif
  if(scan&&schedule!=8)return false;
-#if (defined(PTOB_HV4) || defined(PTOB_ESP_P1)) && !defined(PTOB_MR_OBSERVER)
+#if (defined(PTOB_HV4) || defined(PTOB_ESP_P1)) && (!defined(PTOB_MR_OBSERVER) || defined(PTOB_W12_SHADOW_SCAN))
  // Even a legacy USB profile choice must recover after source loss.
  scan=true;
 #endif

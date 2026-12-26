@@ -50,7 +50,7 @@ int main(int argc,char** argv){
  assert(argc==2);const auto mode=argv[1];
  const bool mr=!std::strcmp(mode,"wire9"),sr=!std::strcmp(mode,"wire10");
 #ifdef R2_LORA_DUAL_PROFILE
-#ifndef PTOB_MR_OBSERVER
+#if !defined(PTOB_MR_OBSERVER) || defined(PTOB_W12_SHADOW_SCAN)
  if(mr)ptob_node={1,9};
 #else
  if(!mr)ptob_node={1,0};
@@ -70,7 +70,7 @@ int main(int argc,char** argv){
   assert(w12_lora_profile(11)&&LP_SCHEDULE==11);
   assert(w12_lora_profile(8)&&LP_SCHEDULE==8);
   assert(!w12_lora_profile(9,true));
-#ifdef PTOB_MR_OBSERVER
+#if defined(PTOB_MR_OBSERVER) && !defined(PTOB_W12_SHADOW_SCAN)
   assert(!w12_lora_profile(8,true)&&profile_pinned);
 #else
   assert(w12_lora_profile(8,true)&&!profile_pinned);
@@ -79,7 +79,7 @@ int main(int argc,char** argv){
   assert(!prefer_selected&&!w12_lora_profile(8,true));
   assert(owned.enabled&&test_sf==11);return 0;
  }
-#ifndef PTOB_MR_OBSERVER
+#if !defined(PTOB_MR_OBSERVER) || defined(PTOB_W12_SHADOW_SCAN)
  assert(owned.enabled&&LP_SCHEDULE==11&&test_sf==5&&test_cr==7);
  {
   for(unsigned next:{10u,9u,8u}){

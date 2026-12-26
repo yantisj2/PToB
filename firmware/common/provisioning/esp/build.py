@@ -131,7 +131,12 @@ def main():
                         help='W12 MR observer only, verified L76K RX39 and PPS41')
     parser.add_argument('--w12-mr-delay-ns', type=int,
                         help='Frozen PPS fit and recent-rate trial for the L76K MR observer')
+    parser.add_argument('--w12-auto-scan', action='store_true',
+                        help='Keep automatic LoRa discovery on the W12 L76K bench observer')
     args = parser.parse_args()
+    if args.w12_auto_scan and not args.w12_l76k:
+        parser.error('--w12-auto-scan requires --w12-l76k')
+    pinned = args.mr_observer and not args.w12_auto_scan
     w12_delay = args.w12_mr_delay_ns
     if w12_delay is not None and (not args.w12_l76k or not 1 <= w12_delay < 500000000):
         parser.error('--w12-mr-delay-ns requires --w12-l76k and 1..499999999 ns')
@@ -231,6 +236,8 @@ def main():
                        PTOB_RADIOLIB=args.radiolib.resolve())
     if args.w12_l76k:
         options.update(PTOB_W12_GNSS_INDICATORS='ON', PTOB_RC9='OFF', V12_R2_RC7_TX_ESTIMATE_LAB='OFF')
+    if args.w12_auto_scan:
+        options.update(PTOB_W12_SHADOW_SCAN='ON')
     if w12_delay:
         options.update(PTOB_W12_MR_DELAY_NS=w12_delay)
     project = ROOT/'firmware'/board
@@ -256,8 +263,8 @@ def main():
     if profiles:
         sr_fit = {'w12': 12580356, 'twatch': 12810398}.get(board)
         receipt.update(lora_schedules=[12, 9, 10, 11], lora_profiles=dict(
-                           wire=3, default='configured' if args.mr_observer else 'AUTO',
-                           scan=[] if args.mr_observer else ['HF', 'SR', 'MR', 'LR'],
+                           wire=3, default='configured' if pinned else 'AUTO',
+                           scan=[] if pinned else ['HF', 'SR', 'MR', 'LR'],
                            LR=dict(schedule=12, sf=8, cr=5, bw_hz=62500, pair_s=30, meta_s=180,
                                     meta_bw_hz=500000, meta_sf=11, meta_cr=8, rx_delay_ns=102500000,
                                     calibration='HEADER_PRIOR_UNQUALIFIED'),
@@ -312,6 +319,8 @@ def main():
                         '-DW12_GNSS_VERIFIED_INPUTS=1', '-DW12_GNSS_RX_PIN=39',
                         '-DW12_GNSS_PPS_PIN=41', '-DW12_COPY_BOARD_PROFILE=12')):
                     raise ValueError('Missing W12 L76K route for '+unit)
+                if ('-DPTOB_W12_SHADOW_SCAN=1' in flags) != args.w12_auto_scan:
+                    raise ValueError('Incorrect observer discovery policy for '+unit)
                 mr_flags = [f for f in flags if f.startswith('-DPTOB_W12_MR_DELAY_NS=')]
                 if mr_flags != ([f'-DPTOB_W12_MR_DELAY_NS={w12_delay}'] if w12_delay else []):
                     raise ValueError('Incorrect W12 MR delay for '+unit)
