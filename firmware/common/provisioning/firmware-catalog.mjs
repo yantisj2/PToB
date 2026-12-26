@@ -166,7 +166,7 @@ export async function verifyCatalog(envelope, trust = pin) {
   const paths = new Set();
   for (const t of m.supported_upgrades) {
     if (t.transport === 'ESP-ROM') {
-      fields(t, 'board commit source version transport readback retention size sha256 md5 recovery layout boot_sha256 ota_sha256');
+      fields(t, 'board commit source version transport readback retention size sha256 md5 recovery layout boot_sha256 alternate_boot_sha256 ota_sha256');
       const row = m.images.find((r) => r.board === t.board);
       const id = t.board + ':' + t.source;
       check(
@@ -179,7 +179,11 @@ export async function verifyCatalog(envelope, trust = pin) {
         digest.test(t.sha256) && t.sha256 !== row.sha256 && /^[a-f0-9]{32}$/.test(t.md5) &&
         tagPattern.test(t.recovery) && t.recovery !== m.tag &&
         t.layout === row.required_partition_sector_sha256 &&
-        digest.test(t.boot_sha256) &&
+        typeof t.boot_sha256 === 'string' && digest.test(t.boot_sha256) &&
+        (t.alternate_boot_sha256 === undefined ||
+          (row.board === 'w12' && row.slot === 'factory' &&
+            typeof t.alternate_boot_sha256 === 'string' && digest.test(t.alternate_boot_sha256) &&
+            t.alternate_boot_sha256 !== t.boot_sha256)) &&
         (row.slot === 'app0' ? digest.test(t.ota_sha256) : t.ota_sha256 === undefined),
       );
       paths.add(id);

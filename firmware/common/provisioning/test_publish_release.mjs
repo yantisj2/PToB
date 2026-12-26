@@ -168,6 +168,14 @@ test('approved preview only, exact draft payload, draft readback before tag publ
       };
       await approve(signed);
       await bundle(process.env.PTOB_PREVIEW, approval, trust);
+      const alternate = async digest => {
+        await approve({...signed,supported_upgrades:[{...upgrade,alternate_boot_sha256:digest}]});
+        return bundle(process.env.PTOB_PREVIEW,approval,trust);
+      };
+      if (row.board === 'w12') await alternate('b'.repeat(64));
+      else await assert.rejects(alternate('b'.repeat(64)));
+      for (const bad of [null, '0', ['b'.repeat(64)], upgrade.boot_sha256])
+        await assert.rejects(alternate(bad));
       for(const patch of [{layout:'invalid'}, {size:0}, {silicon:'personal'}, {version:row.version}]) {
         await approve({...signed,supported_upgrades:[{...upgrade,...patch}]});
         await assert.rejects(bundle(process.env.PTOB_PREVIEW,approval,trust));
