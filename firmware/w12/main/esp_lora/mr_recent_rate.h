@@ -3,49 +3,66 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* MR observer only. Fit the last six contiguous pairs, expressed relative
- * to the latest event to retain nanosecond resolution at Unix epochs.
- * The 20 possible triples each determine a quadratic phase trajectory.
- * Score all six observations, capping each contribution at 700 ns so one
- * noisy capture cannot dominate. Require four agreeing pairs and bound
- * both the extrapolated rate and the correction of the latest anchor. */
+/* MR only. Six admitted pair timestamps give five interval rates, in ppb.
+ * Score changes in acceleration to distinguish a short capture impulse
+ * from a real ramp. At 500 kHz one chip spans 2000 ns. Evaluate no shift
+ * first, then up to two isolated one-chip shifts in either direction.
+ * Each costs the equivalent of a 70 ppb change in the per-beat slope.
+ * No PPS, absolute time reference or additional persistent state. */
 enum { W12_MR_POINTS=6 };
-static inline bool w12_mr_rate(const struct lp_pair *p,int32_t *rate,int32_t *phase){
- double x[W12_MR_POINTS],y[W12_MR_POINTS];
- const struct lp_pair last=p[W12_MR_POINTS-1];
- for(unsigned i=0;i<W12_MR_POINTS;i++){
-  if(i){
-   uint64_t dt=p[i].tick-p[i-1].tick;
-   if(dt<=160000000||dt>=336000000||p[i].tx_ns<=p[i-1].tx_ns)return false;
+struct w12_mr_fit {
+ double span[5],rate[5],chip[5],best,forecast;
+ int32_t phase;
+};
+
+static inline void w12_mr_score(struct w12_mr_fit *f,int i,int di,int j,int dj){
+ double cost=(di!=0?4900:0)+(dj!=0?4900:0);
+ if(cost>=f->best)return;
+ double v=0,a=0,prior=0;
+ for(int k=0;k<5;k++){
+  int step=di*((i==k+1)-(i==k))+dj*((j==k+1)-(j==k));
+  double next=f->rate[k]+step*f->chip[k];
+  if(next< -50000||next>50000)return;
+  if(k){
+   prior=a;
+   a=(next-v)*30.0/(f->span[k-1]+f->span[k]);
+   if(a< -250||a>250)return;
+   cost+=0.015*a*a;
+   if(k>1)cost+=(a-prior)*(a-prior);
+   if(cost>=f->best)return;
   }
-  uint64_t ticks=last.tick-p[i].tick;
-  x[i]=-(double)ticks/16000000.0;
-  y[i]=62.5*ticks-(double)(last.tx_ns-p[i].tx_ns);
+  v=next;
  }
- double best=2000,selected_rate=0,selected_phase=0;
- for(unsigned i=0;i<W12_MR_POINTS-2;i++)
-  for(unsigned j=i+1;j<W12_MR_POINTS-1;j++)
-   for(unsigned k=j+1;k<W12_MR_POINTS;k++){
-    double u=(y[j]-y[i])/(x[j]-x[i]),v=(y[k]-y[j])/(x[k]-x[j]);
-    double a=(v-u)/(x[k]-x[i]),b=v-a*(x[k]+x[j]),c=y[k]-x[k]*(b+a*x[k]);
-    /* Average over the next beat, damping acceleration by 20 percent. */
-    double next=b+12*a;
-    if(a< -8||a>8)continue;
-    double cost=0;
-    for(unsigned m=0;m<W12_MR_POINTS;m++){
-     double e=y[m]-c-x[m]*(b+a*x[m]);
-     if(e<0)e=-e;
-     cost+=e<700?e:700;
-    }
-    if(cost<best){
-     best=cost;
-     selected_rate=next;
-     selected_phase=c;
-    }
-   }
- if(best>=2000||selected_rate< -50000||selected_rate>50000||
-    selected_phase< -3000||selected_phase>3000)return false;
- *rate=(int32_t)(selected_rate+(selected_rate<0?-0.5:0.5));
- *phase=(int32_t)(selected_phase+(selected_phase<0?-0.5:0.5));
+ /* Forecast from the latest interval midpoint to the next midpoint.
+  * Dampen the two most recent slopes to limit timestamp noise. */
+ double forecast=v+(0.65*a+0.20*prior)*(f->span[4]+15.0)/30.0;
+ if(forecast< -50000||forecast>50000)return;
+ f->best=cost;
+ f->forecast=forecast;
+ f->phase=2000*((i==5?di:0)+(j==5?dj:0));
+}
+
+static inline bool w12_mr_rate(const struct lp_pair *p,int32_t *rate,int32_t *phase){
+ struct w12_mr_fit f;
+ for(unsigned i=0;i<5;i++){
+  uint64_t ticks=p[i+1].tick-p[i].tick;
+  if(ticks<=160000000||ticks>=336000000||p[i+1].tx_ns<=p[i].tx_ns)return false;
+  f.span[i]=(double)ticks/16000000.0;
+  f.rate[i]=((double)(p[i+1].tx_ns-p[i].tx_ns)-62.5*ticks)/f.span[i];
+  f.chip[i]=2000.0/f.span[i];
+ }
+ /* Above this cost the long fit remains authoritative. At most 73
+  * hypotheses, with no additional search if the unshifted fit is good. */
+ f.best=25600;
+ w12_mr_score(&f,0,0,0,0);
+ for(int i=0;i<6&&f.best>4900;i++)
+  for(int di=-1;di<=1;di+=2)w12_mr_score(&f,i,di,0,0);
+ for(int i=0;i<5&&f.best>9800;i++)
+  for(int j=i+1;j<6;j++)
+   for(int di=-1;di<=1;di+=2)
+    for(int dj=-1;dj<=1;dj+=2)w12_mr_score(&f,i,di,j,dj);
+ if(f.best>=25600)return false;
+ *rate=(int32_t)(f.forecast+(f.forecast<0?-0.5:0.5));
+ *phase=f.phase;
  return true;
 }

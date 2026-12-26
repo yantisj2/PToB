@@ -13,12 +13,18 @@ int main(){
   int64_t x=(int64_t(i)-5)*15;
   p[i]={t*(i+1),1700000000000000000ULL+ns*i+100*x+2*x*x};
  }
- assert(w12_mr_rate(p,&rate,&phase)&&rate==124&&phase==0);
+ assert(w12_mr_rate(p,&rate,&phase)&&rate==121&&phase==0);
+ // Every sign and impulse position, including the two endpoints.
+ for(unsigned i=0;i<6;i++)for(int d:{-2000,2000}){
+  p[i].tx_ns+=d;
+  assert(w12_mr_rate(p,&rate,&phase)&&rate==121&&phase==(i==5?-d:0));
+  p[i].tx_ns-=d;
+ }
  p[2].tx_ns-=2000;
  p[5].tx_ns+=2000;
- assert(w12_mr_rate(p,&rate,&phase)&&rate==124&&phase==-2000);
+ assert(w12_mr_rate(p,&rate,&phase)&&rate==121&&phase==-2000);
  p[5].tx_ns+=10000;
- assert(!w12_mr_rate(p,&rate,&phase)&&rate==124&&phase==-2000);
+ assert(!w12_mr_rate(p,&rate,&phase)&&rate==121&&phase==-2000);
  p[5].tx_ns-=12000;
  p[5].tick+=t;
  assert(!w12_mr_rate(p,&rate,&phase));

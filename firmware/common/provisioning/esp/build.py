@@ -273,7 +273,7 @@ def main():
                        ble_parked_at_boot=args.mr_observer, mr_delay_ns=delay or w12_delay or 49664000,
                        mr_calibration='PPS_FIT_UNQUALIFIED' if delay or w12_delay else 'ENGINEERING_UNVERIFIED')
         if w12_delay:
-            receipt.update(mr_estimator='W12_RECENT_RATE_TRIAL')
+            receipt.update(mr_estimator='W12_MR_CHIP_TRIAL')
     if dual:
         receipt.update(artifact_class='PTOB_HV4_GM', profile='GM', runtime_modes=['GM', 'RC'],
                        boot_mode='P1_ENROLLMENT', rc9=False, gm7_serving=True, gm_tx_residual_ns=4090,
