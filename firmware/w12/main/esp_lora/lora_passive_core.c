@@ -3,6 +3,9 @@
  * Preserve ESP clock fits independently of Nordic timing calibration. */
 #include "lora_passive_core.h"
 #include "holdover.h"
+#ifdef PTOB_W12_MR_DELAY_NS
+#include "mr_recent_rate.h"
+#endif
 #include <limits.h>
 #include <string.h>
 static bool add(uint64_t a,uint64_t b,uint64_t *out){if(a>UINT64_MAX-b)return false;*out=a+b;return true;}
@@ -337,6 +340,20 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
  hold_phase_fit(r);
 #ifdef R2_LORA_FIXED500_RX_REFINEMENT
  hold_recent_select(r);
+#endif
+#ifdef PTOB_W12_MR_DELAY_NS
+ /* Keep the original training gate and long-fit RMS diagnostic. The
+  * delivered phase still slews in lp_rx_discipline. */
+ if(LP_SCHEDULE==9){
+  const struct lp_pair *a=r->fit+n-3,*b=a+1,*c=b+1;
+  if(w12_mr_rate(b->tick-a->tick,b->tx_ns-a->tx_ns,c->tick-b->tick,c->tx_ns-b->tx_ns,&r->rate_ppb)){
+   r->phase_offset_ns=0;
+   r->hold_selected=false;
+#ifdef R2_LORA_FIXED500_RX_REFINEMENT
+   r->adaptive_hold_selected=false;
+#endif
+  }
+ }
 #endif
 #endif
 }

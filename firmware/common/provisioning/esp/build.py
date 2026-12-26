@@ -129,7 +129,12 @@ def main():
                         help='Measured SR delay for the isolated HTV4 observer')
     parser.add_argument('--w12-l76k', action='store_true',
                         help='W12 MR observer only, verified L76K RX39 and PPS41')
+    parser.add_argument('--w12-mr-delay-ns', type=int,
+                        help='Frozen PPS fit and recent-rate trial for the L76K MR observer')
     args = parser.parse_args()
+    w12_delay = args.w12_mr_delay_ns
+    if w12_delay is not None and (not args.w12_l76k or not 1 <= w12_delay < 500000000):
+        parser.error('--w12-mr-delay-ns requires --w12-l76k and 1..499999999 ns')
     if args.w12_l76k and (args.board != 'w12' or not args.mr_observer):
         parser.error('--w12-l76k requires a W12 MR observer')
     sr_delay = args.hv4_sr_delay_ns
@@ -226,6 +231,8 @@ def main():
                        PTOB_RADIOLIB=args.radiolib.resolve())
     if args.w12_l76k:
         options.update(PTOB_W12_GNSS_INDICATORS='ON', PTOB_RC9='OFF', V12_R2_RC7_TX_ESTIMATE_LAB='OFF')
+    if w12_delay:
+        options.update(PTOB_W12_MR_DELAY_NS=w12_delay)
     project = ROOT/'firmware'/board
     if board == 'corese':
         project = out/'source/firmware/corese'
@@ -263,8 +270,10 @@ def main():
                        sr_calibration=('BLE_FIT_UNQUALIFIED' if sr_fit else
                                        'PPS_FIT_UNQUALIFIED' if sr_delay else 'ENGINEERING_UNVERIFIED'),
                        lora_tx=False, mr_observer=args.mr_observer,
-                       ble_parked_at_boot=args.mr_observer, mr_delay_ns=delay or 49664000,
-                       mr_calibration='PPS_FIT_UNQUALIFIED' if delay else 'ENGINEERING_UNVERIFIED')
+                       ble_parked_at_boot=args.mr_observer, mr_delay_ns=delay or w12_delay or 49664000,
+                       mr_calibration='PPS_FIT_UNQUALIFIED' if delay or w12_delay else 'ENGINEERING_UNVERIFIED')
+        if w12_delay:
+            receipt.update(mr_estimator='W12_RECENT_RATE_TRIAL')
     if dual:
         receipt.update(artifact_class='PTOB_HV4_GM', profile='GM', runtime_modes=['GM', 'RC'],
                        boot_mode='P1_ENROLLMENT', rc9=False, gm7_serving=True, gm_tx_residual_ns=4090,
@@ -303,6 +312,9 @@ def main():
                         '-DW12_GNSS_VERIFIED_INPUTS=1', '-DW12_GNSS_RX_PIN=39',
                         '-DW12_GNSS_PPS_PIN=41', '-DW12_COPY_BOARD_PROFILE=12')):
                     raise ValueError('Missing W12 L76K route for '+unit)
+                mr_flags = [f for f in flags if f.startswith('-DPTOB_W12_MR_DELAY_NS=')]
+                if mr_flags != ([f'-DPTOB_W12_MR_DELAY_NS={w12_delay}'] if w12_delay else []):
+                    raise ValueError('Incorrect W12 MR delay for '+unit)
                 actual_fit = [flag for flag in flags if flag.startswith('-DPTOB_SR_BLE_FIT_NS=')]
                 if actual_fit != ([f'-DPTOB_SR_BLE_FIT_NS={sr_fit}'] if sr_fit else []):
                     raise ValueError('Incorrect SR receiver fit for '+unit)

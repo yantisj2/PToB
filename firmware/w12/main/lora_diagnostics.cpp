@@ -20,7 +20,9 @@ void w12_lora_diagnostics(v12::ConsoleFrame& f){
  f.format("W12_LORA_HARDWARE requested=%u active=%u fault=%u error=%" PRId32 " stage=%u opcode=%u generation=%" PRIu32 " off_ack_generation=%" PRIu32 " off_ack=%u SPI_retired=%u capture_released=%u reset_asserted=%u capture_enclosure_ns=%" PRIu32 " work_max_us=%" PRIu32 " stack_unused=%" PRIu32 " heartbeat_ms=%" PRIu32 " RSSI_dbm=%d SNR_quarter_db=%d timestamp=HARDWARE_HEADER_VALID_FINE20 physical_bias=UNKNOWN durable_fault_journal=UNAVAILABLE\n",unsigned(l.requested),unsigned(l.active),unsigned(l.fault),l.error,unsigned(l.stage),unsigned(l.opcode),l.request_generation,l.off_ack_generation,unsigned(l.off_acknowledged),unsigned(l.spi_retired),unsigned(l.capture_released),unsigned(l.reset_asserted),l.capture_bound_ns,l.work_max_us,l.stack_unused,l.heartbeat_ms,int(l.rssi_dbm),int(l.snr_quarter_db));
 #ifdef R2_LORA_DUAL_PROFILE
  const char* calibration=PTOB_RX_CALIBRATION;
-#ifdef PTOB_HV4_MR_DELAY_NS
+#ifdef PTOB_W12_MR_DELAY_NS
+ if(l.mr&&!l.sr)calibration="LR2021_PPS_FIT_UNQUALIFIED";
+#elif defined(PTOB_HV4_MR_DELAY_NS)
  if(l.mr&&!l.sr)calibration="SX1262_PPS_FIT_UNQUALIFIED";
 #endif
 #ifdef PTOB_SR_BLE_FIT_NS
