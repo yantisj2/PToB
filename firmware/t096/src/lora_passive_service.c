@@ -2393,10 +2393,11 @@ static void __attribute__((noinline)) apply_mode_request(void){
    owner.last_pair_us=0;
    memset(&role.watch,0,sizeof role.watch);
   }
-  /* An explicit USB profile pins this receiver for calibration. Re-enter
-   * automatic selection on the next RX role change or cold start. */
+  /* USB selects the first RX dwell and its calibration. Do not leave
+   * a field receiver pinned when the source moves to another profile.
+   * The normal retune drains the PHY and discards the old timing map. */
   memset(&scan,0,sizeof scan);
-  scan.automatic=!tx&&(!profile||retune);
+  scan.automatic=!tx;
   if(!profile){
    __atomic_store_n(&lp_radio_setting,tx?tx_word:lp_boot_word(11),__ATOMIC_RELAXED);
    role.tx.core.durable.schedule=LP_SCHEDULE;

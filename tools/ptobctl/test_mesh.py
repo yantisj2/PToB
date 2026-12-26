@@ -177,7 +177,7 @@ class Mesh(unittest.TestCase):
             with self.assertRaises(Refused):
                 cli['execute'](args, client)
             self.assertFalse(writes)
-            client.fields['version'] = '0.15.539'
+            client.fields['version'] = '0.15.540'
             cli['execute'](args, client)
             self.assertEqual(writes[0][0], 'E')
             self.assertEqual(writes[0][1][43], 2)
@@ -211,7 +211,7 @@ class Mesh(unittest.TestCase):
             with self.assertRaises(Refused):
                 cli['execute'](args, client)
         self.assertFalse(writes)
-        client.fields['version'] = '0.15.539'
+        client.fields['version'] = '0.15.540'
         cli['execute'](args, client)
         self.assertEqual(len(writes), 1)
         self.assertEqual(writes[0][2][43], 1)

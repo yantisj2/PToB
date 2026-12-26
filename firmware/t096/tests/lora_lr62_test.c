@@ -167,22 +167,39 @@ int main(int argc,char **argv){
  atomic_or(&flags,NORMAL);report(now_us);assert(!published.utc_us);
  atomic_and(&flags,~NORMAL);
  uint64_t lease=r->observed_deadline_us,physical=0;
- for(unsigned i=0;i<(shadow?120:14);i++){
-  uint64_t at=17000000+i*LP_BEAT_US;
+ for(unsigned i=0;i<(shadow?120:23);i++){
+  /* After four lost pairs even a USB-selected receiver must search.
+   * Skip three slots while searching. Rejoin at the next genuine META
+   * and require a new mapping, with the prior replay floor intact. */
+  if(!shadow&&i==9){
+   assert(r->accepted==3&&scan.automatic&&scan.admitted);
+   for(unsigned n=0;n<4;n++){
+    now_us=scan.until;for(unsigned j=0;j<10;j++)step();
+    assert(LP_SELECTOR==11-n&&published.scanning&&!r->cached);
+    assert(!r->accepted&&!r->trained&&replay[0].serial==1);
+   }
+   assert(now_us<370000000&&scan.until>370000000);
+   m.serial=3;m.cursor=24;m.utc_ns+=UINT64_C(360000000000);
+   packet(&m,NULL,370000000,370700000);
+   assert(scan.admitted&&r->cached&&!r->trained);
+   lease=r->observed_deadline_us;
+  }
+  unsigned slot=i+(!shadow&&i>=9?3:0);
+  uint64_t at=17000000+slot*LP_BEAT_US;
   now_us=at-3500000;step();
-  assert(tuning_phy==R2_LORA_FHSS&&tuning_channel==lp_channel(rx_order,2*i));
+  assert(tuning_phy==R2_LORA_FHSS&&tuning_channel==lp_channel(rx_order,2*slot));
   report(now_us);assert(published.rx_tuning==1+tuning_channel);
-  struct lp_packet p={.kind=LP_SYNC,.schedule=12,.cursor=2*i};
+  struct lp_packet p={.kind=LP_SYNC,.schedule=12,.cursor=2*slot};
   if((shadow&&(i==32||i==33))||(!shadow&&(i==1||i==5||i==6||i==7||i==8))){
    p.cursor+=2;packet(&p,r->context,at,at+200000);
    assert(!r->pending&&!role.watch.rx.pending);
   }else{
    packet(&p,r->context,at,at+200000);
-   assert(r->pending&&tuning_channel==lp_channel(rx_order,2*i+1));
+   assert(r->pending&&tuning_channel==lp_channel(rx_order,2*slot+1));
    if(shadow?i!=72:i!=3){
-    p.kind=LP_FOLLOW;p.utc_ns=m.utc_ns+at*1000;
+    p.kind=LP_FOLLOW;p.utc_ns=UINT64_C(1000000000000)+at*1000;
     packet(&p,r->context,at+2800000,at+3000000);
-    assert(!r->pending&&r->last_us==at&&r->highest==2*i);
+    assert(!r->pending&&r->last_us==at&&r->highest==2*slot);
     physical=at+LP_HOLD_US;
    }
   }
@@ -236,7 +253,7 @@ int main(int argc,char **argv){
   puts("PASS LR62 single META, 117/120 pairs, coarse and shadow withdrawn on data expiry");
   return 0;
  }
- assert(r->accepted==8);
+ assert(r->accepted==14);
  now_us=lease;step();assert(r->have_pair&&r->observed_deadline_us==lease);
  now_us=physical;step();assert(!r->have_pair&&!r->trained);
  now_us+=LP_BEAT_US;step();assert(tuning_phy==R2_LORA_DTS);
