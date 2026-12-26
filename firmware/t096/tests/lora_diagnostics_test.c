@@ -1,5 +1,6 @@
 /* Copyright(c)2026 Jonathan Yantis. SPDX-License-Identifier: MIT.
  * Actual passive owner, JSON, frame and main reply with synthetic boundaries. */
+#define R2_CONSOLE_FORMAT_OWNER
 #include "lora_ram_fixture.h"
 #include "core.h"
 static uint32_t reply_sequence,reply_count;
@@ -16,6 +17,7 @@ static int r2_console_reply(const char *p,size_t n,uint64_t expiry){
  assert(sscanf(saved,"R2 %x %x %u %x\n%n",&req,&seq,&len,&crc,&h)==4);
  assert(req==123&&seq==reply_sequence&&len<2976&&len+strlen(saved+h+len)+(unsigned)h==n);
  assert(r2_crc32(saved+h,len)==crc&&saved[h+len]=='\n');
+ assert(fwrite(saved,1,n,stdout)==n);
  return 0;
 }
 #include R2_LORA_REPLY_BODY
@@ -23,11 +25,23 @@ static int r2_console_reply(const char *p,size_t n,uint64_t expiry){
 #undef frame
 static void sentinel(void){assert(guard.a==UINT64_C(0x1234567890abcdef)&&guard.b==UINT64_C(0xfedcba0987654321));}
 static void poll(void){
- struct r2_request r={.id=123,.op=R2_LORA_DIAGNOSTICS};
- unsigned old=reply_count;lora_reply(&r,now_us/1000,0);assert(reply_count==old+1);sentinel();
- unsigned n=(unsigned)strlen(saved);if(n>compact_max)compact_max=n;
- r.op=R2_LORA_CONTROL;lora_reply(&r,now_us/1000,0);assert(reply_count==old+2);sentinel();
- n=(unsigned)strlen(saved);if(n>full_max)full_max=n;
+ #define REQUEST "r2 0000007b 0123456789abcdef " R2_SOURCE_SHA " 0123456789abcdef "
+ static const char *const requests[]={REQUEST "lora-diag",REQUEST "lora",REQUEST "lora-utc",
+#ifdef R2_LORA_LR62
+  REQUEST "lora-power",
+#endif
+ };
+ #undef REQUEST
+ for(unsigned i=0;i<sizeof requests/sizeof *requests;i++){
+  struct r2_request r;
+  assert(!r2_parse(requests[i],&r));
+  unsigned old=reply_count;
+  lora_reply(&r,now_us/1000,0);
+  assert(reply_count==old+1);sentinel();
+  unsigned n=(unsigned)strlen(saved);
+  if(i==0&&n>compact_max)compact_max=n;
+  if(i==1&&n>full_max)full_max=n;
+ }
 }
 static void interleave_mode(void){
  assert(!r2_lora_mode_request(!transmitter));
@@ -77,6 +91,6 @@ int main(void){
   assert(n==expected);for(size_t i=capacity;i<sizeof out;i++)assert((unsigned char)out[i]==0xa5);
   if(capacity)assert(out[capacity-1]==0||capacity>(size_t)expected);
  }
- printf("PASS %u actual replies,400 role cycles,post-snapshot role changes,no state mutation;max compact%u/full%u;all compact output capacities0..%d bounded\n",reply_count,compact_max,full_max,expected+1);
+ fprintf(stderr,"PASS %u actual replies,400 role cycles,post-snapshot role changes,no state mutation;max compact%u/full%u;all compact output capacities0..%d bounded\n",reply_count,compact_max,full_max,expected+1);
  return 0;
 }

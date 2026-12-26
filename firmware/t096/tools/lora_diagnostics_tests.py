@@ -8,9 +8,28 @@ import json
 import os
 import re
 import subprocess
+import zlib
+from ht1_console_formats import generate
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
+
+
+def verify(stream, pages):
+    """Decode the full wire stream independently of the firmware CRC and frame parser."""
+    lines = iter(stream.splitlines())
+    count = 0
+    for line in lines:
+        count += 1
+        prefix = b'0000007b %08x' % count
+        payload = next(lines)
+        assert line == b'R2 %s %d %08x' % (prefix, len(payload), zlib.crc32(payload))
+        assert next(lines) == b'R2 END ' + prefix
+        data = json.loads(payload)
+        assert data['source'] == '0123456789abcdef' * 4
+        assert pages[(count - 1) % len(pages)] in data
+    assert count == 3600 * len(pages)
+    return count
 
 
 def main():
@@ -30,6 +49,8 @@ def main():
               APP / 'src/lora_hw.c', APP / 'src/bounded_json.c',
               APP / 'tests/lora_ram_fixture.h', *sorted((APP / 'include').glob('*.h')),
               *sorted((APP / 'protocol').glob('*.h')), Path(__file__)]
+    templates = sorted(p for p in (APP / 'src').iterdir() if p.suffix in ('.c', '.inc'))
+    inputs.extend([*templates, APP / 'tools/ht1_console_formats.py'])
     sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
     before = {str(path): sha(path) for path in inputs}
     owner = out / 'owner.c'
@@ -59,18 +80,34 @@ def main():
              '-DR2_LORA_REPLY_BODY="' + str(reply) + '"',
              *['-I' + str(path) for path in (APP / 'include', APP / 'protocol',
                                             APP / 'tests', tiny / 'include')]]
+    (out / 'ht1_console_formats_data.h').write_text(generate(
+        '\n'.join(p.read_text() for p in templates)))
     passed = False
+    results = {}
+    lr = ['-DR2_LORA_LR62=1', '-DR2_LORA_FIXED500_RX_REFINEMENT=1']
     try:
         with (out / 'test.log').open('x') as log:
-            subprocess.run([*flags, *map(str, sources), '-o', str(out / 'test')],
-                           stdout=log, stderr=subprocess.STDOUT, check=True, timeout=60)
-            subprocess.run([str(out / 'test')], stdout=log, stderr=subprocess.STDOUT,
-                           check=True, timeout=60)
+            for profile, options in [('fixed500', []), ('lr62', lr),
+                                     ('lr62_trial', [*lr, '-DR2_T096_TIMING_TRIAL=1'])]:
+                pages = ['diag', 'accepted', 'utc_job'] + (['generation'] if options else [])
+                for packed in (False, True):
+                    binary = out / (profile + ('-compact' if packed else '-plain'))
+                    opts = ['-DR2_COMPACT_CONSOLE_FORMATS=1', '-I' + str(out)] if packed else []
+                    subprocess.run([*flags, *options, *opts, *map(str, sources), '-o', binary],
+                                   stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)
+                    frames = subprocess.run([binary], stdout=subprocess.PIPE, stderr=log,
+                                            check=True, timeout=60).stdout
+                    if not packed:
+                        reference = frames
+                    else:
+                        assert frames == reference, f'{profile} compact replies changed on the wire'
+                        results[profile] = dict(replies=verify(frames, pages), role_cycles=400,
+                                                sha256=hashlib.sha256(frames).hexdigest())
         assert before == {str(path): sha(path) for path in inputs}, 'Test inputs changed'
         passed = True
     finally:
         (out / 'receipt.json').write_text(json.dumps({
-            'passed': passed, 'hardware': False, 'replies': 7200, 'role_cycles': 400,
+            'passed': passed, 'hardware': False, 'comparisons': results,
             'source_hashes': before,
             'limits': 'Production owner, JSON, core framing and main LoRa reply bodies '
                       'with synthetic capture/radio/console boundaries. Does not exercise '
