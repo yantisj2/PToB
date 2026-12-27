@@ -261,6 +261,9 @@ static void hold_recent_select(struct lp_rx *r){
 #endif
 #ifdef R2_LORA_LR62
 #include "lr62_fit.h"
+#ifdef PTOB_W12_LR_TRIM_HZ
+#include "lr_recent_rate.h"
+#endif
 #endif
 static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
  /* Spacing of 20 s (LR) or 10 s (MR) bounds the fit to 16 points. Every
@@ -303,6 +306,11 @@ static void fit(struct lp_rx *r,uint64_t tick,uint64_t ns){
  if(LP_LR62){
   r->trained=lr62_fit(r,r->fit+(n>5?n-5:0),n);
   if(r->trained)r->baseline_rate_ppb=r->rate_ppb;
+#ifdef PTOB_W12_LR_TRIM_HZ
+  // Keep training, acquisition, long-fit RMS and expiry unchanged.
+  if(r->trained&&n>=W12_LR_POINTS)
+   (void)w12_lr_rate(r->fit+n-W12_LR_POINTS,&r->rate_ppb,&r->phase_offset_ns);
+#endif
   return;
  }
 #endif

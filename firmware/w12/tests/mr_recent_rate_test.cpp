@@ -3,11 +3,33 @@
 struct lp_pair {uint64_t tick,tx_ns;};
 #include "esp_lora/mr_recent_rate.h"
 #include "esp_lora/sr_recent_rate.h"
+#include "esp_lora/lr_recent_rate.h"
 #include <cassert>
 
 int main(){
  constexpr uint64_t t=240000000,ns=15000000000;
  int32_t rate=0,phase=0;
+ lp_pair lr[W12_LR_POINTS];
+ for(int sign:{1,-1}){
+  for(unsigned i=0;i<W12_LR_POINTS;i++)
+   lr[i]={480000000ULL*(i+1),1700000000000000000ULL+i*30000000000ULL+sign*3000LL*i};
+  assert(w12_lr_rate(lr,&rate,&phase)&&rate==sign*100&&phase==0);
+  for(unsigned i=0;i<W12_LR_POINTS;i++){
+   lr[i].tx_ns+=sign*16000;
+   assert(w12_lr_rate(lr,&rate,&phase)&&rate==sign*100&&phase==(i==5?-sign*16000:0));
+   lr[i].tx_ns-=sign*16000;
+  }
+  int32_t before=phase;
+  lr[5].tx_ns+=sign*32000;
+  assert(!w12_lr_rate(lr,&rate,&phase)&&rate==sign*100&&phase==before);
+  lr[5].tx_ns-=sign*32000;
+  lr[5].tick+=480000000;
+  assert(!w12_lr_rate(lr,&rate,&phase)&&phase==before);
+  lr[5].tick=lr[4].tick;
+  assert(!w12_lr_rate(lr,&rate,&phase));
+  lr[5].tick+=480000000;lr[5].tx_ns=lr[4].tx_ns;
+  assert(!w12_lr_rate(lr,&rate,&phase));
+ }
  lp_pair sr[W12_SR_POINTS];
  for(int sign:{1,-1}){
   for(unsigned i=0;i<W12_SR_POINTS;i++){

@@ -301,7 +301,8 @@ def main():
         if w12_delay:
             receipt.update(mr_estimator='W12_MR_CHIP_TRIAL',
                            sr_estimator='W12_SR_QUADRATIC_7',
-                           direct_rate_schedules=[9, 10, 11])
+                           lr_estimator='W12_LR_CHIP_QUADRATIC_6',
+                           direct_rate_schedules=[9, 10, 11, 12])
             receipt['lora_profiles']['SR'].update(rx_delay_ns=w12_sr,
                                                   calibration='LR2021_PPS_FIT_UNQUALIFIED')
             receipt['lora_profiles']['MR'].update(rx_delay_ns=w12_delay,
