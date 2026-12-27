@@ -16,16 +16,26 @@ static unsigned ui_take(void){assert(!mutex_depth);++mutex_calls;++mutex_depth;r
 static void ui_drop(unsigned key){(void)key;assert(mutex_depth==1);--mutex_depth;}
 #include "context_under_test.h"
 static struct k_thread{int priority;}worker_thread;
-static unsigned desired;static jmp_buf exited;
+static jmp_buf exited;
+#define WORKER_PRIORITY 11
+#define DRAIN_PRIORITY 10
+static struct {bool active, stopping;} owner;
+static bool blocked;
+static bool fenced(void){return blocked;}
+#ifdef SR_TX_TIMING
+static bool transmitter, fast_pair, hf;
+#define LP_FAST_PAIR fast_pair
+#define LP_HF hf
+#endif
+#include "priority_under_test.h"
 static void service_step(void){++steps;}
-static int worker_priority(void){return (int)desired;}
 static int k_thread_priority_get(struct k_thread *t){return t->priority;}
 static void k_thread_priority_set(struct k_thread *t,int p){++sets;t->priority=p;}
 #define K_MSEC(n) n
 static void k_sleep(int ms){assert(ms==2);++sleeps;longjmp(exited,1);}
 #include "worker_under_test.h"
 static void iteration(int current,unsigned target,unsigned expected){
- worker_thread.priority=current;desired=target;unsigned before=sets;
+ worker_thread.priority=current;unsigned before=sets;
  if(!setjmp(exited))worker(NULL,NULL,NULL);
  assert(sets-before==expected&&worker_thread.priority==(int)target);
 }
@@ -45,9 +55,18 @@ int main(void){
  }
  atomic_set(&context_revision,-1);++c.boot;r2_ui_context_update(&c);
  assert(context_revision==-1&&published_context.boot==c.boot);
- iteration(11,11,0);iteration(11,10,1);iteration(10,10,0);iteration(10,11,1);
- assert(steps==4&&sleeps==4&&sets==2);
+ for(unsigned state=0;state<64;state++){
+  owner.active=state&1;owner.stopping=state&2;blocked=state&4;
+  unsigned target=11;
+#ifdef SR_TX_TIMING
+  transmitter=state&8;fast_pair=state&16;hf=state&32;
+  if(owner.active&&transmitter&&fast_pair)target=hf?8:9;
+#endif
+  if(blocked||owner.stopping)target=10;
+  for(int current=8;current<=11;current++)iteration(current,target,current!=(int)target);
+ }
+ assert(steps==256&&sleeps==256&&sets==192);
  puts("PASS100000unchanged context calls acquire0mutexes; eachchanged field publishes atomic revision; saturation retained");
- puts("PASS redundant priorities11/10 skipsetter; bothrealtransitions set; everyiteration sleeps2ms");
+ puts("PASS worker priorities 8-11, drain precedence, redundant setter suppression and 2 ms sleep");
  return 0;
 }

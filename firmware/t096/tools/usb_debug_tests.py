@@ -25,9 +25,13 @@ def main():
   run('ui',[str(out/'ui'),str(out)])
   # GM7 selects the separate partial-job worker. Exercise its actual entry
   # predicate too: the alternate worker alone cannot prove installed behavior.
-  critical=(APP/'src/ui_critical.inc').read_text();start=critical.index('   bool enter=');end=critical.index(';',start)+1
+  # Keep both sides of the HT1 conditional. The first semicolon ends
+  # only the HT1 branch, so let the compiler select the T096 expression.
+  critical=(APP/'src/ui_critical.inc').read_text()
+  start=critical.index('   bool enter=')
+  end=critical.index('   uint64_t period=',start)
   expression=critical[start:end].strip().replace('bool enter=','return ',1).replace('job.stable','stable').replace('job.wake_press','wake_press')
-  (out/'critical-saver.inc').write_text('static bool actual_saver(unsigned page,uint64_t now,bool eligible,bool menu,bool stable,bool wake_press){struct r2_ui_status s={.page=page,.menu.open=menu};uint64_t idle=0;bool allowed=eligible;'+expression+'}\n')
+  (out/'critical-saver.inc').write_text('static bool actual_saver(unsigned page,uint64_t now,bool eligible,bool menu,bool stable,bool wake_press){struct r2_ui_status s={.page=page,.menu.open=menu};uint64_t idle=0;bool allowed=eligible;'+expression+'\n}\n')
   run('critical-ui-compile',flags+['-DR2_USB_SAVER_BODY="'+str(out/'critical-saver.inc')+'"',str(APP/'tests/usb_debug_ui_test.c'),str(APP/'src/precision.c'),'-o',str(out/'critical-ui')])
   run('critical-ui',[str(out/'critical-ui'),str(out)])
   assert before=={str(f):sha(f)for f in inputs}
