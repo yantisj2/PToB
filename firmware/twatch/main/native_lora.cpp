@@ -70,7 +70,7 @@ watch::LoRaSleepView sleep_state,sleep_published;
 bool radio_sleeping=false;
 uint64_t last_stack_sample_us=0;
 uint32_t stack_unused=0;
-watch_lora_history_evidence history_published{UINT64_MAX,0};
+watch_lora_history_evidence history_published{UINT64_MAX,0,0,0,{},{},0};
 watch::LoRaShadow shadow;watch::LoRaShadow::View shadow_published;
 uint64_t now(){return uint64_t(esp_timer_get_time());}
 void inc(uint32_t& v){if(v<UINT32_MAX)++v;}

@@ -122,11 +122,12 @@ void dual_timing_update(const v12::R2Status& b,const w12_lora_view& l,uint64_t b
  }
  ClockInput radio{0,latest.until,latest.id,latest.epoch,latest.rate};
  bool target=false;
-#if defined(PTOB_W12_MR_DELAY_NS) || defined(PTOB_W12_HF_DELAY_NS) || defined(PTOB_W12_SR_DELAY_NS)
+#if defined(PTOB_W12_MR_DELAY_NS) || defined(PTOB_W12_HF_DELAY_NS) || defined(PTOB_W12_SR_DELAY_NS) || \
+    (defined(PTOB_HV4) && defined(PTOB_ESP_P1) && defined(R2_LORA_DUAL_PROFILE))
 #ifdef PTOB_W12_MR_DELAY_NS
  target=l.mr&&!l.sr&&!l.hf;
 #endif
-#ifdef PTOB_W12_HF_DELAY_NS
+#if defined(PTOB_W12_HF_DELAY_NS) || (defined(PTOB_HV4) && defined(PTOB_ESP_P1) && defined(R2_LORA_DUAL_PROFILE))
  if(l.hf)target=true;
 #endif
 #ifdef PTOB_W12_SR_DELAY_NS

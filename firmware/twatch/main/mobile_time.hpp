@@ -139,8 +139,7 @@ struct InstrumentMotion {
   const bool grace=!known&&loss_since&&now-loss_since<500000;
   const double target=known?std::min(1.0,m.rms_ns/10000.0):1;
   if(!grace)rms=approach(rms,target,dt/(known?3.0:30.0));
-  const bool h=sampled_hold(m,now);
-  if(!grace)hold=approach(hold,h?(std::max(1.0,std::min(60.0,m.hold_ms/1000.0))-1)/59:0,dt/4);
+  if(!grace)hold=approach(hold,hold_dial(m,now),dt/4);
   reserve=approach(reserve,m.battery>=0?std::min(100,int(m.battery))/100.0:0,dt/5);
   if(!grace)phase=approach(phase,evidence&&m.locked?1:m.time_valid&&(m.holding||m.local_time)?.5:0,dt/2);
   const auto dbm=receiver_rssi(m,now);

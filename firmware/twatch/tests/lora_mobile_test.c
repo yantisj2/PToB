@@ -35,8 +35,12 @@ int main(void){
  assert(v.watch_valid&&v.watch_pairs==2&&v.watch_rejected&&v.watch_reason==6);
  assert(v.watch_total_prediction_n==1&&v.watch_max_ns>1000000&&!v.model_valid);
  pair(4,62000000,7,true);assert(v.watch_valid&&v.watch_pairs==3);
+ assert(watch_lora_history_evidence_read().lock_since_us==4500000);
+ snapshot(watch_lora_history_evidence_read().lock_until_us,7);
+ assert(v.watch_valid&&!watch_lora_history_evidence_read().lock_since_us);
  // Loss and millisecond prediction error must not wait for another META.
  step_ns+=3000000;pair(6,212000000,7,true);assert(v.watch_valid&&v.watch_pairs==4&&!v.model_valid);
+ assert(watch_lora_history_evidence_read().lock_since_us==214500000);
  const unsigned pairs=v.watch_pairs,events=shadow_events;
  struct lp_packet bad={.kind=LP_SYNC,.schedule=8,.cursor=8};encode(bad);wire[20]^=1;
  assert(!n30_rc8_receive(wire,24,(now+1)*16,7,now+1,now+1,gen));snapshot(now+2,7);assert(v.watch_pairs==pairs&&v.watch_valid&&shadow_events==events);

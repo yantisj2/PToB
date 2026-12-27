@@ -6,7 +6,7 @@
 int main(int argc,char** argv){if(argc!=3)return 2;watch::Model m;m.ble_state=watch::RadioState::On;m.lora_state=watch::RadioState::On;m.time_valid=true;m.utc_us=1794679698000000ULL;m.sampled_us=1000000;m.until_us=2000000;m.rms_ns=87;m.locked=true;m.source=watch::Source::BLE;m.hold_valid=true;m.hold_ms=58300;m.hold_trials=100;m.hold_lower=false;m.lora_on=true;m.lora_receiving=true;m.battery=84;m.uptime_s=91800;watch::View v;
  if(!std::strcmp(argv[1],"instrument"))v.settings.face=1;
  if(!std::strcmp(argv[1],"instrument-lower")){v.settings.face=1;m.hold_lower=true;}
- if(!std::strcmp(argv[1],"instrument-lora")){v.settings.face=1;m.source=watch::Source::LOR;m.hold_valid=false;}
+ if(!std::strcmp(argv[1],"instrument-lora")){v.settings.face=1;m.source=watch::Source::LOR;m.hold_valid=false;m.lora_lock_s=5025;m.lora_p95={2,128,4,0,true,false};}
  if(!std::strcmp(argv[1],"instrument-acquire")){v.settings.face=1;m.locked=false;m.rms_ns=UINT32_MAX;m.hold_valid=false;m.lora_on=false;}
  if(!std::strcmp(argv[1],"instrument-noon")){v.settings.face=1;m.utc_us=1794686400000000ULL;}
  if(!std::strcmp(argv[1],"instrument-wait")){v.settings.face=1;m.time_valid=false;m.hold_valid=false;m.battery=-1;}
@@ -18,7 +18,7 @@ int main(int argc,char** argv){if(argc!=3)return 2;watch::Model m;m.ble_state=wa
  if(!std::strcmp(argv[1],"launcher"))v.screen=watch::Screen::Launcher;
  if(!std::strcmp(argv[1],"faces"))v.screen=watch::Screen::Faces;
  if(!std::strcmp(argv[1],"waiting"))m.time_valid=false;
- if(!std::strcmp(argv[1],"lora")){m.source=watch::Source::LOR;m.rms_ns=731;m.hold_valid=false;}
+ if(!std::strcmp(argv[1],"lora")){m.source=watch::Source::LOR;m.rms_ns=731;m.hold_valid=false;m.lora_lock_s=1425;m.lora_p95={2,128,4,0,true,false};}
  if(!std::strcmp(argv[1],"hold")){m.holding=true;m.locked=false;}
  if(!std::strcmp(argv[1],"maximum")){m.rms_ns=UINT32_MAX-1;m.hold_ms=UINT32_MAX;}
  if(!std::strcmp(argv[1],"acquire")){m.locked=false;m.rms_ns=UINT32_MAX;m.hold_valid=false;}

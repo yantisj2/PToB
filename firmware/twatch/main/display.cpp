@@ -102,6 +102,7 @@ watchimu::Status imu_status;bool shown_asleep=false;uint32_t wrist_wakes=0;
 struct PublicationWorkspace {History::Startup timing_start; n30_lora_view lora;watch::Candidate ble,lor,rc;watch::Model output;n30::Model zone;};
 static_assert(sizeof(PublicationWorkspace)<=8192,"Bounded PSRAM-only publication scratch");
 PublicationWorkspace* publication=nullptr;
+uint32_t shown_lora_lock_s=UINT32_MAX;
 watch::Model published;uint32_t frames=0,errors=0,render_us=0,flush_us=0,frame_gap_max_us=0;uint64_t shown_utc=0,shown_at=0;uint8_t shown_source=0,shown_rms_source=0,shown_pll=0,shown_receiver=0;uint32_t shown_rms_ns=UINT32_MAX;uint64_t shown_metrics_at=0;bool ready=false,stop_requested=false,stopped=false;int page_request=-1;int face_request=-1;bool sleep_request=false;uint8_t shown_face=0,sleep_seconds=30;bool shown_local=false,shown_clock=false,shown_usb=false;
 bool radio_request(unsigned index){
  if(index>1)return false;
@@ -271,6 +272,7 @@ void worker(void*){
    portENTER_CRITICAL(&mux);render_us=uint32_t(render_elapsed);flush_us=uint32_t(flush_elapsed);if(gap<1000000&&gap>frame_gap_max_us)frame_gap_max_us=uint32_t(gap);ready=ok;if(ok){++frames;
     shown_rms_ns=digital?feedback.rms_ns:view.screen==watch::Screen::Face&&watch::receiver_rms_current(m,now)?m.rms_ns:UINT32_MAX;
     shown_rms_source=shown_rms_ns!=UINT32_MAX?uint8_t(watch::ble_source(rms_source)?watch::Source::BLE:rms_source):0;
+    shown_lora_lock_s=digital&&feedback.pll==watch::FacePll::LoRa?watch::lora_lock_seconds(m,now):UINT32_MAX;
     shown_pll=digital?uint8_t(feedback.pll):0;shown_receiver=digital?uint8_t(feedback.receiver.source):0;shown_metrics_at=now;
    }else ++errors;
    if(ok&&waking){wake_latency_us=uint32_t(std::min<uint64_t>(UINT32_MAX,now_us()-(wake_event_at?wake_event_at:render_begin)));wake_render_us=uint32_t(render_elapsed);wake_flush_us=uint32_t(flush_elapsed);wake_source=wake_kind;wake_event_at=0;wake_kind=0;}
@@ -339,6 +341,13 @@ void n30_display_publish(const v12::R2Status& s,const DisplayState& d,uint64_t n
   w.source_rssi=common_ble?ble.clock.source_rssi:common.mode==watch::dual::Mode::LoRa?lor.clock.source_rssi:-127;
   w.common_clock=true;
  }
+ if(w.lora_state==watch::RadioState::On&&w.lora_receiving&&lora.metadata_known&&lora.time_valid&&
+    marks.lock_since_us&&now>=marks.lock_since_us&&now<marks.lock_until_us){
+  w.lora_lock_s=uint32_t((now-marks.lock_since_us)/1000000);
+  if(lora.model_valid&&lora.trained&&lora.state==2&&!lora.hold_active){
+   w.lora_p95=marks.p95;w.lora_p99=marks.p99;w.lora_beat_s=marks.beat_s;
+  }
+ }
  watch::receiver_metrics(w,ble,lor,now);
  if(watch::ble_rx_current(w,now))
   w.ble_rx_name=ptob_registry_name(w.ble_rx==watch::Source::BLE?s.root_identity:s.joined_peer);
@@ -384,12 +393,16 @@ void watch::display_control(v12::ConsoleFrame& f){
  watch::control_ui(f,u,p,g,n30_fine_released(),n30_fine_cleanup_fault());
 }
 void n30_display_status(v12::ConsoleFrame& f){portENTER_CRITICAL(&mux);auto n=frames,e=errors,duration=render_us,flush=flush_us,gap=frame_gap_max_us;bool r=ready,local=shown_local,clock=shown_clock;auto face=shown_face,sleep=sleep_seconds,source=shown_source;auto utc=shown_utc,at=shown_at;auto imu=imu_status;auto wakes=wrist_wakes;const auto edges=button_edges,singles=button_singles,doubles=button_doubles,gap_button=button_gap_us;const auto power=button_power;const auto power_error=button_power_error;const auto ts=touch_samples,te=touch_errors,td=touch_drops,tg=touch_gap_us,tk=touch_stack,tst=touch_strokes,tact=touch_actions,wl=wake_latency_us,wr=wake_render_us,wf=wake_flush_us;const auto ws=wake_source,ph=ui_phase;const auto ph_at=ui_phase_at;const auto loops=ui_loops,loop_max=ui_loop_max_us;bool asleep=shown_asleep,usb=shown_usb;portEXIT_CRITICAL(&mux);f.format("TWATCH_UI version=1 width=410 height=502 frames=%u errors=%u ready=%u face=%u sleep_s=%u local=%u clock=%u render_us=%u flush_us=%u frame_gap_max_us=%u source=%u utc_us=%llu sampled_us=%llu asleep=%u imu=%u imu_algorithm=1001 imu_stage=%u imu_error=%d imu_events=%u imu_errors=%u wrist_wakes=%u imu_samples=%u arm_lower=%u imu_bus=%u imu_budget=%u glance_s=5 usb=%u key_edges=%u key_single=%u key_double=%u key_gap_us=%u power_stage=%u power_error=%d touch_samples=%u touch_errors=%u touch_drops=%u touch_gap_us=%u touch_stack=%u touch_strokes=%u touch_actions=%u wake_us=%u wake_render_us=%u wake_flush_us=%u wake_source=%u GNSS=FACE_AUTO precision=UNQUALIFIED",unsigned(n),unsigned(e),unsigned(r),unsigned(face),unsigned(sleep),unsigned(local),unsigned(clock),unsigned(duration),unsigned(flush),unsigned(gap),unsigned(source),(unsigned long long)utc,(unsigned long long)at,unsigned(asleep),unsigned(imu.ready),unsigned(imu.stage),int(imu.error),unsigned(imu.wake_events),unsigned(imu.errors),unsigned(wakes),unsigned(imu.samples),unsigned(imu.lowered),unsigned(imu.bus_errors),unsigned(imu.budget_errors),unsigned(usb),unsigned(edges),unsigned(singles),unsigned(doubles),unsigned(gap_button),unsigned(power),power_error,unsigned(ts),unsigned(te),unsigned(td),unsigned(tg),unsigned(tk),unsigned(tst),unsigned(tact),unsigned(wl),unsigned(wr),unsigned(wf),unsigned(ws));
- portENTER_CRITICAL(&mux);const auto rms=shown_rms_ns;const auto rms_source=shown_rms_source;const auto rms_at=shown_metrics_at;const auto pll=shown_pll,rx=shown_receiver;portEXIT_CRITICAL(&mux);
- portENTER_CRITICAL(&mux);const auto gates=published.timing_start;const auto th=timing_status;const auto dropped=timing_box?timing_box->dropped:0;portEXIT_CRITICAL(&mux);
+ portENTER_CRITICAL(&mux);const auto rms=shown_rms_ns;const auto rms_source=shown_rms_source;const auto rms_at=shown_metrics_at;const auto pll=shown_pll,rx=shown_receiver;const auto lock_s=shown_lora_lock_s;portEXIT_CRITICAL(&mux);
+ portENTER_CRITICAL(&mux);const auto p95=published.lora_p95,p99=published.lora_p99;const auto gates=published.timing_start;const auto th=timing_status;const auto dropped=timing_box?timing_box->dropped:0;portEXIT_CRITICAL(&mux);
  f.format(" th=%u/%u/%u/%u/%u/%u/%u",unsigned(th.samples),unsigned(dropped),unsigned(th.ble),unsigned(th.lora),unsigned(th.ble_ms),unsigned(th.lora_ms),unsigned(th.parents));
  f.format(" th_gate=%u/%u th_first_ble_ns=%u",unsigned(gates.ble_started),unsigned(gates.lora_stage),unsigned(gates.first_ble_ns));
  f.format(" shown_rms_ns=%u shown_rms_source=%u shown_metrics_us=%llu shown_pll=%u shown_rx=%u",
   unsigned(rms),unsigned(rms_source),(unsigned long long)rms_at,unsigned(pll),unsigned(rx));
+ if(lock_s!=UINT32_MAX)f.format(" shown_lora_lock_s=%u",unsigned(lock_s));
+ if(p95.trials)f.format(" lor_p95=%d/%u/%u/%u/%u lor_p99=%d/%u",
+  p95.ready?int(p95.seconds):-1,unsigned(p95.lower),unsigned(p95.trials),unsigned(p95.bad),unsigned(p95.unknown),
+  p99.ready?int(p99.seconds):-1,unsigned(p99.lower));
  portENTER_CRITICAL(&mux);const auto startup=unsigned(startup_failure);portEXIT_CRITICAL(&mux);
  f.format(" ui_phase=%u ui_phase_age_us=%llu ui_loops=%u ui_loop_max_us=%u ui_startup_failure=%u",unsigned(ph),(unsigned long long)(now_us()>=ph_at?now_us()-ph_at:0),unsigned(loops),unsigned(loop_max),startup);
  portENTER_CRITICAL(&mux);const auto pk=power_key_presses,pke=power_key_errors,ui_stack=ui_stack_min;const auto battery=battery_status;portEXIT_CRITICAL(&mux);

@@ -20,6 +20,10 @@ int main(){using namespace watch;View v;assert(valid(v.settings));v.touch(200,46
  check_defaults({SettingsVersion,1,70,180});
  assert(!std::strcmp(zone_name(2,-360),"CST")&&!std::strcmp(zone_name(2,-300),"CDT"));
  char label[32];hold_text(label,sizeof label,58300000);assert(!std::strcmp(label,"58 s"));
+ lock_text(label,sizeof label,0);assert(!std::strcmp(label,"00:00"));
+ lock_text(label,sizeof label,3599);assert(!std::strcmp(label,"59:59"));
+ lock_text(label,sizeof label,3600);assert(!std::strcmp(label,"01:00:00"));
+ lock_text(label,sizeof label,UINT32_MAX);assert(!std::strcmp(label,"--"));
  hold_text(label,sizeof label,999999);assert(!std::strcmp(label,"999 ms"));
  hold_text(label,sizeof label,900);assert(!std::strcmp(label,"900 us"));
  rms_text(label,sizeof label,UINT32_MAX);assert(!std::strcmp(label,"--"));

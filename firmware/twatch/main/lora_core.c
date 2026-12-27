@@ -8,6 +8,14 @@
 #include "lora_discovery.h"
 struct esp_lora_scan esp_scan;
 #endif
+#if defined(R2_LORA_DUAL_PROFILE) && defined(PTOB_TWATCH) && defined(PTOB_ESP_P1) && defined(R2_LORA_LR62)
+#include "../../hv4/main/hf_filter.h"
+static struct sr_observer hf_observer;
+#define WATCH_HF_FILTER LP_HF
+#define WATCH_HF_OBSERVER 1
+#else
+#define WATCH_HF_FILTER false
+#endif
 #include "lora_thermal.h"
 #include "holdover.h"
 #include <math.h>
@@ -51,14 +59,20 @@ static struct forecast prediction,frozen60,hold60;
 static uint64_t hold_id,hold_start,hold_until,hold_grant;static uint32_t hold_runs;
 static uint8_t hold_state,hold_abort; //0none/1active/2complete/3aborted; reason1model/2context/3source/4capture/5OFF/6expiry/7radiofault
 static void inc(uint32_t *n){if(*n<UINT32_MAX)++*n;}
+static void horizon_clear(void);
 static void clear_model(void){
+ horizon_clear();
  qualified_first_tick=0;qualified_points=0;memset(&model,0,sizeof model);memset(history,0,sizeof history);
  if(hold_state==1){hold_state=3;hold_abort=1;}
  prediction.recent_count=prediction.recent_head=frozen60.recent_count=frozen60.recent_head=0;
 }
 static void watch_fence(uint8_t reason);
 void n30_rc8_radio_fault(void){watch_fence(7);if(hold_state==1){clear_model();hold_abort=7;}}
-static void clear_context(void){clear_model();memset(&prediction,0,sizeof prediction);memset(&frozen60,0,sizeof frozen60);}
+static void clear_context(void){
+#ifdef WATCH_HF_OBSERVER
+ memset(&hf_observer,0,sizeof hf_observer);
+#endif
+ clear_model();memset(&prediction,0,sizeof prediction);memset(&frozen60,0,sizeof frozen60);}
 static void expire(uint64_t now){
  if(hold_state==1&&now>=hold_until)hold_state=2;
  lp_rx_expire(&receiver,now);
@@ -100,6 +114,7 @@ static uint32_t round_rms(double square,uint32_t n){
 }
 static uint32_t rms(const struct forecast* f){return round_rms(f->square,f->count);}
 static uint32_t recent_rms(const struct forecast* f){unsigned n=f->recent_count;double square=0;for(unsigned i=0;i<n;i++)square+=(double)f->recent[i]*f->recent[i];return round_rms(square,n);}
+#include "lora_holdover.inc"
 #include "lora_watch.inc"
 static void physical_point(void){
  const uint64_t tick=receiver.last_tick,epoch=receiver.last_epoch;
@@ -126,16 +141,22 @@ static bool discipline(uint64_t tick,uint64_t epoch,uint64_t now){
  if(hold_state==1&&now<hold_until)return model.valid;
  if(model.valid&&history[0].physical==receiver.last_tick)return true;
 #ifdef R2_LORA_LR62
- if(LP_LR62){
+ const bool lr=LP_LR62;
+ if(!lr)
+#endif
+ {
+  if(qualified_points<4||receiver.last_tick<qualified_first_tick||receiver.last_tick-qualified_first_tick<LP_TRAIN_US*16||thermal.tick!=receiver.last_tick||!gm_predict(&thermal,tick,&target))return false;
+ }
+#ifdef R2_LORA_LR62
+ if(lr||WATCH_HF_FILTER){
   // Use the causal radio fit directly. Do not add a second thermal
   // training window or reapply the slew already included in the map.
   model=(struct delivered){.tick=receiver.display_tick,.ns=receiver.display_ns,.epoch=epoch,
    .physical=receiver.last_tick,.physical_us=receiver.last_us,.rate=(int64_t)receiver.display_rate_ppb*1000,
    .phase=receiver.display_phase_ns,.valid=true};
-  memmove(history+1,history,3*sizeof history[0]);history[0]=model;return true;
+  memmove(history+1,history,3*sizeof history[0]);history[0]=model;horizon_start(tick);return true;
  }
 #endif
- if(qualified_points<4||receiver.last_tick<qualified_first_tick||receiver.last_tick-qualified_first_tick<LP_TRAIN_US*16||thermal.tick!=receiver.last_tick||!gm_predict(&thermal,tick,&target))return false;
  int32_t slew=0;
  if(project(&model,tick,epoch,&previous)){
   const uint64_t magnitude=target>=previous?target-previous:previous-target;
@@ -144,7 +165,7 @@ static bool discipline(uint64_t tick,uint64_t epoch,uint64_t now){
  const double dt=(double)(tick-thermal.tick)/16000000.0,u=n30_lora_decay(dt),g=120.0*(1.0-u),uf=n30_lora_decay_fast(dt),gf=30.0*(1.0-uf);
  model=(struct delivered){.tick=tick,.ns=target,.epoch=epoch,.physical=receiver.last_tick,.physical_us=receiver.last_us,
   .rate=llround((thermal.rate+thermal.accel*g+thermal.fast_accel*gf)*1000.0),.accel=llround(thermal.accel*u*1000000.0),.fast_accel=llround(thermal.fast_accel*uf*1000000.0),.phase=slew,.valid=true};
- memmove(history+1,history,3*sizeof history[0]);history[0]=model;return true;
+ memmove(history+1,history,3*sizeof history[0]);history[0]=model;horizon_start(tick);return true;
 }
 bool n30_rc8_hold60(uint64_t id,uint64_t now){
  uint64_t ignored;
@@ -241,10 +262,13 @@ bool n30_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
  }
  const bool ok=lp_rx_follow(&receiver,&packet,NULL,epoch,now);
 #ifdef R2_LORA_DUAL_PROFILE
+#ifdef WATCH_HF_OBSERVER
+ if(ok&&LP_HF)hv4_hf_update(&hf_observer,&receiver,tick);
+#endif
  if(ok)esp_scan_admit(receiver.last_us);
 #endif
  if(!ok)inc(&rejected);
- else physical_point();
+ else {physical_point();horizon_observe(packet.cursor);}
  const bool observed=watch_follow(&packet,epoch,now);if(ok&&!observed)clear_model();
  if(ok||observed){
   if(watch_lora_shadow_event)watch_lora_shadow_event(LP_FOLLOW,receiver.context,epoch,packet.cursor,local,observed?watch.at:receiver.last_us,true);
@@ -260,7 +284,8 @@ bool n30_rc8_receive(const uint8_t* wire,size_t size,uint64_t tick,uint64_t epoc
  return ok;
 }
 struct watch_lora_history_evidence watch_lora_history_evidence_read(void){
- return (struct watch_lora_history_evidence){first_history_meta_us,watch.error_at};
+ return (struct watch_lora_history_evidence){first_history_meta_us,watch.error_at,lock_since_us,lock_until_us,
+  horizon_view(95),horizon_view(99),horizon.beat_s};
 }
 void n30_rc8_snapshot_sample(struct n30_lora_view* out,uint64_t sampled,uint64_t now){
  if(!out)return;

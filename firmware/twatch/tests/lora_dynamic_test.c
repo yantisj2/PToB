@@ -37,11 +37,14 @@ int main(void){
  assert(meta(a,1,0,1000000,true));
  assert(watch_lora_history_evidence_read().first_meta_us==1000000);
  for(unsigned i=0;i<8;++i)pair(a,2*i,2000000+UINT64_C(30000000)*i);
+ assert(watch_lora_history_evidence_read().lock_since_us==4500000);
  assert(view.model_valid&&view.trained&&view.watch_pairs==8&&view.watch_prediction_n==7);
  // A fresh META on the same context preserves its actual model/history.
  assert(meta(a,2,16,216000000,true));assert(view.model_valid&&view.watch_valid&&view.watch_pairs==8);
+ assert(watch_lora_history_evidence_read().lock_since_us==4500000);
  sync(a,16,217000000); // Pending A original must not pair after selecting B.
  assert(meta(b,1,0,218000000,true));
+ assert(!watch_lora_history_evidence_read().lock_since_us);
  assert(view.emitter==2&&view.metadata_known&&!view.model_valid&&!view.trained&&!view.watch_valid&&!view.watch_pairs&&!view.watch_prediction_n&&!view.link_samples);
  assert(!follow(a,16,217000000)&&!view.watch_valid);
  assert(!follow(b,0,219000000)&&!view.watch_valid); // A's pending RX is not B's RX.
@@ -54,6 +57,7 @@ int main(void){
  // accidentally advancing only replay slot0 instead of the selected emitter.
  assert(!meta(b,2,0,232000000,true));assert(meta(b,2,2,233000000,true));pair(b,2,234000000);
  gen=n30_rc8_switch(false);sample(238000000);assert(!view.watch_valid&&!view.metadata_known);
+ assert(!watch_lora_history_evidence_read().lock_since_us);
  gen=n30_rc8_switch(true);
  assert(watch_lora_history_evidence_read().first_meta_us==1000000);
  assert(!meta(a,3,16,239000000,true)); // Exact serial replay survived OFF/ON.

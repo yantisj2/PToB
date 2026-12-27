@@ -286,8 +286,9 @@ def main():
                                                  'HEADER_PRIOR_UNQUALIFIED')),
                            MR=dict(schedule=9, sf=10, pair_s=15, meta_s=360),
                            HF=dict(schedule=11, sf=5, cr=7, pair_s=1, meta_s=60,
-                                   rx_delay_ns=1763830 if board=='hv4' else hf_delay or 1680000,
-                                   calibration=('SX1262_PPS_FIT_UNQUALIFIED' if board=='hv4' else
+                                   rx_delay_ns=1763830 if board in ('hv4', 'twatch') else hf_delay or 1680000,
+                                   calibration=('HV4_PRIOR_UNQUALIFIED' if board=='twatch' else
+                                                'SX1262_PPS_FIT_UNQUALIFIED' if board=='hv4' else
                                                 'LR2021_PPS_FIT_UNQUALIFIED' if hf_delay else 'SYMBOL_PRIOR_UNQUALIFIED')),
                            SR=dict(schedule=10, sf=8, pair_s=5, meta_s=180)),
                        sr_delay_ns=w12_sr or sr_fit or sr_delay or 12416000,

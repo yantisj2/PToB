@@ -29,8 +29,20 @@ static bool commit(struct lp_tx *t,const struct lp_checkpoint *s){
  if(t->save&&!t->save(t->storage,s)){t->ready=false;t->durable.fh_disabled=1;return false;}
  t->durable=*s;return true;
 }
+/* The legacy channel cooldown array uses absolute 32-bit milliseconds.
+ * T096 HF uses a fixed channel, 64-bit slots and rolling minute buckets.
+ * Never consult a wrapped cooldown for a subsequent hopping profile. */
+static bool cooldown_overflow(uint64_t us,uint32_t margin_ms){
+#if defined(R2_LORA_LR62) && !defined(R2_HT1)
+ if(LP_HF)return false;
+#endif
+ return us/1000>UINT32_MAX-margin_ms;
+}
+static uint32_t channel_end(uint64_t end){
+ return end>UINT64_C(1000)*UINT32_MAX?UINT32_MAX:(uint32_t)((end+999)/1000);
+}
 bool lp_tx_start(struct lp_tx *t,uint32_t seed,uint64_t now,uint64_t first,uint32_t boot_ms){
- if(!t||!seed||first<now||now/1000>UINT32_MAX||boot_ms>now/1000+1)return false;
+ if(!t||!seed||first<now||cooldown_overflow(now,0)||boot_ms>now/1000+1)return false;
  memset(t,0,sizeof *t);t->durable.seed=seed;t->durable.schedule=LP_SCHEDULE;
  t->durable.minute=now/LP_MINUTE_US;t->durable.next_slot_us=first;
 #if !defined(R2_LORA_FIXED500_EXPERIMENT) || defined(R2_LORA_LR62)
@@ -115,7 +127,7 @@ static bool reserve_control(struct lp_tx *t,uint64_t now,struct lp_reservation *
  if(manual||override)return false; /*No off-grid/cap-override META path.*/
 #endif
  if(!t||!out||!t->ready||t->durable.pending||now/LP_MINUTE_US<t->durable.minute||(!manual&&now<t->durable.next_slot_us&&!lp_tx_has_deferred(t))||
- now/1000>UINT32_MAX-4000||t->durable.slot==UINT32_MAX||t->durable.serial==UINT32_MAX)return false;
+ cooldown_overflow(now,4000)||t->durable.slot==UINT32_MAX||t->durable.serial==UINT32_MAX)return false;
  if(manual&&(t->save||t->durable.owed||now>UINT64_MAX-LP_FRAME_END_US-1000000||
     now+LP_FRAME_END_US+1000000>t->durable.next_slot_us))return false;
  /* Skip missed precision slots. An unconfirmed META stays due on the grid. */
@@ -278,12 +290,12 @@ static bool confirm(struct lp_tx *t,unsigned kind,uint64_t end,bool defer){
 #endif
  if(kind==LP_SYNC&&s.pending==1){
   if(end<t->slot_us+LP_SYNC_OFFSET_US-50000+duration-10000||end>t->slot_us+LP_SYNC_OFFSET_US+LP_LAUNCH_PAD_US+duration)return false;
-  s.channel_end_ms[lp_channel(t->order,s.cursor)]=(uint32_t)((end+999)/1000);
+  s.channel_end_ms[lp_channel(t->order,s.cursor)]=channel_end(end);
   ++s.cursor;s.pending=2;t->sync_end_us=end;
  }else if(kind==LP_FOLLOW&&s.pending==2){
   if(end<t->sync_end_us+250000+duration-10000||
      end>t->sync_end_us+LP_FOLLOW_LATEST_US+duration)return false;
-  s.channel_end_ms[lp_channel(t->order,s.cursor)]=(uint32_t)((end+999)/1000);
+  s.channel_end_ms[lp_channel(t->order,s.cursor)]=channel_end(end);
   ++s.cursor;s.pending=0;
 #ifdef R2_LORA_PASSIVE_SLOW
   if(!t->manual)s.owed&=(uint8_t)~LP_OWED_PAIR;
@@ -304,10 +316,10 @@ void lp_tx_fault(struct lp_tx *t){
  (void)commit(t,&s);
 }
 bool lp_tx_retire_quiescent(struct lp_tx *t,uint64_t now){
- if(!t||!t->ready||t->durable.fh_disabled||!t->durable.pending||now/1000>UINT32_MAX-1)return false;
+ if(!t||!t->ready||t->durable.fh_disabled||!t->durable.pending||cooldown_overflow(now,1))return false;
  struct lp_checkpoint s=t->durable;uint32_t cursor=s.cursor&~UINT32_C(1);
  if(cursor>UINT32_MAX-2)return false;
- uint32_t at=(uint32_t)((now+999)/1000);
+ uint32_t at=channel_end(now);
  for(unsigned i=0;i<2;i++){unsigned channel=lp_channel(t->order,cursor+i);
   if(s.channel_end_ms[channel]<at)s.channel_end_ms[channel]=at;}
  s.cursor=cursor+2;s.pending=0;

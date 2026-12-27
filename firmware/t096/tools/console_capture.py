@@ -318,7 +318,7 @@ def capture(unit, config, out, seconds, rotate_bytes, stop=None, snapshot_interv
         def query(op, bound=None):
             nonlocal request, boot, latest, timeout_streak
             # Exact allowlist: these variants never alter service/profile/parent.
-            if op not in ('status', 'clock', 'precision', 'network', 'join', 'rc-parent', 'lora', 'lora-diag') and not re.fullmatch(r'events [0-9a-f]{8}', op):
+            if op not in ('status', 'clock', 'precision', 'network', 'join', 'rc-parent', 'lora', 'lora-diag', 'lora-watch') and not re.fullmatch(r'events [0-9a-f]{8}', op):
                 raise ValueError('non-read-only query refused')
             # Keep the same exclusive FD and unit lock. Responses stay bound
             # to source/boot; refresh OS identity/ownership every five seconds.
@@ -450,6 +450,8 @@ def main():
     p.add_argument('--duration', type=int, default=3600)
     p.add_argument('--rotate-bytes', type=int, default=16*1024*1024)
     p.add_argument('--snapshot-interval',type=int,default=30)
+    p.add_argument('--hf-watch', action='store_true',
+                   help='Include lora-watch and lora-diag on compatible T096 images')
     a = p.parse_args()
     if not 15 <= a.duration <= 14*86400 or a.rotate_bytes < 8192 or not 5<=a.snapshot_interval<=3600:
         p.error('duration must be 15s..14d and rotation at least 8192 bytes')
@@ -465,11 +467,13 @@ def main():
     os.umask(0o077)
     out.mkdir(parents=True, exist_ok=False, mode=0o700)
     (out / 'run.json').write_text(json.dumps(dict(config_sha256=hashlib.sha256(config_bytes).hexdigest(), units=a.unit,
-          duration_s=a.duration, rotate_bytes=a.rotate_bytes,snapshot_interval_s=a.snapshot_interval,
+          duration_s=a.duration, rotate_bytes=a.rotate_bytes,snapshot_interval_s=a.snapshot_interval,hf_watch=a.hf_watch,
           identity_interval_s=5,event_poll_interval_s=5,UTC_accuracy='UNKNOWN',
           collection='READ_ONLY_SOFTWARE_DIAGNOSTICS', cross_device_clock='HOST_RECEIVE_TIME_ONLY'), indent=2)+'\n')
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(a.unit)) as workers:
-        jobs = [workers.submit(capture, u, devices[u], out, a.duration, a.rotate_bytes,None,a.snapshot_interval) for u in a.unit]
+        ops = ['lora-watch', 'lora-diag', 'network', 'precision', 'rc-parent', 'clock', 'join'] if a.hf_watch else None
+        jobs = [workers.submit(capture, u, devices[u], out, a.duration, a.rotate_bytes,None,a.snapshot_interval,
+                               snapshot_ops=ops) for u in a.unit]
         results = [j.result() for j in jobs]
     print(json.dumps([dict(unit=r['unit'], status=r['status'], closed=r['closed']) for r in results]))
     return 0 if all(r['status'] == 'COMPLETE' and r['closed'] for r in results) else 1

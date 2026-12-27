@@ -248,7 +248,8 @@ static void nrfx_timer_extended_compare(const nrfx_timer_t *t,int ch,unsigned us
  (void)t;(void)ch;(void)shorts;(void)irq;
 #if defined(R2_LORA_FIXED500_EXPERIMENT)
 #ifdef R2_LORA_DUAL_PROFILE
- if(LP_SR)assert(us==51088||us==59280||us==141200);
+ if(LP_HF)assert(us==16608||us==17952||us==32288);
+ else if(LP_SR)assert(us==51088||us==59280||us==141200);
  else
 #endif
  assert(us==273168||us==305936||us==797456);

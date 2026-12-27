@@ -42,4 +42,13 @@ for board in hv4 twatch w12 n30; do
     "$out/$board"
     "${CXX:-clang++}" "$@" -std=c++17 "$esp/lr62_signal_test.cpp" -o "$out/$board-signal"
     "$out/$board-signal"
+    if [ "$board" = hv4 ]; then
+        "${CC:-clang}" "$@" -std=c11 -Ifirmware/t096/include -Ifirmware/t096/protocol \
+            -DR2_LORA_PASSIVE_SLOW=1 -DR2_LORA_FIXED500_EXPERIMENT=1 \
+            -DR2_LORA_FIXED500_EVENT_DELAY_NS="$delay" \
+            firmware/hv4/tests/hf_filter.c -o "$out/hv4-hf"
+        "$out/hv4-hf"
+        "${CXX:-clang++}" "$@" -std=c++20 firmware/w12/tests/dual_clock_test.cpp -o "$out/hv4-clock"
+        "$out/hv4-clock"
+    fi
 done

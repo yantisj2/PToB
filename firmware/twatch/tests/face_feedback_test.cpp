@@ -54,4 +54,21 @@ int main(){
  // A new UI timebase resets all stale visual feedback.
  model.ble_state=RadioState::On;
  assert(update(1,Source::RC2).pll==FacePll::Lock);
+ // Standalone LoRa can have a trained fit. It still has no BLE PLL.
+ model.common_clock=false;
+ model.lora_receiving=true;model.lora_lock_s=3723;
+ update(100000,Source::LOR);model.locked=true;
+ state.observe(model,100000);
+ assert(state.readout().pll==FacePll::LoRa&&lora_lock_seconds(model,100000)==3723);
+ model.lora_p95={2,99,0,0,true,false};
+ assert(!lora_hold_current(model,100000));
+ model.lora_p95.trials=100;
+ assert(lora_hold_current(model,100000)&&hold_dial(model,100000)==1.0/59);
+ assert(!lora_hold_current(model,350000)&&lora_lock_seconds(model,350000)==UINT32_MAX);
+ model.holding=true;
+ assert(lora_lock_seconds(model,100000)==UINT32_MAX);
+ model.holding=false;model.lora_receiving=false;
+ assert(lora_lock_seconds(model,100000)==UINT32_MAX);
+ assert(update(150000,Source::RC2).pll==FacePll::Lock);
+ assert(!lora_hold_current(model,150000)&&lora_lock_seconds(model,150000)==UINT32_MAX);
 }

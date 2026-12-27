@@ -5,7 +5,7 @@ Copyright (c) 2026 Jonathan Yantis. SPDX-License-Identifier: MIT
 import argparse,json,subprocess,hashlib
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);a=p.parse_args();a.out.mkdir(parents=True,exist_ok=False)
-app=Path(__file__).resolve().parents[1];sources=[app/'main/watch.cpp',app/'main/watch.hpp',app/'main/font.hpp',app/'tests/watch_test.cpp',app/'tools/preview.cpp',app/'main/bootrom.hpp',app/'tests/bootrom_test.cpp',app/'tests/continuity_test.cpp']
+app=Path(__file__).resolve().parents[1];sources=[app/'main/lora_holdover.h',app/'main/watch.cpp',app/'main/watch.hpp',app/'main/font.hpp',app/'tests/watch_test.cpp',app/'tools/preview.cpp',app/'main/bootrom.hpp',app/'tests/bootrom_test.cpp',app/'tests/continuity_test.cpp']
 subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(app/'main'),'-I'+str(app.parent/'w12/main'),str(app/'tests/bootrom_test.cpp'),'-o',str(a.out/'bootrom-test')],check=True,timeout=60)
 subprocess.run([str(a.out/'bootrom-test')],check=True,timeout=10)
 subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(app/'main'),str(app/'main/watch.cpp'),str(app/'main/calendar.cpp'),str(app/'tests/continuity_test.cpp'),'-o',str(a.out/'continuity-test')],check=True,timeout=60)

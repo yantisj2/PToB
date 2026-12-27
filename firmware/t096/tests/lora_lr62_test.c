@@ -128,8 +128,10 @@ static void auto_loss(void){
 }
 
 #include "lora_power.inc"
+#include "lora_hf_watch.inc"
 int main(int argc,char **argv){
  power_vectors();
+ if(argc>1&&argv[1][0]=='h'){hf_test(argv[1]);return 0;}
  if(argc>1&&argv[1][0]=='a'){auto_loss();return 0;}
  if(argc>1&&argv[1][0]=='t'){transmit_hour();return 0;}
  bool shadow=argc>1;

@@ -28,7 +28,7 @@ static void poll(void){
  #define REQUEST "r2 0000007b 0123456789abcdef " R2_SOURCE_SHA " 0123456789abcdef "
  static const char *const requests[]={REQUEST "lora-diag",REQUEST "lora",REQUEST "lora-utc",
 #ifdef R2_LORA_LR62
-  REQUEST "lora-power",
+  REQUEST "lora-power",REQUEST "lora-watch",
 #endif
  };
  #undef REQUEST

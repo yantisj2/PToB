@@ -53,9 +53,14 @@
 #endif
 #define SX1262_HF_DELAY_NS ((unsigned)PTOB_W12_HF_DELAY_NS)
 #define SX1262_HF_CALIBRATION "LR2021_PPS_FIT_UNQUALIFIED"
-#elif defined(PTOB_HV4) && defined(PTOB_ESP_P1)
+#elif defined(PTOB_ESP_P1) && (defined(PTOB_HV4) || defined(PTOB_TWATCH))
 #define SX1262_HF_DELAY_NS 1763830u
+#ifdef PTOB_TWATCH
+/* Borrow the HV4 fit pending an independent watch measurement. */
+#define SX1262_HF_CALIBRATION "HV4_PRIOR_UNQUALIFIED"
+#else
 #define SX1262_HF_CALIBRATION "SX1262_PPS_FIT_UNQUALIFIED"
+#endif
 #else
 #define SX1262_HF_DELAY_NS LP_HF_DELAY_NS
 #define SX1262_HF_CALIBRATION "SYMBOL_PRIOR_UNQUALIFIED"

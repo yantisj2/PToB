@@ -61,6 +61,7 @@
 #endif
 #include "rc_shadow.h"
 #include "bounded_json.h"
+#include "lora_hf_watch.h"
 #define R2_CONSOLE_FORMAT_OWNER
 #include "console_formats.h"
 #include "rc_direct_calibration.h"
@@ -249,6 +250,10 @@ static void __attribute__((noinline)) lora_reply(const struct r2_request *r,uint
     else
 #if defined(R2_LORA_PASSIVE_FAST)||defined(R2_LORA_PASSIVE_SLOW)
 #ifdef R2_LORA_LR62
+#ifndef R2_HT1
+    if(r->op==R2_LORA_DIAGNOSTICS&&r->trace_page==2)n=r2_hf_json(json,sizeof json,result);
+    else
+#endif
     if(r->op==R2_LORA_DIAGNOSTICS&&r->trace_page)n=r2_lora_power_json(json,sizeof json,result);
     else
 #endif

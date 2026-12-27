@@ -370,13 +370,20 @@ def inspect(out,allow_development=False):
                 require(isinstance(index,int) and elf.get_section(index)['sh_flags']&1,'Missing writable laboratory packet audits')
                 lab_audit_bytes+=int(symbol['st_size'])
             allocation_name='r2_watchdog_pending'if symbol.name=='previous'and symbol_owner=='watchdog.c'else symbol.name
-            if allocation_name not in ('r2_fault_capsule','r2_watchdog_capsule','r2_crash_record','z_interrupt_stacks','pt_input','pt_output','r2_tz_data','tz_selector','uf2_intent','r2_watchdog_pending'):continue
+            if allocation_name not in ('hf_records','r2_fault_capsule','r2_watchdog_capsule','r2_crash_record','z_interrupt_stacks','pt_input','pt_output','r2_tz_data','tz_selector','uf2_intent','r2_watchdog_pending'):continue
             index=symbol['st_shndx']
             require(isinstance(index,int),'Unallocated crash symbol')
             section=elf.get_section(index)
             allocations.setdefault(allocation_name,[]).append(dict(
                 size=int(symbol['st_size']),address=int(symbol['st_value']),
                 section=section.name,type=section['sh_type']))
+    hf_watch = lr62 and not ht1 and (out/'source/src/lora_hf_watch.c').is_file()
+    hf_slots = allocations.get('hf_records',[])
+    require(len(hf_slots)==int(hf_watch),'Unexpected HF watchdog observation storage')
+    if hf_watch:
+        q=hf_slots[0]
+        require(q['size']==592 and q['section']=='noinit' and q['type']=='SHT_NOBITS' and
+                0x20002000<=q['address']<=0x20040000-592,'HF watchdog observation allocation')
     if r.get('rc_check_site_encoding'):
         require(r['rc_check_site_encoding']=='RC_CHECK_LINE12_EIO_V1','Unknown RC first-check encoding')
         require(rc_check_allocation==dict(bytes=4,section='bss',type='SHT_NOBITS'),'RC first-check allocation differs from4B')

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include "calendar.hpp"
+#include "lora_holdover.h"
 #include "solar_geometry.hpp"
 #include "battery_history.hpp"
 #include "timing_history.hpp"
@@ -23,6 +24,7 @@ void display_control(v12::ConsoleFrame&);
 bool display_sleep_request();
 bool display_select_face(unsigned); // Authenticated UI mailbox, implemented by the native display owner.
 const char* zone_name(uint16_t id,int16_t offset);
+void lock_text(char* out,unsigned size,uint32_t seconds);
 void hold_text(char* out,unsigned size,uint64_t duration_us);
 // Keep retained panel RAM hidden until the new frame has fully transferred.
 template<class Flush,class Reveal> bool commit_frame(bool waking,Flush flush,Reveal reveal){return flush()&&(!waking||reveal());}
@@ -35,6 +37,9 @@ struct Model {
  const BatteryHistory* battery_history=nullptr; // UI-owned PSRAM; never published across tasks.
  uint64_t utc_us=0,sampled_us=0,until_us=0,uptime_s=0;
  uint32_t rms_ns=UINT32_MAX,hold_ms=0,hold_trials=0;
+ uint32_t lora_lock_s=UINT32_MAX;
+ lor_hold_view lora_p95{},lora_p99{};
+ uint8_t lora_beat_s=0;
  // Receiver evidence has its own authority/freshness, independent of clock mode.
  uint64_t rms_sampled_us=0,rms_until_us=0,hold_sampled_us=0,hold_until_us=0;
  Source rms_source=Source::None;
@@ -63,6 +68,10 @@ inline bool shadow_comparison_allowed(const Model& m,uint64_t now){
 inline bool metric_fresh(uint64_t sampled,uint64_t until,uint64_t now){
  return now>=sampled&&now-sampled<250000&&now<until;
 }
+inline uint32_t lora_lock_seconds(const Model& m,uint64_t now){
+ return m.source==Source::LOR&&m.time_valid&&!m.holding&&!m.local_time&&m.lora_receiving&&
+  m.lora_state==RadioState::On&&metric_fresh(m.sampled_us,m.until_us,now)?m.lora_lock_s:UINT32_MAX;
+}
 inline bool ble_source(Source source){
  return source==Source::BLE||source==Source::RC1||source==Source::RC2;
 }
@@ -81,6 +90,14 @@ inline bool sampled_hold(const Model& m,uint64_t now){
  return m.time_valid&&!m.local_time&&!m.holding&&m.hold_valid&&m.hold_trials>=100&&
   (!m.until_us||metric_fresh(m.sampled_us,m.until_us,now))&&
   (m.source==Source::BLE||m.source==Source::RC1||m.source==Source::RC2);
+}
+inline bool lora_hold_current(const Model& m,uint64_t now){
+ return lora_lock_seconds(m,now)!=UINT32_MAX&&m.lora_p95.ready&&m.lora_p95.trials>=100;
+}
+inline double hold_dial(const Model& m,uint64_t now){
+ const double seconds=m.source==Source::LOR?(lora_hold_current(m,now)?m.lora_p95.seconds:0):
+  sampled_hold(m,now)?m.hold_ms/1000.0:0;
+ return (std::max(1.0,std::min(60.0,seconds))-1)/59;
 }
 inline bool ble_rx_current(const Model& m,uint64_t now){
  return ble_source(m.ble_rx)&&metric_fresh(m.ble_rx_sampled_us,m.ble_rx_until_us,now);

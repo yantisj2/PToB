@@ -4,6 +4,7 @@
 #include "lora_discovery.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #if defined(PTOB_HV4) || defined(TEST_W12)
 #define rx(name) w12_rc8_##name
 static struct w12_lora_view view;
@@ -66,6 +67,17 @@ int main(void){
  for(unsigned fixed=9;fixed<=11;fixed++){
   sx1262_select(fixed);
   assert(!LP_LR62&&LP_SCHEDULE==fixed);
+  if(fixed==11){
+   assert(LP_FIXED_EVENT_DELAY_NS==SX1262_HF_DELAY_NS);
+#if defined(PTOB_TWATCH) && defined(PTOB_ESP_P1)
+   assert(LP_FIXED_EVENT_DELAY_NS==1763830);
+   assert(!strcmp(SX1262_HF_CALIBRATION,"HV4_PRIOR_UNQUALIFIED"));
+#elif defined(PTOB_HV4) && defined(PTOB_ESP_P1)
+   assert(!strcmp(SX1262_HF_CALIBRATION,"SX1262_PPS_FIT_UNQUALIFIED"));
+#elif !defined(PTOB_W12_HF_DELAY_NS)
+   assert(LP_FIXED_EVENT_DELAY_NS==LP_HF_DELAY_NS);
+#endif
+  }
  }
  sx1262_select(8);
  assert(LP_SCHEDULE==12&&LP_FIXED_EVENT_DELAY_NS==SX1262_LR_DELAY_NS);

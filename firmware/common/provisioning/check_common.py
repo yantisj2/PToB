@@ -46,6 +46,7 @@ def radio(app, deps, board):
                         f'-DR2_PASSIVE_SERVICE_BODY="{owner}"', f'-DR2_HW_ADMISSION_BODY="{admission}"',
                         *['-I'+str(app/d) for d in ('include','protocol','tests')],
                         '-I'+str(tiny/'include'), HERE/'test_common_radio.c',
+                        *([app/'src/lora_hf_watch.c',app/'src/core.c'] if (app/'src/lora_hf_watch.c').exists() else []),
                         app/'src/lora_passive_core.c', app/'src/lora_receiver_watch.c',
                         app/'protocol/lora_passive.c', app/'src/lora_rc8_policy.c',
                         app/'protocol/lora_rc8.c', app/'protocol/group_auth.c',

@@ -12,7 +12,18 @@
 #include "esp_heap_caps.h"
 #endif
 namespace watch {
+void lock_text(char* out,unsigned size,uint32_t seconds){
+ if(seconds==UINT32_MAX)std::snprintf(out,size,"--");
+ else if(seconds<3600)std::snprintf(out,size,"%02u:%02u",unsigned(seconds/60),unsigned(seconds%60));
+ else if(seconds>=360000)std::snprintf(out,size,"%ud %02uh",unsigned(seconds/86400),unsigned(seconds/3600%24));
+ else std::snprintf(out,size,"%02u:%02u:%02u",unsigned(seconds/3600),unsigned(seconds/60%60),unsigned(seconds%60));
+}
 namespace {
+void lora_hold_text(char* out,unsigned size,const Model& m,uint64_t now){
+ if(!lora_hold_current(m,now))std::snprintf(out,size,"--");
+ else if(!m.lora_p95.seconds)std::snprintf(out,size,"<%u s",unsigned(m.lora_beat_s));
+ else std::snprintf(out,size,"%s%u s",m.lora_p95.lower?">=":"",unsigned(m.lora_p95.seconds));
+}
 constexpr uint16_t rgb(unsigned r,unsigned g,unsigned b){return uint16_t(((r>>3)<<11)|((g>>2)<<5)|(b>>3));}
 constexpr auto Black=rgb(4,8,9),Face=rgb(17,26,27),Ink=rgb(222,237,215),Muted=rgb(152,177,162),Amber=rgb(241,184,89),Green=rgb(134,217,170),Rule=rgb(49,68,62),Dim=rgb(24,38,34);
 struct Canvas {
@@ -101,8 +112,6 @@ void instrument_base(Canvas& c){ constexpr auto Case=rgb(26,38,29),Bevel=rgb(73,
  centered(c,205,85,"12",26,Lume);centered(c,354,229,"3",26,Lume);centered(c,205,382,"6",26,Lume);centered(c,56,229,"9",26,Lume);
  // Calendar bridge: independent source drum, phase well and receiver jewel.
  // All live contents are painted after the immutable background is copied.
- centered(c,205,113,"PLL",14,Etch);
- well(c,205,154,24);
  for(int x:{136,234}){
   c.rect(x,142,41,25,Recess);c.frame(x,142,41,25,3,Bevel);
   c.line(x+3,166,x+37,166,Etch);
@@ -144,27 +153,36 @@ void instrument(Canvas& c,const Model& m,uint64_t now,RenderCache* cache){
  if(cache){std::memset(cache->used,0,sizeof cache->used);cache->valid=backdrop!=nullptr;cache->face=1;cache->buffer=c.p;c.damage=cache;}
  const bool live=m.time_valid&&now>=m.sampled_us&&now-m.sampled_us<250000&&now<m.until_us;
  const bool evidence=live&&!m.local_time;
- // A rotating source drum sits beside a moon-phase PLL indication. This is
- // a mechanical calendar aperture, not a numerical digital readout. No source
- // pointer or phase boundary shares the lettering's reserved rectangle.
  centered(c,156,145,receive_label(m,now,live,14,41),14,Lume);
- constexpr int phase_x=205,phase_y=154,phase_r=17;
- circle(c,phase_x,phase_y,phase_r,Recess,true);
- const double phase=m.motion?m.phase_position:evidence&&m.locked&&!m.holding?1:live&&m.holding?.5:0;
- for(int yy=-phase_r;yy<=phase_r;++yy){const int half=int(std::sqrt(double(phase_r*phase_r-yy*yy)));const int lit=int((2*half+1)*phase);if(lit)c.rect(phase_x-half,phase_y+yy,lit,1,Lume);}
- circle(c,phase_x,phase_y,phase_r,Bevel);
+ if(live&&m.source==Source::LOR){
+  centered(c,205,113,"LOCK",14,Etch);
+  char elapsed[16];lock_text(elapsed,sizeof elapsed,lora_lock_seconds(m,now));
+  c.rect(178,142,54,25,Recess);c.frame(178,142,54,25,3,Bevel);
+  centered(c,205,145,elapsed,14,Lume);
+ }else{
+  centered(c,205,113,"PLL",14,Etch);
+  well(c,205,154,24);
+  constexpr int phase_x=205,phase_y=154,phase_r=17;
+  circle(c,phase_x,phase_y,phase_r,Recess,true);
+  const double phase=m.motion?m.phase_position:evidence&&m.locked&&!m.holding?1:live&&m.holding?.5:0;
+  for(int yy=-phase_r;yy<=phase_r;++yy){const int half=int(std::sqrt(double(phase_r*phase_r-yy*yy)));const int lit=int((2*half+1)*phase);if(lit)c.rect(phase_x-half,phase_y+yy,lit,1,Lume);}
+  circle(c,phase_x,phase_y,phase_r,Bevel);
+ }
  centered(c,247,145,"RX",14,Etch);
  circle(c,265,154,4,Recess,true);metal_ring(c,265,154,4,3,true);
  if(m.lora_on)circle(c,265,154,2,Lume,true);
  // Linear 0ns..10us RMS scale: quarter divisions are 2500ns.
- centered(c,116,194,rms_caption(m,now),14,Etch);centered(c,294,194,"BLE P99 HOLD",14,Etch);
+ centered(c,116,194,rms_caption(m,now),14,Etch);centered(c,294,194,m.source==Source::LOR?"LOR P95 HOLD":"BLE P99 HOLD",14,Etch);
  const bool rms=receiver_rms_current(m,now);double a=-135+270*(m.motion?m.rms_position:rms?std::min(uint32_t(10000),m.rms_ns)/10000.0:1);
  needle(c,116,249,a,37,1,Lume);circle(c,116,249,3,Bevel,true);
  char metric[24];if(rms)rms_text(metric,sizeof metric,m.rms_ns);else std::snprintf(metric,sizeof metric,"--");
  centered(c,116,284,metric,14,Etch);
  const bool hold=sampled_hold(m,now);
- a=-135+270*(m.motion?m.hold_position:hold?(std::max(1.0,std::min(60.0,m.hold_ms/1000.0))-1)/59:0);
- needle(c,294,249,a,37,1,Lume);circle(c,294,249,3,Bevel,true);centered(c,294,hold&&m.hold_lower?251:257,hold&&m.hold_lower?">=s":"s",14,Etch);
+ a=-135+270*(m.motion?m.hold_position:hold_dial(m,now));
+ needle(c,294,249,a,37,1,Lume);circle(c,294,249,3,Bevel,true);
+ if(m.source==Source::LOR){
+  char value[16];lora_hold_text(value,sizeof value,m,now);centered(c,294,284,value,14,Etch);
+ }else centered(c,294,hold&&m.hold_lower?251:257,hold&&m.hold_lower?">=s":"s",14,Etch);
  // Mechanical power-reserve sector, with a distinct unavailable parking mark.
  needle(c,205,342,-110+220*(m.motion?m.reserve_position:m.battery>=0?std::min(100,int(m.battery))/100.0:0),30,1,Lume);circle(c,205,342,3,Bevel,true);
  if(!live){c.rect(176,289,58,20,Recess);c.frame(176,289,58,20,2,Bevel);centered(c,205,291,"NO TIME",14,Lume);}
@@ -377,13 +395,14 @@ void solar_face(Canvas& c,const Model& m,uint64_t now,RenderCache* cache){
  }else{if(backdrop)std::memcpy(c.p,backdrop,Width*Height*sizeof(uint16_t));else solar_base(c,a,known);if(cache)std::memset(cache->changed,1,sizeof cache->changed);}
  if(cache){std::memset(cache->used,0,sizeof cache->used);cache->valid=backdrop!=nullptr;cache->face=2;cache->generation=generation;cache->buffer=c.p;c.damage=cache;}
  const auto dbm=receiver_rssi(m,now);
- const bool rms=receiver_rms_current(m,now),hold=sampled_hold(m,now),
+ const bool rms=receiver_rms_current(m,now),hold=m.source==Source::LOR?lora_hold_current(m,now):sampled_hold(m,now),
   signal=receiver_source(m,now,live)!=Source::None&&dbm>-127&&dbm<=0;
  char b[48];
  if(rms)rms_text(b,sizeof b,m.rms_ns);else std::snprintf(b,sizeof b,"--");
  solar_subdial(c,solar::CornerLeft,solar::CornerTop,m.motion?m.rms_position:rms?std::min(1.0,m.rms_ns/10000.0):1,rms_caption(m,now),b,SolarBlue,rms);
- if(hold)hold_text(b,sizeof b,uint64_t(m.hold_ms)*1000);else std::snprintf(b,sizeof b,"--");
- solar_subdial(c,solar::CornerRight,solar::CornerTop,m.motion?m.hold_position:hold?(std::max(1.0,std::min(60.0,m.hold_ms/1000.0))-1)/59:0,"BLE P99",b,SolarBlue,hold);
+ if(m.source==Source::LOR)lora_hold_text(b,sizeof b,m,now);
+ else if(hold)hold_text(b,sizeof b,uint64_t(m.hold_ms)*1000);else std::snprintf(b,sizeof b,"--");
+ solar_subdial(c,solar::CornerRight,solar::CornerTop,m.motion?m.hold_position:hold_dial(m,now),m.source==Source::LOR?"LOR P95":"BLE P99",b,SolarBlue,hold);
  const char* radio=receive_label(m,now,live,14,46);
  solar_subdial(c,solar::CornerLeft,solar::CornerBottom,m.motion?m.signal_position:signal?std::max(0.0,std::min(1.0,(dbm+110)/70.0)):0,"RX SRC",radio,SolarBlue,signal);
  const bool tide=known&&a.tides==calendar::Coverage::Available&&a.tide_position_valid;
@@ -536,14 +555,23 @@ void render(uint16_t* pixels,const Model& m,const View& v,uint64_t now,RenderCac
  c.frame(32,316,346,67,8,Rule);c.rect(139,324,1,51,Rule);c.rect(264,324,1,51,Rule);
  const auto readout=feedback?*feedback:face_readout(m,now);
  const auto& rx=readout.receiver;
- c.text(46,322,"RX SRC",20,Muted);c.text(151,322,rms_caption(readout.rms_source),20,Muted);c.text(278,322,"PLL",20,Muted);
+ const bool lora_clock=readout.pll==FacePll::LoRa;
+ c.text(46,322,"RX SRC",20,Muted);c.text(151,322,rms_caption(readout.rms_source),20,Muted);c.text(278,322,lora_clock?"LOCK":"PLL",20,Muted);
  c.text(46,346,rx.name&&text_width(rx.name,26)<=89?rx.name:source(rx.source),26,Ink);
  rms_text(b,sizeof b,readout.rms_ns);c.text(151,346,b,26,Ink);
- static constexpr const char* pll[]={"WAIT","ACQ","LOCK","HOLD","LOR COARSE"};
- const bool lora_clock=readout.pll==FacePll::LoRa;
- c.text(278,lora_clock?350:346,pll[uint8_t(readout.pll)],lora_clock?14:26,readout.pll==FacePll::Lock?Green:Amber);
- c.frame(32,393,346,39,8,Rule);c.text(46,399,"BLE P99 <1us HOLD",20,Muted);
- if(readout.hold_ms)hold_text(b,sizeof b,uint64_t(readout.hold_ms)*1000);else std::snprintf(b,sizeof b,"--");c.text(250,395,b,26,Ink);
+ if(lora_clock){
+  const auto elapsed=lora_lock_seconds(m,now);
+  lock_text(b,sizeof b,elapsed);
+  const int size=text_width(b,26)<=94?26:20;
+  c.text(278,size==26?346:350,b,size,elapsed==UINT32_MAX?Amber:Green);
+ }else{
+  static constexpr const char* pll[]={"WAIT","ACQ","LOCK","HOLD"};
+  c.text(278,346,pll[uint8_t(readout.pll)],26,readout.pll==FacePll::Lock?Green:Amber);
+ }
+ c.frame(32,393,346,39,8,Rule);c.text(46,399,lora_clock?"LOR P95 <1us HOLD":"BLE P99 <1us HOLD",20,Muted);
+ if(lora_clock)lora_hold_text(b,sizeof b,m,now);
+ else if(readout.hold_ms)hold_text(b,sizeof b,uint64_t(readout.hold_ms)*1000);else std::snprintf(b,sizeof b,"--");
+ c.text(250,395,b,26,Ink);
  c.text(66,450,m.lora_on?"LOR":"LOR OFF",20,m.lora_on?Muted:Amber);
  if(m.lora_on){
 #ifdef R2_LORA_LR62

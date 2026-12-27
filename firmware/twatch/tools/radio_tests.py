@@ -33,6 +33,14 @@ esp=REPO/'firmware/common/provisioning/esp'
 subprocess.run([*flags,'-DR2_LORA_DUAL_PROFILE=1','-I'+str(esp),'-Wno-default-const-init-var-unsafe',
                 profiles,*[src for src in sources if src.name!='lora_packets.c'],'-o',out/'profiles'],check=True,timeout=40)
 subprocess.run([out/'profiles'],check=True,timeout=30)
+hf=APP/'tests/hf_tracking.c'
+subprocess.run([*flags,'-DR2_LORA_DUAL_PROFILE=1','-DR2_LORA_LR62=1','-DPTOB_TWATCH=1',
+                '-DPTOB_ESP_P1=1','-DPTOB_ESP_LORA_PROFILES=1','-UR2_LORA_FIXED500_EVENT_DELAY_NS',
+                '-DR2_LORA_FIXED500_EVENT_DELAY_NS=102500000','-I'+str(esp),'-Wno-default-const-init-var-unsafe',
+                hf,*[src for src in sources if src.name!='lora_packets.c'],'-o',out/'hf'],check=True,timeout=40)
+subprocess.run([out/'hf'],check=True,timeout=30)
+sources += [APP/'main/lora_holdover.h',APP/'main/lora_holdover.inc']
+sources += [hf,REPO/'firmware/hv4/main/hf_filter.h',REPO/'firmware/t096/include/lora_clock_filter.h']
 sources += [profiles,esp/'sx1262_profile.h']
 sources += [REPO/q for q in cases]+[n30_core,REPO/'firmware/n30/main/lora_watch.inc',APP/'main/lora_watch.inc',APP/'main/lora_shadow_input.h',Path(__file__)]
 (out/'receipt.json').write_text(json.dumps(dict(status='PASS',scope='REAL_CODEC_CORE_SYNTHETIC_RF_NOT_HARDWARE',sources={str(x):hashlib.sha256(x.read_bytes()).hexdigest() for x in sources}),indent=2)+'\n')

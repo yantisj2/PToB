@@ -331,6 +331,26 @@ deterministic hops at SF8, 62.5 kHz and 4/5.
 | SR | 10 | 8 | 5 s | 180 s |
 | HF | 11 | 5 | 1 s | 60 s |
 
+On the dual-role P1 receiver, HF uses a provisional 1,763,830 ns
+HeaderValid delay. After each authenticated pair, repeated errors in
+the same direction let the filter track a changing oscillator rate
+more quickly. The common clock uses the HF phase target and rate
+directly, with its usual phase and rate limits. The LoRa link RMS
+describes radio fit residuals. Measure delivered phase separately.
+
+For a LoRa-only comparison, first verify RC with `pending=0` and BLE
+running. Send the ticketed `ble park` action or turn BLE off in the
+USER menu. Check that BLE stops, LoRa stays active on schedule 11,
+and the common clock selects LoRa. The global `off` stops both radios.
+Use the menu to restart BLE. Reboot restores the enrolled boot role.
+
+During a bounded capture, compare `lora` and, for `mode=2`, `utc`
+in each `W12_DUAL_PPS` row against the preceding RMC second plus one
+second. Require a positioned, mapped edge, no activation race and a
+current nonzero projection from the expected session. Report missing
+and excluded seconds separately. The PPS mapping enclosure and receiver
+path bias limit this comparison. PPS does not steer the HF clock.
+
 After authenticated admission, four good LR pairs can establish the
 initial clock fit. The fit checks how well the earlier pairs predict
 the latest SYNC. The 102.5 ms HeaderValid delay is an engineering prior.

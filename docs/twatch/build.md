@@ -124,6 +124,48 @@ guide the search. Only fresh authenticated META admits a new stream.
 | SR | 10 | 8 | 5 s | 180 s |
 | HF | 11 | 5 | 1 s | 60 s |
 
+P1 HF uses the HTV4 SX1262 HeaderValid delay of 1,763,830 ns as a
+provisional watch setting. In `lora diag`, verify `schedule=11`,
+`model_delay_ns=1763830` and `calibration=HV4_PRIOR_UNQUALIFIED`.
+The watch has no independent HF calibration. This delay applies once
+at the radio event and leaves BLE and the other LoRa profiles unchanged.
+
+The watch uses the HTV4 HF filter after each authenticated SYNC/FOLLOW
+pair. The thermal model still checks readiness. Once eligible, the watch
+uses the radio clock’s rate and phase slew directly. The LoRa RMS display
+reports packet prediction error, which does not establish UTC accuracy.
+
+On the Digital and Instrument faces, **LOCK** shows elapsed LoRa reception
+as `MM:SS` for the first hour, `HH:MM:SS` from one hour and days and
+hours from 100 hours onward.
+The timer starts when the first authenticated pair completes. It counts
+through display sleep and same-source META renewals. A skipped pair,
+expired pair window, source or capture change, fault or radio shutdown
+breaks the run. A gap shows `--` until a new run starts. A fresh LoRa
+timer appears in `TWATCH_UI` as `shown_lora_lock_s` on the Digital face.
+BLE keeps its PLL indication and P99 hold metric.
+
+**LOR P95 <1us HOLD** reports how long at least 95% of sampled LoRa
+clock predictions stayed strictly below 1,000 ns of absolute error.
+The watch freezes each trained clock when delivered, including rate,
+thermal terms and remaining phase slew. Each later authenticated SYNC
+tests that clock against its compensated timestamp. The score includes
+every observation through the first one at or beyond the indicated age.
+HF tests 1–12 seconds, then 16, 20, 24, 28 and 32 seconds. Slower
+schedules use multiples of their pair period within the projection limit.
+
+Each age uses the latest 128 overlapping trials and needs 100 known
+outcomes. A gap leaves unfinished trials unknown unless an error already
+reached 1 µs. Unknowns count against passing. A context or capture change,
+loss of the model or radio shutdown clears the history. `--` means no
+current result, `<1 s` means the first HF age failed, and `>=` marks a
+lower bound. These samples cannot establish continuous accuracy between
+packets or independent UTC accuracy. They never extend clock validity.
+
+In `TWATCH_UI`, `lor_p95` gives seconds, lower-bound flag, trial count,
+non-passes and unknowns separated by slashes. `lor_p99` gives seconds
+and the lower-bound flag for comparison. Both use −1 while warming up.
+
 LR receives discovery META on 922.4 MHz at SF11, 500 kHz and 4/8.
 It follows deterministic hops for SYNC and FOLLOW at SF8, 62.5 kHz and
 4/5. Four authenticated pairs can establish the initial fit when the

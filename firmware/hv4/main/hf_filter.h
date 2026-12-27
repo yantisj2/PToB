@@ -13,8 +13,24 @@ static inline void hv4_hf_update(struct sr_observer *o,struct lp_rx *r,uint64_t 
  if(r->fit_count==1)sr_bank_clear(&o->bank);
  sr_observe(o,r->context,r->last_epoch,r->last_tick,r->last_tx_ns,r->highest,r->accepted);
  if(follow)sr_follow(o,follow);
- const sr_bank *b=&o->bank;
- if(!r->trained||b->used!=1||b->history<4)return;
+ sr_bank *b=&o->bank;
+ if(b->used!=1)return;
+ /* The S3 crystal can change rate by tens of ppb per second. A narrow
+  * Nordic prior then treats a sustained phase excursion as a series of
+  * outliers. Increase the uncertainty of the NEXT prediction once per
+  * accepted pair. trend_ns averages signed, clipped radio innovations.
+  * A single capture from a quiet start cannot trigger the recovery gate. */
+ sr_branch *state=&b->a[0];
+ if(b->history==1)state->e=400.f; // (20 ppb/s)^2 at acquisition
+ const float trend=fabsf((float)b->trend_ns);
+ const float scale=trend/200.f;
+ state->e+=scale*scale*scale*scale;
+ if(b->history>=8&&trend>300.f){
+  state->p+=300.f*300.f; // phase variance (ns^2)
+  state->d+=50.f*50.f;   // rate variance (ppb^2)
+  state->e+=3.f*3.f;
+ }
+ if(!r->trained||b->history<4)return;
  const sr_branch *a=&b->a[0];
  /* Translate the posterior back to the original SYNC before the ordinary
   * continuous slew. Keep the packet residual and raw timestamps intact. */

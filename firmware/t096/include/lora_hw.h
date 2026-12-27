@@ -54,6 +54,11 @@ int r2_lora_hw_tx_before_source(const uint8_t *,size_t,uint32_t,uint64_t latest_
  * A known stop/replaced incarnation cancels with ECANCELED; an invalid token
  * while healthy stays ESTALE. Actual hardware faults take precedence. */
 int r2_lora_hw_prepare(const uint8_t *,size_t,uint32_t);
+#if defined(R2_LORA_LR62) && !defined(R2_HT1)
+/* Idle HF META preparation only. No token issued. Require full closure. */
+#define R2_LORA_HW_CONFIG_LOST 2
+uint32_t r2_lora_hw_hf_status(void);
+#endif
 int r2_lora_hw_launch_before_source(uint32_t,uint64_t latest_finish_us,
                                   uint64_t source_until_tick,uint64_t source_capture_epoch);
 /* Retained last rejection and per-cause counts; later cap refusals do not

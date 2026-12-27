@@ -17,8 +17,8 @@ struct FaceReadout {
 };
 inline FaceReadout face_readout(const Model& m,uint64_t now){
  const bool live=m.time_valid&&metric_fresh(m.sampled_us,m.until_us,now);
- const auto pll=!live?FacePll::Wait:m.holding?FacePll::Hold:
-   m.common_clock&&m.source==Source::LOR?FacePll::LoRa:m.locked?FacePll::Lock:FacePll::Acquire;
+ const auto pll=!live?FacePll::Wait:m.source==Source::LOR?FacePll::LoRa:
+   m.holding?FacePll::Hold:m.locked?FacePll::Lock:FacePll::Acquire;
  const bool rms=receiver_rms_current(m,now);
  return {{receiver_source(m,now,live),ble_rx_current(m,now)?m.ble_rx_name:nullptr},
    rms?rms_receiver(m):Source::None,rms?m.rms_ns:UINT32_MAX,sampled_hold(m,now)?m.hold_ms:0,pll};
@@ -62,7 +62,9 @@ class FaceFeedback {
   receiver_.observe(next.receiver,now,first||off);
   rms_.observe(next.rms_source,now,first||unavailable(m,rms_.shown));
   hold_.observe(next.hold_ms!=0,now,first||ble_off);
-  pll_.observe(next.pll,now,first||off||next.pll==FacePll::Wait);
+  // Never carry a BLE PLL indication into the LoRa timer or vice versa.
+  pll_.observe(next.pll,now,first||off||next.pll==FacePll::Wait||
+               next.pll==FacePll::LoRa||pll_.shown==FacePll::LoRa);
   if(rms_.shown==next.rms_source)rms_value_=next.rms_ns;
   if(hold_.shown==(next.hold_ms!=0))hold_value_=next.hold_ms;
   last_=now;seen_=true;

@@ -894,6 +894,17 @@ void stop_all(){
 // response calls status() from this parser and must not stack both snapshots.
 [[gnu::noinline]] bool r2_command_off_ack(){return v12::r2_status().off_ack;}
 #endif
+#if defined(PTOB_HV4_GM) && defined(PTOB_ESP_P1) && defined(R2_LORA_DUAL_PROFILE)
+// Same volatile BLE stop as the USER menu. Keep the passive receiver
+// independent. A global OFF or maintenance request still stops both.
+[[gnu::noinline]] bool park_rc_ble(){
+  const auto mesh=v12::r2_status();
+  if(mesh.gm_enabled||mesh.gm_changing||!mesh.requested||mesh.fault)return false;
+  ble_parked=true;
+  v12::r2_stop();
+  return true;
+}
+#endif
 #ifdef PTOB_HV4_PRIMARY
 #include "diagnostics.inc"
 #endif
@@ -942,6 +953,12 @@ void stop_all(){
     last_command={nonce,admitted,ok,"ENTER_SETUP",ok?"P4_REBOOT":"PREPARE_UPDATE_READY_REQUIRED"};
 #endif
   }else if(update_gate.latched()){last_command.reason="UPDATE_GATE_LATCHED";}
+#if defined(PTOB_HV4_GM) && defined(PTOB_ESP_P1) && defined(R2_LORA_DUAL_PROFILE)
+  else if(!std::strcmp(action,"ble park")){
+    const bool ok=park_rc_ble();
+    last_command={nonce,admitted,ok,"BLE_PARK",ok?"RC_STOP_REQUESTED":"RC_NOT_READY"};
+  }
+#endif
 #ifdef PTOB_HV4_GM
   else if(!std::strcmp(action,"profile gm")||!std::strcmp(action,"profile rc")){
     const bool ok=v12::r2_gm_profile(!std::strcmp(action,"profile gm"));

@@ -4,10 +4,15 @@
 // This translation-unit component shares the LoRa-only estimator, not BLE time.
 struct watch_description {struct lp_scope scope;struct r2_tz tz;uint8_t context[16];uint64_t at;uint32_t serial;bool known;};
 static struct watch_description watch_description;
+// Reception continuity belongs to the radio worker. A sleeping display
+// or a BLE-selected clock can otherwise hide missed LoRa pairs.
+static uint64_t lock_since_us,lock_until_us;
 static struct delivered watch_model;
 static struct forecast watch_forecast;
 static struct {uint64_t tick,ns,epoch,at,first_tick,error_at,pending_tick,pending_epoch,pending_us,pending_until;uint32_t highest,meta_cursor,pending_cursor,pairs,rejected,missing,unmatched,last_age_ms,predictions;uint8_t state,reason,prediction_mode;bool admitted,pending;} watch;
 static void watch_fence(uint8_t reason){
+ horizon_clear();
+ lock_since_us=lock_until_us=0;
  watch.admitted=watch.pending=false;watch.reason=reason;watch.state=5;watch.tick=watch.ns=watch.epoch=watch.at=watch.first_tick=0;
  watch.pairs=watch.predictions=0;watch.error_at=0;watch_forecast.recent_count=watch_forecast.recent_head=0;
  memset(&watch_model,0,sizeof watch_model);gm_clear(&thermal);
@@ -36,12 +41,14 @@ static void watch_meta(const struct lp_packet* p,const uint8_t context[16],uint6
  watch.meta_cursor=p->cursor;watch.admitted=true;watch.reason=0;
 }
 static void watch_expire(uint64_t now){
+ if(now>=lock_until_us)lock_since_us=lock_until_us=0;
  if(watch.pending&&now>=watch.pending_until){watch.pending=false;inc(&watch.unmatched);}
 }
 static bool watch_sync(uint32_t cursor,uint64_t tick,uint64_t epoch,uint64_t at,uint64_t now){
  watch_expire(now);
  if(!watch.admitted||!epoch||!tick||at>UINT64_MAX-LP_PENDING_US||now<at||now-at>LP_SYNC_PROCESS_US||cursor<watch.highest||
     ((uint64_t)cursor-watch.highest>32&&(cursor<watch.meta_cursor||(uint64_t)cursor-watch.meta_cursor>32))){watch.pending=false;inc(&watch.rejected);return false;}
+ if(watch.tick&&cursor>watch.highest&&cursor-watch.highest!=2)lock_since_us=lock_until_us=0;
  watch.pending=true;watch.pending_cursor=cursor;watch.pending_tick=tick;watch.pending_epoch=epoch;watch.pending_us=at;watch.pending_until=at+LP_PENDING_US;return true;
 }
 static bool watch_follow(const struct lp_packet* p,uint64_t epoch,uint64_t now){
@@ -75,6 +82,12 @@ if(LP_FIXED_EVENT_DELAY_NS<0){
   if(!gm_observed_point(&thermal,tick,ns))return false;
  }
  else if(thermal.points>=4)watch.reason=0;
+ // Start at a completed authenticated pair. Allow the next SYNC its
+ // scheduled jitter and FOLLOW its original pending window, never HOLD.
+ if(!lock_since_us||now>=lock_until_us||p->cursor-watch.highest!=2||
+    at-watch.at>LP_CADENCE_BOUND_US)lock_since_us=now;
+ const uint64_t window=LP_CADENCE_BOUND_US+LP_PENDING_US;
+ lock_until_us=at>UINT64_MAX-window?UINT64_MAX:at+window;
  if(!watch.first_tick)watch.first_tick=tick;
  watch.tick=tick;watch.ns=ns;watch.epoch=epoch;watch.at=at;watch.highest=p->cursor;inc(&watch.pairs);return true;
 }
