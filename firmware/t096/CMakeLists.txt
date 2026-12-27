@@ -29,7 +29,7 @@ endif()
 set(R2_USB_SOURCE_STREAM ON)
 set(R2_USB_SOF_PROBE ON)
 set(R2_USB_REFERENCE_PROBE ON)
-project(ptob_t096 VERSION 0.15.540)
+project(ptob_t096 VERSION 0.15.544)
 if(R2_IMAGE_PROFILE STREQUAL "MESH" AND NOT R2_COMMON_IMAGE)
  message(FATAL_ERROR "MESH requires common storage")
 endif()
@@ -373,6 +373,9 @@ if(R2_LORA_PASSIVE_FAST OR R2_LORA_PASSIVE_SLOW)
  target_sources(app PRIVATE protocol/lora_passive.c src/lora_passive_core.c src/lora_passive_service.c)
  if(R2_LORA_FIXED500_EXPERIMENT)
   target_sources(app PRIVATE src/lora_receiver_watch.c)
+  if(NOT CONFIG_BOARD_HT1)
+   target_sources(app PRIVATE src/lora_hf_watch.c)
+  endif()
  endif()
 else()
  target_sources(app PRIVATE src/lora_service.c)
@@ -503,7 +506,7 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND
  # interrupt reservations and physical memory boundaries remain unchanged.
  target_compile_options(app PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz>)
  set(r2_fixed_objects main ui_service ui_render display lora_passive_service
-  lora_hw rc_dynamic_service radio_capture ble_causal_events radio_service
+  lora_hw lora_hf_watch rc_dynamic_service radio_capture ble_causal_events radio_service
   radio_audit gm7_service watchdog fault_boot fault_store
   lora_receiver_watch)
  # Keep linker alignment sorting and unused-section collection for LTO output.

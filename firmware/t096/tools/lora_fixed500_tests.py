@@ -41,9 +41,11 @@ def main():
            '-DR2_LORA_MR_DELAY_NS=51363754','-DR2_LORA_SR_DELAY_NS=12815634']
  lr=a.out.resolve()/'lr62'
  subprocess.run([*lr_flags,'-DR2_T096_TIMING_TRIAL=1','-DR2_PASSIVE_SERVICE_BODY="'+str(owner)+'"',
-                 '-DR2_HW_ADMISSION_BODY="'+str(admission)+'"',str(APP/'tests/lora_lr62_test.c'),
+                 '-DR2_HW_ADMISSION_BODY="'+str(admission)+'"',str(APP/'tests/lora_lr62_test.c'),str(APP/'src/lora_hf_watch.c'),str(APP/'src/core.c'),
                  *map(str,sources[1:]),'-o',str(lr)],check=True)
- for args in ([],['tx'],['shadow'],['auto']):subprocess.run([str(lr),*args],check=True)
+ for mode in ('','tx','shadow','auto','hf-race','hf-revoke','hf-wrap','hf-long','hf-hold',
+              'hf-stall','hf-drift','hf-repeat','hf-persistent','hf-frozen'):
+  subprocess.run([str(lr)]+([mode] if mode else []),check=True)
  for board,defs in [('t096',[]),('ht1',['-DR2_HT1=1'])]:
   radio=a.out.resolve()/('lr62-'+board)
   subprocess.run([*lr_flags,*defs,'-DR2_LORA_OWNER_BODY="'+str(body)+'"',str(APP/'tests/lora_lr62_driver.c'),
@@ -84,7 +86,7 @@ def main():
  ui=a.out.resolve()/'tx-indicator'
  subprocess.run([*flags,'-DR2_LORA=1',str(APP/'tests/lora_tx_indicator_test.c'),str(APP/'src/precision.c'),'-o',str(ui)],check=True)
  subprocess.run([str(ui),str(a.out.resolve())],check=True)
- files=[APP/'include/lora_power.h',APP/'tests/lora_power.inc',APP/'tests/lora_fixed_fixture.h',APP/'tests/lora_lr62_driver.c',APP/'tests/lora_lr62_test.c',APP/'tests/lora_profiles.inc',APP/'tests/lora_boot_rx_test.c',*sources,APP/'include/lora_receiver_watch.h',APP/'include/lora_passive_core.h',APP/'include/lora_service.h',APP/'tests/lora_meta_processing_test.c',APP/'tests/lora_hw_test.c',APP/'tests/lora_tx_indicator_test.c',APP/'src/ui_render.c',APP/'legacy_ui/draw.inc',APP/'src/lora_passive_service.c',APP/'src/lora_hw.c',APP/'include/lora_hw.h',APP/'protocol/lora_passive_schedule.h',APP/'tests/lora_ram_fixture.h',Path(__file__)]
+ files=[APP/'tests/lora_hf_watch.inc',APP/'include/lora_hf_watch.h',APP/'src/lora_hf_watch.c',APP/'include/lora_power.h',APP/'tests/lora_power.inc',APP/'tests/lora_fixed_fixture.h',APP/'tests/lora_lr62_driver.c',APP/'tests/lora_lr62_test.c',APP/'tests/lora_profiles.inc',APP/'tests/lora_boot_rx_test.c',*sources,APP/'include/lora_receiver_watch.h',APP/'include/lora_passive_core.h',APP/'include/lora_service.h',APP/'tests/lora_meta_processing_test.c',APP/'tests/lora_hw_test.c',APP/'tests/lora_tx_indicator_test.c',APP/'src/ui_render.c',APP/'legacy_ui/draw.inc',APP/'src/lora_passive_service.c',APP/'src/lora_hw.c',APP/'include/lora_hw.h',APP/'protocol/lora_passive_schedule.h',APP/'tests/lora_ram_fixture.h',Path(__file__)]
  assert before==source_manifest(),'T096 source changed during test; receipt refused'
  (a.out/'receipt.json').write_text(json.dumps(dict(status='PASS_FIXED500_SYNTHETIC_OWNER_CORE_DRIVER',hardware=False,lr62_owner=True,lr62_driver_boards=["t096","ht1"],profile_cases=13,boot_role_cases=6,cases=49,precommit_cases=6,phy_cache_cases=1,late_done_cases=3,sr_busy_cases=5,tx_indicator_cases=18,schedule=8,frequency_hz=922400000,sf=11,cr='4/8',META_processing_us=1787456,normal_slow_META_processing_us=1000000,source_hashes={str(f):hashlib.sha256(f.read_bytes()).hexdigest()for f in files}),indent=2)+'\n')
  print('PASS actualdriver fixed922.4MHz/SF11/CR8/exactguardedbudgets/TxModbit2')

@@ -18,6 +18,7 @@
 #endif
 #include "lora_fallback.h"
 #include "lora_progress.h"
+#include "lora_hf_watch.h"
 #include "app.h"
 #include <zephyr/random/random.h>
 #include "lora_hw.h"
@@ -361,6 +362,10 @@ struct lp_diagnostics {
 #endif
 };
 static struct lp_diagnostics diagnostics;
+#ifdef R2_LORA_HW_CONFIG_LOST
+static bool hf_retried,hf_terminal_saved;
+static uint32_t hf_sample_ms;
+#endif
 #ifdef R2_T096_TIMING_TRIAL
 /* A delayed poll can straddle a subsequent SYNC. This history is never
  * consulted for source selection, packet construction or admission. */
@@ -2217,16 +2222,29 @@ static int __attribute__((noinline)) tx_complete(const struct r2_lora_hw_event *
  bool confirmed=kind==LP_SYNC?lp_tx_capture_sync(&role.tx.core,h->end_local_us):lp_tx_capture_follow(&role.tx.core,h->end_local_us);
  if(!confirmed){owner.stage=owner.prepared_kind=0;return EVENT_FH_FAULT;}
  if(kind==LP_SYNC){
+  owner.last_sync_us=h->end_local_us; /* Peer pending interval begins at physical SYNC. */
   if(!mapped){inc(&owner.missing_map);owner.stage=owner.prepared_kind=0;
    /* The physical SYNC is accounted above. A publisher that preempted
     * projection causes proven-quiescent retirement and retry, not a fault. */
-   if(raced){begin_stop(0);return 0;}return EVENT_FH_FAULT;}
-  owner.last_sync_us=h->end_local_us;owner.stage=2;
+   if(raced){
+#ifdef R2_LORA_HW_CONFIG_LOST
+    drain_owner(0,LP_HF); /* stop_request rechecks source identity under lock. */
+#else
+    begin_stop(0);
+#endif
+    return 0;
+   }
+   return EVENT_FH_FAULT;}
+  owner.stage=2;
 #ifdef SR_TX_TIMING
   atomic_set(&follow_ready_us,0);
   atomic_set(&sync_project_us,(uint32_t)(mono()-owner.last_sync_us));
 #endif
- }else{owner.last_pair_us=h->end_local_us;role.tx.dirty=false;owner.stage=owner.prepared_kind=0;if(utc_running_token)utc_finish(UTC_COMPLETED,UTC_OK);}
+ }else{
+#ifdef R2_LORA_HW_CONFIG_LOST
+  hf_retried=false;
+#endif
+  owner.last_pair_us=h->end_local_us;role.tx.dirty=false;owner.stage=owner.prepared_kind=0;if(utc_running_token)utc_finish(UTC_COMPLETED,UTC_OK);}
  return 0;
 }
 
@@ -2421,6 +2439,39 @@ static void __attribute__((noinline)) apply_mode_request(void){
  }
 
 }
+#ifdef R2_LORA_HW_CONFIG_LOST
+/* A main-loop sample can outlive a stalled radio worker. Use the worker's
+ * published pair timestamp, never a freshly inferred completion. */
+static void __attribute__((noinline)) hf_snapshot(enum hf_event reason){
+ uint64_t now=mono();
+ k_spinlock_key_t key=k_spin_lock(&lock);
+ uint64_t last=diagnostics.last_us;
+ struct hf_sample s={
+  .reason=reason,.flags=(uint32_t)atomic_get(&flags),
+  .generation=generation,.stream=role.tx.stream,.cursor=role.tx.core.durable.cursor,
+  .serial=role.tx.core.durable.serial,
+  .packets={owner.sent[1],owner.sent[2],owner.sent[3]},
+  .owner={owner.stage,owner.tx_kind,role.tx.core.durable.pending,owner.late,
+          owner.refused,(uint32_t)diagnostics.charged,owner.missing_map,sync_map[1],
+          (uint32_t)atomic_get(&source_revision),owner.source_room_us}
+ };
+ k_spin_unlock(&lock,key);
+ s.ms=now/1000;
+ uint64_t age=last&&now>=last?(now-last)/1000:UINT64_MAX;
+ s.pair_age_ms=age>UINT32_MAX?UINT32_MAX:(uint32_t)age;
+ r2_hf_save(&s);
+}
+static void hf_recover(enum hf_event reason){
+ if(r2_diag_scratch.lora.terminal)return;
+ if(hf_retried){begin_stop(-EIO);return;}
+ hf_retried=true;
+ hf_snapshot(reason);
+ /* A new META is mandatory after reset. Preserve debt, replay floors,
+  * any pending reservation and the original close deadline. */
+ role.tx.context_ready=false;role.tx.dirty=true;owner.last_pair_us=0;
+ drain_owner(0,true);
+}
+#endif
 static void __attribute__((noinline)) service_step(void){
  apply_mode_request();
  uint64_t now=mono();atomic_val_t f=atomic_get(&flags);
@@ -2519,6 +2570,12 @@ static void __attribute__((noinline)) service_step(void){
    key=k_spin_lock(&lock);stop_deadline=0;++map_version;role.tx.pinned=false;k_spin_unlock(&lock,key);k_thread_priority_set(&worker_thread,WORKER_PRIORITY);
    /* Ordinary scheduling/source cancellation may retire hops after proven
     * closure. Real/unknown faults stay inhibited until physical reboot. */
+#ifdef R2_LORA_HW_CONFIG_LOST
+   /* A META-only reservation has no pending hops. Release its preparation
+    * after closure so rearm cannot wait forever. Keep the airtime debit. */
+   if(transmitter&&LP_HF&&!role.tx.core.durable.pending&&role.tx.core.unlaunched)
+    lp_tx_cancel(&role.tx.core,true);
+#endif
    if(transmitter&&role.tx.core.durable.pending){
     if(no_fh)lp_tx_cancel(&role.tx.core,true);
     else if(!atomic_get(&faulted)&&!owner.error&&!ack.fault&&!r2_diag_scratch.lora.drain_late&&
@@ -2581,12 +2638,16 @@ static void __attribute__((noinline)) service_step(void){
  }else if(owner.active){
   int rc=process_event(now);
   if(rc==EVENT_FH_FAULT){utc_finish(UTC_EXPIRED,UTC_FAILED);lp_tx_fault(&role.tx.core);rc=0;}
-  if(!rc){if(fenced()
+  if(!rc&&!owner.stopping){if(fenced()
 #ifndef R2_LORA_TX_DIAGNOSTIC
      ||(transmitter&&!(atomic_get(&flags)&SOURCE_PRESENT))
 #endif
     )begin_stop(0);
    else rc=transmitter?transmit(mono()):receive_step(mono());}
+#ifdef R2_LORA_HW_CONFIG_LOST
+  if(rc==R2_LORA_HW_CONFIG_LOST&&transmitter&&LP_HF)hf_recover(HF_CONFIG_LOST);
+  else
+#endif
   if(rc==-EAGAIN){inc(&owner.refused);if(transmitter){if(utc_running_token)utc_finish(UTC_EXPIRED,UTC_FAILED);owner.stage=owner.prepared_kind=0;lp_tx_cancel(&role.tx.core,true);
 #ifdef R2_LORA_FIXED500_EXPERIMENT
    if(!role.tx.context_ready&&role.tx.stream)role.tx.dirty=true;
@@ -2648,8 +2709,26 @@ static void __attribute__((noinline)) service_step(void){
    !(r2_diag_scratch.lora.attempt.valid&32);
  }
  uint32_t completed=owner.sent[0]+owner.sent[1]+owner.sent[2]+owner.sent[3];
+#ifdef R2_LORA_HW_CONFIG_LOST
+ bool hf=transmitter&&LP_HF;
+ if(hf){
+  /* META or a lone SYNC buys receivers no time. Count confirmed pairs
+   * across short scheduling drains. A stale refusal bit cannot suppress
+   * the timer once a full reservation fits again. */
+  uint32_t cost=lp_duration(LP_SYNC)+lp_duration(LP_FOLLOW)+lp_duration(LP_META);
+  eligible=desired&&!atomic_get(&mode_request)&&role.tx.core.ready&&
+   published.time_valid&&now<published.until_us&&diagnostics.charged<=LP_CAP_US-cost;
+  completed=owner.sent[LP_FOLLOW-1];
+ }
+ if(!hf||!(f&REQUESTED))hf_retried=false;
+#endif
  if(lp_progress_poll(&progress_watch,k_uptime_get_32(),(f&ALLOWED)!=0,declared,eligible,completed)&&
     !r2_diag_scratch.lora.terminal)r2_lora_hw_watchdog_trip(declared?-EIO:-ETIMEDOUT);
+#ifdef R2_LORA_HW_CONFIG_LOST
+ if(hf&&progress_watch.mode==LP_PROGRESS_TX_STALLED&&!hf_retried&&owner.active&&
+    !owner.stopping&&!fenced()&&(uint32_t)(k_uptime_get_32()-progress_watch.since_ms)>=10000u)
+  hf_recover(HF_PAIR_STALL);
+#endif
 #endif
  r2_diag_scratch.lora.beat=k_uptime_get_32();
 }
@@ -2676,6 +2755,9 @@ static void worker(void *a,void *b,void *c){
  }
 }
 void r2_lora_init(uint64_t f,uint64_t boot,uint64_t tx,const struct r2_group_config *g){
+#ifdef R2_LORA_HW_CONFIG_LOST
+ r2_hf_init(f,boot);hf_retried=hf_terminal_saved=false;hf_sample_ms=0;
+#endif
 #ifdef R2_LORA_FIXED500_EXPERIMENT
  memset(&ble_return,0,sizeof ble_return);memset(source_events,0,sizeof source_events);
  source_withdraw_pc=0;atomic_set(&ble_holdovers,0);
@@ -2750,6 +2832,15 @@ void r2_lora_watchdog_check(void){
 void r2_lora_watchdog_poll(void){
  struct r2_lora_watchdog_state *w=&r2_diag_scratch.lora;
  if(atomic_get(&faulted)&&!w->terminal)r2_lora_hw_watchdog_trip(-EIO);
+#ifdef R2_LORA_HW_CONFIG_LOST
+ if(transmitter&&LP_HF&&!hf_terminal_saved){
+  uint32_t ms=k_uptime_get_32();
+  if(w->terminal||((atomic_get(&flags)&REQUESTED)&&(uint32_t)(ms-hf_sample_ms)>=1000)){
+   hf_terminal_saved=w->terminal!=0;
+   hf_sample_ms=ms;hf_snapshot(hf_terminal_saved?HF_TERMINAL:HF_SAMPLE);
+  }
+ }
+#endif
  if(w->terminal&&!atomic_get(&faulted)){
   /* Includes an out-of-band stall: fence timing/normal source immediately;
    * worker may remain blocked. Never claim closure or reuse its buffers. */

@@ -1,5 +1,59 @@
 # T096 sync diagnostics
 
+## HF transmitter watchdog
+
+On T096 builds with `lora-watch`, capture that read-only page and `lora-diag`
+before a restart when possible. If the unit already restarted, read both
+pages on the new boot. Keep the device identity, exact image, boot identifiers
+and capture time with the results. For an authorized bound USB capture,
+add `--hf-watch` to `firmware/t096/tools/console_capture.py` to include both
+pages at each snapshot. A boot change ends the capture segment.
+
+The blue transmitter symbol reflects recent local completion. Passive
+receivers send no acknowledgement. Compare the sender's counters with
+receiver packet, acquisition and source state during the same interval.
+If SYNC advances while FOLLOW stalls, look for missed deadlines or projection
+failures. If both advance while receivers lose all packets, check radio
+configuration and the RF path. A GPIO output latch cannot establish radiated power.
+See [profile timing and receiver search](lora-profiles.md).
+
+While HF transmission is requested, the main loop samples about once per
+second, independently of the radio worker. `last` holds this boot's latest
+sample or first terminal observation. `previous` holds the last valid sample
+from an earlier boot. `incident` holds the most recent snapshot taken before
+a radio recovery attempt. Check each record's `boot` and uptime `ms` separately.
+`recoveries` counts attempts on the current boot. These two rolling RAM slots
+can survive a warm reset on the same device and build. Power loss, bootloader
+activity or interrupted writes can lose them. Missing records or failed
+identity, image or CRC checks give `null`. Sampling writes no flash and
+never restores a timing grant. The existing fault journal remains separate.
+
+| Field | Meaning in `hf_watch` version 1 |
+| --- | --- |
+| `reason` | 0 periodic, 1 no complete pair, 2 sync word or power latch mismatch, 3 terminal fault |
+| `flags` | Service bits include 1 allowed, 2 RC, 8 requested, 32 source present, 256 restart pending and 512 restart held |
+| `generation`, `stream`, `cursor`, `serial` | Radio generation, timing stream, pair cursor and META serial |
+| `pair_age_ms` | Age of the last published pair, with 4294967295 for unknown or saturated age |
+| `sent` | Local META, SYNC and FOLLOW completions, in order |
+| `owner` | Stage, packet kind, pending state, late count, refusal count, charged airtime in µs, missing maps, deferred projections, source revision and source room in µs |
+| `radio` | Phase, stage and opcode, IRQ status, TxDone count, SPI errors, cutoffs, launch aborts, BUSY aborts, settings word, closure bits, worker heartbeat and stage start in 32-bit uptime ms, maximum preparation time in µs |
+| `fault` | Last available 16 raw LoRa fault words, zero when absent. Check the recorded time against the sample |
+
+In `radio[8]`, bit 16 marks a valid sync word in bits 0–15 (expected
+`0x1424`). Bits 17–19 report the power, CTX and cutoff GPIO output latches.
+The sync word is checked in standby before each scheduled HF META, normally
+once per minute. The driver also reapplies antenna switching, frequency and
+modulation at that point. A corrected frequency alone leaves no readback
+evidence of its earlier value.
+
+After 10 seconds without a completed pair during eligible HF operation, or
+on a settings mismatch, the worker attempts one radio restart. It waits for
+physical closure, preserves airtime charges and replay position, and requires
+fresh META. A confirmed FOLLOW arms recovery again. A second mismatch before
+then escalates to the terminal watchdog. Persistent eligible stalls retain
+the 300-second limit and a frozen worker retains the 30-second limit.
+Source withdrawal and airtime holds suspend the progress test.
+
 ## USB state and reset-retained observations
 
 The normal System screen shows uptime, reset, satellite, receive/authentication

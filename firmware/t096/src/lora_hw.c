@@ -105,6 +105,9 @@ static bool resources, capture_owned, receive_mode;
 static uint8_t resource_flags;
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
 static uint8_t passive_phy;
+#ifdef R2_LORA_HW_CONFIG_LOST
+static uint32_t hf_sync;
+#endif
 static uint64_t source_until_tick;
 static void reject_launch(unsigned,unsigned,uint32_t,uint32_t,uint64_t,uint64_t,bool);
 
@@ -731,6 +734,9 @@ int r2_lora_hw_start(uint32_t gen, bool receive) {
     return -EBUSY;
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
   passive_phy=0; /* Explicit retune is required after every new owner. */
+#ifdef R2_LORA_HW_CONFIG_LOST
+  hf_sync=0;
+#endif
 #endif
   struct r2_capture current;
   if (!r2_capture_now(&current))
@@ -1044,6 +1050,31 @@ static int tx_capture_failure(atomic_val_t serial){
   if(!rc)rc=(!atomic_get(&running)||atomic_get(&stop_serial)!=serial)?-ECANCELED:fail(-ESTALE);
   irq_unlock(key);return rc;
 }
+#ifdef R2_LORA_HW_CONFIG_LOST
+uint32_t r2_lora_hw_hf_status(void){
+  return hf_sync | (nrf_gpio_pin_out_read(NRF_GPIO_PIN_MAP(0,30))<<17) |
+    (nrf_gpio_pin_out_read(NRF_GPIO_PIN_MAP(1,9))<<18) |
+    (nrf_gpio_pin_out_read(CUTOFF_PIN)<<19);
+}
+/* TxDone alone cannot detect a detuned radio. Inspect the sync word and
+ * front-end power latch and renew the cached PHY before each HF META.
+ * All SPI runs in standby, before loading the FIFO or arming the FEM. */
+static int hf_refresh(void){
+  uint8_t hi,lo;
+  hf_sync=0;
+  int rc=reg_read(0x0740,&hi);
+  if(!rc)rc=reg_read(0x0741,&lo);
+  if(rc)return rc;
+  hf_sync=(1u<<16)|((uint32_t)hi<<8)|lo;
+  if(hi!=0x14||lo!=0x24||!nrf_gpio_pin_out_read(NRF_GPIO_PIN_MAP(0,30)))
+    return R2_LORA_HW_CONFIG_LOST;
+  const uint8_t switching[]={1};
+  rc=command(0x9d,switching,sizeof switching);
+  if(rc)return rc;
+  passive_phy=0;
+  return r2_lora_hw_passive_configure(R2_LORA_FHSS,50);
+}
+#endif
 static int prepare_tx(const uint8_t *bytes,size_t n,uint32_t gen) {
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
   atomic_clear(&prepared_budget);
@@ -1064,6 +1095,12 @@ static int prepare_tx(const uint8_t *bytes,size_t n,uint32_t gen) {
   const uint8_t standby[] = {0};
 #endif
   int rc = command(0x80, standby, sizeof(standby));
+#ifdef R2_LORA_HW_CONFIG_LOST
+  if(!rc&&n==112&&LP_HF){
+    rc=hf_refresh();
+    if(rc==R2_LORA_HW_CONFIG_LOST)return tx_state_result(rc,serial);
+  }
+#endif
 #if defined(R2_LORA_PASSIVE_FAST) || defined(R2_LORA_PASSIVE_SLOW)
   /* Semtech TxModulation workaround: BW500 clears bit2; every other LoRa
    * bandwidth sets it. Select for every packet after an idle-only retune. */

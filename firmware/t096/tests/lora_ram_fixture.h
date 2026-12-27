@@ -12,6 +12,11 @@
 #include "lora_fallback.h"
 #include "lora_progress.h"
 #include "lora_hw.h"
+#ifdef R2_LORA_HW_CONFIG_LOST
+#include "lora_hf_watch.h"
+static bool config_lost;
+uint32_t r2_lora_hw_hf_status(void){return config_lost?0x30024:0x31424;}
+#endif
 #include "lora_watchdog.h"
 #include "capture.h"
 #include "rc_shadow.h"
@@ -129,6 +134,9 @@ static uint8_t prepared_bytes[128];static size_t prepared_size;static uint32_t p
 int r2_lora_hw_prepare(const uint8_t *p,size_t n,uint32_t g){
  prepared_size=0;now_us+=fake_spi_delay_us;if(fake_prepare_hook)fake_prepare_hook();
  if(unknown_tx_error)return -EIO;
+#ifdef R2_LORA_HW_CONFIG_LOST
+ if(config_lost&&LP_HF&&n==112)return R2_LORA_HW_CONFIG_LOST;
+#endif
  assert(n<=sizeof prepared_bytes);memcpy(prepared_bytes,p,n);prepared_size=n;prepared_generation=g;return 0;
 }
 int r2_lora_hw_launch_before_source(uint32_t g,uint64_t before,uint64_t until,uint64_t epoch){

@@ -89,11 +89,11 @@ def main():
         with (out / 'test.log').open('x') as log:
             for profile, options in [('fixed500', []), ('lr62', lr),
                                      ('lr62_trial', [*lr, '-DR2_T096_TIMING_TRIAL=1'])]:
-                pages = ['diag', 'accepted', 'utc_job'] + (['generation'] if options else [])
+                pages = ['diag', 'accepted', 'utc_job'] + (['generation', 'hf_watch'] if options else [])
                 for packed in (False, True):
                     binary = out / (profile + ('-compact' if packed else '-plain'))
                     opts = ['-DR2_COMPACT_CONSOLE_FORMATS=1', '-I' + str(out)] if packed else []
-                    subprocess.run([*flags, *options, *opts, *map(str, sources), '-o', binary],
+                    subprocess.run([*flags, *options, *opts, *([APP/'src/lora_hf_watch.c'] if options else []), *map(str, sources), '-o', binary],
                                    stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)
                     frames = subprocess.run([binary], stdout=subprocess.PIPE, stderr=log,
                                             check=True, timeout=60).stdout
