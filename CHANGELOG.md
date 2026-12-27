@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased · Clock firmware and LoRa research
+
+- [T096 and HT1](docs/t096/diagnostics.md#hf-transmitter-watchdog) share
+  firmware version 0.15.544. T096 records HF transmitter stalls and attempts
+  one radio restart before escalating a repeated fault. The transmitter
+  watchdog is specific to T096.
+- [W12 0.2.88](firmware/w12/CHANGELOG.md) adds an LR62 forecast from six
+  timing pairs. [HV4 0.1.19](docs/hv4/build.md) tracks changing oscillator
+  rates on HF. [T-Watch 0.1.68](docs/twatch/build.md) uses a provisional
+  HV4 delay and reports uninterrupted pair reception and sampled holdover.
+- [CoreS3-SE 0.1.38](firmware/corese/CHANGELOG.md) retains trained parent
+  corrections within the existing admission and signed expiry limits.
+- [Choosing a LoRa Timing Profile for PToB](papers/ptob-lora-profiles.pdf)
+  is available as Draft 3 for public review. Its December 24 comparison
+  covers three schedules and packet prediction on firmware 0.15.508.
+  The bench test did not measure pulse accuracy or delivery fractions.
+  See the [edition history](papers/CHANGELOG.md).
+
 ## Unreleased · Standard LoRa
 
 - Define [LR and MR on wire 3](protocol/standard-lora/contract.md) alongside Standard BLE 1.0.

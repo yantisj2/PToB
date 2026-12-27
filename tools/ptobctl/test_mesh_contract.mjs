@@ -24,9 +24,9 @@ for (const {plan, choice, pages} of cases) {
     target + ' ' + options.role + ' ' + choice);
 }
 for (const [board, before, now] of [
-  ['ht1','0.15.518','0.15.540'], ['t096','0.15.518','0.15.540'],
-  ['w12','0.2.78','0.2.84'], ['n30','0.2.102','0.2.105'],
-  ['twatch','0.1.61','0.1.65'], ['hv4','0.1.11','0.1.17'],
+  ['ht1','0.15.518','0.15.544'], ['t096','0.15.518','0.15.544'],
+  ['w12','0.2.78','0.2.88'], ['n30','0.2.102','0.2.105'],
+  ['twatch','0.1.61','0.1.68'], ['hv4','0.1.11','0.1.19'],
 ]) {
   assert(!supportsProfile(board, before, 'lr'));
   assert(supportsProfile(board, before, 'hf'));
