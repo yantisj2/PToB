@@ -1,5 +1,16 @@
 # Manuscript history
 
+## 2026-12-27 — LoRa timing profiles, Draft 3 for public review
+
+- Update the [source](ptob-lora-profiles.tex) and [PDF](ptob-lora-profiles.pdf) labels for public review. The [publication record](editions/lora-profiles-2026-12-24-draft-3-publication.json) links the public files to the reviewed edition at `5a334c40`.
+- Retain the 24 December evidence cutoff, three schedules, bench limitations and proposed work. No additional measurements or firmware qualification are included.
+
+## 2026-12-24 — Choosing a LoRa Timing Profile for PToB
+
+- Draft 3 at `5a334c40` adds automatic profile discovery and the T096 and HT1 packet prediction checks after a manual MR to SR switch. The [edition record](editions/lora-profiles-2026-12-24-draft-3.json) identifies the author-review source and PDF. The checks did not measure pulse accuracy.
+- Draft 2 remains at Git revision `c0d3f4d6`. Its [approval](editions/lora-profiles-2026-12-24-publication.json) applies only to the [Draft 2 files](editions/lora-profiles-2026-12-24.json).
+- Draft 2 compares airtime and correction age for LR, MR and SR. The seven-page revision includes a modeled loss example, a proposed LoRa backbone with BLE extensions and planned LR2021 ranging. It adds no field measurements or firmware qualifications.
+
 ## 2026-12-22 — Approval for future publication
 
 - Record approval of [Standard BLE Wire Proposal, Draft 2](editions/standard-ble-1-draft-2-publication.json) at `3d48964d` and [Boundary Clocks over BLE, Draft 1](editions/boundary-clocks-2026-12-22-publication.json) at `99370e34`.

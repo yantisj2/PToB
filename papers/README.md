@@ -4,6 +4,25 @@ The [PToB research library](https://ptob.dev/research/#paper-library) collects
 paper summaries, PDFs and related experiments. This index records the draft
 editions, source files and reproduction instructions.
 
+**[Choosing a LoRa Timing Profile for PToB](ptob-lora-profiles.pdf)**
+
+Draft 3 for public review · 24 December 2026
+
+How much can a clock drift after a missed timing pair? This paper compares
+airtime and correction age for the LR, MR and SR schedules studied in
+December. A T096 and two HT1 receivers followed a manual switch from MR
+to SR. The test measured packet prediction error. Pulse accuracy and
+delivery fractions remain unknown.
+
+[LaTeX](ptob-lora-profiles.tex) ·
+[Public edition](editions/lora-profiles-2026-12-24-draft-3-publication.json) ·
+[Bench summary](editions/lora-profiles-2026-12-24-draft-3.json)
+
+Reproduce Tables 1 and 2 from the repository root with
+`python3 -B tools/verify_lora_profiles.py`.
+
+---
+
 The two 22 December drafts are approved for future publication. Their sources,
 PDFs and edition records retain the exact author-review text. The publication
 records below document the subsequent approvals. Both releases are deferred.

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "license": "MIT",
+  "paper_license": "CC-BY-4.0",
+  "figure_license": "CC-BY-4.0",
+  "author": "Jonathan Yantis",
+  "copyright": "2026 Jonathan Yantis",
+  "title": "Choosing a LoRa Timing Profile for PToB",
+  "edition_date": "2026-12-24",
+  "edition": "Draft 3",
+  "evidence_cutoff": "2026-12-24",
+  "page_count": 7,
+  "compiler": "Tectonic 0.17.0",
+  "rebuild": "mkdir -p artifacts/papers && SOURCE_DATE_EPOCH=1798070400 tectonic --outdir artifacts/papers papers/ptob-lora-profiles.tex",
+  "status": "APPROVED_FOR_PUBLIC_DRAFT_REVIEW",
+  "approval_date": "2026-12-27",
+  "publication_scope": "Public review of Draft 3 as a research draft. Only the title block, running heads and PDF subject changed. The findings and evidence cutoff are unchanged.",
+  "reviewed_commit": "5a334c408cc58a0bc1192da581fc16c346e5f3c8",
+  "reviewed_edition": "papers/editions/lora-profiles-2026-12-24-draft-3.json",
+  "reviewed_edition_sha256": "cfffe5d416d22f68659cde7c1783115bb1240ecab857da48a8f0aeba919e62b1",
+  "files": [
+    {
+      "path": "papers/ptob-lora-profiles.tex",
+      "bytes": 19248,
+      "sha256": "219e5f25bb595b5cb37c27f6c7680157347bafd7b378bb8b2c69b7919bab1255"
+    },
+    {
+      "path": "papers/ptob-lora-profiles.pdf",
+      "bytes": 67708,
+      "sha256": "a957333643a40296e385df16d20f1d5600a9b00ff46a866f16a07b67879ddf31"
+    }
+  ]
+}

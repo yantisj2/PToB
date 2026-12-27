@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "license": "MIT",
+  "paper_license": "CC-BY-4.0",
+  "author": "Jonathan Yantis",
+  "copyright": "2026 Jonathan Yantis",
+  "title": "Choosing a LoRa Timing Profile for PToB",
+  "edition_date": "2026-12-24",
+  "edition": "Draft 2",
+  "status": "AUTHOR_REVIEW_DRAFT",
+  "page_count": 7,
+  "base_repository_commit": "200560f94b0c0cc4c16fa3fd6ca426be6999c3ba",
+  "evidence_cutoff": "2026-12-24",
+  "scope": "Candidate wire schedules and analytical examples. Historical Fixed500 bench and LongShoT field results remain separate. No new hardware study. LR2021 ranging and remote BLE distribution are proposed.",
+  "sources": [
+    "protocol/standard-lora/contract.md",
+    "docs/t096/lora-profiles.md",
+    "papers/lora-sparse-timing/",
+    "protocol/standard-ble/README.md",
+    "https://www.semtech.com/uploads/technology/LoRa/lora-and-lorawan.pdf",
+    "https://par.nsf.gov/servlets/purl/10107899",
+    "https://doi.org/10.1145/3302506.3310408",
+    "https://blog.semtech.com/electronica-india-2025-semtech-advancing-innovation-in-wireless-communication-sensing-and-protection"
+  ],
+  "compiler": "Tectonic 0.17.0",
+  "rebuild": "mkdir -p artifacts/papers && SOURCE_DATE_EPOCH=1798070400 tectonic --outdir artifacts/papers papers/ptob-lora-profiles.tex",
+  "files": [
+    {
+      "path": "papers/ptob-lora-profiles.tex",
+      "bytes": 19307,
+      "sha256": "f35a67e2497c8e5bc4d55cd16df09c8f7b0fed9c721b9e321653280358332cdd"
+    },
+    {
+      "path": "papers/ptob-lora-profiles.pdf",
+      "bytes": 67602,
+      "sha256": "33845ac0358af6bf2e76dd25d129f66993ae1e6a1583873bfc783c94482df264"
+    }
+  ],
+  "figure_license": "CC-BY-4.0",
+  "previous_edition": "Draft 1 at cb7937513d905266c1adef265d6509bfa5cc2077",
+  "layout_source": "Jonathan Yantis, papers/ble-correction-age/when-is-a-ble-timing-correction-too-late.tex, CC BY 4.0. Adapted title, running heads and captions for this draft."
+}
